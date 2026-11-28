@@ -179,6 +179,8 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)setLineEndingMode:(TTLineEndingMode)mode;
 /// NO for an unsupported width; a valid request keeps the existing document-scope policy.
 - (BOOL)configureTabWidth:(NSInteger)width useTabs:(BOOL)useTabs;
+/// Indentation columns may differ from a displayed tab's width. Zero follows tab width.
+- (void)setIndentationColumns:(NSInteger)columns;
 
 @property(nonatomic, readonly) NSInteger selectionStart;
 @property(nonatomic, readonly) NSInteger selectionEnd;
