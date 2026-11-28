@@ -111,11 +111,22 @@ extension DocumentChecks {
             edit(document, "mine  ")
             document.dependencies.duringWrite = { edit(document, "newer edit  ") }
             defer { document.dependencies.duringWrite = nil }
-            try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            try saveNormally()
             check(
                 try document.editor.text == "newer edit  " && document.isDocumentEdited
                     && Data(contentsOf: url) == Data("mine\r\n".utf8),
                 "an edit during the write stays dirty while disk receives the captured cleanup")
+            document.dependencies.duringWrite = nil
+            let copy = project.appendingPathComponent("copy.txt")
+            try document.writeSafely(to: copy, ofType: "Plain Text", for: .saveToOperation)
+            check(
+                try Data(contentsOf: copy) == Data("newer edit  ".utf8) && document.isDocumentEdited,
+                "Save Copy preserves the captured document and its dirty state")
+            let other = project.appendingPathComponent("notes.raw")
+            try document.writeSafely(to: other, ofType: "Plain Text", for: .saveAsOperation)
+            check(
+                try Data(contentsOf: other) == Data("newer edit  ".utf8) && document.editor.text == "newer edit  ",
+                "Save As uses rules for the new filename")
         }
 
         section("project indentation on native open", #line) {
