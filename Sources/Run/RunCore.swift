@@ -276,7 +276,10 @@ package struct RunResult: Sendable {
 }
 /// Explicit process group with bounded nonblocking pipes. Imports are inert.
 final package class RunExecution: @unchecked Sendable {
-    package init() {}
+    private let environment: [String: String]?
+    package init(environment: [String: String]? = nil) {
+        self.environment = environment
+    }
 
     private let lock = NSLock()
     private var active = false, cancelRequested = false
@@ -369,12 +372,12 @@ final package class RunExecution: @unchecked Sendable {
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
         posix_spawnattr_setpgroup(&attributes, 0)
         var argv = ([command.executable] + command.arguments).map { strdup($0) } + [nil]
-        var environment = ProcessInfo.processInfo.environment
+        var childEnvironment = environment ?? ProcessInfo.processInfo.environment
         if let toolSearchPath {
-            let inherited = environment["PATH"] ?? ""
-            environment["PATH"] = inherited.isEmpty ? toolSearchPath : toolSearchPath + ":" + inherited
+            let inherited = childEnvironment["PATH"] ?? ""
+            childEnvironment["PATH"] = inherited.isEmpty ? toolSearchPath : toolSearchPath + ":" + inherited
         }
-        var env = environment.map { strdup($0.key + "=" + $0.value) } + [nil]
+        var env = childEnvironment.map { strdup($0.key + "=" + $0.value) } + [nil]
         defer {
             for p in argv { free(p) }
             for p in env { free(p) }
