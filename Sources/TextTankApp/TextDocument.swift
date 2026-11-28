@@ -55,11 +55,7 @@ import UniformTypeIdentifiers
                 let info = editor.statusInfo
                 let fallback = previousIndentation ?? (width: info.tabWidth, useTabs: info.useTabs)
                 previousIndentation = fallback
-                let defaults = EditorServices.current?.settings?.value
-                editor.configureTabWidth(
-                    style.tabWidth ?? style.indentSize ?? defaults?.tabWidth ?? fallback.width,
-                    useTabs: style.useTabs ?? defaults?.useTabs ?? fallback.useTabs)
-                editor.setIndentationColumns(style.indentSize ?? 0)
+                applyProjectIndentationDefaults(EditorServices.current?.settings?.value)
             } else if let previousIndentation {
                 let defaults = EditorServices.current?.settings?.value
                 editor.configureTabWidth(
@@ -78,6 +74,13 @@ import UniformTypeIdentifiers
                 self.previousEnding = nil
             }
         }
+    }
+    func applyProjectIndentationDefaults(_ defaults: EditorSettings?) {
+        guard !choseIndentation, let previousIndentation else { return }
+        editor.configureTabWidth(
+            projectStyle.tabWidth ?? projectStyle.indentSize ?? defaults?.tabWidth ?? previousIndentation.width,
+            useTabs: projectStyle.useTabs ?? defaults?.useTabs ?? previousIndentation.useTabs)
+        editor.setIndentationColumns(projectStyle.indentSize ?? 0)
     }
     private var opened = false
     var isOpen: Bool { opened && !isClosed }

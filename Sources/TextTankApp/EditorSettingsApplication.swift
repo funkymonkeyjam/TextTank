@@ -45,6 +45,9 @@ import AppKit
                     if doc.deferredLargeFileLanguage == nil { editor.wrap = value.wrap }
                 }
             }
+            if previous?.tabWidth != value.tabWidth || previous?.useTabs != value.useTabs {
+                doc.applyProjectIndentationDefaults(value)
+            }
         }
         if let previous, !previous.changeBarsEnabled, value.changeBarsEnabled { explainMissingChangeBars() }
         if !value.changeBarsEnabled { awaitingChangeBarsExplanation.removeAllObjects() }

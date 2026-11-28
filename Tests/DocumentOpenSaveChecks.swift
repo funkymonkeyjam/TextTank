@@ -77,6 +77,13 @@ extension DocumentChecks {
             check(
                 document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
                 "opening a project file applies its requested indentation")
+            var newDefaults = EditorSettings()
+            newDefaults.tabWidth = 2
+            newDefaults.useTabs = true
+            document.applyProjectIndentationDefaults(newDefaults)
+            check(
+                document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
+                "changing defaults respects project-owned indentation")
             document.choseDocumentIndentation()
             document.editor.configureTabWidth(3, useTabs: true)
             let moved = project.appendingPathComponent("renamed.txt")
