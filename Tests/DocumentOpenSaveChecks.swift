@@ -80,7 +80,7 @@ extension DocumentChecks {
                 document.editor.text == original && document.isDocumentEdited,
                 "one Undo returns both trailing whitespace and the missing final line break")
 
-            func saveNormally(
+            @MainActor func saveNormally(
                 to destination: URL? = nil, for operation: NSDocument.SaveOperationType = .saveOperation,
                 cancel: Bool = false, afterStart: () -> Void = {}
             ) throws {
