@@ -21,6 +21,8 @@ import zlib
         let doc = TextDocument()
         doc.makeWindowControllers()
         defer { doc.close() }
+        let tab = try requireValue(doc.presentation, "native XML document tab")
+        tab.host.activate(tab, focus: false)
         let target = doc.editor
         let controller = UtilityController(activeEditor: { target })
         let before = "before <root><a/><b/></root> after"
