@@ -187,7 +187,7 @@ def main():
     arguments = parser.parse_args()
     for dependency in lock['dependencies']:
         folder = dependency['folder']
-        if folder not in ('scintilla', 'lexilla') or PurePosixPath(dependency['file']).name != dependency['file']:
+        if folder not in ('scintilla', 'lexilla', 'yaml-0.2.7') or PurePosixPath(dependency['file']).name != dependency['file']:
             raise ValueError('Unsupported dependency folder or unsafe filename')
         manifest = json.loads((ROOT / 'scripts' / f'{folder}-source-hashes.json').read_text())
         target = ROOT / 'Vendor' / folder

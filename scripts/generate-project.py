@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def resource_paths(root):
-    paths = ['Resources/AutomationTemplates/recipe-ingredient-cleanup.rules.json', 'Resources/AutomationTemplates/sort-unique-lines.rules.json', 'Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json', 'Resources/Brand/Inter-OFL.txt', 'Resources/Brand/SpaceGrotesk-OFL.txt', 'Resources/Credits.rtf', 'Resources/LanguageProfiles.json', 'Resources/Localizable.xcstrings', 'Resources/Preview/preview.css', 'Resources/TextTank-License.txt', 'Resources/TextTank-User-Guide.txt', 'Resources/TextTank-Welcome.txt', 'Resources/TextTank.icns', 'Resources/boost-License.txt', 'Resources/lexilla-License.txt', 'Resources/scintilla-License.txt']
+    paths = ['Resources/AutomationTemplates/recipe-ingredient-cleanup.rules.json', 'Resources/AutomationTemplates/sort-unique-lines.rules.json', 'Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json', 'Resources/Brand/Inter-OFL.txt', 'Resources/Brand/SpaceGrotesk-OFL.txt', 'Resources/Credits.rtf', 'Resources/LanguageProfiles.json', 'Resources/Localizable.xcstrings', 'Resources/Preview/preview.css', 'Resources/TextTank-License.txt', 'Resources/TextTank-User-Guide.txt', 'Resources/TextTank-Welcome.txt', 'Resources/TextTank.icns', 'Resources/boost-License.txt', 'Resources/libyaml-License.txt', 'Resources/lexilla-License.txt', 'Resources/scintilla-License.txt']
     for path in paths:
         if not (root / path).is_file():
             raise ValueError(f"Required bundled resource missing: {path}")
@@ -53,6 +53,16 @@ def main():
                        core_builds if str(path) in CORE_SOURCES else
                        runtime_builds if path.suffix == '.swift' and str(path) != 'Sources/TextTankApp/TextTankMain.swift' else builds)
         destination.append(add('build:' + str(path), 'PBXBuildFile', fileRef=f, **{'settings': {'COMPILER_FLAGS': cxx_flags}} if path.suffix == '.cxx' else {}))
+    yaml_root = 'Vendor/yaml-0.2.7'
+    for name in ('api', 'dumper', 'emitter', 'loader', 'parser', 'reader', 'scanner', 'writer'):
+        path = f'{yaml_root}/src/{name}.c'
+        ref = add(path, 'PBXFileReference', lastKnownFileType='sourcecode.c.c', path=path, sourceTree='<group>')
+        files.append(ref)
+        flags = '-DYAML_VERSION_MAJOR=0 -DYAML_VERSION_MINOR=2 -DYAML_VERSION_PATCH=7 -DYAML_VERSION_STRING=\\\"0.2.7\\\"'
+        core_builds.append(add('build:' + path, 'PBXBuildFile', fileRef=ref, settings={'COMPILER_FLAGS': flags}))
+    yaml_header = f'{yaml_root}/include/yaml.h'
+    header_refs[yaml_header] = add(yaml_header, 'PBXFileReference', lastKnownFileType='sourcecode.c.h', path=yaml_header, sourceTree='<group>')
+    files.append(header_refs[yaml_header])
     for path in sorted(Path('Sources').rglob('*.h')):
         header_refs[str(path)] = add(str(path), 'PBXFileReference', lastKnownFileType='sourcecode.c.h', path=str(path), sourceTree='<group>')
         files.append(header_refs[str(path)])
@@ -132,6 +142,9 @@ def main():
     editor_public_headers = [add('EditorBridge:public-header', 'PBXBuildFile', fileRef=header_refs['Sources/EditorBridge/TTEditor.h'], settings={'ATTRIBUTES': ['Public']})] if 'Sources/EditorBridge/TTEditor.h' in header_refs else []
     editor_headers = add('EditorBridge:headers', 'PBXHeadersBuildPhase', buildActionMask='2147483647', files=editor_public_headers, runOnlyForDeploymentPostprocessing='0')
     editor_link = add('EditorBridge:link', 'PBXFrameworksBuildPhase', buildActionMask='2147483647', files=[add('EditorBridge:scintilla-link', 'PBXBuildFile', fileRef=framework)], runOnlyForDeploymentPostprocessing='0')
+    core_header_files = [add('TextTankCore:header:' + path, 'PBXBuildFile', fileRef=header_refs[path], settings={'ATTRIBUTES': ['Public']})
+                         for path in ('Sources/Utilities/TextTankCore.h', yaml_header)]
+    core_headers = add('TextTankCore:headers', 'PBXHeadersBuildPhase', buildActionMask='2147483647', files=core_header_files, runOnlyForDeploymentPostprocessing='0')
     core_sources = add('TextTankCore:sources', 'PBXSourcesBuildPhase', buildActionMask='2147483647', files=core_builds, runOnlyForDeploymentPostprocessing='0')
     core_link = add('TextTankCore:link', 'PBXFrameworksBuildPhase', buildActionMask='2147483647', files=[add('TextTankCore:native-search-link', 'PBXBuildFile', fileRef=search_product)], runOnlyForDeploymentPostprocessing='0')
     runtime_sources = add('TextTankRuntime:sources', 'PBXSourcesBuildPhase', buildActionMask='2147483647', files=runtime_builds, runOnlyForDeploymentPostprocessing='0')
@@ -159,6 +172,7 @@ def main():
             editor_settings['GCC_PREPROCESSOR_DEFINITIONS'] = ['$(inherited)', 'DEBUG=1']
         editor_configs.append(add('EditorBridge:config:' + name, 'XCBuildConfiguration', name=name, buildSettings=editor_settings))
         core_settings = {**settings, 'PRODUCT_NAME': 'TextTankCore', 'PRODUCT_MODULE_NAME': 'TextTankCore', 'PRODUCT_BUNDLE_IDENTIFIER': 'app.texttank.Core', 'DEFINES_MODULE': 'YES', 'GENERATE_INFOPLIST_FILE': 'YES', 'SKIP_INSTALL': 'YES', 'LD_DYLIB_INSTALL_NAME': '@rpath/$(EXECUTABLE_PATH)', 'HEADER_SEARCH_PATHS': [], 'FRAMEWORK_SEARCH_PATHS': ['$(inherited)'], 'OTHER_LDFLAGS': ['$(inherited)', '-lz'], 'SWIFT_OPTIMIZATION_LEVEL': '-O' if name == 'Release' else '-Onone', 'ENABLE_TESTABILITY': 'NO' if name == 'Release' else 'YES'}
+        core_settings['HEADER_SEARCH_PATHS'] = ['$(PROJECT_DIR)/' + yaml_root + '/include']
         core_settings.pop('INFOPLIST_FILE', None)
         if name == 'Debug':
             core_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'DEBUG'
@@ -184,7 +198,7 @@ def main():
     editor_dependency = add('EditorBridge:app-dependency', 'PBXTargetDependency', target=editor_target)
     core_cl = add('TextTankCore:configs', 'XCConfigurationList', buildConfigurations=core_configs, defaultConfigurationIsVisible='0', defaultConfigurationName='Debug')
     core_dependency = add('TextTankCore:search-dependency', 'PBXTargetDependency', target=search_target)
-    core_target = add('TextTankCore:target', 'PBXNativeTarget', buildConfigurationList=core_cl, buildPhases=[core_sources, core_link], buildRules=[], dependencies=[core_dependency], name='TextTankCore', productName='TextTankCore', productReference=core_product, productType='com.apple.product-type.framework')
+    core_target = add('TextTankCore:target', 'PBXNativeTarget', buildConfigurationList=core_cl, buildPhases=[core_headers, core_sources, core_link], buildRules=[], dependencies=[core_dependency], name='TextTankCore', productName='TextTankCore', productReference=core_product, productType='com.apple.product-type.framework')
     app_core_dependency = add('TextTankCore:app-dependency', 'PBXTargetDependency', target=core_target)
     runtime_cl = add('TextTankRuntime:configs', 'XCConfigurationList', buildConfigurations=runtime_configs, defaultConfigurationIsVisible='0', defaultConfigurationName='Debug')
     runtime_dependencies = [add('TextTankRuntime:dependency:' + name, 'PBXTargetDependency', target=value) for name, value in [('Core', core_target), ('EditorBridge', editor_target), ('NativeSearch', search_target)]]
