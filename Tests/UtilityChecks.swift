@@ -25,14 +25,19 @@ import zlib
                     "validate a well-formed XML selection")
                 let mixed = "<p>One <em>important</em> word.</p>"
                 check(try format.apply(mixed) == mixed, "formatting preserves mixed XML text exactly")
+                let legacy = #"<?xml version="1.0" encoding="UTF-16"?><note>café 雪</note>"#
+                check(
+                    try format.apply(legacy) == legacy,
+                    "XML validation reads editor characters and preserves the encoding declaration")
                 let protected = #"<message xml:space="preserve"><b/>  <i/></message>"#
                 check(try format.apply(protected) == protected, "XML formatting preserves explicit whitespace")
                 let compact =
                     #"<root xmlns:x="urn:example"><!--note--><x:one a='1'/><x:two><![CDATA[a < b]]></x:two></root>"#
                 let pretty = try format.apply(compact)
+                let repeated = try format.apply(pretty)
                 check(
                     pretty.contains("\n") && pretty.contains("<!--note-->") && pretty.contains("<![CDATA[a < b]]>")
-                        && pretty.contains("<x:one a='1'/>") && (try format.apply(pretty)) == pretty,
+                        && pretty.contains("<x:one a='1'/>") && repeated == pretty,
                     "element XML formatting adds stable indentation and preserves lexical content")
                 rejects("XML utilities decline DTD declarations") { _ = try validate.apply("<!DOCTYPE note><note/>") }
                 do {
@@ -286,7 +291,10 @@ import zlib
             let menuItems =
                 encodings.items.flatMap { $0.submenu?.items ?? [$0] }
                 + UtilityController.inspections.map(controller.menuItem)
-                + [controller.menuItem(.formatJSON), controller.numberConversionMenuItem()]
+                + [
+                    controller.menuItem(.formatJSON), controller.menuItem(.formatXML),
+                    controller.numberConversionMenuItem()
+                ]
                 + controller.styledTextMenu().items
             check(
                 Set(menuItems.compactMap { $0.representedObject as? String })
