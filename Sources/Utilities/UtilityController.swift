@@ -7,6 +7,7 @@ import AppKit
 @MainActor final class UtilityController: NSObject {
     private var xmlWork: Task<String, Error>?
     var isProcessingXML: Bool { xmlWork != nil }
+    func cancelXML() { xmlWork?.cancel() }
     private let editorProvider: () -> TTEditor?
     var activeEditor: () -> TTEditor? { editorProvider }
     /// Called immediately before a utility changes the document, and at no other time: asking
@@ -289,7 +290,7 @@ import AppKit
             title: utility.title, identifier: "utility.xml.progress", size: NSSize(width: 360, height: 120))
         progress.note(utility == .formatXML ? "Formatting the selection…" : "Validating the selection…")
         progress.button("Cancel", identifier: "utility.xml.cancel", cancel: true) { progress.close() }
-        progress.onClose = { work.cancel() }
+        progress.onClose = { [weak self] in self?.cancelXML() }
         let delay = Task { [weak parent] in
             try await Task.sleep(nanoseconds: 150_000_000)
             guard let parent, parent.isVisible, !work.isCancelled else { return }

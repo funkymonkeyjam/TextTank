@@ -17,6 +17,34 @@ import zlib
         (view as? NSButton).map { [$0] } ?? [] + view.subviews.flatMap(buttons)
     }
     @MainActor static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    @MainActor static func checkXMLFormatting() throws {
+        let doc = TextDocument()
+        doc.makeWindowControllers()
+        defer { doc.close() }
+        let target = doc.editor
+        let controller = UtilityController(activeEditor: { target })
+        let before = "before <root><a/><b/></root> after"
+        target.text = before
+        target.resetUndoHistory()
+        _ = target.setSelectionAnchor(7, caret: 7 + "<root><a/><b/></root>".utf8.count)
+        func settle() {
+            let until = Date().addingTimeInterval(5)
+            while controller.isProcessingXML && Date() < until {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            check(!controller.isProcessingXML, "XML worker finished")
+        }
+        try controller.apply(.formatXML)
+        controller.cancelXML()
+        settle()
+        check(target.text == before, "cancelling XML formatting preserves the selection and document")
+        try controller.apply(.formatXML)
+        settle()
+        check(target.text == "before <root>\n  <a/>\n  <b/>\n</root> after", "only the chosen XML range is formatted")
+        _ = target.executeCommand(.init(rawValue: "undo"))
+        check(target.text == before, "one Undo restores the original XML selection")
+    }
+
     @MainActor static func main() {
         Checks.run("UtilityChecks") {
             if let validate = TextUtility(rawValue: "validateXML"), let format = TextUtility(rawValue: "formatXML") {
@@ -274,6 +302,7 @@ import zlib
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            try checkXMLFormatting()
             let editor = TTEditor(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
             let window = NSWindow(contentRect: editor.bounds, styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = editor
