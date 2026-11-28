@@ -78,6 +78,43 @@ extension DocumentChecks {
             check(
                 document.editor.text == original && document.isDocumentEdited,
                 "one Undo returns both trailing whitespace and the missing final line break")
+
+            func saveNormally(cancel: Bool = false) throws {
+                var finished = false, failure: Error?
+                document.save(to: url, ofType: "Plain Text", for: .saveOperation) {
+                    failure = $0
+                    finished = true
+                }
+                if cancel {
+                    let progress = try requireValue(StatusOperationCenter.shared.operations.last, "pending Save")
+                    StatusOperationCenter.shared.cancel(progress.id)
+                }
+                guard spinUntil("native project Save completion", { finished }) else { return }
+                if let failure { throw failure }
+            }
+            try Data("existing disk version".utf8).write(to: url)
+            rejects("an external conflict refuses the write before applying project cleanup") {
+                try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            }
+            check(
+                try document.editor.text == original && Data(contentsOf: url) == Data("existing disk version".utf8),
+                "a refused Save preserves both editor whitespace and external disk bytes")
+            try Data(expected.utf8).write(to: url)
+            rejects("cancelling native Save preparation returns an error") { try saveNormally(cancel: true) }
+            check(document.editor.text == original, "cancelling Save preserves the open text")
+            try saveNormally()
+            check(
+                try document.editor.text == expected && Data(contentsOf: url) == Data(expected.utf8),
+                "the native Save completion and the editor agree with the cleaned file")
+
+            edit(document, "mine  ")
+            document.dependencies.duringWrite = { edit(document, "newer edit  ") }
+            defer { document.dependencies.duringWrite = nil }
+            try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            check(
+                try document.editor.text == "newer edit  " && document.isDocumentEdited
+                    && Data(contentsOf: url) == Data("mine\r\n".utf8),
+                "an edit during the write stays dirty while disk receives the captured cleanup")
         }
 
         section("project indentation on native open", #line) {
