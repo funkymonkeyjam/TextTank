@@ -85,10 +85,19 @@ import zlib
                     _ = try validate.apply("<note>\n</other>")
                     check(false, "unbalanced XML must fail validation")
                 } catch {
-                    let message = error.localizedDescription.lowercased()
                     check(
-                        message.contains("line") && message.contains("column"),
-                        "XML validation locates malformed markup")
+                        error.localizedDescription.hasPrefix("Invalid XML at line 2, column ")
+                            && error.localizedDescription.range(
+                                of: #"column [1-9][0-9]*\."#, options: .regularExpression) != nil,
+                        "XML parser errors include the line and a numeric column")
+                }
+                do {
+                    _ = try validate.apply("<note>\r\n雪 <!--")
+                    check(false, "unfinished XML comments must fail validation")
+                } catch {
+                    check(
+                        error.localizedDescription.hasPrefix("Invalid XML at line 2, column 3."),
+                        "XML scanner counts CRLF once and a Unicode scalar as one column")
                 }
             } else {
                 check(false, "XML validation and formatting are available as text utilities")
