@@ -31,7 +31,8 @@ import AppKit
                 editor.centeredColumnCharacters = value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
                 if let previous {
                     let info = editor.statusInfo
-                    if previous.tabWidth != value.tabWidth || previous.useTabs != value.useTabs,
+                    if !doc.usesProjectIndentation,
+                        previous.tabWidth != value.tabWidth || previous.useTabs != value.useTabs,
                         info.tabWidth == previous.tabWidth, info.useTabs == previous.useTabs
                     {
                         editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
@@ -40,9 +41,12 @@ import AppKit
                         editor.wrap = value.wrap
                     }
                 } else {
-                    editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
+                    if !doc.usesProjectIndentation { editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs) }
                     if doc.deferredLargeFileLanguage == nil { editor.wrap = value.wrap }
                 }
+            }
+            if previous?.tabWidth != value.tabWidth || previous?.useTabs != value.useTabs {
+                doc.applyProjectIndentationDefaults(value)
             }
         }
         if let previous, !previous.changeBarsEnabled, value.changeBarsEnabled { explainMissingChangeBars() }

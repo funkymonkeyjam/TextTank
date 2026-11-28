@@ -4,6 +4,53 @@ import Foundation
 /// These same checks also compile and run without AppKit or an editor bridge.
 enum DocumentCoreChecks {
     static func run(root: URL) throws {
+        let project = root.appendingPathComponent("editorconfig-root", isDirectory: true)
+        let nested = project.appendingPathComponent("src/deeper", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data(
+            """
+            root = true
+            [*.{swift,c}]
+            indent_style = tab
+            indent_size = 4
+            tab_width = 8
+            end_of_line = crlf
+            [src/**/part{1..3}.swift]
+            indent_size = 2
+            """.utf8
+        ).write(to: project.appendingPathComponent(".editorconfig"))
+        try Data(
+            """
+            [part[12].swift]
+            tab_width = unset
+            [part2.swift]
+            indent_style = space
+            """.utf8
+        ).write(to: nested.appendingPathComponent(".editorconfig"))
+        let style = EditorConfig.read(for: nested.appendingPathComponent("part2.swift"))
+        check(
+            style.useTabs == false && style.indentSize == 2 && style.tabWidth == nil && style.lineEnding == .crlf,
+            "nearer sections override or unset matching ancestor rules")
+        let unmatched = EditorConfig.read(for: nested.appendingPathComponent("part2.txt"))
+        check(unmatched == EditorConfig(), "unmatched project sections leave editor defaults intact")
+        let special = project.appendingPathComponent("special", isDirectory: true)
+        try FileManager.default.createDirectory(at: special, withIntermediateDirectories: true)
+        try Data("\u{feff}root=true\n[a**z.c]\nindent_size=3\n[c**/z.c]\nindent_size=6\n".utf8)
+            .write(to: special.appendingPathComponent(".editorconfig"))
+        check(
+            EditorConfig.read(for: special.appendingPathComponent("ab/sub/z.c")).indentSize == 3,
+            "a double star can match directory separators inside an unanchored pattern")
+        check(
+            EditorConfig.read(for: special.appendingPathComponent("cz.c")).indentSize == nil,
+            "a slash after a partial component remains required")
+        let classes = nested.appendingPathComponent("classes", isDirectory: true)
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        try Data("root=true\n[log[2-5].txt]\ntab_width=5\n[log[!2-5].txt]\ntab_width=8\n".utf8)
+            .write(to: classes.appendingPathComponent(".editorconfig"))
+        check(
+            EditorConfig.read(for: classes.appendingPathComponent("log3.txt")).tabWidth == 5
+                && EditorConfig.read(for: classes.appendingPathComponent("log8.txt")).tabWidth == 8,
+            "positive and negative project character classes keep their range boundaries")
         let url = root.appendingPathComponent("audit29-foundation-settings.json")
         let store = SettingsStore(url: url)
         check(
