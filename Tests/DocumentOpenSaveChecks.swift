@@ -57,6 +57,31 @@ extension DocumentChecks {
             document.editor.replaceSelection(text)
         }
 
+        section("project indentation on native open", #line) {
+            let project = area.appendingPathComponent("project-style", isDirectory: true)
+            try files.createDirectory(at: project, withIntermediateDirectories: true)
+            let rule = "root = true\n[*.txt]\nindent_style = space\nindent_size = 7\n"
+            try Data(rule.utf8).write(to: project.appendingPathComponent(".editorconfig"))
+            let file = project.appendingPathComponent("notes.txt")
+            let bytes = Data("notes  \n".utf8)
+            try bytes.write(to: file)
+            let document = TextDocument()
+            defer { document.close() }
+            document.fileURL = file
+            try document.read(from: file, ofType: "Plain Text")
+            document.makeWindowControllers()
+            let deadline = Date().addingTimeInterval(2)
+            while document.editor.statusInfo.tabWidth != 7 && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            check(
+                document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
+                "opening a project file applies its requested indentation")
+            check(
+                document.editor.utf8Data == bytes && !document.isDocumentEdited,
+                "reading project style leaves all document bytes untouched")
+        }
+
         section("large native text types use the streamed first read", #line) {
             try files.createDirectory(at: area, withIntermediateDirectories: true)
             let limit = SizePolicy.standard.streamedImportThreshold
