@@ -36,6 +36,15 @@ import Foundation
             check(
                 fields?["toolSearchPath"] as? String == "/opt/homebrew/bin:/Library/Local Tools/bin",
                 "configured tool folders survive a settings save and restart")
+            let formatterJSON = Data(
+                #"[{"version":1,"id":"129176CF-123B-487C-AD60-000000000001","name":"Format Swift","executable":"/usr/bin/cat","arguments":[],"shellMode":false,"extensionMode":true,"formatterLanguages":["javascript","typescript"]}]"#
+                    .utf8)
+            let formatter = try ConfiguredRun.decodeLibrary(formatterJSON)
+            let roundTrip =
+                try JSONSerialization.jsonObject(with: ConfiguredRun.encodeLibrary(formatter)) as? [[String: Any]]
+            check(
+                roundTrip?.first?["formatterLanguages"] as? [String] == ["javascript", "typescript"],
+                "a saved formatter keeps both language bindings")
             let dangerous = "space ; $(printf wrong) `touch /no` ' \""
             let c = ConfiguredRun(name: "Arguments", executable: "/usr/bin/printf", arguments: ["%s", "{selection}"])
             let resolved = try c.resolved(file: nil, selection: dangerous)
