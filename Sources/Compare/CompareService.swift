@@ -282,6 +282,9 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     var fileSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
         try await ReviewSnapshotCapture.file(url, as: encoding)
     }
+    var lastCommitSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
+        try await GitComparison.read(url, encoding: encoding)
+    }
     var showWindows = true
     init(engine: any ReviewDiffing = FirstPartyReviewDiff()) {
         self.engine = engine
@@ -584,6 +587,16 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
                     original: .snapshot(earlier), modified: .document(current), destination: .modified)
             } catch { self.report(error) }
         }
+    }
+
+    /// Capture the committed bytes once. Refresh keeps this historical version fixed.
+    func compareLastCommit(_ source: CompareSavedFileInput, encoding: FileEncoding?) async throws {
+        guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
+        try source.validate()
+        let snapshot = try await lastCommitSnapshot(source.url, encoding)
+        try Task.checkCancellation()
+        try source.validate()
+        _ = try await open(original: .snapshot(snapshot), modified: .document(source.parent))
     }
 
     @objc func markCurrent(_ sender: Any?) {

@@ -52,7 +52,8 @@ import EditorBridge
         panel.contentMinSize = NSSize(width: 560, height: 240)
         panel.animationBehavior = .none
         kind.addItems(withTitles: [
-            "Two Tabs", "Tab and Saved File", "Tab and Clipboard", "Selection and Clipboard", "Two Files"
+            "Two Tabs", "Tab and Saved File", "Tab and Clipboard", "Selection and Clipboard", "Two Files",
+            "Last Commit and Tab"
         ])
         kind.target = self
         kind.action = #selector(changed(_:))
@@ -170,10 +171,15 @@ import EditorBridge
         let type = kind.indexOfSelectedItem
         original.isHidden = type == 4
         modified.isHidden = type != 0
+        let firstTabLabel = type == 5 ? "Modified" : "Original"
+        if tabCaptions[0].stringValue != firstTabLabel {
+            tabCaptions[0].stringValue = firstTabLabel
+            original.setAccessibilityLabel(firstTabLabel + " tab")
+        }
         tabCaptions[0].isHidden = original.isHidden
         tabCaptions[1].isHidden = modified.isHidden
         savedEncodingCaption.isHidden = type != 1
-        originalEncoding.isHidden = type != 4
+        originalEncoding.isHidden = type != 4 && type != 5
         modifiedEncoding.isHidden = type != 4 && type != 1
         originalEncoding.isEnabled = !busy
         modifiedEncoding.isEnabled = !busy
@@ -202,6 +208,10 @@ import EditorBridge
             if type == 1 {
                 available = (doc.diskURL ?? doc.fileURL) != nil
                 reason = "Save this document before comparing it with its file on disk."
+            }
+            if type == 5 {
+                available = (doc.diskURL ?? doc.fileURL)?.isFileURL == true
+                reason = "Save the tab to a file in a Git repository, then compare it with the last commit."
             }
             if type == 3 {
                 available =
@@ -286,41 +296,53 @@ import EditorBridge
         kind.selectItem(at: 1)
         begin(nil)
     }
+    private func selectedPair() throws -> (CompareInput, CompareInput) {
+        let a: CompareInput, b: CompareInput
+        switch kind.indexOfSelectedItem {
+        case 0:
+            a = try selected(original)
+            b = try selected(modified)
+        case 1:
+            a = try selected(original)
+            guard case .document(let input) = a else { throw ReviewRejection.closed }
+            b = .savedFile(
+                try CompareSavedFileInput(
+                    input, encoding: selectedEncoding(modifiedEncoding), expecting: expectedSavedIdentity))
+        case 2:
+            a = try selected(original)
+            b = .clipboard
+        case 3:
+            a = try selected(original, selection: true)
+            b = .clipboard
+        default:
+            guard let x = urls[0], let y = urls[1] else { throw ReviewRejection.closed }
+            a = .file(x, encoding: selectedEncoding(originalEncoding))
+            b = .file(y, encoding: selectedEncoding(modifiedEncoding))
+        }
+        return (a, b)
+    }
     @objc private func begin(_ sender: Any?) {
         update()
         guard !busy, let service, start.isEnabled else { return }
         do {
-            let a: CompareInput, b: CompareInput
-            switch kind.indexOfSelectedItem {
-            case 0:
-                a = try selected(original)
-                b = try selected(modified)
-            case 1:
-                a = try selected(original)
-                guard case .document(let input) = a else { throw ReviewRejection.closed }
-                b = .savedFile(
-                    try CompareSavedFileInput(
-                        input, encoding: selectedEncoding(modifiedEncoding), expecting: expectedSavedIdentity))
-            case 2:
-                a = try selected(original)
-                b = .clipboard
-            case 3:
-                a = try selected(original, selection: true)
-                b = .clipboard
-            default:
-                guard let x = urls[0], let y = urls[1] else { return }
-                a = .file(x, encoding: selectedEncoding(originalEncoding))
-                b = .file(y, encoding: selectedEncoding(modifiedEncoding))
+            let compare: @MainActor () async throws -> Void
+            if kind.indexOfSelectedItem == 5 {
+                guard case .document(let tab) = try selected(original) else { throw ReviewRejection.closed }
+                let source = try CompareSavedFileInput(tab)
+                let encoding = selectedEncoding(originalEncoding)
+                compare = { try await service.compareLastCommit(source, encoding: encoding) }
+            } else {
+                let (a, b) = try selectedPair()
+                compare = { _ = try await service.open(original: a, modified: b) }
             }
             expectedSavedIdentity = nil
             busy = true
             update()
             status.stringValue = "Capturing comparison sources…"
             spinner.startAnimation(nil)
-            task = Task { [weak self, weak service] in
+            task = Task { [weak self] in
                 do {
-                    guard let service else { return }
-                    _ = try await service.open(original: a, modified: b)
+                    try await compare()
                     guard let self, !self.isClosed else { return }
                     self.window?.close()
                 } catch {
