@@ -43,6 +43,14 @@ enum DocumentCoreChecks {
         check(
             EditorConfig.read(for: special.appendingPathComponent("cz.c")).indentSize == nil,
             "a slash after a partial component remains required")
+        let classes = nested.appendingPathComponent("classes", isDirectory: true)
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        try Data("root=true\n[log[2-5].txt]\ntab_width=5\n[log[!2-5].txt]\ntab_width=8\n".utf8)
+            .write(to: classes.appendingPathComponent(".editorconfig"))
+        check(
+            EditorConfig.read(for: classes.appendingPathComponent("log3.txt")).tabWidth == 5
+                && EditorConfig.read(for: classes.appendingPathComponent("log8.txt")).tabWidth == 8,
+            "positive and negative project character classes keep their range boundaries")
         let url = root.appendingPathComponent("audit29-foundation-settings.json")
         let store = SettingsStore(url: url)
         check(
