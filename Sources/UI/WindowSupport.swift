@@ -71,6 +71,11 @@ extension NSMenu {
 /// It does not float and it stays on screen when the application is deactivated: a long folder
 /// search or a command's output must not vanish when the person switches to another app.
 final class ToolPanel: NSPanel {
+    var localKeyEquivalent: ((NSEvent) -> Bool)?
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if localKeyEquivalent?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
     /// Asked when Escape is pressed. Returning false keeps the panel open, for a window whose
     /// closing would stop running work or discard a result that has not been applied.
     var allowsEscapeToClose: () -> Bool = { true }
