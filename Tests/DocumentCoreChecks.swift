@@ -38,7 +38,7 @@ enum DocumentCoreChecks {
         cleanup.insertFinalNewline = true
         for (before, after) in [
             ("", ""), (" \t", ""), ("a  \r\nb\t\rc\n", "a\r\nb\rc\n"),
-            ("\tα \t\n  β", "\tα\n  β\r"), ("alpha\n\n", "alpha\n\n"),
+            ("\tα \t\n  β", "\tα\n  β\r"), ("alpha\n\n", "alpha\n\n")
         ] {
             let bytes = Data(before.utf8)
             let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: cleanup, ending: .cr)

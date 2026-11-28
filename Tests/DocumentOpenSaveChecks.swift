@@ -69,7 +69,8 @@ extension DocumentChecks {
             let expected = "café\r\n\tline two\r\n"
             edit(document, original)
             try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
-            let matches = try Data(contentsOf: url) == Data(expected.utf8)
+            let matches =
+                try Data(contentsOf: url) == Data(expected.utf8)
                 && document.editor.checkedUTF8Data == Data(expected.utf8)
             check(matches, "Save applies requested whitespace cleanup to disk and the open editor")
             guard matches else { return }
