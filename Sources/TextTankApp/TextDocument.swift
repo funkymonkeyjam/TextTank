@@ -1664,7 +1664,9 @@ import UniformTypeIdentifiers
             StatusOperationCenter.shared.end(status)
             do {
                 guard !work.isCancelled, !isClosed else { throw CocoaError(.userCancelled) }
-                guard saveSource(url, for: saveOperation) == source else { throw DocumentActionError.changeRejected }
+                guard saveSource(url, for: saveOperation) == source else {
+                    throw DocumentActionError.changedDuringSavePreparation
+                }
                 preparedSave = (source, try result.get())
                 super.save(to: url, ofType: typeName, for: saveOperation) { error in
                     self.preparedSave = nil
@@ -1710,7 +1712,7 @@ import UniformTypeIdentifiers
         let source = saveSource(url, for: saveOperation)
         let contents: SaveContents
         if let preparedSave {
-            guard preparedSave.0 == source else { throw DocumentActionError.changeRejected }
+            guard preparedSave.0 == source else { throw DocumentActionError.changedDuringSavePreparation }
             contents = preparedSave.1
         } else {
             // NSDocument also exposes a synchronous write entry point. It must produce the same bytes.
