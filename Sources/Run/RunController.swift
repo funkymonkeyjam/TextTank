@@ -437,7 +437,28 @@ import AppKit
     }
     /// Starts one configured command. Throws, starting nothing, while another is running, when the
     /// configuration cannot be resolved, or when an extension has no writable single selection.
-    func start(_ configured: ConfiguredRun, formatting original: CompareDocumentInput? = nil) throws {
+    func start(_ configured: ConfiguredRun) throws {
+        try start(configured, formatting: nil)
+    }
+    private struct FormatterInput {
+        let original: CompareDocumentInput
+        let language: String
+        let file: URL?
+        @MainActor init(_ editor: TTEditor) throws {
+            original = try CompareDocumentInput(editor)
+            let (document, _) = try original.capture.resolve()
+            language = document.languageIdentifier
+            file = document.fileURL
+        }
+        @MainActor func validate() throws {
+            try original.validateMetadata()
+            let (document, _) = try original.capture.resolve()
+            guard document.languageIdentifier == language, document.fileURL == file else {
+                throw FormFailure.documentChanged
+            }
+        }
+    }
+    private func start(_ configured: ConfiguredRun, formatting: FormatterInput?) throws {
         guard execution == nil, !askingBeforeRun else { throw RunFailure.busy }
         let target = editor(), selected = (target?.selectionStart != target?.selectionEnd),
             revision = target?.revision ?? 0
@@ -446,8 +467,8 @@ import AppKit
             guard configured.extensionMode else { return }
             guard let target else { throw RunFailure.noDocument }
             try target.requireWritable()
-            if let original {
-                try original.validateMetadata()
+            if let formatting {
+                try formatting.validate()
                 guard formatter(for: target)?.id == configured.id else { throw FormFailure.changed }
             } else if target.selectionCount != 1 {
                 throw RunFailure.multipleSelections
@@ -456,7 +477,6 @@ import AppKit
         do {
             try validateDestination()
             let document = file()
-            let formatLanguage = original.flatMap { try? $0.capture.resolve().0.languageIdentifier }
             let command = try configured.resolved(file: document, selection: target?.selectedText ?? "")
             let directory = Self.workingDirectory(for: document)
             let approvalFolder = storage.deletingLastPathComponent().appendingPathComponent(
@@ -491,7 +511,7 @@ import AppKit
                     else { throw RunFailure.documentChanged }
                 }
                 let input =
-                    original?.capture.snapshot.bytes
+                    formatting?.original.capture.snapshot.bytes
                     ?? (configured.extensionMode
                         ? Data((selected ? (target?.selectedText ?? "") : (target?.text ?? "")).utf8) : Data())
                 pending = nil
@@ -513,9 +533,8 @@ import AppKit
                             try PrivateFileStore.write(digest, to: approvalFile, maximumBytes: 32)
                         } catch { approvalError = error }
                     }
-                    if let original, let self {
-                        self.finishFormatter(
-                            outcome, command: command, original: original, language: formatLanguage, file: document)
+                    if let formatting, let self {
+                        self.finishFormatter(outcome, command: command, input: formatting)
                     } else {
                         self?.show(
                             outcome, command: command, target: target, revision: revision, selection: selected,
@@ -699,12 +718,11 @@ extension RunController {
         else { throw RunFailure.noDocument }
         try target.requireWritable()
         guard target.byteLength <= SizePolicy.standard.runIO else { throw RunFailure.tooLarge }
-        try start(configured, formatting: CompareDocumentInput(target))
+        try start(configured, formatting: FormatterInput(target))
     }
 
     private func finishFormatter(
-        _ outcome: Result<RunResult, Error>, command: ConfiguredRun, original: CompareDocumentInput, language: String?,
-        file: URL?
+        _ outcome: Result<RunResult, Error>, command: ConfiguredRun, input: FormatterInput
     ) {
         func showDiagnostics() {
             show(outcome, command: command, target: nil, revision: 0, selection: false, anchor: 0, caret: 0)
@@ -716,11 +734,8 @@ extension RunController {
             return
         }
         do {
-            try original.validateMetadata()
-            let (document, _) = try original.capture.resolve()
-            guard document.languageIdentifier == language, document.fileURL == file else {
-                throw FormFailure.documentChanged
-            }
+            try input.validate()
+            let original = input.original
             guard let service = comparisonService() else { throw ReviewRejection.closed }
             let snapshot = try TextSnapshot(
                 bytes: result.stdout, source: .freeText(UUID()),

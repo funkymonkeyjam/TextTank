@@ -65,12 +65,29 @@ private final class PatchDeadlineClock: @unchecked Sendable {
         defer { service.showWindows = showsWindows }
         runner.editor = { doc.editor }
         runner.comparisonService = { service }
-        var formatter = ConfiguredRun.uppercaseSample
-        formatter.formatterLanguages = [doc.languageIdentifier]
+        let formatter = ConfiguredRun.uppercaseSample
         try runner.persist([formatter])
         defer { try? runner.persist([]) }
         let action = NSMenuItem(
             title: "Format Document", action: #selector(RunController.formatDocument(_:)), keyEquivalent: "")
+        check(!runner.validateMenuItem(action), "Format Document requires a binding")
+        runner.chooseFormatter(nil)
+        let chooser = try requireValue(
+            NSApp.windows.first { $0.identifier?.rawValue == "run.formatter" }, "formatter chooser")
+        let controls = previewViews(try requireValue(chooser.contentView, "formatter controls"))
+        let filter = try requireValue(
+            controls.compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "run.formatter.filter" },
+            "formatter filter")
+        let button = try requireValue(
+            controls.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "run.formatter.choose" },
+            "use formatter")
+        filter.stringValue = formatter.name
+        filter.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: filter))
+        button.performClick(nil)
+        let restored = try ConfiguredRun.decodeLibrary(Data(contentsOf: runner.storage))
+        check(
+            restored.first?.formatterLanguages == [doc.languageIdentifier] && !runner.isRunning,
+            "choosing a formatter persists the language binding without starting a process")
         check(runner.validateMenuItem(action), "a bound writable language enables Format Document")
         doc.editor.resetUndoHistory()
         _ = doc.editor.setSelectionAnchor(0, caret: 5)
