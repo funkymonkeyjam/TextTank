@@ -28,6 +28,13 @@ import Foundation
                     }
                 }
             }
+            let settingsData = Data(
+                #"{"version":1,"tabWidth":4,"useTabs":true,"wrap":false,"appearance":"system","shortcuts":{},"toolSearchPath":"/opt/homebrew/bin:/Library/Local Tools/bin"}"#.utf8)
+            let saved = try JSONEncoder().encode(EditorSettings.decode(settingsData))
+            let fields = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+            check(
+                fields?["toolSearchPath"] as? String == "/opt/homebrew/bin:/Library/Local Tools/bin",
+                "configured tool folders survive a settings save and restart")
             let dangerous = "space ; $(printf wrong) `touch /no` ' \""
             let c = ConfiguredRun(name: "Arguments", executable: "/usr/bin/printf", arguments: ["%s", "{selection}"])
             let resolved = try c.resolved(file: nil, selection: dangerous)
