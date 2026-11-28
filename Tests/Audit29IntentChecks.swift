@@ -80,7 +80,10 @@ import NativeSearch
                 ]
             ),
             (composition.compare, ["showPicker:", "markCurrent:", "compareCurrent:", "compareVisibleTabs:"]),
-            (composition.runner, ["configure:", "manage:", "addSample:", "cancel:"]),
+            (
+                composition.runner,
+                ["configure:", "manage:", "addSample:", "cancel:", "formatDocument:", "chooseFormatter:"]
+            ),
             (composition.utilities, ["run:", "hexOptions:", "convertNumber:", "exportStyled:"]),
             (composition.workspaceWindow.groupCommands, ["invoke:"]),
             (composition.workspaceWindow.areaFocus, ["moveFocusToNextArea:", "moveFocusToPreviousArea:"]),
