@@ -616,6 +616,16 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             check(
                 commitPicker.window?.initialFirstResponder === commitPicker.kind,
                 "the keyboard starts on the comparison source selector")
+            let shortcut = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero,
+                    modifierFlags: [.command, .option], timestamp: 0, windowNumber: 0, context: nil,
+                    characters: "l", charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 37), "picker shortcut"
+            )
+            check(
+                commitPicker.window?.performKeyEquivalent(with: shortcut) == true
+                    && commitPicker.kind.titleOfSelectedItem == "Last Commit and Tab" && pickerClipboardReads == 0,
+                "Option-Command-L selects the last-commit source without reading or opening a comparison")
             let repo = folder.appendingPathComponent("private-repository")
             let nested = repo.appendingPathComponent("nested folder")
             try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)

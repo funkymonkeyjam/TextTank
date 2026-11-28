@@ -55,6 +55,21 @@ import EditorBridge
             "Two Tabs", "Tab and Saved File", "Tab and Clipboard", "Selection and Clipboard", "Two Files",
             "Last Commit and Tab"
         ])
+        let commitChoice = kind.item(withTitle: "Last Commit and Tab")
+        commitChoice?.keyEquivalent = "l"
+        commitChoice?.keyEquivalentModifierMask = [.command, .option]
+        kind.toolTip = "Press Option-Command-L to choose Last Commit and Tab."
+        kind.setAccessibilityHelp(kind.toolTip)
+        panel.localKeyEquivalent = { [weak self, weak commitChoice] event in
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard let self, let commitChoice, modifiers == [.command, .option],
+                event.charactersIgnoringModifiers?.lowercased() == "l", self.kind.isEnabled,
+                !self.isClosed, self.window?.attachedSheet == nil
+            else { return false }
+            self.kind.select(commitChoice)
+            self.changed(self.kind)
+            return true
+        }
         kind.target = self
         kind.action = #selector(changed(_:))
         kind.setAccessibilityLabel("Comparison source pair")

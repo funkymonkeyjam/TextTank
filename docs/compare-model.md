@@ -70,3 +70,5 @@ fresh parent/slice coordinates (including empty), retains the opposite captured 
 queues normal bounded recomputation. Pending own commit suppresses only its synchronous stale callback;
 other windows and final post-await guards still invalidate. Interrupted postcommit work stays visibly
 stale and says applied changes remain. Native auxiliary jobs share the one service computation slot.
+
+While the Compare Text… source picker is open, Option-Command-L selects Last Commit and Tab. This shortcut only changes the source selection. Return starts the comparison.
