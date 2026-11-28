@@ -82,6 +82,18 @@ import zlib
             } else {
                 check(false, "XML validation and formatting are available as text utilities")
             }
+            if let validate = TextUtility(rawValue: "validateYAML"), let format = TextUtility(rawValue: "formatYAML") {
+                let source = "# notes\nroot:\n    message: '001' # keep spelling\n    items: [one,two]\n# end\n"
+                check(try validate.apply(source) == "Valid YAML.", "validate YAML with nested blocks and comments")
+                let output = try format.apply(source)
+                check(output != source && output.contains("  message: '001' # keep spelling\n"),
+                    "format YAML indentation and retain scalar style and inline comments")
+                check(output.hasPrefix("# notes\n") && output.hasSuffix("# end\n"),
+                    "format YAML without dropping leading and trailing comments")
+                check(try format.apply(output) == output, "formatting YAML twice is stable")
+            } else {
+                check(false, "YAML validation and formatting are available as text utilities")
+            }
             func rejectsMalformed(_ op: TextUtility, _ value: String, line: UInt = #line) {
                 rejects("\(op) rejects malformed \(value.debugDescription)", line: line) { _ = try op.apply(value) }
             }
