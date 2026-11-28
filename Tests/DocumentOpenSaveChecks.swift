@@ -80,12 +80,16 @@ extension DocumentChecks {
                 document.editor.text == original && document.isDocumentEdited,
                 "one Undo returns both trailing whitespace and the missing final line break")
 
-            func saveNormally(cancel: Bool = false) throws {
+            func saveNormally(
+                to destination: URL? = nil, for operation: NSDocument.SaveOperationType = .saveOperation,
+                cancel: Bool = false, afterStart: () -> Void = {}
+            ) throws {
                 var finished = false, failure: Error?
-                document.save(to: url, ofType: "Plain Text", for: .saveOperation) {
+                document.save(to: destination ?? url, ofType: "Plain Text", for: operation) {
                     failure = $0
                     finished = true
                 }
+                afterStart()
                 if cancel {
                     let progress = try requireValue(StatusOperationCenter.shared.operations.last, "pending Save")
                     StatusOperationCenter.shared.cancel(progress.id)
@@ -103,6 +107,13 @@ extension DocumentChecks {
             try Data(expected.utf8).write(to: url)
             rejects("cancelling native Save preparation returns an error") { try saveNormally(cancel: true) }
             check(document.editor.text == original, "cancelling Save preserves the open text")
+            rejects("an edit made before writing invalidates the prepared Save") {
+                try saveNormally { edit(document, "edited while preparing  ") }
+            }
+            check(
+                try document.editor.text == "edited while preparing  " && Data(contentsOf: url) == Data(expected.utf8),
+                "an invalidated preparation preserves the new edit and the previous file")
+            edit(document, original)
             try saveNormally()
             check(
                 try document.editor.text == expected && Data(contentsOf: url) == Data(expected.utf8),
@@ -123,7 +134,7 @@ extension DocumentChecks {
                 try Data(contentsOf: copy) == Data("newer edit  ".utf8) && document.isDocumentEdited,
                 "Save Copy preserves the captured document and its dirty state")
             let other = project.appendingPathComponent("notes.raw")
-            try document.writeSafely(to: other, ofType: "Plain Text", for: .saveAsOperation)
+            try saveNormally(to: other, for: .saveAsOperation)
             check(
                 try Data(contentsOf: other) == Data("newer edit  ".utf8) && document.editor.text == "newer edit  ",
                 "Save As uses rules for the new filename")
