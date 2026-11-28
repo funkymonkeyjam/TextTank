@@ -36,6 +36,28 @@ def module(name, filename):
 
 
 class BuildPipelineChecks(unittest.TestCase):
+    def test_mixed_target_requires_exact_swift_and_c_producers(self):
+        import link_evidence
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ['Utility.swift', 'parser.c']:
+                (root / name).write_text(name)
+            swift, native = str(root / 'Utility.o'), str(root / 'parser.o')
+            mapping = root / 'Core-OutputFileMap.json'
+            mapping.write_text(json.dumps({str(root / 'Utility.swift'): {'object': swift}}))
+            members = {'Core': ['Utility.swift', 'parser.c']}
+            inputs = [{'path': swift}, {'path': native}]
+            compiles = {native: str(root / 'parser.c')}
+            result = link_evidence.source_objects(root, 'Core', inputs, members, compiles, None)
+            self.assertEqual(set(result['sources']), set(members['Core']))
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs, members, {}, None)
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs[:1], members, compiles, None)
+            mapping.write_text(json.dumps({str(root / 'Utility.swift'): {'object': native}}))
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs, members, compiles, None)
+
     def swift_header_probe(self, header, body):
         with tempfile.TemporaryDirectory(prefix='bridge-types-', dir=ROOT / 'build/tests') as work:
             folder = Path(work)
