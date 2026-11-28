@@ -25,6 +25,14 @@ package struct EditorSettings: Codable, Equatable {
     package var version: Int
     package var tabWidth: Int
     package var useTabs: Bool
+    /// Folders searched by a launched tool before the inherited PATH. Missing in earlier settings.
+    package var toolSearchPath: String?
+    package static func validateToolSearchPath(_ path: String?) throws {
+        guard let path else { return }
+        guard path.utf8.count <= 8192, path.rangeOfCharacter(from: .controlCharacters) == nil,
+            path.components(separatedBy: ":").allSatisfy({ $0.hasPrefix("/") })
+        else { throw SettingsError.toolSearchPath }
+    }
     package var fontName: String?
     package var fontSize: Double?
     package var defaultZoom: Int?
@@ -201,6 +209,7 @@ package struct ShortcutLoadIssue: Equatable {
     }
 }
 package enum SettingsError: Error, LocalizedError, Equatable {
+    case toolSearchPath
     case invalid, invalidFont, conflict, unreadable, tabWidth, unknownShortcut, invalidShortcut, changedOnDisk,
         ambiguousViewPreference, centeredColumnWidth
     case duplicateShortcut(first: String, second: String, key: String)
@@ -220,6 +229,9 @@ package enum SettingsError: Error, LocalizedError, Equatable {
         case .centeredColumnWidth:
             return
                 "Column width must be a whole number of characters from \(EditorSettings.centeredColumnWidths.lowerBound) to \(EditorSettings.centeredColumnWidths.upperBound). The settings were not changed."
+        case .toolSearchPath:
+            return
+                "Enter absolute folder paths separated by colons, up to 8 KiB in total. Leave the field blank to use the inherited search path."
         case .invalidFont: return "Choose a font name, a size from 6 to 72 points and a default zoom from −10 to 60."
         case .invalid: return "Unsupported settings version or value. Existing settings have not been replaced."
         case .conflict:
