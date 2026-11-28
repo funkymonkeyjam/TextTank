@@ -82,7 +82,7 @@ package enum FileCodecError: Error, LocalizedError, Equatable {
 
 /// The ending a document inserts for new line breaks. Detection reads the first line break
 /// only: it is deterministic and cheap, and existing endings are never rewritten by it.
-package enum LineEnding: String, CaseIterable {
+package enum LineEnding: String, CaseIterable, Sendable {
     case lf = "LF", crlf = "CRLF", cr = "CR"
     /// CR LF gives CRLF, a lone CR gives CR, LF gives LF; text with no line break gives LF.
     static package func detect(in text: String) -> LineEnding {

@@ -710,3 +710,10 @@ first-party solver entry; ordinary F0/D1 CR/CRLF/LF defaults remain unchanged. F
 a bounded0600 temp on a worker, then MainActor revalidates live sources/job/protected URL-inode identity
 and performs a short single-use prepared-ticket rename without await. Legacy PrivateFileStore.write
 is unchanged. No patch execution/import, implicit clipboard read/save, filter, provider or dependency.
+
+
+### Project indentation and line endings
+
+When a file opens, TextTank reads matching sections in local `.editorconfig` files, from parent folders to the document's folder. A preamble with `root = true` stops the search. Later matching sections and nearer files take precedence. An `unset` value restores the underlying preference. The worker reads bounded regular files and discards a result if the document closes, moves or reloads.
+
+`indent_style`, `indent_size`, `tab_width` and `end_of_line` set document preferences. Indentation and tab widths are supported from 1 to 32 columns. A tab can have a different display width from the indentation step. A choice made in the document's status menu takes precedence over the project for that open tab. Line-ending preferences govern new line breaks. Loading preferences preserves the document bytes and Undo history. Project files are limited to 256 KiB each and 1 MiB in total. TextTank reads no executable directives. See the [EditorConfig specification](https://spec.editorconfig.org/).
