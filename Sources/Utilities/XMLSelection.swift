@@ -30,7 +30,7 @@ enum XMLSelection {
         try Task.checkCancellation()
         guard valid, parser.parserError == nil, delegate.problem == nil else {
             throw Failure(
-                message: "Invalid XML at line \\(max(1, parser.lineNumber)), column \\(max(1, parser.columnNumber)). "
+                message: "Invalid XML at line \(max(1, parser.lineNumber)), column \(max(1, parser.columnNumber)). "
                     + (delegate.problem ?? parser.parserError?.localizedDescription
                         ?? "Check the element names and nesting."))
         }
@@ -179,7 +179,7 @@ enum XMLSelection {
                 }
                 cr = b == 13
             }
-            return Failure(message: "Invalid XML at line \\(line), column \\(col). " + reason)
+            return Failure(message: "Invalid XML at line \(line), column \(col). " + reason)
         }
         mutating func through(_ terminator: [UInt8], from start: Int) throws {
             while index < bytes.count {
