@@ -28,6 +28,14 @@ import Foundation
                     }
                 }
             }
+            let settingsData = Data(
+                #"{"version":1,"tabWidth":4,"useTabs":true,"wrap":false,"appearance":"system","shortcuts":{},"toolSearchPath":"/opt/homebrew/bin:/Library/Local Tools/bin"}"#
+                    .utf8)
+            let saved = try JSONEncoder().encode(EditorSettings.decode(settingsData))
+            let fields = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+            check(
+                fields?["toolSearchPath"] as? String == "/opt/homebrew/bin:/Library/Local Tools/bin",
+                "configured tool folders survive a settings save and restart")
             let dangerous = "space ; $(printf wrong) `touch /no` ' \""
             let c = ConfiguredRun(name: "Arguments", executable: "/usr/bin/printf", arguments: ["%s", "{selection}"])
             let resolved = try c.resolved(file: nil, selection: dangerous)
@@ -227,6 +235,36 @@ import Foundation
         check(
             environment.contains("TEXTTANK_RUN_CHECK_MARKER=1") && environment.contains { $0.hasPrefix("PATH=") }
                 && environment.contains { $0.hasPrefix("HOME=") }, "F142 the environment is inherited unfiltered")
+
+        let tools = folder.appendingPathComponent("Local Tools", isDirectory: true)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: tools.appendingPathComponent("texttank-test-tool"),
+            withDestinationURL: URL(fileURLWithPath: "/bin/echo"))
+        let lookup = ConfiguredRun(name: "Lookup", executable: "/usr/bin/env", arguments: ["texttank-test-tool", "ok"])
+        let found = try RunExecution().execute(lookup, toolSearchPath: tools.path)
+        check(found.status == 0 && found.stdout == Data("ok\n".utf8), "a child resolves a tool in a folder with spaces")
+        let envCommand = ConfiguredRun(name: "Environment", executable: "/usr/bin/env", arguments: [])
+        let inheritedPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        let expectedPath = tools.path + (inheritedPath.isEmpty ? "" : ":" + inheritedPath)
+        let child = try RunExecution().execute(envCommand, toolSearchPath: tools.path)
+        let entries = String(decoding: child.stdout, as: UTF8.self).components(separatedBy: "\n")
+        check(
+            entries.contains("PATH=" + expectedPath) && entries.contains("TEXTTANK_RUN_CHECK_MARKER=1"),
+            "folder precedence preserves the inherited search path and other variables")
+        check(
+            ProcessInfo.processInfo.environment["PATH"] ?? "" == inheritedPath,
+            "the configured path is scoped to the child process")
+        for bad in [
+            "relative", "/a::/b", ":/bin", "/bin:", "~/bin", "/a\nb", "/a\0b", "/" + String(repeating: "b", count: 8192)
+        ] {
+            var settings = EditorSettings()
+            settings.toolSearchPath = bad
+            rejects("invalid tool search path is rejected on settings validation") { try settings.validate() }
+            rejects("invalid tool search path is refused before a child launches") {
+                _ = try RunExecution().execute(lookup, toolSearchPath: bad)
+            }
+        }
 
         // F143: a selection that cannot be an argument has its own error.
         let megabyte = 1024 * 1024

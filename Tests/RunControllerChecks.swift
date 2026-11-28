@@ -236,6 +236,9 @@ import NativeSearch
             let json = try requireValue(
                 try JSONSerialization.jsonObject(with: Data(text.string.utf8)) as? [String: Any],
                 "resolved invocation JSON")
+            check(
+                json["toolSearchPath"] as? String == c.toolSearchPath(),
+                "the review shows the additional folders for this invocation")
             argv = try requireValue(json["argv"] as? [String], "resolved argv")
             directory = try requireValue(json["workingDirectory"] as? String, "resolved working directory")
             shellWarning = views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("Shell mode") }
@@ -280,6 +283,29 @@ import NativeSearch
         spinUntil("remembered print") { !restarted.isRunning }
         check(asked == 0, "unchanged saved digest survives a fresh controller without asking again")
         let oldDigest = try Data(contentsOf: record)
+        restarted.confirmFirstRun = nil
+        restarted.toolSearchPath = { "/opt/homebrew/bin" }
+        _ = try decide(restarted, command, run: false)
+        check(
+            try !restarted.isRunning && Data(contentsOf: record) == oldDigest,
+            "a new tool search path requires review and Cancel preserves the previous approval")
+        restarted.confirmFirstRun = { _, _ in
+            restarted.toolSearchPath = { "/usr/local/bin" }
+            return true
+        }
+        do {
+            try restarted.start(command)
+            check(false, "a tool search path changed during review cannot launch")
+        } catch {
+            check(
+                !restarted.isRunning && error.localizedDescription.contains("tool search path changed"),
+                "a tool search path changed during review cannot launch")
+        }
+        restarted.toolSearchPath = { nil }
+        restarted.confirmFirstRun = { _, _ in
+            asked += 1
+            return false
+        }
         command.arguments = ["%s", "changed owned output"]
         try restarted.persist([command])
         try choose(restarted, command)

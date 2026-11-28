@@ -297,7 +297,8 @@ import NativeSearch
                 "files",
                 [
                     "settings.atLaunch", "settings.externalChanges", "settings.keepUntitledOnQuit",
-                    "settings.keepLocalHistory", "settings.clearLocalHistory", "settings.reveal"
+                    "settings.keepLocalHistory", "settings.clearLocalHistory", "settings.toolSearchPath",
+                    "settings.reveal"
                 ]
             ),
             ("previews", ["settings.preview.openIn", "settings.syncPreviewScrolling"]),
@@ -515,6 +516,24 @@ import NativeSearch
         var revealed: [URL] = []
         StoreRecovery.reveal = { revealed.append($0) }
         try choosePane("files", in: window)
+        try search("Homebrew", in: window)
+        check(
+            shownSettings(window) == ["settings.toolSearchPath"], "the tool path is discoverable from Settings search")
+        let path = try field("settings.toolSearchPath", window)
+        path.stringValue = "/opt/homebrew/bin:/Library/Local Tools/bin"
+        let commitPath = try requireValue(path.action, "tool path field action")
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(SettingsStore(url: url).value.toolSearchPath == path.stringValue, "the Files pane persists tool folders")
+        path.stringValue = "relative"
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(
+            controller.value.toolSearchPath == "/opt/homebrew/bin:/Library/Local Tools/bin"
+                && path.stringValue == "relative",
+            "invalid input stays available for correction and preserves the saved folders")
+        path.stringValue = ""
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(SettingsStore(url: url).value.toolSearchPath == nil, "clearing the field restores inherited PATH")
+        try search("", in: window)
         let revealButton: NSButton = try control("settings.reveal", window)
         check(
             revealButton.title == "Reveal Settings File in Finder"
