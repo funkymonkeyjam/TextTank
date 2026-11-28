@@ -19,6 +19,15 @@ import zlib
     @MainActor static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     @MainActor static func main() {
         Checks.run("UtilityChecks") {
+            if let validate = TextUtility(rawValue: "validateXML"), let format = TextUtility(rawValue: "formatXML") {
+                check(
+                    try validate.apply("<note><body>one</body></note>") == "Valid XML.",
+                    "validate a well-formed XML selection")
+                let mixed = "<p>One <em>important</em> word.</p>"
+                check(try format.apply(mixed) == mixed, "formatting preserves mixed XML text exactly")
+            } else {
+                check(false, "XML validation and formatting are available as text utilities")
+            }
             func rejectsMalformed(_ op: TextUtility, _ value: String, line: UInt = #line) {
                 rejects("\(op) rejects malformed \(value.debugDescription)", line: line) { _ = try op.apply(value) }
             }
