@@ -33,7 +33,29 @@ enum DocumentCoreChecks {
             "nearer sections override or unset matching ancestor rules")
         let unmatched = EditorConfig.read(for: nested.appendingPathComponent("part2.txt"))
         check(unmatched == EditorConfig(), "unmatched project sections leave editor defaults intact")
+        var cleanup = EditorConfig()
+        cleanup.trimTrailingWhitespace = true
+        cleanup.insertFinalNewline = true
+        for (before, after) in [
+            ("", ""), (" \t", ""), ("a  \r\nb\t\rc\n", "a\r\nb\rc\n"),
+            ("\tα \t\n  β", "\tα\n  β\r"), ("alpha\n\n", "alpha\n\n")
+        ] {
+            let bytes = Data(before.utf8)
+            let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: cleanup, ending: .cr)
+            check(
+                try (edits?.applying(to: bytes) ?? bytes) == Data(after.utf8),
+                "project cleanup preserves existing line endings, indentation and empty files")
+            check((edits == nil) == (before == after), "identical text has no cleanup undo step")
+        }
         let special = project.appendingPathComponent("special", isDirectory: true)
+        for (trim, final, expected) in [(true, false, "a"), (false, true, "a  \n"), (false, false, "a  ")] {
+            cleanup.trimTrailingWhitespace = trim
+            cleanup.insertFinalNewline = final
+            let bytes = Data("a  ".utf8)
+            let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: cleanup, ending: .lf)
+            check(
+                try (edits?.applying(to: bytes) ?? bytes) == Data(expected.utf8), "each Save rule works independently")
+        }
         try FileManager.default.createDirectory(at: special, withIntermediateDirectories: true)
         try Data("\u{feff}root=true\n[a**z.c]\nindent_size=3\n[c**/z.c]\nindent_size=6\n".utf8)
             .write(to: special.appendingPathComponent(".editorconfig"))
