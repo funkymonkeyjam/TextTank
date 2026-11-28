@@ -1222,12 +1222,12 @@ extension DocumentChecks {
             let chooseLanguageAdded: [[String: String]] = [
                 ["action": "chooseLanguage:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ]
-            let xmlAdded = ["formatXML", "validateXML"].map {
+            let structuredUtilitiesAdded = ["formatXML", "validateXML", "formatYAML", "validateYAML"].map {
                 ["action": "run:", "object": $0, "key": "", "modifiers": "1048576", "target": "explicit"]
             }
             var accounted = identities(
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
-                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + xmlAdded)
+                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + structuredUtilitiesAdded)
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
