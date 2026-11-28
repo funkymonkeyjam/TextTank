@@ -57,6 +57,98 @@ extension DocumentChecks {
             document.editor.replaceSelection(text)
         }
 
+        section("project whitespace cleanup on a successful Save", #line) {
+            let project = area.appendingPathComponent("save-style", isDirectory: true)
+            try files.createDirectory(at: project, withIntermediateDirectories: true)
+            let rule = "root = true\n[*.txt]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n"
+            try Data(rule.utf8).write(to: project.appendingPathComponent(".editorconfig"))
+            let url = project.appendingPathComponent("notes.txt")
+            let document = try loaded(url, Data("first version\r\n".utf8))
+            defer { document.close() }
+            let original = "café  \r\n\tline two\t"
+            let expected = "café\r\n\tline two\r\n"
+            edit(document, original)
+            try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            let matches =
+                try Data(contentsOf: url) == Data(expected.utf8)
+                && document.editor.checkedUTF8Data == Data(expected.utf8)
+            check(matches, "Save applies requested whitespace cleanup to disk and the open editor")
+            guard matches else { return }
+            check(!document.isDocumentEdited, "the cleaned text is the saved document")
+            document.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+            check(
+                document.editor.text == original && document.isDocumentEdited,
+                "one Undo returns both trailing whitespace and the missing final line break")
+
+            @MainActor func saveNormally(
+                to destination: URL? = nil, for operation: NSDocument.SaveOperationType = .saveOperation,
+                cancel: Bool = false, afterStart: () -> Void = {}
+            ) throws {
+                var finished = false, failure: Error?
+                document.save(to: destination ?? url, ofType: "Plain Text", for: operation) {
+                    failure = $0
+                    finished = true
+                }
+                afterStart()
+                if cancel {
+                    let progress = try requireValue(StatusOperationCenter.shared.operations.last, "pending Save")
+                    StatusOperationCenter.shared.cancel(progress.id)
+                }
+                guard spinUntil("native project Save completion", { finished }) else { return }
+                if let failure { throw failure }
+            }
+            try Data("existing disk version".utf8).write(to: url)
+            rejects("an external conflict refuses the write before applying project cleanup") {
+                try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            }
+            check(
+                try document.editor.text == original && Data(contentsOf: url) == Data("existing disk version".utf8),
+                "a refused Save preserves both editor whitespace and external disk bytes")
+            try Data(expected.utf8).write(to: url)
+            rejects("cancelling native Save preparation returns an error") { try saveNormally(cancel: true) }
+            check(document.editor.text == original, "cancelling Save preserves the open text")
+            rejects("an edit made before writing invalidates the prepared Save") {
+                try saveNormally { edit(document, "edited while preparing  ") }
+            }
+            check(
+                try document.editor.text == "edited while preparing  " && Data(contentsOf: url) == Data(expected.utf8),
+                "an invalidated preparation preserves the new edit and the previous file")
+            edit(document, original)
+            try saveNormally()
+            check(
+                try document.editor.text == expected && Data(contentsOf: url) == Data(expected.utf8),
+                "the native Save completion and the editor agree with the cleaned file")
+
+            edit(document, "mine  ")
+            document.dependencies.duringWrite = { edit(document, "newer edit  ") }
+            defer { document.dependencies.duringWrite = nil }
+            try saveNormally()
+            check(document.editor.text == "newer edit  ", "an edit during the native write remains in the editor")
+            check(document.isDocumentEdited, "the native Save completion keeps the newer edit dirty")
+            check(try Data(contentsOf: url) == Data("mine\r\n".utf8), "disk receives the captured cleanup")
+            document.dependencies.duringWrite = nil
+            let copy = project.appendingPathComponent("copy.txt")
+            try document.writeSafely(to: copy, ofType: "Plain Text", for: .saveToOperation)
+            check(
+                try Data(contentsOf: copy) == Data("newer edit  ".utf8) && document.isDocumentEdited,
+                "Save Copy preserves the captured document and its dirty state")
+            let other = project.appendingPathComponent("notes.raw")
+            try saveNormally(to: other, for: .saveAsOperation)
+            check(
+                try Data(contentsOf: other) == Data("newer edit  ".utf8) && document.editor.text == "newer edit  ",
+                "Save As uses rules for the new filename")
+            let wideURL = project.appendingPathComponent("wide.txt")
+            let encoding = FileFormat(encoding: .utf16LE, bom: true)
+            let wide = try loaded(wideURL, FileCodec.encode("雪 \r\n", format: encoding))
+            defer { wide.close() }
+            edit(wide, "雪 \r\n  café\t")
+            try wide.writeSafely(to: wideURL, ofType: "Plain Text", for: .saveOperation)
+            check(
+                try Data(contentsOf: wideURL) == FileCodec.encode("雪\r\n  café\r\n", format: encoding)
+                    && wide.format == encoding,
+                "project cleanup preserves the saved encoding and byte-order mark")
+        }
+
         section("project indentation on native open", #line) {
             let project = area.appendingPathComponent("project-style", isDirectory: true)
             try files.createDirectory(at: project, withIntermediateDirectories: true)

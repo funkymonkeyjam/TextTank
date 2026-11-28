@@ -7,6 +7,8 @@ package struct EditorConfig: Equatable, Sendable {
     package var indentSize: Int?
     package var tabWidth: Int?
     package var lineEnding: LineEnding?
+    package var trimTrailingWhitespace = false
+    package var insertFinalNewline = false
 
     package init() {}
     package static func read(for url: URL) -> Self {
@@ -45,6 +47,8 @@ package struct EditorConfig: Equatable, Sendable {
         style.tabWidth = width("tab_width")
         style.indentSize = values["indent_size"] == "tab" ? style.tabWidth : width("indent_size")
         style.lineEnding = values["end_of_line"].flatMap { LineEnding(rawValue: $0.uppercased()) }
+        style.trimTrailingWhitespace = values["trim_trailing_whitespace"] == "true"
+        style.insertFinalNewline = values["insert_final_newline"] == "true"
         return style
     }
 
@@ -66,6 +70,65 @@ package struct EditorConfig: Equatable, Sendable {
             }
         }
         return (root, values)
+    }
+}
+
+/// All offsets refer to the captured UTF-8 text. Existing CR, LF and CRLF sequences stay byte-exact.
+package struct ProjectWhitespaceEdits: Sendable {
+    package let removals: [Range<Int>]
+    package let finalNewline: String
+    package let originalLength: Int
+
+    package static func plan(for data: Data, style: EditorConfig, ending: LineEnding) throws -> Self? {
+        guard !data.isEmpty, style.trimTrailingWhitespace || style.insertFinalNewline else { return nil }
+        return try data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var removals = [Range<Int>](), contentEnd = bytes.count
+            if style.trimTrailingWhitespace {
+                var whitespace: Int?
+                for (index, byte) in bytes.enumerated() {
+                    if index.isMultiple(of: 65_536) { try Task.checkCancellation() }
+                    switch byte {
+                    case 9, 32:
+                        if whitespace == nil { whitespace = index }
+                    case 10, 13:
+                        if let start = whitespace { removals.append(start..<index) }
+                        whitespace = nil
+                    default: whitespace = nil
+                    }
+                }
+                if let whitespace {
+                    removals.append(whitespace..<bytes.count)
+                    contentEnd = whitespace
+                }
+            }
+            var newline = ""
+            if style.insertFinalNewline, contentEnd > 0, bytes[contentEnd - 1] != 10, bytes[contentEnd - 1] != 13 {
+                switch ending {
+                case .lf: newline = "\n"
+                case .cr: newline = "\r"
+                case .crlf: newline = "\r\n"
+                }
+            }
+            guard !removals.isEmpty || !newline.isEmpty else { return nil }
+            return Self(removals: removals, finalNewline: newline, originalLength: bytes.count)
+        }
+    }
+
+    package func applying(to input: Data) throws -> Data {
+        try input.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var result = Data(), start = 0
+            result.reserveCapacity(bytes.count)
+            for (index, range) in removals.enumerated() {
+                if index.isMultiple(of: 4096) { try Task.checkCancellation() }
+                result.append(contentsOf: bytes[start..<range.lowerBound])
+                start = range.upperBound
+            }
+            result.append(contentsOf: bytes[start...])
+            result.append(contentsOf: finalNewline.utf8)
+            return result
+        }
     }
 }
 
