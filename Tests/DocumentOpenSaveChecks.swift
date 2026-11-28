@@ -80,6 +80,46 @@ extension DocumentChecks {
                 "one Undo returns both trailing whitespace and the missing final line break")
         }
 
+        section("project indentation on native open", #line) {
+            let project = area.appendingPathComponent("project-style", isDirectory: true)
+            try files.createDirectory(at: project, withIntermediateDirectories: true)
+            let rule = "root = true\n[*.txt]\nindent_style = space\nindent_size = 7\n"
+            try Data(rule.utf8).write(to: project.appendingPathComponent(".editorconfig"))
+            let file = project.appendingPathComponent("notes.txt")
+            let bytes = Data("notes  \n".utf8)
+            try bytes.write(to: file)
+            let document = TextDocument()
+            defer { document.close() }
+            document.fileURL = file
+            try document.read(from: file, ofType: "Plain Text")
+            document.makeWindowControllers()
+            let deadline = Date().addingTimeInterval(2)
+            while document.editor.statusInfo.tabWidth != 7 && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            check(
+                document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
+                "opening a project file applies its requested indentation")
+            var newDefaults = EditorSettings()
+            newDefaults.tabWidth = 2
+            newDefaults.useTabs = true
+            document.applyProjectIndentationDefaults(newDefaults)
+            check(
+                document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
+                "changing defaults respects project-owned indentation")
+            document.choseDocumentIndentation()
+            document.editor.configureTabWidth(3, useTabs: true)
+            let moved = project.appendingPathComponent("renamed.txt")
+            document.fileURL = moved
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            check(
+                document.editor.statusInfo.tabWidth == 3 && document.editor.statusInfo.useTabs,
+                "a manual indentation choice survives a fresh project lookup")
+            check(
+                document.editor.utf8Data == bytes && !document.isDocumentEdited,
+                "reading project style leaves all document bytes untouched")
+        }
+
         section("large native text types use the streamed first read", #line) {
             try files.createDirectory(at: area, withIntermediateDirectories: true)
             let limit = SizePolicy.standard.streamedImportThreshold
