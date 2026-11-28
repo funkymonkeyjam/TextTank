@@ -613,6 +613,9 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             check(
                 commitPicker.kind.itemTitles.contains("Last Commit and Tab"),
                 "the existing source picker offers Last Commit and Tab")
+            check(
+                commitPicker.window?.initialFirstResponder === commitPicker.kind,
+                "the keyboard starts on the comparison source selector")
             let repo = folder.appendingPathComponent("private-repository")
             let nested = repo.appendingPathComponent("nested folder")
             try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)

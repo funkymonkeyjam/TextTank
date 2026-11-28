@@ -124,6 +124,7 @@ import EditorBridge
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView?.addSubview(stack)
+        panel.initialFirstResponder = kind
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: panel.contentView!.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: panel.contentView!.trailingAnchor, constant: -20),
