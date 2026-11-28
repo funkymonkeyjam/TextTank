@@ -77,6 +77,14 @@ extension DocumentChecks {
             check(
                 document.editor.statusInfo.tabWidth == 7 && !document.editor.statusInfo.useTabs,
                 "opening a project file applies its requested indentation")
+            document.choseDocumentIndentation()
+            document.editor.configureTabWidth(3, useTabs: true)
+            let moved = project.appendingPathComponent("renamed.txt")
+            document.fileURL = moved
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            check(
+                document.editor.statusInfo.tabWidth == 3 && document.editor.statusInfo.useTabs,
+                "a manual indentation choice survives a fresh project lookup")
             check(
                 document.editor.utf8Data == bytes && !document.isDocumentEdited,
                 "reading project style leaves all document bytes untouched")

@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+/// A snapshot of the supported properties for one file. Looking up project preferences never writes the file.
+package struct EditorConfig: Equatable, Sendable {
+    package var useTabs: Bool?
+    package var indentSize: Int?
+    package var tabWidth: Int?
+    package var lineEnding: LineEnding?
+
+    package init() {}
+    package static func read(for url: URL) -> Self {
+        guard url.isFileURL else { return Self() }
+        let file = url.standardizedFileURL
+        var directory = file.deletingLastPathComponent()
+        var matches = [[String: String]](), remaining = 1024 * 1024
+        while !Task.isCancelled {
+            let config = directory.appendingPathComponent(".editorconfig")
+            if let bytes = try? WorkspaceStore.readRegularFile(config, maximumBytes: 256 * 1024) {
+                remaining -= bytes.count
+                guard remaining >= 0 else { return Self() }
+                if let text = String(data: bytes, encoding: .utf8) {
+                    let relative = file.pathComponents.dropFirst(directory.pathComponents.count).joined(separator: "/")
+                    let result = sectionValues(text, relative: relative)
+                    matches.append(result.values)
+                    if result.root { break }
+                }
+            }
+            let parent = directory.deletingLastPathComponent()
+            guard directory.path != "/", !parent.path.isEmpty, parent.path != directory.path else { break }
+            directory = parent
+        }
+        guard !Task.isCancelled else { return Self() }
+        let values = matches.reversed().reduce(into: [String: String]()) { $0.merge($1) { _, closer in closer } }
+        var style = Self()
+        switch values["indent_style"] {
+        case "tab": style.useTabs = true
+        case "space": style.useTabs = false
+        default: break
+        }
+        func width(_ key: String) -> Int? {
+            guard let value = values[key], let number = Int(value), (1...32).contains(number) else { return nil }
+            return number
+        }
+        style.tabWidth = width("tab_width")
+        style.indentSize = values["indent_size"] == "tab" ? style.tabWidth : width("indent_size")
+        style.lineEnding = values["end_of_line"].flatMap { LineEnding(rawValue: $0.uppercased()) }
+        return style
+    }
+
+    private static func sectionValues(_ text: String, relative: String) -> (root: Bool, values: [String: String]) {
+        var preamble = true, root = false, selected = false
+        var values = [String: String]()
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line.first == "#" || line.first == ";" { continue }
+            if line.first == "[", line.last == "]" {
+                preamble = false
+                selected = ProjectGlob.matches(String(line.dropFirst().dropLast()), path: relative)
+            } else if let equals = line.firstIndex(of: "=") {
+                let key = line[..<equals].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces).lowercased()
+                if preamble, key == "root" { root = value == "true" }
+                if selected { values[key] = value }
+            }
+        }
+        return (root, values)
+    }
+}
+
+/// Match possible positions, so repeated wildcards do not recursively retry each way to split a filename.
+private struct ProjectGlob {
+    private indirect enum Atom {
+        case literal(Character), any, star, deep, directories
+        case characters(Set<Character>, inverted: Bool), alternatives([[Atom]]), number(ClosedRange<Int>)
+    }
+    private let pattern: [Character]
+    private var cursor = 0
+    private var anchored = false
+
+    static func matches(_ source: String, path: String) -> Bool {
+        guard !source.isEmpty, source.count <= 1024 else { return false }
+        var parser = Self(pattern: Array(source))
+        if parser.pattern.first == "/" {
+            parser.anchored = true
+            parser.cursor += 1
+        }
+        let atoms = parser.sequence(depth: 0)
+        let subject = parser.anchored ? path : String(path.split(separator: "/").last ?? "")
+        let input = Array(subject)
+        return match(atoms, input: input, from: [0]).contains(input.count)
+    }
+
+    private mutating func sequence(depth: Int) -> [Atom] {
+        var result = [Atom]()
+        while cursor < pattern.count {
+            let c = pattern[cursor]
+            if depth > 0, c == "," || c == "}" { break }
+            cursor += 1
+            switch c {
+            case "\\" where cursor < pattern.count:
+                let literal = pattern[cursor]
+                cursor += 1
+                if literal == "/" { anchored = true }
+                result.append(.literal(literal))
+            case "?": result.append(.any)
+            case "*":
+                if cursor < pattern.count && pattern[cursor] == "*" {
+                    cursor += 1
+                    if cursor < pattern.count && pattern[cursor] == "/" {
+                        anchored = true
+                        cursor += 1
+                        result.append(.directories)
+                    } else {
+                        result.append(.deep)
+                    }
+                } else {
+                    result.append(.star)
+                }
+            case "[":
+                let inverted = cursor < pattern.count && pattern[cursor] == "!"
+                let start = cursor + (inverted ? 1 : 0)
+                if let end = pattern[start...].firstIndex(of: "]"), end > start {
+                    result.append(.characters(Set(pattern[start..<end]), inverted: inverted))
+                    cursor = end + 1
+                } else {
+                    result.append(.literal(c))
+                }
+            case "{" where depth < 20:
+                let start = cursor
+                var alternatives = [sequence(depth: depth + 1)]
+                while cursor < pattern.count && pattern[cursor] == "," {
+                    cursor += 1
+                    alternatives.append(sequence(depth: depth + 1))
+                }
+                if cursor < pattern.count && pattern[cursor] == "}" {
+                    let body = String(pattern[start..<cursor])
+                    cursor += 1
+                    let parts = body.components(separatedBy: "..")
+                    if alternatives.count > 1 {
+                        result.append(.alternatives(alternatives))
+                    } else if parts.count == 2, let a = Int(parts[0]), let b = Int(parts[1]), a < b {
+                        result.append(.number(a...b))
+                    } else {
+                        result += [.literal("{")] + alternatives[0] + [.literal("}")]
+                    }
+                } else {
+                    // An unmatched opening brace is literal. Consume the already parsed input once.
+                    result.append(.literal("{"))
+                    for (i, branch) in alternatives.enumerated() {
+                        if i > 0 { result.append(.literal(",")) }
+                        result += branch
+                    }
+                }
+            default:
+                if c == "/" { anchored = true }
+                result.append(.literal(c))
+            }
+        }
+        return result
+    }
+
+    private static func match(_ atoms: [Atom], input: [Character], from start: Set<Int>) -> Set<Int> {
+        var positions = start
+        for atom in atoms {
+            guard !positions.isEmpty, !Task.isCancelled else { return [] }
+            var next = Set<Int>()
+            switch atom {
+            case .star, .deep, .directories:
+                var reachable = false
+                for i in 0...input.count {
+                    if positions.contains(i) {
+                        reachable = true
+                        next.insert(i)
+                    }
+                    guard reachable, i < input.count else { continue }
+                    switch atom {
+                    case .star where input[i] == "/": reachable = false
+                    case .directories where input[i] != "/": break
+                    default: next.insert(i + 1)
+                    }
+                }
+            case .alternatives(let choices):
+                for choice in choices { next.formUnion(match(choice, input: input, from: positions)) }
+            case .number(let range):
+                for i in positions where i < input.count {
+                    var end = input[i] == "-" ? i + 1 : i
+                    while end < input.count, end - i < 21, input[end].isASCII && input[end].isNumber {
+                        end += 1
+                        let digits = String(input[i..<end])
+                        if let number = Int(digits), String(number) == digits, range.contains(number) {
+                            next.insert(end)
+                        }
+                    }
+                }
+            default:
+                for i in positions where i < input.count {
+                    let c = input[i]
+                    switch atom {
+                    case .literal(let expected) where c == expected: next.insert(i + 1)
+                    case .any where c != "/": next.insert(i + 1)
+                    case .characters(let chars, let inverted) where c != "/" && chars.contains(c) != inverted:
+                        next.insert(i + 1)
+                    default: break
+                    }
+                }
+            }
+            positions = next
+        }
+        return positions
+    }
+}

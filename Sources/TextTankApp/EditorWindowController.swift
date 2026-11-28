@@ -788,10 +788,13 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard let id = sender.representedObject as? String else { return }
         let editor = activeEditor, info = editor.statusInfo
         switch id {
-        case "tabs", "spaces": editor.configureTabWidth(info.tabWidth, useTabs: id == "tabs")
+        case "tabs", "spaces":
+            (document as? TextDocument)?.choseDocumentIndentation()
+            editor.configureTabWidth(info.tabWidth, useTabs: id == "tabs")
         case "clearSelection": Self.clearSelection(in: editor, macros: EditorServices.current?.macros)
         default:
             if id.hasPrefix("width."), let width = Int(id.dropFirst(6)) {
+                (document as? TextDocument)?.choseDocumentIndentation()
                 editor.configureTabWidth(width, useTabs: info.useTabs)
             }
         }
@@ -2113,5 +2116,6 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard editor.convertLineEndings(mode) else {
             throw DocumentActionError.lineEndingsRejected
         }
+        (document as? TextDocument)?.choseLineEnding = true
     }
 }

@@ -1348,6 +1348,9 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
         NSLocalizedRecoverySuggestionErrorKey:@"Turn off Read Only in the File menu to edit this document."}];
     return NO;
 }
+- (void)setIndentationColumns:(NSInteger)columns {
+    [self assertThread]; if (columns >= 0 && columns <= 32) [_engine message:SCI_SETINDENT wParam:columns];
+}
 - (BOOL)configureTabWidth:(NSInteger)width useTabs:(BOOL)useTabs {
     [self assertThread]; if (width < 1 || width > 32) return NO;
     [_engine message:SCI_SETTABWIDTH wParam:width]; [_engine message:SCI_SETUSETABS wParam:useTabs];

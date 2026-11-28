@@ -11,6 +11,74 @@ import UniformTypeIdentifiers
     var bulkReceipt: BulkChangeReceipt?
     private(set) var loadEpoch: UInt = 0
     private(set) var isClosed = false
+    private var projectStyleRead: Task<Void, Never>?
+    private var styleRequest = UUID()
+    private var projectStyle = EditorConfig()
+    private var previousIndentation: (width: Int, useTabs: Bool)?
+    private var previousEnding: TTLineEndingMode?
+    private(set) var choseIndentation = false
+    var choseLineEnding = false
+
+    /// Explicit choices in the status menu belong to this open document and take precedence.
+    func choseDocumentIndentation() {
+        choseIndentation = true
+        editor.setIndentationColumns(0)
+    }
+    var usesProjectIndentation: Bool {
+        choseIndentation || projectStyle.useTabs != nil || projectStyle.tabWidth != nil
+            || projectStyle.indentSize != nil
+    }
+    private func readProjectStyle() {
+        guard isOpen else { return }
+        projectStyleRead?.cancel()
+        let request = UUID(), epoch = loadEpoch
+        styleRequest = request
+        guard let url = fileURL else {
+            applyProjectStyle(EditorConfig())
+            return
+        }
+        projectStyleRead = Task.detached(priority: .utility) { [weak self] in
+            let style = EditorConfig.read(for: url)
+            guard !Task.isCancelled else { return }
+            await self?.receiveProjectStyle(style, request: request, for: url, epoch: epoch)
+        }
+    }
+    @MainActor private func receiveProjectStyle(_ style: EditorConfig, request: UUID, for url: URL, epoch: UInt) {
+        guard isOpen, styleRequest == request, url == fileURL, epoch == loadEpoch else { return }
+        applyProjectStyle(style)
+        projectStyleRead = nil
+    }
+    private func applyProjectStyle(_ style: EditorConfig) {
+        projectStyle = style
+        if !choseIndentation {
+            if style.useTabs != nil || style.tabWidth != nil || style.indentSize != nil {
+                let info = editor.statusInfo
+                let fallback = previousIndentation ?? (width: info.tabWidth, useTabs: info.useTabs)
+                previousIndentation = fallback
+                let defaults = EditorServices.current?.settings?.value
+                editor.configureTabWidth(
+                    style.tabWidth ?? style.indentSize ?? defaults?.tabWidth ?? fallback.width,
+                    useTabs: style.useTabs ?? defaults?.useTabs ?? fallback.useTabs)
+                editor.setIndentationColumns(style.indentSize ?? 0)
+            } else if let previousIndentation {
+                let defaults = EditorServices.current?.settings?.value
+                editor.configureTabWidth(
+                    defaults?.tabWidth ?? previousIndentation.width,
+                    useTabs: defaults?.useTabs ?? previousIndentation.useTabs)
+                editor.setIndentationColumns(0)
+                self.previousIndentation = nil
+            }
+        }
+        if !choseLineEnding {
+            if let ending = style.lineEnding {
+                previousEnding = previousEnding ?? editor.statusInfo.eol
+                editor.setLineEndingMode(ending.nativeMode)
+            } else if let previousEnding {
+                editor.setLineEndingMode(previousEnding)
+                self.previousEnding = nil
+            }
+        }
+    }
     private var opened = false
     var isOpen: Bool { opened && !isClosed }
     var presentations: [EditorWindowController] {
@@ -456,6 +524,7 @@ import UniformTypeIdentifiers
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
+                    readProjectStyle()
                     if newValue != nil { dropQuitHoldForSavedFile() }
                     recoveryBase += 1
                     externalFile.invalidate()
@@ -468,6 +537,7 @@ import UniformTypeIdentifiers
             } else {
                 DispatchQueue.main.async { [weak self] in
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
+                    self?.readProjectStyle()
                     self?.recoveryBase += 1
                     self?.externalFile.invalidate()
                     self?.presentations.forEach { $0.previewKindMayHaveChanged() }
@@ -871,6 +941,7 @@ import UniformTypeIdentifiers
         if let quitHold, quitHold != recoveryRevision { holdForQuit() }
         presentation?.host.tabCommands.willClose(self)
         isClosed = true
+        projectStyleRead?.cancel()
         bulkReceipt = nil
         externalFile.invalidate()
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was closed.")
@@ -910,6 +981,7 @@ import UniformTypeIdentifiers
         let adapter = EditorWindowController(document: self)
         addWindowController(adapter)
         adapter.host.register(adapter, document: self)
+        readProjectStyle()
         // A document read from a file opens in the mode Settings gives its format. A reopened
         // session restores each tab's own mode instead, and an untitled document stays in Source.
         if fileURL != nil, !PreviewOpenDefault.isSuspended { adapter.applyOpenDefault() }
@@ -1385,6 +1457,9 @@ import UniformTypeIdentifiers
         case .text(let text): _ = editor.loadDocumentText(text)
         }
         editor.setLineEndingMode(content.lineEnding.nativeMode)
+        previousEnding = nil
+        choseLineEnding = false
+        readProjectStyle()
         editor.resetUndoHistory()
         format = diskFormat
         savedFormat = format
