@@ -649,6 +649,11 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             check(
                 compareButton.isEnabled && commitPicker.original.accessibilityLabel() == "Modified tab",
                 "the selected saved tab is labelled as the modified side")
+            check(
+                commitViews.compactMap { $0 as? NSTextField }.contains {
+                    !$0.isHidden && $0.stringValue == "Committed file encoding"
+                } && commitPicker.modifiedEncoding.accessibilityLabel() == "Committed file encoding",
+                "the committed file encoding has both a visible caption and an accessible name")
             compareButton.performClick(nil)
             let waitForGit = ProcessInfo.processInfo.systemUptime + 8
             while pickerService.windows.isEmpty && ProcessInfo.processInfo.systemUptime < waitForGit {

@@ -178,9 +178,14 @@ import EditorBridge
         }
         tabCaptions[0].isHidden = original.isHidden
         tabCaptions[1].isHidden = modified.isHidden
-        savedEncodingCaption.isHidden = type != 1
-        originalEncoding.isHidden = type != 4 && type != 5
-        modifiedEncoding.isHidden = type != 4 && type != 1
+        let encodingCaption = type == 5 ? "Committed file encoding" : "Saved file encoding"
+        if savedEncodingCaption.stringValue != encodingCaption {
+            savedEncodingCaption.stringValue = encodingCaption
+            modifiedEncoding.setAccessibilityLabel(type == 5 ? encodingCaption : "Modified or saved file encoding")
+        }
+        savedEncodingCaption.isHidden = type != 1 && type != 5
+        originalEncoding.isHidden = type != 4
+        modifiedEncoding.isHidden = type != 4 && type != 1 && type != 5
         originalEncoding.isEnabled = !busy
         modifiedEncoding.isEnabled = !busy
         fileA.isHidden = type != 4
@@ -329,7 +334,7 @@ import EditorBridge
             if kind.indexOfSelectedItem == 5 {
                 guard case .document(let tab) = try selected(original) else { throw ReviewRejection.closed }
                 let source = try CompareSavedFileInput(tab)
-                let encoding = selectedEncoding(originalEncoding)
+                let encoding = selectedEncoding(modifiedEncoding)
                 compare = { try await service.compareLastCommit(source, encoding: encoding) }
             } else {
                 let (a, b) = try selectedPair()
