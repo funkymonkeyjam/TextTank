@@ -516,7 +516,8 @@ sys.exit(93)
                 config.load_identity(fixture)
             (fixture / 'Dependencies.lock.json').write_text(json.dumps({**lock, 'deploymentTarget': ALTERNATE_TARGET}))
             self.assertEqual(config.load_identity(fixture)['deploymentTarget'], ALTERNATE_TARGET)
-            for relative in ['scripts/env.sh', 'scripts/build_config.py', 'scripts/generate-project.py', 'scripts/core_sources.py', 'scripts/user-lexer-flags.txt']:
+            for relative in ['scripts/env.sh', 'scripts/build_config.py', 'scripts/generate-project.py', 'scripts/core_sources.py', 'scripts/user-lexer-flags.txt',
+                             'Sources/Utilities/TextTankCore.h']:
                 destination = fixture / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes((ROOT / relative).read_bytes())
@@ -797,7 +798,7 @@ sys.exit(93)
                                           ('EditorBridge', 'EditorBridge', 'TTEditor.h')]:
                 inputs[f'Sources/{folder}/{header}'] = f'// fixture public {name} header\n'
                 inputs[f'Sources/{folder}/module.modulemap'] = f'framework module {name} {{ umbrella header "{header}" export * }}\n'
-            for folder in ['scintilla', 'lexilla']:
+            for folder in ['scintilla', 'lexilla', 'yaml-0.2.7']:
                 vendor = fixture / 'Vendor' / folder / 'fixture.h'
                 vendor.parent.mkdir(parents=True)
                 vendor.write_text('// pinned fixture dependency\n')
