@@ -338,6 +338,22 @@ import UniformTypeIdentifiers
 
     /// Immutable bytes captured before a coordinated write; only data(ofType:) reads them during that write.
     private var savePayload: Data?
+    private var preparingSave: Task<SaveContents, Error>?
+    private var preparedSave: (SaveSource, SaveContents)?
+    private struct SaveSource: Equatable, Sendable {
+        let url: URL
+        let original: URL?
+        let epoch: UInt
+        let revision: UInt
+        let format: FileFormat
+        let ending: LineEnding
+        let manualEnding: Bool
+        let useProject: Bool
+    }
+    private struct SaveContents: Sendable {
+        let diskBytes: Data
+        let edits: ProjectWhitespaceEdits?
+    }
     /// False if edits arrived during a save, so Scintilla's save point no longer identifies the disk bytes.
     private var savepointMatchesDisk = true
     /// Ordinary dirty state shared by editor-change and format-change callbacks.
@@ -945,6 +961,7 @@ import UniformTypeIdentifiers
         presentation?.host.tabCommands.willClose(self)
         isClosed = true
         projectStyleRead?.cancel()
+        preparingSave?.cancel()
         bulkReceipt = nil
         externalFile.invalidate()
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was closed.")
@@ -1607,6 +1624,71 @@ import UniformTypeIdentifiers
         if let savePayload { return savePayload }
         return try FileCodec.encode(Self.capturedText(from: editor.checkedUTF8Data), format: format)
     }
+    private func saveSource(_ url: URL, for operation: NSDocument.SaveOperationType) -> SaveSource {
+        SaveSource(
+            url: url, original: fileURL, epoch: loadEpoch, revision: editor.revision, format: format,
+            ending: editor.statusInfo.eol.lineEnding, manualEnding: choseLineEnding,
+            useProject: operation == .saveOperation || operation == .saveAsOperation)
+    }
+    private nonisolated static func prepareSave(_ source: SaveSource, bytes: Data?) throws -> SaveContents {
+        guard let bytes else { throw EditorCaptureError.incomplete }
+        let style = source.useProject ? EditorConfig.read(for: source.url) : EditorConfig()
+        try Task.checkCancellation()
+        let ending = source.manualEnding ? source.ending : style.lineEnding ?? source.ending
+        let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: style, ending: ending)
+        let text = try capturedText(from: edits?.applying(to: bytes) ?? bytes)
+        let diskBytes = try FileCodec.encode(text, format: source.format)
+        try Task.checkCancellation()
+        return SaveContents(diskBytes: diskBytes, edits: edits)
+    }
+    override func save(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        guard saveOperation == .saveOperation || saveOperation == .saveAsOperation else {
+            super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+            return
+        }
+        guard preparingSave == nil else {
+            completionHandler(FormFailure.busy)
+            return
+        }
+        let source = saveSource(url, for: saveOperation), bytes = editor.checkedUTF8Data
+        let work = Task.detached(priority: .userInitiated) { try Self.prepareSave(source, bytes: bytes) }
+        preparingSave = work
+        let status = StatusOperationCenter.shared.begin(
+            "Preparing the document to save", in: editor, cancelLabel: "Cancel saving the document"
+        ) { work.cancel() }
+        Task { @MainActor in
+            let result = await work.result
+            StatusOperationCenter.shared.end(status)
+            do {
+                guard !work.isCancelled, !isClosed else { throw CocoaError(.userCancelled) }
+                guard saveSource(url, for: saveOperation) == source else { throw DocumentActionError.changeRejected }
+                preparedSave = (source, try result.get())
+                super.save(to: url, ofType: typeName, for: saveOperation) { error in
+                    self.preparedSave = nil
+                    self.preparingSave = nil
+                    completionHandler(error)
+                }
+            } catch {
+                preparingSave = nil
+                completionHandler(error)
+            }
+        }
+    }
+
+    private func applySavedWhitespace(_ edits: ProjectWhitespaceEdits?, revision: UInt) -> Bool {
+        guard let edits else { return true }
+        var replacements = edits.removals.map {
+            TTTextEdit(range: TTByteRange(location: $0.lowerBound, length: $0.count), text: "")
+        }
+        if !edits.finalNewline.isEmpty {
+            replacements.append(
+                TTTextEdit(range: TTByteRange(location: edits.originalLength, length: 0), text: edits.finalNewline))
+        }
+        return editor.applyEdits(replacements, expectedRevision: revision, expectedLength: edits.originalLength)
+    }
     override func writeSafely(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType)
         throws
     {
@@ -1625,9 +1707,17 @@ import UniformTypeIdentifiers
         // failure (the path became a link, a folder or unreadable) still stops the save.
         let changedOnDisk = try inPlace && diskDigest != nil && diskState(trustingSettledMetadata: true) == .changed
         if changedOnDisk, saveOperation != .saveAsOperation { throw saveConflict(at: destination) }
-        let submitted = try FileCodec.encode(Self.capturedText(from: editor.checkedUTF8Data), format: format),
-            submittedFormat = format,
-            submittedRevision = editor.revision
+        let source = saveSource(url, for: saveOperation)
+        let contents: SaveContents
+        if let preparedSave {
+            guard preparedSave.0 == source else { throw DocumentActionError.changeRejected }
+            contents = preparedSave.1
+        } else {
+            // NSDocument also exposes a synchronous write entry point. It must produce the same bytes.
+            contents = try Self.prepareSave(source, bytes: editor.checkedUTF8Data)
+        }
+        guard contents.edits == nil || !editor.readOnly else { throw DocumentActionError.changeRejected }
+        let submitted = contents.diskBytes, submittedFormat = source.format, submittedRevision = source.revision
         savePayload = submitted
         defer { savePayload = nil }
         // DS-D10: what this save is about to replace, read before it is gone, when local history
@@ -1648,7 +1738,7 @@ import UniformTypeIdentifiers
             LocalHistory.recordSave(
                 history, bytes: submitted, format: submittedFormat, replacedFormat: replacedFormat, in: self)
         }
-        if saveOperation != .saveToOperation {
+        if saveOperation != .saveToOperation, fileURL == source.original, loadEpoch == source.epoch, !isClosed {
             // The baseline is what was submitted. The file's metadata is not recorded here:
             // another writer may already have replaced it, and only a hash can tell.
             diskDigest = WorkspaceStore.fingerprint(submitted)
@@ -1659,7 +1749,9 @@ import UniformTypeIdentifiers
                 revertEncoding = submittedFormat.encoding
             }
             savedFormat = submittedFormat
-            if editor.revision == submittedRevision && format == submittedFormat {
+            if editor.revision == submittedRevision && format == submittedFormat,
+                applySavedWhitespace(contents.edits, revision: submittedRevision)
+            {
                 savepointMatchesDisk = true
                 editor.setSavePoint()
                 updateChangeCount(.changeCleared)
