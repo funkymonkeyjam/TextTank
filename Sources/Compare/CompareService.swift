@@ -497,6 +497,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         value.onClose = { [weak self] in self?.picker = nil }
         value.showWindow(nil)
         value.window?.makeKeyAndOrderFront(nil)
+        value.window?.makeFirstResponder(value.kind)
     }
     func cancelPendingSavedComparisons() {
         Array(savedPickers.values).forEach { $0.window?.close() }
