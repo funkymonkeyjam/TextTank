@@ -138,6 +138,16 @@ extension DocumentChecks {
             check(
                 try Data(contentsOf: other) == Data("newer edit  ".utf8) && document.editor.text == "newer edit  ",
                 "Save As uses rules for the new filename")
+            let wideURL = project.appendingPathComponent("wide.txt")
+            let encoding = FileFormat(encoding: .utf16LE, bom: true)
+            let wide = try loaded(wideURL, FileCodec.encode("雪 \r\n", format: encoding))
+            defer { wide.close() }
+            edit(wide, "雪 \r\n  café\t")
+            try wide.writeSafely(to: wideURL, ofType: "Plain Text", for: .saveOperation)
+            check(
+                try Data(contentsOf: wideURL) == FileCodec.encode("雪\r\n  café\r\n", format: encoding)
+                    && wide.format == encoding,
+                "project cleanup preserves the saved encoding and byte-order mark")
         }
 
         section("project indentation on native open", #line) {

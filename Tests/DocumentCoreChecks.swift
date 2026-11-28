@@ -48,6 +48,14 @@ enum DocumentCoreChecks {
             check((edits == nil) == (before == after), "identical text has no cleanup undo step")
         }
         let special = project.appendingPathComponent("special", isDirectory: true)
+        for (trim, final, expected) in [(true, false, "a"), (false, true, "a  \n"), (false, false, "a  ")] {
+            cleanup.trimTrailingWhitespace = trim
+            cleanup.insertFinalNewline = final
+            let bytes = Data("a  ".utf8)
+            let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: cleanup, ending: .lf)
+            check(
+                try (edits?.applying(to: bytes) ?? bytes) == Data(expected.utf8), "each Save rule works independently")
+        }
         try FileManager.default.createDirectory(at: special, withIntermediateDirectories: true)
         try Data("\u{feff}root=true\n[a**z.c]\nindent_size=3\n[c**/z.c]\nindent_size=6\n".utf8)
             .write(to: special.appendingPathComponent(".editorconfig"))
