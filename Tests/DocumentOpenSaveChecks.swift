@@ -57,6 +57,29 @@ extension DocumentChecks {
             document.editor.replaceSelection(text)
         }
 
+        section("project whitespace cleanup on a successful Save", #line) {
+            let project = area.appendingPathComponent("save-style", isDirectory: true)
+            try files.createDirectory(at: project, withIntermediateDirectories: true)
+            let rule = "root = true\n[*.txt]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n"
+            try Data(rule.utf8).write(to: project.appendingPathComponent(".editorconfig"))
+            let url = project.appendingPathComponent("notes.txt")
+            let document = try loaded(url, Data("first version\r\n".utf8))
+            defer { document.close() }
+            let original = "café  \r\n\tline two\t"
+            let expected = "café\r\n\tline two\r\n"
+            edit(document, original)
+            try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            let matches = try Data(contentsOf: url) == Data(expected.utf8)
+                && document.editor.checkedUTF8Data == Data(expected.utf8)
+            check(matches, "Save applies requested whitespace cleanup to disk and the open editor")
+            guard matches else { return }
+            check(!document.isDocumentEdited, "the cleaned text is the saved document")
+            document.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+            check(
+                document.editor.text == original && document.isDocumentEdited,
+                "one Undo returns both trailing whitespace and the missing final line break")
+        }
+
         section("large native text types use the streamed first read", #line) {
             try files.createDirectory(at: area, withIntermediateDirectories: true)
             let limit = SizePolicy.standard.streamedImportThreshold
