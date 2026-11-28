@@ -51,7 +51,8 @@ package struct EditorConfig: Equatable, Sendable {
     private static func sectionValues(_ text: String, relative: String) -> (root: Bool, values: [String: String]) {
         var preamble = true, root = false, selected = false
         var values = [String: String]()
-        for raw in text.split(whereSeparator: \.isNewline) {
+        let content = text.first == "\u{FEFF}" ? text.dropFirst() : text[...]
+        for raw in content.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.first == "#" || line.first == ";" { continue }
             if line.first == "[", line.last == "]" {
@@ -86,9 +87,12 @@ private struct ProjectGlob {
             parser.cursor += 1
         }
         let atoms = parser.sequence(depth: 0)
-        let subject = parser.anchored ? path : String(path.split(separator: "/").last ?? "")
-        let input = Array(subject)
-        return match(atoms, input: input, from: [0]).contains(input.count)
+        let input = Array(path)
+        var starts: Set<Int> = [0]
+        if !parser.anchored {
+            for i in input.indices where input[i] == "/" { starts.insert(i + 1) }
+        }
+        return match(atoms, input: input, from: starts).contains(input.count)
     }
 
     private mutating func sequence(depth: Int) -> [Atom] {
@@ -107,7 +111,7 @@ private struct ProjectGlob {
             case "*":
                 if cursor < pattern.count && pattern[cursor] == "*" {
                     cursor += 1
-                    if cursor < pattern.count && pattern[cursor] == "/" {
+                    if cursor < pattern.count && pattern[cursor] == "/" && (cursor == 2 || pattern[cursor - 3] == "/") {
                         anchored = true
                         cursor += 1
                         result.append(.directories)

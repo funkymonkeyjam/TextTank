@@ -33,6 +33,16 @@ enum DocumentCoreChecks {
             "nearer sections override or unset matching ancestor rules")
         let unmatched = EditorConfig.read(for: nested.appendingPathComponent("part2.txt"))
         check(unmatched == EditorConfig(), "unmatched project sections leave editor defaults intact")
+        let special = project.appendingPathComponent("special", isDirectory: true)
+        try FileManager.default.createDirectory(at: special, withIntermediateDirectories: true)
+        try Data("\u{feff}root=true\n[a**z.c]\nindent_size=3\n[c**/z.c]\nindent_size=6\n".utf8)
+            .write(to: special.appendingPathComponent(".editorconfig"))
+        check(
+            EditorConfig.read(for: special.appendingPathComponent("ab/sub/z.c")).indentSize == 3,
+            "a double star can match directory separators inside an unanchored pattern")
+        check(
+            EditorConfig.read(for: special.appendingPathComponent("cz.c")).indentSize == nil,
+            "a slash after a partial component remains required")
         let url = root.appendingPathComponent("audit29-foundation-settings.json")
         let store = SettingsStore(url: url)
         check(
