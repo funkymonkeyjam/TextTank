@@ -45,6 +45,17 @@ import zlib
         check(target.text == "before <root>\n  <a/>\n  <b/>\n</root> after", "only the chosen XML range is formatted")
         _ = target.executeCommand(.init(rawValue: "undo"))
         check(target.text == before, "one Undo restores the original XML selection")
+        let yaml = "root:\n    key: '001' # spelling\n"
+        target.text = "before\n" + yaml + "after"
+        _ = target.setSelectionAnchor(7, caret: 7 + yaml.utf8.count)
+        target.readOnly = true
+        rejects("YAML formatting refuses a read-only selection") { try controller.apply(.formatYAML) }
+        target.readOnly = false
+        try controller.apply(.formatYAML)
+        settle()
+        check(target.text == "before\nroot:\n  key: '001' # spelling\nafter", "only the selected YAML is formatted")
+        _ = target.executeCommand(.init(rawValue: "undo"))
+        check(target.text == "before\n" + yaml + "after", "one Undo restores the original YAML selection")
     }
 
     @MainActor static func main() {
