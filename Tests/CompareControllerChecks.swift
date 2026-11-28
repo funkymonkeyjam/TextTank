@@ -609,6 +609,11 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                 pickerClipboardReads += 1
                 return (Data("private chosen text\n".utf8), 42)
             }
+            let commitPicker = CompareSourcePicker(service: pickerService, preferred: pickerDoc.editor)
+            check(
+                commitPicker.kind.itemTitles.contains("Last Commit and Tab"),
+                "the existing source picker offers Last Commit and Tab")
+            commitPicker.window?.close()
             for mode in 0..<5 {
                 _ = pickerDoc.editor.setSelectionAnchor(0, caret: 6)
                 let picker = CompareSourcePicker(service: pickerService, preferred: pickerDoc.editor)
