@@ -25,6 +25,25 @@ import zlib
                     "validate a well-formed XML selection")
                 let mixed = "<p>One <em>important</em> word.</p>"
                 check(try format.apply(mixed) == mixed, "formatting preserves mixed XML text exactly")
+                let protected = #"<message xml:space="preserve"><b/>  <i/></message>"#
+                check(try format.apply(protected) == protected, "XML formatting preserves explicit whitespace")
+                let compact =
+                    #"<root xmlns:x="urn:example"><!--note--><x:one a='1'/><x:two><![CDATA[a < b]]></x:two></root>"#
+                let pretty = try format.apply(compact)
+                check(
+                    pretty.contains("\n") && pretty.contains("<!--note-->") && pretty.contains("<![CDATA[a < b]]>")
+                        && pretty.contains("<x:one a='1'/>") && (try format.apply(pretty)) == pretty,
+                    "element XML formatting adds stable indentation and preserves lexical content")
+                rejects("XML utilities decline DTD declarations") { _ = try validate.apply("<!DOCTYPE note><note/>") }
+                do {
+                    _ = try validate.apply("<note>\n</other>")
+                    check(false, "unbalanced XML must fail validation")
+                } catch {
+                    let message = error.localizedDescription.lowercased()
+                    check(
+                        message.contains("line") && message.contains("column"),
+                        "XML validation locates malformed markup")
+                }
             } else {
                 check(false, "XML validation and formatting are available as text utilities")
             }
