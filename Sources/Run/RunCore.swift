@@ -148,8 +148,15 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
         return commands
     }
     /// The saved command template owns the approval. Document placeholders are resolved only for this invocation.
-    package func approvalDigest() throws -> Data {
-        Data(SHA256.hash(data: try Self.encodeLibrary([self], sortedKeys: true)))
+    package func approvalDigest(toolSearchPath: String? = nil) throws -> Data {
+        var identity = try Self.encodeLibrary([self], sortedKeys: true)
+        if let toolSearchPath {
+            try EditorSettings.validateToolSearchPath(toolSearchPath)
+            // A raw NUL cannot occur in the JSON representation of a command.
+            identity.append(0)
+            identity.append(contentsOf: toolSearchPath.utf8)
+        }
+        return Data(SHA256.hash(data: identity))
     }
     package var menuTitle: String { name + " — " + (executable as NSString).lastPathComponent }
     /// What selecting this command executes, for the menu tooltip: the mode, the executable and
@@ -273,13 +280,13 @@ final package class RunExecution: @unchecked Sendable {
         cancel()
         return running.wait(timeout: .now() + timeout) == .success
     }
-    /// `workingDirectory` nil inherits the caller's working directory. The environment is always
-    /// inherited as it is.
+    /// A nil working directory or tool search path inherits the corresponding process value.
     package func execute(
         _ command: ConfiguredRun, input: Data = Data(), timeout: TimeInterval = RunExecution.defaultTimeout,
-        workingDirectory: URL? = nil
+        workingDirectory: URL? = nil, toolSearchPath: String? = nil
     ) throws -> RunResult {
         try command.validate()
+        try EditorSettings.validateToolSearchPath(toolSearchPath)
         guard input.count <= SizePolicy.standard.runIO else { throw RunFailure.tooLarge }
         lock.lock()
         guard !active else {
@@ -343,7 +350,12 @@ final package class RunExecution: @unchecked Sendable {
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
         posix_spawnattr_setpgroup(&attributes, 0)
         var argv = ([command.executable] + command.arguments).map { strdup($0) } + [nil]
-        var env = ProcessInfo.processInfo.environment.map { strdup($0.key + "=" + $0.value) } + [nil]
+        var environment = ProcessInfo.processInfo.environment
+        if let toolSearchPath {
+            let inherited = environment["PATH"] ?? ""
+            environment["PATH"] = inherited.isEmpty ? toolSearchPath : toolSearchPath + ":" + inherited
+        }
+        var env = environment.map { strdup($0.key + "=" + $0.value) } + [nil]
         defer {
             for p in argv { free(p) }
             for p in env { free(p) }

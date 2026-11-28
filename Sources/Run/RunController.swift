@@ -7,6 +7,7 @@ import AppKit
 @MainActor final class RunController: NSObject, NSMenuItemValidation {
     var editor: () -> TTEditor? = { nil }
     var file: () -> URL? = { nil }
+    var toolSearchPath: () -> String? = { nil }
     /// Called when a configured command is actually started and again before its result is
     /// applied to the document. Neither is ever part of a macro recording.
     var onUnrecordableAction: () -> Void = {}
@@ -348,7 +349,8 @@ import AppKit
         return FileManager.default.homeDirectoryForCurrentUser
     }
     private func askBeforeRunning(
-        _ command: ConfiguredRun, directory: URL, parent: NSWindow?, launch: @escaping () throws -> Void
+        _ command: ConfiguredRun, directory: URL, toolSearchPath: String?, parent: NSWindow?,
+        launch: @escaping () throws -> Void
     ) {
         let form = FormPanel(title: "Run “" + command.name + "”?", identifier: "run.approval")
         let explanation =
@@ -358,9 +360,12 @@ import AppKit
         form.add(NSTextField(wrappingLabelWithString: explanation))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys]
-        struct Invocation: Encodable { let argv: [String], workingDirectory: String, mode: String }
+        struct Invocation: Encodable {
+            let argv: [String], workingDirectory: String, toolSearchPath: String?, mode: String
+        }
         let value = Invocation(
             argv: [command.executable] + command.arguments, workingDirectory: directory.path,
+            toolSearchPath: toolSearchPath,
             mode: command.shellMode ? "Shell" : command.extensionMode ? "Text extension" : "Executable")
         guard let bytes = try? encoder.encode(value) else {
             askingBeforeRun = false
@@ -435,7 +440,8 @@ import AppKit
             let approvalFolder = storage.deletingLastPathComponent().appendingPathComponent(
                 "RunApprovals", isDirectory: true)
             let approvalFile = approvalFolder.appendingPathComponent(configured.id.uuidString + ".sha256")
-            let digest = try configured.approvalDigest()
+            let searchPath = toolSearchPath()
+            let digest = try configured.approvalDigest(toolSearchPath: searchPath)
             // An unavailable approval record never authorizes a command. Explicit review still works.
             let known = (try? PrivateFileStore.read(approvalFile, maximumBytes: 32)) == digest
             let fromLibrary = commands.contains { $0.id == configured.id }
@@ -448,7 +454,12 @@ import AppKit
                     }
                     try validateDestination()
                     let current = commands.first { $0.id == configured.id }
-                    guard try !fromLibrary || current?.approvalDigest() == digest else {
+                    guard toolSearchPath() == searchPath else {
+                        throw RunFailure.configuration(
+                            field: .identity,
+                            message: "The tool search path changed during review. Choose the command again.")
+                    }
+                    guard try !fromLibrary || current?.approvalDigest(toolSearchPath: searchPath) == digest else {
                         throw RunFailure.configuration(
                             field: .identity,
                             message: "The saved command changed while it was being reviewed. Choose it again.")
@@ -485,7 +496,9 @@ import AppKit
                     if let approvalError { TTAlert.present(approvalError) }
                 }
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let outcome = Result { try run.execute(command, input: input, workingDirectory: directory) }
+                    let outcome = Result {
+                        try run.execute(command, input: input, workingDirectory: directory, toolSearchPath: searchPath)
+                    }
                     DispatchQueue.main.async { deliver(outcome) }
                 }
             }
@@ -499,7 +512,8 @@ import AppKit
                 if confirmFirstRun(command, directory) { try launch() }
             } else {
                 let parent = target?.window ?? NSApp.keyWindow
-                askBeforeRunning(command, directory: directory, parent: parent, launch: launch)
+                askBeforeRunning(
+                    command, directory: directory, toolSearchPath: searchPath, parent: parent, launch: launch)
             }
         }
     }

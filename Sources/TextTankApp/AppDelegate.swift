@@ -122,6 +122,7 @@ import AppKit
     // an action is committed, through each controller's hook, never by asking for the editor.
     @MainActor lazy var runner: RunController = {
         let controller = RunController()
+        controller.toolSearchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.editor = { [weak self] in self?.currentEditor }
         controller.onUnrecordableAction = { [weak self] in
             self?.macros.invalidateRecording(reason: "External execution is never recorded in macros.")
