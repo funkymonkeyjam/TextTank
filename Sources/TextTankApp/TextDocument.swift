@@ -1912,9 +1912,10 @@ enum EditorCaptureError: LocalizedError, Equatable {
     /// unreadable settings file stops that.
     static func pruneAtLaunch() {
         guard settingsAreReadable, storeIsOurs else { return }
+        let generation = cacheGeneration
         store.prune { result in
             guard case .success(let change) = result else { return }
-            DispatchQueue.main.async { apply(change) }
+            DispatchQueue.main.async { apply(change, generation: generation) }
         }
     }
     /// What this process knows of each file's newest kept version, learned only from the
@@ -1928,9 +1929,15 @@ enum EditorCaptureError: LocalizedError, Equatable {
     private static var newest: [String: Newest] = [:]
     /// Saves of a path whose record has not been answered yet; its newest version is unknown.
     private static var unanswered: [String: Int] = [:]
-    private static func apply(_ change: LocalHistoryChange) {
+    // Clearing history invalidates replies still waiting on the main queue.
+    private static var cacheGeneration: UInt = 0
+    private static func apply(_ change: LocalHistoryChange, generation: UInt) {
         for (path, digest) in change.newest where unanswered[path] == nil {
-            newest[path] = digest.map(Newest.digest) ?? Newest.none
+            if generation == cacheGeneration {
+                newest[path] = digest.map(Newest.digest) ?? Newest.none
+            } else {
+                newest[path] = nil
+            }
         }
     }
     struct PendingSave {
@@ -1960,6 +1967,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         let id = document.runtimeID, path = save.path
         newest[path] = nil
         unanswered[path, default: 0] += 1
+        let generation = cacheGeneration
         store.record(
             path: path, bytes: bytes, format: format, replaced: save.replaced, replacedFormat: replacedFormat
         ) { result in
@@ -1967,7 +1975,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
                 let left = (unanswered[path] ?? 1) - 1
                 unanswered[path] = left > 0 ? left : nil
                 switch result {
-                case .success(let change): apply(change)
+                case .success(let change): apply(change, generation: generation)
                 case .failure(let error):
                     let reason = error.localizedDescription
                     NSLog("TextTank: an earlier version could not be kept: %@", reason)
@@ -1984,9 +1992,10 @@ enum EditorCaptureError: LocalizedError, Equatable {
         guard isEnabled, let old, let new, old.path != new.path, wasRenamed(old, to: new) else { return }
         newest[old.path] = nil
         newest[new.path] = nil
+        let generation = cacheGeneration
         store.relocate(from: old.path, to: new.path) { result in
             guard case .success(let change) = result else { return }
-            DispatchQueue.main.async { apply(change) }
+            DispatchQueue.main.async { apply(change, generation: generation) }
         }
     }
     /// The earlier path is gone, or names the same file as the new one: a rename that changes
@@ -1997,6 +2006,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         return lstat(new.path, &after) == 0 && before.st_dev == after.st_dev && before.st_ino == after.st_ino
     }
     static func forgetNewest(path: String? = nil) {
+        cacheGeneration &+= 1
         if let path { newest[path] = nil } else { newest = [:] }
     }
     /// Nil when Compare with Earlier Version can run for this document; otherwise why not.
