@@ -2,6 +2,10 @@
 
 D1 consumes Foundation TextSnapshot and ReviewChangeSet. Scintilla remains the one mutable authority for every real document. A comparison has two immutable captured texts, never a second editable version of an open document. No apply handle, merge, patch, filter, provider, network or persisted comparison is introduced.
 
+In **Compare → Compare Text…**, choose **Last Commit and Tab**, select a saved tab, then choose Compare. The original side shows the file at the local Git HEAD. The modified side shows the tab, including unsaved edits. The original encoding defaults to a Unicode BOM or strict UTF-8. Choose an explicit encoding for other text. Refresh keeps the captured commit fixed. Start another comparison to read a newer commit.
+
+Only Compare starts the system Git, with one bounded read in the file’s folder, a 30-second timeout and a 4 MiB output allowance. Network fetching, replacement objects and optional locks are disabled. Closing the picker cancels the child process. Missing commits, untracked files and failed reads leave the document as it was. DS-21, DS-23, DS-44, DS-70, DS-73, DS-97 and DS-100 apply.
+
 ## Capture and lifetime
 
 One MainActor CompareService entry accepts immutable snapshots or explicit source inputs. Resolve document identity before prompts, capture synchronously, then use only Sendable values off-thread. Revalidate identity/revision/reload epoch after awaits and before delivery. Completed stale views remain labelled Out of date; in-flight stale results are dropped. Refresh is explicit and replaces both inputs as one generation; no menu validation, polling or view toggle reads disk/clipboard.
@@ -66,3 +70,5 @@ fresh parent/slice coordinates (including empty), retains the opposite captured 
 queues normal bounded recomputation. Pending own commit suppresses only its synchronous stale callback;
 other windows and final post-await guards still invalidate. Interrupted postcommit work stays visibly
 stale and says applied changes remain. Native auxiliary jobs share the one service computation slot.
+
+While the Compare Text… source picker is open, Option-Command-L selects Last Commit and Tab. This shortcut only changes the source selection. Return starts the comparison.
