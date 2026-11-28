@@ -73,7 +73,8 @@ package struct EditorConfig: Equatable, Sendable {
 private struct ProjectGlob {
     private indirect enum Atom {
         case literal(Character), any, star, deep, directories
-        case characters(Set<Character>, inverted: Bool), alternatives([[Atom]]), number(ClosedRange<Int>)
+        case characters(Set<Character>, [ClosedRange<UInt32>], inverted: Bool), alternatives([[Atom]]), number(
+            ClosedRange<Int>)
     }
     private let pattern: [Character]
     private var cursor = 0
@@ -122,14 +123,7 @@ private struct ProjectGlob {
                     result.append(.star)
                 }
             case "[":
-                let inverted = cursor < pattern.count && pattern[cursor] == "!"
-                let start = cursor + (inverted ? 1 : 0)
-                if let end = pattern[start...].firstIndex(of: "]"), end > start {
-                    result.append(.characters(Set(pattern[start..<end]), inverted: inverted))
-                    cursor = end + 1
-                } else {
-                    result.append(.literal(c))
-                }
+                result += characterClass()
             case "{" where depth < 20:
                 let start = cursor
                 var alternatives = [sequence(depth: depth + 1)]
@@ -162,6 +156,38 @@ private struct ProjectGlob {
             }
         }
         return result
+    }
+
+    private mutating func characterClass() -> [Atom] {
+        let start = cursor
+        let inverted = cursor < pattern.count && pattern[cursor] == "!"
+        var i = cursor + (inverted ? 1 : 0)
+        var members = [(value: Character, escaped: Bool)]()
+        while i < pattern.count && pattern[i] != "]" {
+            let escaped = pattern[i] == "\\" && i + 1 < pattern.count
+            if escaped { i += 1 }
+            members.append((pattern[i], escaped))
+            i += 1
+        }
+        guard i < pattern.count, !members.isEmpty else { return [.literal("[")] }
+        cursor = i + 1
+        if members.contains(where: { $0.value == "/" }) {
+            return [.literal("[")] + pattern[start..<cursor].map(Atom.literal)
+        }
+        var literals = Set<Character>(), ranges = [ClosedRange<UInt32>]()
+        i = 0
+        while i < members.count {
+            if i + 2 < members.count, members[i + 1].value == "-", !members[i + 1].escaped,
+                let lower = members[i].value.asciiValue, let upper = members[i + 2].value.asciiValue, lower <= upper
+            {
+                ranges.append(UInt32(lower)...UInt32(upper))
+                i += 3
+            } else {
+                literals.insert(members[i].value)
+                i += 1
+            }
+        }
+        return [.characters(literals, ranges, inverted: inverted)]
     }
 
     private static func match(_ atoms: [Atom], input: [Character], from start: Set<Int>) -> Set<Int> {
@@ -203,8 +229,10 @@ private struct ProjectGlob {
                     switch atom {
                     case .literal(let expected) where c == expected: next.insert(i + 1)
                     case .any where c != "/": next.insert(i + 1)
-                    case .characters(let chars, let inverted) where c != "/" && chars.contains(c) != inverted:
-                        next.insert(i + 1)
+                    case .characters(let chars, let ranges, let inverted) where c != "/":
+                        let inRange =
+                            c.asciiValue.map { value in ranges.contains { $0.contains(UInt32(value)) } } ?? false
+                        if (inRange || chars.contains(c)) != inverted { next.insert(i + 1) }
                     default: break
                     }
                 }
