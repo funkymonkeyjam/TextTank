@@ -123,10 +123,9 @@ extension DocumentChecks {
             document.dependencies.duringWrite = { edit(document, "newer edit  ") }
             defer { document.dependencies.duringWrite = nil }
             try saveNormally()
-            check(
-                try document.editor.text == "newer edit  " && document.isDocumentEdited
-                    && Data(contentsOf: url) == Data("mine\r\n".utf8),
-                "an edit during the write stays dirty while disk receives the captured cleanup")
+            check(document.editor.text == "newer edit  ", "an edit during the native write remains in the editor")
+            check(document.isDocumentEdited, "the native Save completion keeps the newer edit dirty")
+            check(try Data(contentsOf: url) == Data("mine\r\n".utf8), "disk receives the captured cleanup")
             document.dependencies.duringWrite = nil
             let copy = project.appendingPathComponent("copy.txt")
             try document.writeSafely(to: copy, ofType: "Plain Text", for: .saveToOperation)

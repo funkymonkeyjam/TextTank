@@ -1671,6 +1671,12 @@ import UniformTypeIdentifiers
                 super.save(to: url, ofType: typeName, for: saveOperation) { error in
                     self.preparedSave = nil
                     self.preparingSave = nil
+                    // AppKit updates its change count after writeSafely returns. A newer editor
+                    // revision still needs another Save even when the coordinated write succeeded.
+                    if error == nil, !self.isClosed, self.hasUnsavedState, !self.isDocumentEdited {
+                        self.updateChangeCount(.changeDone)
+                        self.flushRecovery()
+                    }
                     completionHandler(error)
                 }
             } catch {
