@@ -24,6 +24,8 @@ The result window says why the run ended, and each cause has its own text: finis
 
 ## Format Document
 
+The first-run review opens with Cancel focused. Tab moves to Run Command and then to the command details. Shift-Tab moves back. Press Space on Run Command to approve.
+
 Save a text extension in Tools → Run Commands, open a document in the desired language, then choose **Choose Formatter for This Language…** in that same menu. A language can use one extension. One extension can serve several languages. Choose **No Formatter** to clear the binding. The optional `formatterLanguages` array stores the language identifiers with the extension.
 
 **Edit → Format Document** sends the entire current document as UTF-8 to that extension, including unsaved edits. It uses the same executable, configured tool path, first-run review, timeout, cancellation and 4 MiB input/output limits as a regular text extension. The comparison shows the original and the proposed changes. Apply the selected changes to the original document, then use Undo once to restore the previous text. You can close the comparison without applying. Running that same extension from the Run Commands menu still uses its regular selection behavior. Opening and saving a file never starts the formatter. The chooser and preview use the existing keyboard-accessible controls and validation (DS-20, DS-21, DS-44, DS-70, DS-73, DS-90, DS-97, DS-100).

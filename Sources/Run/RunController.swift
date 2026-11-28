@@ -425,6 +425,15 @@ import AppKit
         let cancel = form.button("Cancel", identifier: "run.approval.cancel", cancel: true) { [weak form] in
             form?.close()
         }
+        let reviewControls: [NSView] = [cancel, confirm, text]
+        form.window.localKeyDown = { [weak window = form.window] event in
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard event.keyCode == 48, modifiers.isEmpty || modifiers == .shift, let window,
+                let index = reviewControls.firstIndex(where: { $0 === window.firstResponder })
+            else { return false }
+            let step = modifiers.isEmpty ? 1 : reviewControls.count - 1
+            return window.makeFirstResponder(reviewControls[(index + step) % reviewControls.count])
+        }
         form.window.initialFirstResponder = cancel
         form.show(parent: parent)
     }
