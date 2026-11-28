@@ -55,6 +55,56 @@ private final class PatchDeadlineClock: @unchecked Sendable {
         [view] + view.subviews.flatMap(previewViews)
     }
 
+    @MainActor static func formatterPreviewChecks(_ delegate: AppDelegate) async throws {
+        let before = "small 雪\r\n123\r\nlast\r\n", after = "SMALL 雪\r\n123\r\nLAST\r\n"
+        let doc = DocumentFactory.makeUntitled(display: false, populate: { _ = $0.editor.loadDocumentText(before) })
+        defer { doc.close() }
+        let runner = RunController(), service = delegate.compare
+        let showsWindows = service.showWindows
+        service.showWindows = false
+        defer { service.showWindows = showsWindows }
+        runner.editor = { doc.editor }
+        runner.comparisonService = { service }
+        var formatter = ConfiguredRun.uppercaseSample
+        formatter.formatterLanguages = [doc.languageIdentifier]
+        try runner.persist([formatter])
+        defer { try? runner.persist([]) }
+        let action = NSMenuItem(
+            title: "Format Document", action: #selector(RunController.formatDocument(_:)), keyEquivalent: "")
+        check(runner.validateMenuItem(action), "a bound writable language enables Format Document")
+        doc.editor.resetUndoHistory()
+        _ = doc.editor.setSelectionAnchor(0, caret: 5)
+        let previous = service.windows
+        runner.confirmFirstRun = { _, _ in false }
+        try runner.startFormatter()
+        check(
+            !runner.isRunning && service.windows.count == previous.count && doc.editor.text == before,
+            "cancelling formatter approval preserves the tab and opens no comparison")
+        runner.confirmFirstRun = { _, _ in true }
+        try runner.startFormatter()
+        func settle(_ predicate: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(8)
+            while !predicate(), Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }
+            try require(predicate(), "formatter comparison completed")
+        }
+        try await settle {
+            service.windows.contains { candidate in
+                !previous.contains { $0 === candidate } && candidate.readyForMerge
+            }
+        }
+        let review = try requireValue(service.windows.last, "formatter preview")
+        defer { review.close() }
+        check(
+            doc.editor.text == before && review.merge.destination == .original
+                && review.modified?.snapshot.bytes == Data(after.utf8) && review.modified?.canRetainForRefresh == false,
+            "Format Document previews the whole tab despite a selection and binds the output to its revision")
+        review.merge.applySelected()
+        try await settle { !review.merge.isBusy && review.merge.lastOutcome == .applied }
+        check(doc.editor.text == after, "explicit Apply installs just the reviewed changes")
+        _ = doc.editor.executeCommand(.init(rawValue: "undo"))
+        check(doc.editor.text == before, "one Undo restores the entire pre-format document")
+    }
+
     @MainActor static func automationPreviewChecks(_ delegate: AppDelegate) async throws {
         let service = delegate.compare
         let showsWindows = service.showWindows
@@ -389,6 +439,7 @@ private final class PatchDeadlineClock: @unchecked Sendable {
             check(
                 app.isRunning && NSDocumentController.shared === documents,
                 "D2 owned native event loop/document controller")
+            try await formatterPreviewChecks(delegate)
             try await automationPreviewChecks(delegate)
             try await mergeRecordingChecks(delegate)
             try await mergeRecordingChecks(delegate, withoutRegistration: true)

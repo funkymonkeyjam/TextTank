@@ -126,6 +126,7 @@ import EditorBridge
 @MainActor enum CompareInput {
     case snapshot(TextSnapshot)
     case automationResult(TextSnapshot)
+    case formatterResult(TextSnapshot)
     case document(CompareDocumentInput)
     case file(URL, encoding: FileEncoding? = nil)
     case savedFile(CompareSavedFileInput)
@@ -159,7 +160,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
     var canRefresh: Bool {
         switch input {
-        case .snapshot, .automationResult: return false
+        case .snapshot, .automationResult, .formatterResult: return false
         case .document(let d): return d.canRefresh
         case .file, .clipboard: return true
         case .savedFile(let source): return (try? source.parent.capture.resolve()) != nil
@@ -175,12 +176,14 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             return source.selection == nil
                 ? "The source document closed. Choose its source again."
                 : "The selection's original view closed. Choose its source again."
+        case .formatterResult: return "Run Format Document again to compare with a new document revision."
         case .automationResult: return "Run the automation again to compare with a new document revision."
         case .snapshot: return "This is captured text without a live source."
         default: return nil
         }
     }
     func refreshInput() throws -> CompareInput {
+        if case .formatterResult = input { throw ReviewRejection.revisionChanged }
         if case .automationResult = input { throw ReviewRejection.revisionChanged }
         if case .document(let source) = input { return try source.refreshInput() }
         if case .savedFile(let source) = input { return try source.refreshInput() }
@@ -343,7 +346,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         try Task.checkCancellation()
         let snapshot: TextSnapshot, change: Int?
         switch input {
-        case .snapshot(let value), .automationResult(let value):
+        case .snapshot(let value), .automationResult(let value), .formatterResult(let value):
             guard value.label.utf8.count <= 1024 else { throw CompareFailure.invalid }
             snapshot = try TextSnapshot(
                 bytes: value.bytes, source: value.source, label: value.label, document: value.document,

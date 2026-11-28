@@ -45,6 +45,17 @@ import Foundation
             check(
                 roundTrip?.first?["formatterLanguages"] as? [String] == ["javascript", "typescript"],
                 "a saved formatter keeps both language bindings")
+            var duplicateFormatter = formatter[0]
+            duplicateFormatter.id = UUID()
+            do {
+                try ConfiguredRun.validateLibrary(formatter + [duplicateFormatter])
+                check(false, "a language has only one formatter")
+            } catch { check(true, "two extensions cannot both claim a language") }
+            duplicateFormatter.extensionMode = false
+            do {
+                try duplicateFormatter.validate()
+                check(false, "a regular Run command cannot format a document")
+            } catch { check(true, "a language binding requires text extension mode") }
             let dangerous = "space ; $(printf wrong) `touch /no` ' \""
             let c = ConfiguredRun(name: "Arguments", executable: "/usr/bin/printf", arguments: ["%s", "{selection}"])
             let resolved = try c.resolved(file: nil, selection: dangerous)

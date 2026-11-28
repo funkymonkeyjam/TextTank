@@ -25,6 +25,7 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
     package var arguments: [String]
     package var shellMode: Bool
     package var extensionMode: Bool
+    package var formatterLanguages: [String]?
     package func validate() throws {
         let title = String(name.prefix(200))
         guard version == 1 else {
@@ -65,6 +66,18 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
                 message:
                     "Run command “\(title)” cannot use shell mode and text extension mode together. The saved commands were not changed."
             )
+        }
+        if let languages = formatterLanguages {
+            guard extensionMode, Set(languages).count == languages.count,
+                languages.allSatisfy({
+                    !$0.isEmpty && $0.utf8.count <= 256
+                        && $0.rangeOfCharacter(from: .controlCharacters) == nil
+                })
+            else {
+                throw RunFailure.configuration(
+                    field: .mode,
+                    message: "Use unique language identifiers on a saved text extension to assign a formatter.")
+            }
         }
         if shellMode && (executable != "/bin/zsh" || arguments.count != 2 || arguments.first != "-c") {
             throw RunFailure.configuration(
@@ -108,7 +121,7 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
             throw RunFailure.configuration(
                 field: .library, message: "Keep at most 1000 Run commands. The saved commands were not changed.")
         }
-        var seen = Set<UUID>()
+        var seen = Set<UUID>(), languages = Set<String>()
         for command in commands {
             guard seen.insert(command.id).inserted else {
                 throw RunFailure.configuration(
@@ -118,6 +131,12 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
                 )
             }
             try command.validate()
+            for language in command.formatterLanguages ?? [] {
+                guard languages.insert(language).inserted else {
+                    throw RunFailure.configuration(
+                        field: .library, message: "Choose just one formatter for \(language).")
+                }
+            }
         }
     }
     /// One shared byte ceiling for persistence and restart, including JSON escaping.
@@ -128,7 +147,7 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
         // representation. JSON overhead/escaping is checked on the encoded result.
         var remaining = maximumLibraryBytes
         for command in commands {
-            for field in [command.name, command.executable] + command.arguments {
+            for field in [command.name, command.executable] + command.arguments + (command.formatterLanguages ?? []) {
                 let bytes = field.utf8.count
                 guard bytes <= remaining else { throw RunFailure.configurationTooLarge }
                 remaining -= bytes
