@@ -6,6 +6,7 @@ enum GitComparison {
     /// Look up one local blob using the selected file’s containing folder. Git variables from a
     /// shell-launched editor must not redirect the lookup to a different repository or object store.
     static func read(_ file: URL, encoding: FileEncoding?) async throws -> TextSnapshot {
+        try Task.checkCancellation()
         let run = RunExecution(environment: [
             "PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": ""
@@ -14,6 +15,7 @@ enum GitComparison {
             name: "Read last commit", executable: "/usr/bin/git",
             arguments: [
                 "--no-pager", "--no-lazy-fetch", "--no-replace-objects", "--no-optional-locks",
+                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                 "cat-file", "blob", "HEAD:./" + file.lastPathComponent
             ])
         return try await withTaskCancellationHandler {

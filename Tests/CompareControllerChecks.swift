@@ -684,6 +684,20 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                     pickerService.windows.isEmpty && pickerDoc.editor.text == "edited while reading",
                     "a stale Git read creates no comparison and preserves newer editor bytes")
             }
+            let refreshed = try CompareSavedFileInput(CompareDocumentInput(pickerDoc.editor))
+            pickerService.lastCommitSnapshot = { _, _ in
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                return try TextSnapshot(bytes: committed, source: .checkpoint(UUID()), label: "Committed")
+            }
+            let pendingGitRead = Task { try await pickerService.compareLastCommit(refreshed, encoding: nil) }
+            await Task.yield()
+            pendingGitRead.cancel()
+            do {
+                try await pendingGitRead.value
+                check(false, "cancelled Git capture must not publish")
+            } catch is CancellationError {
+                check(pickerService.windows.isEmpty, "cancelling capture leaves no comparison or document changes")
+            }
             pickerDoc.fileURL = pickerDisk
             pickerDoc.editor.text = "picker source\n"
             for mode in 0..<5 {

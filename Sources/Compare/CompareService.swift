@@ -592,6 +592,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     /// Capture the committed bytes once. Refresh keeps this historical version fixed.
     func compareLastCommit(_ source: CompareSavedFileInput, encoding: FileEncoding?) async throws {
         guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
+        try Task.checkCancellation()
         try source.validate()
         let snapshot = try await lastCommitSnapshot(source.url, encoding)
         try Task.checkCancellation()
