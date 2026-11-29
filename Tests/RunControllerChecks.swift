@@ -249,6 +249,24 @@ import NativeSearch
             check(
                 NSApp.modalWindow == nil && action.isEnabled,
                 "Run review leaves AppKit’s application-modal session unused")
+            let cancel = try requireValue(
+                views.first { $0.identifier?.rawValue == "run.approval.cancel" }, "review Cancel")
+            let confirm = try requireValue(
+                views.first { $0.identifier?.rawValue == "run.approval.confirm" }, "review Run Command")
+            check(form.window.firstResponder === cancel, "Run approval opens with Cancel focused")
+            func tab(_ flags: NSEvent.ModifierFlags = []) throws {
+                let event = try requireValue(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                        windowNumber: form.window.windowNumber, context: nil, characters: "\t",
+                        charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "Tab event")
+                form.window.sendEvent(event)
+            }
+            try tab()
+            check(
+                form.window.firstResponder === confirm && !c.isRunning, "Tab focuses Run Command without launching it")
+            try tab(.shift)
+            check(form.window.firstResponder === cancel, "Shift-Tab returns to Cancel")
             action.performClick(nil)
             return (argv, directory, shellWarning)
         }

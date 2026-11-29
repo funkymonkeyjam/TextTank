@@ -1225,9 +1225,14 @@ extension DocumentChecks {
             let xmlAdded = ["formatXML", "validateXML"].map {
                 ["action": "run:", "object": $0, "key": "", "modifiers": "1048576", "target": "explicit"]
             }
+            // The formatter and its binding command both target the shared Run controller.
+            let formatterAdded = ["formatDocument:", "chooseFormatter:"].map {
+                ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+            }
             var accounted = identities(
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
-                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + xmlAdded)
+                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + formatterAdded)
+            accounted += identities(xmlAdded)
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
