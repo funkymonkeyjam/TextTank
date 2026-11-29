@@ -245,8 +245,11 @@ import Darwin
         check(secondWarning?.isHidden == false, "opening another view carries the existing recovery warning")
         draft.flushRecovery()
         check(secondWarning?.isHidden == true, "successful recovery clears the warning in both views")
-        _ = host.setEditorLayout(.single)
+        // Collapsing groups keeps the focused copy. Restore the original view before changing layout.
         host.activate(tab, focus: true)
+        check(
+            host.setEditorLayout(.single) && host.active === tab,
+            "restore the original draft view after the split check")
         let recovered = try store.load(id: draft.recoveryID)
         check(
             recovered.text == draft.editor.text && draft.lastRecoveryError == nil && warning?.isHidden == true
