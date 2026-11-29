@@ -718,6 +718,8 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
     }
     func windowWillClose(_ notification: Notification) {
         _ = readOptions()
+        lastNavigation?.editor?.clearCurrentFindResult()
+        largeNavigation?.editor?.clearCurrentFindResult()
         cancel(nil)
         // F122: a closed Find window keeps no text snapshot of any document.
         rows = []
@@ -751,6 +753,11 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
     private enum Action { case next, previous, all, replaceAll, replaceOne, bookmark, mark }
     private func run(_ action: Action) {
         let opts = readOptions(), navigating = action == .next || action == .previous
+        if navigating {
+            currentEditor()?.clearCurrentFindResult()
+            lastNavigation?.editor?.clearCurrentFindResult()
+            largeNavigation?.editor?.clearCurrentFindResult()
+        }
         guard !opts.query.isEmpty else {
             fail("Enter a search expression.", .needsInput, audible: navigating)
             return
@@ -1522,6 +1529,7 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         isCurrent: @escaping () -> Bool, progress: (@MainActor (Int, Int) -> Void)? = nil,
         completion: @escaping (InlineSearchOutcome) -> Void
     ) {
+        editor.clearCurrentFindResult()
         // Above the engine's limit the document is searched as bytes; nothing is decoded whole.
         let large = largeSnapshot(of: editor), chunk = largeChunkBytes
         let selection = NSRange(location: editor.selectionStart, length: editor.selectionEnd - editor.selectionStart)
@@ -1822,7 +1830,7 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
     /// The one place a search selects a match. A tab that shows Preview alone shows its source
     /// first, without the keyboard moving, so the selection is never made out of sight.
     private static func selectResult(_ bytes: NSRange, in editor: TTEditor) -> Bool {
-        guard editor.setSelectionAnchor(bytes.location, caret: NSMaxRange(bytes)) else { return false }
+        guard editor.selectFindResult(from: bytes.location, to: NSMaxRange(bytes)) else { return false }
         EditorLifetime.revealSource(of: editor)
         return true
     }

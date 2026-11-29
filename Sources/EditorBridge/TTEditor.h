@@ -312,7 +312,9 @@ __attribute__((objc_subclassing_restricted))
 /// Show native brace feedback at the primary caret of this view. Defaults to YES.
 @property(nonatomic) BOOL braceHighlightEnabled;
 /// Frame the caret line in the focused editing view. Read-only documents can also show the frame.
+@property(class, nonatomic, readonly) NSColor *editorInkColor;
 @property(nonatomic) BOOL currentLineHighlightEnabled;
+@property(nonatomic) BOOL focusLineInGutter;
 /// Show Scintilla's indentation guides, including continuation across a blank line.
 @property(nonatomic) BOOL indentGuidesEnabled;
 @property(nonatomic) BOOL wrap;
@@ -441,6 +443,9 @@ __attribute__((objc_subclassing_restricted))
 
 - (BOOL)setSearchHighlights:(NSArray<TTByteRange *> *)ranges;
 - (void)clearSearchHighlights;
+/// Selects one current Find hit and outlines its bytes without disturbing persistent marks.
+- (BOOL)selectFindResultFrom:(NSInteger)start to:(NSInteger)end NS_SWIFT_NAME(selectFindResult(from:to:));
+- (void)clearCurrentFindResult;
 /// Physical line length, without layout or text copying.
 - (NSUInteger)findPreviewLineLengthAtByte:(NSUInteger)position;
 /// Maximum physical line length currently intersecting this viewport, using line metadata only.

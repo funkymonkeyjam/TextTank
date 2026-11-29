@@ -109,7 +109,14 @@ static NSMutableSet<NSNumber *> *TTTrackedDocuments() {
     dispatch_once(&once, ^{ documents = [NSMutableSet set]; });
     return documents;
 }
-static const int TTSearchIndicator = 20, TTFindPreviewIndicator = 25;
+static const int TTSearchIndicator = 20, TTFindPreviewIndicator = 25, TTCurrentFindIndicator = 26;
+// Scintilla stores colors as 0xBBGGRR.
+static sptr_t TTCanvas(bool dark) { return dark ? 0x232322 : 0xF5F8F9; }
+static sptr_t TTInk(bool dark) { return dark ? 0xDFE5E5 : 0x232727; }
+static sptr_t TTGutter(bool dark) { return dark ? 0x292927 : 0xECF0F1; }
+// A Find command has one current result, even when it navigates across documents.
+// All editor commands and native notifications using this reference run on the main thread.
+static __weak TTEditor *TTCurrentFindOwner;
 // The native brace overlays are per view. They never fill a shared document indicator range.
 static const int TTMatchedBraceIndicator = 23, TTUnmatchedBraceIndicator = 24;
 struct TTBracePair { sptr_t position, match; };
@@ -444,6 +451,9 @@ static thread_local bool TTWatchMacroMessages = false;
 // Extend the number gutter through the unused viewport without editing the document.
 @interface TTEmptyLineNumbersView : NSView
 @property(nonatomic,weak) ScintillaView *engine;
+@property(nonatomic,strong) NSColor *focusTickColor;
+@property(nonatomic) NSRect focusTick;
+- (void)updateFocusTick;
 /// Font and colour of the last draw, rebuilt only when the face, size or colour changes.
 @property(nonatomic,copy) NSString *attributesKey;
 @property(nonatomic,strong) NSDictionary *attributes;
@@ -452,7 +462,25 @@ static thread_local bool TTWatchMacroMessages = false;
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isAccessibilityElement { return NO; }
+- (void)updateFocusTick {
+    NSRect next = NSZeroRect;
+    if (self.focusTickColor && self.engine) {
+        sptr_t caret = [self.engine message:SCI_GETCURRENTPOS];
+        sptr_t y = [self.engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:caret];
+        sptr_t height = [self.engine message:SCI_TEXTHEIGHT wParam:0];
+        CGFloat width = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? 3 : 2;
+        next = NSIntersectionRect(self.bounds, NSMakeRect(NSMaxX(self.bounds) - width, y + 1, width, MAX(1, height - 2)));
+    }
+    if (!NSEqualRects(next, _focusTick)) {
+        [self setNeedsDisplayInRect:_focusTick];
+        _focusTick = next;
+        [self setNeedsDisplayInRect:next];
+    }
+}
 - (void)drawRect:(NSRect)dirtyRect {
+    if (self.focusTickColor && NSIntersectsRect(dirtyRect, _focusTick)) {
+        [self.focusTickColor setFill]; NSRectFill(_focusTick);
+    }
     ScintillaView *engine = self.engine;
     if (!engine) return;
     const NSInteger width = [engine message:SCI_GETMARGINWIDTHN wParam:0];
@@ -688,6 +716,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSUInteger _expansionRevision;
     BOOL _selectingStructure;
     std::shared_ptr<TTStructureFoldState> _structureFolds;
+    NSRange _currentFindBytes;
     NSMutableArray<NSNumber *> *_heldSelection;
     sptr_t _heldTop, _heldDocument;
     BOOL _heldDisplaced;
@@ -939,6 +968,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
 // the light outline only: a stronger fill would lower the contrast of the text it covers.
 - (void)applySearchIndicatorStyle {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    // A transparent box keeps both the native selection and syntax glyphs visible.
+    [_engine message:SCI_INDICSETSTYLE wParam:TTCurrentFindIndicator lParam:INDIC_STRAIGHTBOX];
+    [_engine message:SCI_INDICSETALPHA wParam:TTCurrentFindIndicator lParam:0];
+    [_engine message:SCI_INDICSETOUTLINEALPHA wParam:TTCurrentFindIndicator lParam:255];
+    [_engine message:SCI_INDICSETSTROKEWIDTH wParam:TTCurrentFindIndicator lParam:highContrast ? 250 : 150];
+    [_engine message:SCI_INDICSETFORE wParam:TTCurrentFindIndicator lParam:dark ? 0x66CCFF : 0x00538A];
     for (int indicator : {TTSearchIndicator, TTFindPreviewIndicator}) {
         [_engine message:SCI_INDICSETSTYLE wParam:indicator lParam:INDIC_ROUNDBOX];
         [_engine message:SCI_INDICSETFORE wParam:indicator lParam:dark ? 0x5BF4C7 : (highContrast ? 0x00402E : 0x006B4D)];
@@ -946,10 +981,16 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_INDICSETOUTLINEALPHA wParam:indicator lParam:255];
     }
 }
++ (NSColor *)editorInkColor {
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSString *match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        return TTColorFromScintilla(TTInk([match isEqual:NSAppearanceNameDarkAqua]));
+    }];
+}
 - (void)applyPalette {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
-    const sptr_t foreground = dark ? 0xF0F6F4 : 0x1F2015;
-    const sptr_t background = dark ? 0x171810 : 0xF0F6F4;
+    const sptr_t foreground = TTInk(dark);
+    const sptr_t background = TTCanvas(dark);
     [_engine message:SCI_STYLESETFONT wParam:STYLE_DEFAULT lParam:(sptr_t)_baseFontName.UTF8String];
     [_engine message:SCI_STYLESETSIZEFRACTIONAL wParam:STYLE_DEFAULT lParam:lround(_basePointSize * 100)];
     [_engine message:SCI_STYLESETBOLD wParam:STYLE_DEFAULT lParam:0];
@@ -957,8 +998,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_STYLESETFORE wParam:STYLE_DEFAULT lParam:foreground];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_DEFAULT lParam:background];
     [_engine message:SCI_STYLECLEARALL];
-    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0xAAB8B3 : 0x59645F];
-    [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:dark ? 0x222A25 : 0xE3E9E5];
+    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0x9EA5A3 : 0x616968];
+    [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:TTGutter(dark)];
     [_engine message:SCI_SETFOLDMARGINCOLOUR wParam:1 lParam:background];[_engine message:SCI_SETFOLDMARGINHICOLOUR wParam:1 lParam:background];
     for(int marker=SC_MARKNUM_FOLDEREND;marker<=SC_MARKNUM_FOLDEROPEN;++marker){[_engine message:SCI_MARKERSETFORE wParam:marker lParam:background];[_engine message:SCI_MARKERSETBACK wParam:marker lParam:foreground];}
     [self applySearchIndicatorStyle];
@@ -1027,7 +1068,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_SAVED lParam:_savedChangeColour];
     // Undone to the original text after a save: not saved, so the unsaved colour, as an outline.
     [_engine message:SCI_MARKERSETFORE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:_unsavedChangeColour];
-    [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:dark ? 0x171810 : 0xF0F6F4];
+    [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:TTCanvas(dark)];
 }
 - (NSInteger)unsavedChangeColour { return _unsavedChangeColour; }
 - (NSInteger)savedChangeColour { return _savedChangeColour; }
@@ -1269,6 +1310,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 /// The selection, or view state shown beside it, may have changed through the bridge. Scintilla
 /// reports selection changes only when it next paints, which a hidden view never does.
 - (void)noteStateChange {
+    [self clearMovedFindResult];
     [self forgetChangedStructureSelection];
     _selectionGeneration++;
     [self scheduleStateNotification];
@@ -1587,6 +1629,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     if (!document) return NO;
     const sptr_t width = [_engine message:SCI_GETTABWIDTH];
     const sptr_t tabs = [_engine message:SCI_GETUSETABS];
+    [self clearCurrentFindResult];
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:reinterpret_cast<sptr_t>(document)];
     [load finishTransfer];
     [_engine message:SCI_SETCODEPAGE wParam:SC_CP_UTF8];
@@ -2228,6 +2271,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self assertThread];
     // SCI_SETDOCPOINTER acquires the new document before releasing the old one.
     // Each attached Scintilla view owns a reference, so either view may close first.
+    [self clearCurrentFindResult];
     _hasSharedDocument = YES;
     other->_hasSharedDocument = YES;
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:[other.engine message:SCI_GETDOCPOINTER]];
@@ -2269,6 +2313,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     self.autoIndentEnabled = other.autoIndentEnabled;
     self.autoPairEnabled = other.autoPairEnabled;
     self.braceHighlightEnabled = other.braceHighlightEnabled;
+    self.focusLineInGutter = other.focusLineInGutter;
     self.currentLineHighlightEnabled = other.currentLineHighlightEnabled;
     self.indentGuidesEnabled = other.indentGuidesEnabled;
     _defaultZoomLevel = other->_defaultZoomLevel;
@@ -2288,6 +2333,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self updateCenteredColumn];
 }
 - (void)retireInFavorOf:(TTEditor *)successor {
+    [self clearCurrentFindResult];
     [self assertThread];
     if (!successor || successor == self || ![self sharesDocumentWith:successor]) return;
     [NSNotificationCenter.defaultCenter postNotificationName:TTEditorWillRetireNotification object:self userInfo:@{TTEditorSuccessorKey: successor}];
@@ -2416,14 +2462,22 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     else [self scheduleStateNotification];
 }
 - (void)applyCurrentLineFrameWithHighContrast:(BOOL)high {
-    if (!_currentLineHighlightEnabled || _comparisonPresentation) {
+    const BOOL dark = [self usesDarkPalette];
+    BOOL tick = _focusLineInGutter && _currentLineHighlightEnabled && !_comparisonPresentation;
+    _emptyLineNumbers.focusTickColor = tick ? TTColorFromScintilla(high ? TTInk(dark) : (dark ? 0x8B918F : 0x6E7574)) : nil;
+    [_emptyLineNumbers updateFocusTick];
+    if (!_currentLineHighlightEnabled || _comparisonPresentation || _focusLineInGutter) {
         [_engine message:SCI_RESETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK];
         return;
     }
-    const BOOL dark = [self usesDarkPalette];
     const sptr_t colour = dark ? (high ? 0xBCDFC5 : 0xA9C7B1) : (high ? 0x344D39 : 0x576B5C);
     [_engine message:SCI_SETCARETLINEFRAME wParam:high ? 2 : 1];
     [_engine message:SCI_SETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK lParam:0xFF000000 | colour];
+}
+- (void)setFocusLineInGutter:(BOOL)enabled {
+    [self assertThread]; if (_focusLineInGutter == enabled) return;
+    _focusLineInGutter = enabled;
+    [self applyCurrentLineFrameWithHighContrast:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast];
 }
 - (void)setCurrentLineHighlightEnabled:(BOOL)enabled {
     [self assertThread]; if (_currentLineHighlightEnabled == enabled) return;
@@ -2933,7 +2987,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     for(int i=0;i<3;++i) {
         [_engine message:SCI_MARKERDEFINE wParam:2+i lParam:SC_MARK_CHARACTER+symbols[i]];
         [_engine message:SCI_MARKERSETFORE wParam:2+i lParam:cue];
-        [_engine message:SCI_MARKERSETBACK wParam:2+i lParam:dark ? 0x222A25 : 0xE3E9E5];
+        [_engine message:SCI_MARKERSETBACK wParam:2+i lParam:TTGutter(dark)];
     }
     [_engine message:SCI_SETMARGINMASKN wParam:1 lParam:TTBookmarkMask|(1<<2)|(1<<3)|(1<<4)];
     [_engine message:SCI_SETMARGINWIDTHN wParam:1 lParam:20];
@@ -3066,6 +3120,30 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     });
 }
 
+- (void)clearCurrentFindResult {
+    if (TTCurrentFindOwner != self) return;
+    TTCurrentFindOwner = nil;
+    [_engine message:SCI_SETINDICATORCURRENT wParam:TTCurrentFindIndicator];
+    [_engine message:SCI_INDICATORCLEARRANGE wParam:0 lParam:self.byteLength];
+}
+- (void)clearMovedFindResult {
+    if (TTCurrentFindOwner != self) return;
+    NSRange hit = _currentFindBytes;
+    if (self.selectionCount != 1 || self.selectionAnchor != (NSInteger)hit.location || self.selectionCaret != (NSInteger)NSMaxRange(hit))
+        [self clearCurrentFindResult];
+}
+- (BOOL)selectFindResultFrom:(NSInteger)start to:(NSInteger)end {
+    if (end < start || ![self setSelectionAnchor:start caret:end]) return NO;
+    [TTCurrentFindOwner clearCurrentFindResult];
+    if (end > start) {
+        _currentFindBytes = NSMakeRange(start, end - start);
+        TTCurrentFindOwner = self;
+        [_engine message:SCI_SETINDICATORCURRENT wParam:TTCurrentFindIndicator];
+        [_engine message:SCI_SETINDICATORVALUE wParam:1];
+        [_engine message:SCI_INDICATORFILLRANGE wParam:start lParam:end-start];
+    }
+    return YES;
+}
 - (void)clearSearchHighlights {
     [self assertThread];[_engine message:SCI_SETINDICATORCURRENT wParam:TTSearchIndicator];[_engine message:SCI_INDICATORCLEARRANGE wParam:0 lParam:[_engine message:SCI_GETLENGTH]];
 }
@@ -3443,6 +3521,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     // numbers are compared, not redrawn, and for a modification only when its lines changed.
     if (code == SCN_PAINTED || code == SCN_UPDATEUI || code == SCN_ZOOM ||
         (code == SCN_MODIFIED && (notification->linesAdded != 0 || (type & SC_MOD_CHANGEFOLD)))) [self invalidateLineNumbersIfChanged];
+    if (_focusLineInGutter && (code == SCN_UPDATEUI || code == SCN_PAINTED || code == SCN_ZOOM))
+        [_emptyLineNumbers updateFocusTick];
     if (code == SCN_PAINTED && _paddedScrollWidth) [self updateScrollRangePad];
     // Native responder Undo/Redo bypasses the application command dispatcher and
     // Scintilla does not emit MacroRecord for these operations. Never save a macro
@@ -3482,6 +3562,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     if (code == SCN_ZOOM || (code == SCN_UPDATEUI && (notification->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL)))) [self comparisonViewportChanged];
     if (code == SCN_UPDATEUI) {
         if (notification->updated & SC_UPDATE_SELECTION) {
+            [self clearMovedFindResult];
             _selectionGeneration++;
             [self forgetChangedStructureSelection];
         }
@@ -3493,6 +3574,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     if (code == SCN_MODIFIED && (type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
         // Every stale-result guard compares `revision`, so it advances with each step. The
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
+        [self clearCurrentFindResult];
         _revision++;
         _expansionHistory = nil;
         _expandedSelection = nil;
