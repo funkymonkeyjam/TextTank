@@ -9,6 +9,7 @@
 #include <tree_sitter/api.h>
 #import "TreeSitterGrammarChecks.h"
 #import "BundledHighlightChecks.h"
+#import "DocumentStructureChecks.h"
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
@@ -2500,6 +2501,7 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
+        ttchecks::section("document structure", [&] { documentStructureChecks(); });
         ttchecks::section("bundled highlight queries", [&] {
             const char *path = getenv("TEXTTANK_ARTIFACT_MANIFEST");
             NSData *data = path ? [NSData dataWithContentsOfFile:@(path)] : nil;
