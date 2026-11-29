@@ -81,7 +81,8 @@ static constexpr char cSymbolQuery[] = R"query(
 (function_definition declarator: [(function_declarator declarator: (identifier) @name) (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))]) @scope
 )query";
 static constexpr char clojureSymbolQuery[] = R"query(
-((list_lit . (sym_lit name: (sym_name) @kind) . (sym_lit name: (sym_name) @name)) @scope (#any-of? @kind "ns" "def" "defn" "defn-" "defmacro" "defprotocol" "deftype" "defrecord" "defmulti" "defmethod"))
+((list_lit . (sym_lit name: (sym_name) @kind) . (sym_lit name: (sym_name) @name)) (#any-of? @kind "ns" "def" "defprotocol" "deftype" "defrecord"))
+((list_lit . (sym_lit name: (sym_name) @kind) . (sym_lit name: (sym_name) @name)) @scope (#any-of? @kind "defn" "defn-" "defmacro" "defmulti" "defmethod"))
 )query";
 static constexpr char cppSymbolQuery[] = R"query(
 (namespace_definition name: (_) @name)
@@ -104,7 +105,8 @@ static constexpr char dockerfileSymbolQuery[] = R"query(
 (from_instruction as: (image_alias) @name)
 )query";
 static constexpr char elixirSymbolQuery[] = R"query(
-((call target: (identifier) @kind (arguments . [(alias) @name (identifier) @name (call target: (identifier) @name)])) @scope (#any-of? @kind "defmodule" "defprotocol" "defimpl" "defstruct" "def" "defp" "defmacro" "defmacrop"))
+((call target: (identifier) @kind (arguments . [(alias) @name (identifier) @name (call target: (identifier) @name)])) (#any-of? @kind "defmodule" "defprotocol" "defimpl" "defstruct"))
+((call target: (identifier) @kind (arguments . [(alias) @name (identifier) @name (call target: (identifier) @name)])) @scope (#any-of? @kind "def" "defp" "defmacro" "defmacrop"))
 )query";
 static constexpr char erlangSymbolQuery[] = R"query(
 (module_attribute name: (atom) @name)

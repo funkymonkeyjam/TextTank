@@ -23,6 +23,30 @@ constexpr Grammar grammars[] = {
 };
 #include "TTDefinitionQueries.inc"
 
+// Some languages give a callable and a non-callable binding the same outer node,
+// or put the body beside the signature. Keep the Function List's name inventory intact.
+uint32_t callableEnd(const TSLanguage *language, TSNode scope) {
+    if (language == tree_sitter_dart()) {
+        TSNode signature = scope;
+        TSNode parent = ts_node_parent(scope);
+        if (!ts_node_is_null(parent) && std::string_view(ts_node_type(parent)) == "method_signature") signature = parent;
+        TSNode body = ts_node_next_named_sibling(signature);
+        if (!ts_node_is_null(body) && std::string_view(ts_node_type(body)) == "function_body") return ts_node_end_byte(body);
+    }
+    if (language == tree_sitter_ocaml()) {
+        TSNode body = ts_node_child_by_field_name(scope, "body", 4);
+        if (!ts_node_is_null(body)) {
+            auto kind = std::string_view(ts_node_type(body));
+            if (kind == "fun_expression" || kind == "function_expression") return ts_node_end_byte(scope);
+        }
+        for (uint32_t index = 0; index < ts_node_named_child_count(scope); ++index) {
+            if (std::string_view(ts_node_type(ts_node_named_child(scope, index))) == "parameter") return ts_node_end_byte(scope);
+        }
+        return 0;
+    }
+    return ts_node_end_byte(scope);
+}
+
 // Tree-sitter reports predicates for each pattern. Literal comparisons distinguish
 // definitions from ordinary calls in Elixir and Clojure, and HTML IDs from other attributes.
 std::string_view queryString(const TSQuery *query, uint32_t id) {
@@ -275,6 +299,7 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     while (!progress.cancelled && ranges.size() <= 10000 && ts_query_cursor_next_match(cursor, &match)) {
         if (!acceptsSymbolMatch(query, match, bytes)) continue;
         TSNode scope{};
+        uint32_t scopeEnd = 0;
         if (includeScope) {
             for (uint16_t i = 0; i < match.capture_count; ++i) {
                 uint32_t size;
@@ -282,6 +307,8 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
                 if (std::string_view(id, size) == "scope") { scope = match.captures[i].node; break; }
             }
             if (ts_node_is_null(scope)) continue;
+            scopeEnd = callableEnd(_language, scope);
+            if (!scopeEnd) continue;
         }
         for (uint16_t i = 0; i < match.capture_count; ++i) {
             const auto capture = match.captures[i];
@@ -290,7 +317,7 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
             if (std::string_view(identifier, length) != "name") continue;
             auto start = ts_node_start_byte(capture.node), end = ts_node_end_byte(capture.node);
             if (end > start && !ts_node_has_error(capture.node)) ranges.emplace_back(start, end,
-                includeScope ? ts_node_start_byte(scope) : start, includeScope ? ts_node_end_byte(scope) : end);
+                includeScope ? ts_node_start_byte(scope) : start, includeScope ? scopeEnd : end);
         }
     }
     const bool truncated = ranges.size() > 10000 || ts_query_cursor_did_exceed_match_limit(cursor);
