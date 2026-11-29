@@ -256,6 +256,37 @@ import Darwin
                 && tab.host.isInFocusMode, "a successful recovery write clears the warning and keeps Focus Mode active")
     }
 
+    private static func focusModeSave(_ draft: TextDocument, destination: URL) throws {
+        let original = Data("Saved version".utf8)
+        try original.write(to: destination, options: .withoutOverwriting)
+        let bytes = draft.editor.checkedUTF8Data
+        var finished = false
+        var outcome: Error?
+        draft.save(to: destination, ofType: TextDocument.plainTextType, for: .saveAsOperation) { error in
+            outcome = error
+            finished = true
+        }
+        let buttons = NSApp.windows.filter(\.isVisible).compactMap(\.contentView)
+            .flatMap(DocumentChecks.descendants).compactMap { $0 as? NSButton }
+        let cancel = buttons.first {
+            !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == "Cancel saving the document"
+        }
+        check(cancel?.isEnabled == true, "Focus Mode still offers a visible Cancel while preparing a save")
+        if let cancel {
+            cancel.performClick(nil)
+        } else if let operation = StatusOperationCenter.shared.operation(for: [draft.editor]) {
+            // Keep the private destination intact while reproducing a missing visible control.
+            StatusOperationCenter.shared.cancel(operation.id)
+        }
+        guard spinUntil("the cancelled save returns", { finished }) else { return }
+        let disk = try Data(contentsOf: destination)
+        check(
+            (outcome as? CocoaError)?.code == .userCancelled && disk == original
+                && draft.editor.checkedUTF8Data == bytes
+                && draft.isDocumentEdited && draft.presentation?.host.isInFocusMode == true,
+            "cancelling save preparation preserves both the previous file and the edited draft in Focus Mode")
+    }
+
     private static func focusModeOpen(_ url: URL, beside neighbor: TextDocument) throws {
         let tab = try requireValue(neighbor.presentation, "fixture: edited tab for Focus Mode")
         let host = tab.host
@@ -303,6 +334,8 @@ import Darwin
                 && neighbor.isDocumentEdited,
             "Cancel in Focus Mode preserves the selected draft and dismisses progress")
         controller.document(for: url)?.close()
+        try focusModeSave(
+            neighbor, destination: url.deletingLastPathComponent().appendingPathComponent("focus-save.txt"))
         _ = NSApp.sendAction(action, to: toggle.target, from: toggle)
         host.window?.contentView?.layoutSubtreeIfNeeded()
         check(
