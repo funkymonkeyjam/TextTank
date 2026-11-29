@@ -16,9 +16,19 @@ package struct SessionSelection: Codable, Equatable, Sendable {
 /// A retained snapshot, not an instruction to replace the referenced file.
 /// Restore as an unsaved document unless the UI independently verifies disk identity.
 package struct SessionDocument: Codable, Equatable, Identifiable, Sendable {
+    package struct StructureChoice: Codable, Equatable, Sendable {
+        package let usesFilename: Bool
+        package let filename: String?
+        package init(usesFilename: Bool, filename: String?) {
+            self.usesFilename = usesFilename
+            self.filename = filename
+        }
+    }
+
     package init(
         id: UUID, originalURL: URL? = nil, text: String, format: FileFormat, isDirty: Bool, selection: SessionSelection,
-        bookmarks: [Int] = [], language: String? = nil, originalSHA256: String? = nil
+        bookmarks: [Int] = [], language: String? = nil, originalSHA256: String? = nil,
+        structureChoice: StructureChoice? = nil
     ) {
         self.id = id
         self.originalURL = originalURL
@@ -29,6 +39,7 @@ package struct SessionDocument: Codable, Equatable, Identifiable, Sendable {
         self.bookmarks = bookmarks
         self.language = language
         self.originalSHA256 = originalSHA256
+        self.structureChoice = structureChoice
     }
 
     package var id: UUID
@@ -39,6 +50,7 @@ package struct SessionDocument: Codable, Equatable, Identifiable, Sendable {
     package var selection: SessionSelection
     package var bookmarks: [Int]
     package var language: String?
+    package var structureChoice: StructureChoice?
     /// Hash of the original disk bytes at capture, not of unsaved editor text.
     package var originalSHA256: String?
 

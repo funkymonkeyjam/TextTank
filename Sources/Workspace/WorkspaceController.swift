@@ -18,7 +18,7 @@ import AppKit
                 format: document.format, isDirty: document.isDocumentEdited,
                 selection: SessionSelection(anchorByte: editor.selectionAnchor, caretByte: editor.selectionCaret),
                 bookmarks: editor.bookmarkLines.map(\.intValue), language: document.languageIdentifier,
-                originalSHA256: document.originalDiskFingerprint)
+                originalSHA256: document.originalDiskFingerprint, structureChoice: document.savedStructureChoice)
         }
         // A session names an active document only when that document is in the session:
         // validate() rejects an unknown identifier, and that must never fail a save.
@@ -174,6 +174,7 @@ import AppKit
             if !document.applyLanguage(requestedLanguage, using: EditorServices.current?.languages) {
                 document.usePlainTextLanguage()
             }
+            document.restoreStructureChoice(snapshot.structureChoice, originalURL: snapshot.originalURL)
             _ = document.editor.setBookmarks(snapshot.bookmarks.map { NSNumber(value: $0) })
             _ = document.editor.setSelectionAnchor(snapshot.selection.anchorByte, caret: snapshot.selection.caretByte)
             (document.windowControllers.first as? EditorWindowController)?.setStatusMessage(
