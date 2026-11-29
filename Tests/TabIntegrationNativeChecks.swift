@@ -325,6 +325,84 @@ import Darwin
             "large UTF-16 opening retains the BOM, encoding, decoded length and original-byte fingerprint")
     }
 
+    static func structureMapChecks(root: URL) throws {
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: true) == "vue",
+            "an automatically recognized Vue file uses its native component grammar")
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: false)
+                == "javascript",
+            "a manually chosen JavaScript profile keeps its grammar")
+        let url = root.appendingPathComponent("Structure.json")
+        try Data("{\"key\":12}".utf8).write(to: url)
+        let document = TextDocument()
+        document.fileURL = url
+        try document.read(from: url, ofType: "public.plain-text")
+        defer { document.close() }
+        guard
+            spinUntil(
+                "opened JSON has a document structure map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
+        let editor = document.editor
+        _ = editor.setSelectionAnchor(7, caret: 9)
+        check(editor.replaceSelection("true"), "ordinary editor input replaces the captured number")
+        check(document.structureMap == nil, "the previous syntax map is hidden immediately on edit")
+        guard
+            spinUntil(
+                "the edited revision has a boolean node",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "true"
+                })
+        else { return }
+        editor.executeCommand(.init(rawValue: "undo"))
+        guard
+            spinUntil(
+                "one native Undo restores the number and its structure",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
+        check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
+        let secondView = TTEditor(frame: .zero)
+        secondView.shareDocument(with: editor)
+        _ = secondView.setSelectionAnchor(7, caret: 9)
+        _ = secondView.replaceSelection("null")
+        guard
+            spinUntil(
+                "an edit from a second view updates the one document map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "null"
+                })
+        else { return }
+        document.usePlainTextLanguage()
+        check(document.structureMap == nil, "explicit Plain Text releases the tree")
+        let largeURL = root.appendingPathComponent("large-structure.json")
+        try Data(String(repeating: " ", count: SizePolicy.standard.largeLineThreshold + 4).utf8).write(to: largeURL)
+        let large = TextDocument()
+        large.fileURL = largeURL
+        try large.read(from: largeURL, ofType: "public.plain-text")
+        defer { large.close() }
+        let kotlinURL = root.appendingPathComponent("structure.kt")
+        try Data("val amount = 12\n".utf8).write(to: kotlinURL)
+        let kotlin = TextDocument()
+        kotlin.fileURL = kotlinURL
+        try kotlin.read(from: kotlinURL, ofType: "public.plain-text")
+        guard spinUntil("a newly opened Kotlin source gets a structure map", { kotlin.structureMap != nil }) else {
+            kotlin.close()
+            return
+        }
+        check(
+            large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing"
+        )
+        _ = kotlin.editor.replaceSelection("x")
+        kotlin.close()
+        check(kotlin.structureMap == nil, "closing a document releases its tree and pending parse")
+        check((try? Data(contentsOf: url)) == Data("{\"key\":12}".utf8), "background parsing preserves the source file")
+    }
+
     static func run(root: URL) throws {
         try pasteThroughChecks()
         let priorDelegate = NSApp.delegate, priorServices = EditorServices.current,
@@ -343,6 +421,7 @@ import Darwin
             NSApp.delegate = priorDelegate
             front?.activate(options: [.activateAllWindows])
         }
+        try structureMapChecks(root: root)
         try cancelLargeOpen(root: root)
         func reset() {
             commands.isTerminating = true

@@ -274,6 +274,8 @@ __attribute__((objc_subclassing_restricted))
 /// grouped bridge operation, on any view of the document) and once per multi-step Undo or Redo.
 /// Outside a group it is called before the edit returns.
 @property(nonatomic, copy, nullable) void (^onChange)(void);
+/// One actual Scintilla byte edit, after revision advances, also inside grouped edits or Undo.
+@property(nonatomic, copy, nullable) void (^onTextEdit)(NSInteger position, NSInteger removed, NSInteger inserted);
 @property(nonatomic, copy, nullable) void (^onFocus)(void);
 + (NSArray<NSString *> *)availableLanguages;
 /// Called while recording with one typed action per recordable insertion or command.
