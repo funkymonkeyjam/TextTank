@@ -159,6 +159,26 @@ final class ProgressTicks: @unchecked Sendable {
         check(
             initialTitles.contains("More") && !initialTitles.contains("Bookmark Matches"),
             "Find and Replace starts with its secondary actions behind More")
+        let primary = ["Previous", "Next", "Replace", "Replace All", "Cancel Search", "Reset Saved Settings…"]
+        let secondary = ["Find All / Count", "Bookmark Matches", "Mark Matches", "Clear Marks"]
+        let more = try requireValue(
+            visibleButtons(in: panelContent).first { $0.title == "More" }, "fixture: More disclosure")
+        check(
+            primary.allSatisfy(initialTitles.contains) && secondary.allSatisfy { !initialTitles.contains($0) }
+                && inWindow(controller.scope) && inWindow(controller.mode) && !more.isAccessibilityExpanded(),
+            "primary actions, scope and mode remain visible with More collapsed")
+        let initialText = editor.text, initialHistory = controller.findHistory
+        more.performClick(nil)
+        let expandedTitles = visibleButtons(in: panelContent).map(\.title)
+        check(
+            (primary + secondary).allSatisfy(expandedTitles.contains) && more.isAccessibilityExpanded()
+                && more.accessibilityLabel() == "More search actions",
+            "More exposes all secondary actions and announces its state")
+        more.performClick(nil)
+        check(
+            Set(visibleButtons(in: panelContent).map(\.title)) == Set(initialTitles)
+                && controller.findHistory == initialHistory && editor.text == initialText && !controller.isSearching,
+            "closing More restores the primary controls without starting a search or editing text")
         check(
             controller.queryCaption.stringValue == "Find" && controller.replacementCaption.stringValue == "Replace with"
                 && inWindow(controller.queryCaption) && inWindow(controller.replacementCaption)
