@@ -167,6 +167,16 @@ final class ProgressTicks: @unchecked Sendable {
             primary.allSatisfy(initialTitles.contains) && secondary.allSatisfy { !initialTitles.contains($0) }
                 && inWindow(controller.scope) && inWindow(controller.mode) && !more.isAccessibilityExpanded(),
             "primary actions, scope and mode remain visible with More collapsed")
+        let findPanel = try requireValue(panel as? ToolPanel, "fixture: Find and Replace tool panel")
+        try require(panel.makeFirstResponder(more), "fixture: More can receive focus")
+        let backTab = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .shift,
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\u{19}",
+                charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "fixture: Shift-Tab")
+        check(
+            findPanel.localKeyDown?(backTab) == true && (panel.firstResponder as? NSButton)?.title == "Cancel Search",
+            "Shift-Tab from More reaches the previous visible control without system keyboard navigation")
         let initialText = editor.text, initialHistory = controller.findHistory
         more.performClick(nil)
         let expandedTitles = visibleButtons(in: panelContent).map(\.title)
