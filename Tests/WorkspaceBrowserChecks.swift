@@ -613,6 +613,11 @@ import os
                     && controller.sidebarView.window === sidebarHost.window
                     && !NSApp.windows.contains { $0 is NSPanel && $0.title == "Workspace" },
                 "the browser is docked in the workspace window; there is no browser panel")
+            let sectionTitles = (0..<controller.outlineView(controller.outline, numberOfChildrenOfItem: nil)).map {
+                let section = controller.outlineView(controller.outline, child: $0, ofItem: nil)
+                return controller.outlineView(controller.outline, objectValueFor: nil, byItem: section) as? String
+            }
+            check(sectionTitles == ["Open Files", "Folders"], "one sidebar shows Open Files above Folders")
             // F91: the Open Documents list follows the documents without Refresh and without the status line.
             @MainActor func listed() -> Int { controller.outlineView(controller.outline, numberOfChildrenOfItem: nil) }
             func pump() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
