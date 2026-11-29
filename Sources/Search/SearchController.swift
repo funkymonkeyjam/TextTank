@@ -210,7 +210,9 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
     /// The status-row operation of the large-document search now running: the same progress
     /// and the same Cancel as this window's, where the document is.
     private var statusOperation: UUID?
-    var replaceAllButton: NSButton { searchButtons[4] }
+    let replaceAllButton = NSButton(title: "Replace All", target: nil, action: #selector(replaceAll(_:)))
+    private let moreActions = NSStackView()
+
     private var largeNavigation: Navigation?, largeScope: Navigation?
     /// Whether an editor at a revision is above `largeDocumentUnits`, so that the next press does
     /// not count the document again.
@@ -314,20 +316,33 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         }
         scope.target = self
         scope.action = #selector(scopeChanged(_:))
-        let actions: [(String, Selector)] = [
-            ("Previous", #selector(previous(_:))), ("Next", #selector(next(_:))),
-            ("Find All / Count", #selector(findAll(_:))), ("Replace", #selector(replaceOne(_:))),
-            ("Replace All", #selector(replaceAll(_:))), ("Bookmark Matches", #selector(bookmark(_:))),
-            ("Mark Matches", #selector(mark(_:))), ("Clear Marks", #selector(clearMarks(_:)))
+        func button(_ title: String, _ action: Selector) -> NSButton {
+            NSButton(title: title, target: self, action: action)
+        }
+        replaceAllButton.target = self
+        let primary = [
+            button("Previous", #selector(previous(_:))), button("Next", #selector(next(_:))),
+            button("Replace", #selector(replaceOne(_:))), replaceAllButton
         ]
-        searchButtons = actions.map { NSButton(title: $0.0, target: self, action: $0.1) }
-        let cancel = NSButton(title: "Cancel Search", target: self, action: #selector(cancel(_:)))
+        let secondary = [
+            button("Find All / Count", #selector(findAll(_:))), button("Bookmark Matches", #selector(bookmark(_:))),
+            button("Mark Matches", #selector(mark(_:))), button("Clear Marks", #selector(clearMarks(_:)))
+        ]
+        searchButtons = primary + secondary
+        let more = button("More", #selector(toggleMore(_:)))
+        more.setButtonType(.onOff)
+        more.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+        more.imagePosition = .imageLeading
+        more.setAccessibilityLabel("More search actions")
+        more.setAccessibilityExpanded(false)
+        let cancel = button("Cancel Search", #selector(cancel(_:)))
         let opts = NSStackView(views: [mode, scope]),
             flags = NSStackView(views: [caseButton, wordButton, dotButton, wrapButton]),
-            buttons = NSStackView(views: Array(searchButtons.prefix(5)) + [cancel])
+            buttons = NSStackView(views: primary + [cancel, more])
         buttons.distribution = .fillProportionally
-        let marks = NSStackView(views: Array(searchButtons.suffix(3)))
-        marks.spacing = 8
+        secondary.forEach(moreActions.addArrangedSubview)
+        moreActions.spacing = 8
+        moreActions.isHidden = true
         let col = NSTableColumn(identifier: .init("result"))
         col.title = "Document · Line:Column · Match"
         col.width = 730
@@ -376,13 +391,13 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         status.maximumNumberOfLines = 3
         status.cell?.wraps = true
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let root = NSStackView(views: [grid, opts, flags, buttons, marks, preferenceRow, status, scroll])
+        let root = NSStackView(views: [grid, opts, flags, buttons, moreActions, preferenceRow, status, scroll])
         root.orientation = .vertical
         root.alignment = .leading
         root.spacing = 8
         root.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         window.contentView = root
-        for v in [grid, opts, flags, buttons, marks, preferenceRow, status, scroll] {
+        for v in [grid, opts, flags, buttons, preferenceRow, status, scroll] {
             v.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -24).isActive = true
         }
         // The results give way first when a three-line message and the expression notice both show.
@@ -390,6 +405,13 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         resultsHeight.priority = .defaultHigh
         resultsHeight.isActive = true
         window.minSize = NSSize(width: 780, height: 500)
+        let fields: [NSControl] = [queryField, patternNotice, replacementField, mode, scope]
+        let flagsInOrder = [caseButton, wordButton, dotButton, wrapButton]
+        let tabOrder = fields + flagsInOrder + primary + [cancel, more] + secondary + [resetPreferencesButton, table]
+        window.localKeyDown = { [weak window] event in
+            guard let window else { return false }
+            return Self.moveKeyboard(for: event, in: window, controls: tabOrder)
+        }
         window.initialFirstResponder = queryField
         WindowFrames.track(window, as: "TextTank.FindAndReplace")
     }
@@ -399,6 +421,35 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         MainActor.assumeIsolated {
             if let retirementObserver { NotificationCenter.default.removeObserver(retirementObserver) }
         }
+    }
+    /// DS-73: follow the panel's visible controls even when the Mac normally tabs between fields only.
+    private static func moveKeyboard(for event: NSEvent, in window: NSWindow, controls: [NSControl]) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.keyCode == 48, flags.isEmpty || flags == .shift,
+            let responder = window.firstResponder, (responder as? NSTextView)?.hasMarkedText() != true
+        else { return false }
+        let backwards = flags.contains(.shift)
+        let current =
+            controls.firstIndex {
+                $0 === responder || ($0 is NSTextField && $0.currentEditor() === responder)
+            } ?? (backwards ? 0 : controls.count - 1)
+        for offset in 1...controls.count {
+            let next = controls[(current + (backwards ? controls.count - offset : offset)) % controls.count]
+            if next.window === window, next.isEnabled, !next.isHiddenOrHasHiddenAncestor,
+                window.makeFirstResponder(next)
+            {
+                return true
+            }
+        }
+        return false
+    }
+    /// DS-10, DS-35, DS-70: disclosure changes only the actions visible in the panel.
+    @objc private func toggleMore(_ sender: NSButton) {
+        let expanded = sender.state == .on
+        moreActions.isHidden = !expanded
+        sender.image = NSImage(
+            systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        sender.setAccessibilityExpanded(expanded)
     }
     @objc func showSearch(_ sender: Any?) {
         // Find and Replace acts on the source; a tab showing only its preview shows both first.
