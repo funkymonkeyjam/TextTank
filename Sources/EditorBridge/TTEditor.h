@@ -10,6 +10,8 @@ extern NSString *const TTEditorSuccessorKey;
 NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
 @interface TTStructureSnapshot : NSObject
 @property(nonatomic, readonly) NSUInteger byteLength;
+/// Zero-based physical line ranges, each including the visible header and all its folded lines.
+@property(nonatomic, readonly, copy) NSArray<NSValue *> *foldLineRanges;
 + (BOOL)supportsGrammar:(NSString *)grammar;
 + (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
                              previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix

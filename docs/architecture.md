@@ -726,7 +726,10 @@ The native EditorBridge exposes immutable document structure snapshots for its p
 A worker can parse captured UTF-8 bytes and pass a prior tree with validated unchanged prefix
 and suffix lengths. It edits a copy of that tree. Cancellation yields no snapshot. The result
 retains the tree and line-start byte offsets for point lookup. Scintilla owns the editable bytes
-and Undo. Connecting snapshots to the document lifecycle is the next part of item 27.
+and Undo. Each snapshot also records multiline ranges from named syntax nodes. The range
+starts on the visible header and includes the last physical line of the body. A function
+and its separate opening brace share one header on the line with the function name. Nested
+statements retain their own ranges. The worker counts CR, LF and CRLF as editor line endings.
 
 TextDocument schedules parsing from its canonical editor after text edits. Multiple views share
 the map. The bridge reports edit lengths even inside Undo groups so a worker can reuse unchanged

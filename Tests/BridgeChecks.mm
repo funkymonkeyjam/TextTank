@@ -10,6 +10,7 @@
 #import "TreeSitterGrammarChecks.h"
 #import "BundledHighlightChecks.h"
 #import "DocumentStructureChecks.h"
+#import "StructureFoldChecks.h"
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
@@ -2501,7 +2502,10 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
-        ttchecks::section("document structure", [&] { documentStructureChecks(); });
+        ttchecks::section("document structure", [&] {
+            documentStructureChecks();
+            structureFoldChecks((Class<TTStructureCheckFactory>)NSClassFromString(@"TTStructureSnapshot"));
+        });
         ttchecks::section("bundled highlight queries", [&] {
             const char *path = getenv("TEXTTANK_ARTIFACT_MANIFEST");
             NSData *data = path ? [NSData dataWithContentsOfFile:@(path)] : nil;

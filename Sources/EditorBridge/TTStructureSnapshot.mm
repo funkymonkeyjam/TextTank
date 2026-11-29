@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
 #include <algorithm>
+#include <cstring>
 #include <utility>
 #include <vector>
 #include <tree_sitter/api.h>
@@ -36,6 +37,115 @@ TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
     auto row = std::upper_bound(lineStarts.begin(), lineStarts.end(), offset) - lineStarts.begin() - 1;
     return {static_cast<uint32_t>(row), offset - lineStarts[row]};
 }
+struct FoldLines { uint32_t header; uint32_t last; };
+
+// A C-family function can carry its name inside several declarators, including
+// a pointer or a qualified name. Its return type can occupy a different line.
+uint32_t foldStart(TSNode node) {
+    const char *kind = ts_node_type(node);
+    if (!strstr(kind, "function") && !strstr(kind, "method") && !strstr(kind, "constructor"))
+        return ts_node_start_byte(node);
+    TSNode name = ts_node_child_by_field_name(node, "name", 4);
+    if (!ts_node_is_null(name)) return ts_node_start_byte(name);
+    TSNode declarator = ts_node_child_by_field_name(node, "declarator", 10);
+    while (!ts_node_is_null(declarator)) {
+        TSNode nested = ts_node_child_by_field_name(declarator, "declarator", 10);
+        if (ts_node_is_null(nested)) {
+            name = ts_node_child_by_field_name(declarator, "name", 4);
+            return ts_node_start_byte(ts_node_is_null(name) ? declarator : name);
+        }
+        declarator = nested;
+    }
+    return ts_node_start_byte(node);
+}
+
+// Fold a declaration or control statement together with its body. A nested
+// statement can end on its parent's last line and still needs its own arrow.
+bool isBodyWrapper(TSTreeCursor *cursor, TSNode node) {
+    const char *field = ts_tree_cursor_current_field_name(cursor);
+    const char *kind = ts_node_type(node);
+    if (!strcmp(kind, "function_body") || !strcmp(kind, "class_body")) return true;
+    if (strcmp(kind, "block") && strcmp(kind, "compound_statement") && strcmp(kind, "declaration_list") &&
+        strcmp(kind, "statement_block") && !strstr(kind, "_body") && !strstr(kind, "_block"))
+        return false;
+    if (field) return !strcmp(field, "body") || !strcmp(field, "consequence") || !strcmp(field, "alternative");
+    // Some grammars place an unlabelled block directly inside a function_body.
+    TSNode parent = ts_node_parent(node);
+    return !ts_node_is_null(parent) && !strcmp(ts_node_type(parent), "function_body");
+}
+
+NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
+                                const std::vector<uint32_t> &lines, NSProgress *progress) {
+    std::vector<FoldLines> ranges;
+    TSTreeCursor cursor = ts_tree_cursor_new(ts_tree_root_node(tree));
+    bool more = ts_tree_cursor_goto_first_child(&cursor);
+    std::vector<uint32_t> parentEnds;
+    size_t visited = 0;
+    while (more) {
+        if ((visited++ & 0xff) == 0 && progress.cancelled) break;
+        TSNode node = ts_tree_cursor_current_node(&cursor);
+        uint32_t start = ts_node_start_byte(node), end = ts_node_end_byte(node);
+        while (end > start && (input.bytes[end - 1] == '\r' || input.bytes[end - 1] == '\n')) {
+            if ((end & 0xffff) == 0 && progress.cancelled) break;
+            --end;
+        }
+        if (end > start) {
+            const uint32_t first = pointAt(lines, start).row;
+            const uint32_t last = pointAt(lines, end - 1).row;
+            if (first < last) {
+                const char *kind = ts_node_type(node);
+                const bool list = !strcmp(kind, "statements") || !strcmp(kind, "statement_list");
+                const bool covered = !parentEnds.empty() && parentEnds.back() == last && isBodyWrapper(&cursor, node);
+                if (ts_node_is_named(node) && !ts_node_is_error(node) && !covered && !list) {
+                    const uint32_t header = pointAt(lines, foldStart(node)).row;
+                    if (header < last) ranges.push_back({header, last});
+                }
+                if (ts_tree_cursor_goto_first_child(&cursor)) {
+                    parentEnds.push_back(last);
+                    continue;
+                }
+            }
+        }
+        more = ts_tree_cursor_goto_next_sibling(&cursor);
+        while (!more && !parentEnds.empty()) {
+            ts_tree_cursor_goto_parent(&cursor);
+            parentEnds.pop_back();
+            more = ts_tree_cursor_goto_next_sibling(&cursor);
+        }
+    }
+    ts_tree_cursor_delete(&cursor);
+    if (progress.cancelled) return nil;
+    std::sort(ranges.begin(), ranges.end(), [](const FoldLines &a, const FoldLines &b) {
+        return a.header != b.header ? a.header < b.header : a.last > b.last;
+    });
+    // Syntax siblings may share a physical line ("], ["). Reserve that line
+    // for the next header so the first fold cannot hide the second arrow.
+    std::vector<size_t> active;
+    uint32_t previousHeader = UINT32_MAX;
+    for (size_t i = 0; i < ranges.size(); ++i) {
+        if (progress.cancelled) return nil;
+        auto &range = ranges[i];
+        if (range.header == previousHeader) {
+            range.last = range.header;
+            continue;
+        }
+        previousHeader = range.header;
+        while (!active.empty()) {
+            auto &earlier = ranges[active.back()];
+            if (earlier.last >= range.last) break;
+            if (earlier.last >= range.header) earlier.last = range.header - 1;
+            active.pop_back();
+        }
+        active.push_back(i);
+    }
+    NSMutableArray<NSValue *> *values = [NSMutableArray array];
+    for (const auto &range : ranges) {
+        if (progress.cancelled) return nil;
+        if (range.header < range.last)
+            [values addObject:[NSValue valueWithRange:NSMakeRange(range.header, range.last - range.header + 1)]];
+    }
+    return [values copy];
+}
 }
 
 @implementation TTStructureSnapshot {
@@ -45,11 +155,12 @@ TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
 }
 
 - (instancetype)initWithTree:(TSTree *)tree language:(const TSLanguage *)language length:(uint32_t)length
-                       lines:(std::vector<uint32_t> &&)lines {
+                       lines:(std::vector<uint32_t> &&)lines folds:(NSArray<NSValue *> *)folds {
     if ((self = [super init])) {
         _tree = tree;
         _language = language;
         _byteLength = length;
+        _foldLineRanges = folds;
         _lineStarts = std::move(lines);
     }
     return self;
@@ -67,9 +178,17 @@ TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
     InputBytes input{static_cast<const char *>(bytes.bytes), length};
     // Tree-sitter counts UTF-8 bytes and advances a row only on LF, including in a CRLF file.
     std::vector<uint32_t> lines{0};
+    std::vector<uint32_t> editorLines;
     for (uint32_t i = 0; i < length; ++i) {
         if ((i & 0xffff) == 0 && progress.cancelled) return nil;
-        if (input.bytes[i] == '\n') lines.push_back(i + 1);
+        if (input.bytes[i] == '\r' && (i + 1 == length || input.bytes[i + 1] != '\n')) {
+            if (editorLines.empty()) editorLines = lines;
+            editorLines.push_back(i + 1);
+        }
+        if (input.bytes[i] == '\n') {
+            lines.push_back(i + 1);
+            if (!editorLines.empty()) editorLines.push_back(i + 1);
+        }
     }
     TSParser *parser = ts_parser_new();
     if (!parser || !ts_parser_set_language(parser, language)) {
@@ -96,7 +215,9 @@ TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
     ts_parser_delete(parser);
     if (!result) return nil;
     if (progress.cancelled) { ts_tree_delete(result); return nil; }
-    return [[self alloc] initWithTree:result language:language length:length lines:std::move(lines)];
+    NSArray *folds = collectFolds(result, input, editorLines.empty() ? lines : editorLines, progress);
+    if (!folds || progress.cancelled) { ts_tree_delete(result); return nil; }
+    return [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds];
 }
 
 - (NSString *)nodeKindAtByte:(NSUInteger)position {
