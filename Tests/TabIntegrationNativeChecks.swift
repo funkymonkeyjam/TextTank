@@ -347,8 +347,34 @@ import Darwin
             document.structureMap?.nodeKind(atByte: 7) == "number"
         }) else { return }
         check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
+        let secondView = TTEditor(frame: .zero)
+        secondView.shareDocument(with: editor)
+        _ = secondView.setSelectionAnchor(7, caretByte: 9)
+        _ = secondView.replaceSelection("null")
+        guard spinUntil("an edit from a second view updates the one document map", {
+            document.structureMap?.nodeKind(atByte: 7) == "null"
+        }) else { return }
         document.usePlainTextLanguage()
         check(document.structureMap == nil, "explicit Plain Text releases the tree")
+        let largeURL = root.appendingPathComponent("large-structure.json")
+        try Data(String(repeating: " ", count: SizePolicy.standard.largeLineThreshold + 4).utf8).write(to: largeURL)
+        let large = TextDocument()
+        large.fileURL = largeURL
+        try large.read(from: largeURL, ofType: "public.plain-text")
+        defer { large.close() }
+        let kotlinURL = root.appendingPathComponent("structure.kt")
+        try Data("val amount = 12\n".utf8).write(to: kotlinURL)
+        let kotlin = TextDocument()
+        kotlin.fileURL = kotlinURL
+        try kotlin.read(from: kotlinURL, ofType: "public.plain-text")
+        guard spinUntil("a newly opened Kotlin source gets a structure map", { kotlin.structureMap != nil }) else {
+            kotlin.close()
+            return
+        }
+        check(large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing")
+        _ = kotlin.editor.replaceSelection("x")
+        kotlin.close()
+        check(kotlin.structureMap == nil, "closing a document releases its tree and pending parse")
         check((try? Data(contentsOf: url)) == Data("{\"key\":12}".utf8), "background parsing preserves the source file")
     }
 
