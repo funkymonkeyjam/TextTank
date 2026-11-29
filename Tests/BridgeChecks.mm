@@ -18,18 +18,19 @@ static void jsonGrammarChecks() {
     bool compatible = parser && ts_parser_set_language(parser, tree_sitter_json());
     check(compatible, "the bundled JSON grammar is compatible with the bundled parser");
     if (compatible) {
-        auto parse = [&](NSData *input, bool expectError) {
+        auto parse = [&](NSData *input, const char *rootType, bool expectError) {
             TSTree *tree = ts_parser_parse_string(parser, nullptr, (const char *)input.bytes, (uint32_t)input.length);
             check(tree != nullptr, "the parser returns a tree");
             if (!tree) return;
             TSNode root = ts_tree_root_node(tree);
-            check(strcmp(ts_node_type(root), "document") == 0 && ts_node_end_byte(root) == input.length,
+            check(strcmp(ts_node_type(root), rootType) == 0 && ts_node_start_byte(root) == 0 && ts_node_end_byte(root) == input.length,
                   "the JSON root covers the complete fixture");
             check(ts_node_has_error(root) == expectError, "the JSON tree reports the expected syntax status");
             ts_tree_delete(tree);
         };
-        parse(fixture, false);
-        parse([@"{\"title\": \"Draft\", \"steps\": [" dataUsingEncoding:NSUTF8StringEncoding], true);
+        parse(fixture, "document", false);
+        parse([@"{\"title\": \"Draft\", \"steps\": [" dataUsingEncoding:NSUTF8StringEncoding], "ERROR", true);
+        parse([@"{\"title\":\"draft\", \"values\":[1, 2}\n" dataUsingEncoding:NSUTF8StringEncoding], "document", true);
     }
     if (parser) ts_parser_delete(parser);
 }
