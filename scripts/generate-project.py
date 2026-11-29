@@ -21,7 +21,7 @@ def resource_paths(root):
 def grammar_sources(root):
     """Give each upstream parser/scanner a distinct Xcode object name and its own ABI headers."""
     directory = Path('Sources/Languages/TreeSitter')
-    (root / directory).mkdir(exist_ok=True)
+    (root / directory).mkdir(parents=True, exist_ok=True)
     seen = set()
     lock = json.loads((root / 'Dependencies.lock.json').read_text())
     for dependency in lock['dependencies']:
