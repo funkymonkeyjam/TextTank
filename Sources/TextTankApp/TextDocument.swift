@@ -339,6 +339,30 @@ import UniformTypeIdentifiers
     /// Immutable bytes captured before a coordinated write; only data(ofType:) reads them during that write.
     private var savePayload: Data?
     private var preparingSave: Task<SaveContents, Error>?
+    private var saveProgress: (id: UUID, filename: String)?
+    private var savePanel: DocumentProgressPanel?
+
+    func refreshSaveProgressPanel() {
+        guard let saveProgress, !isClosed, presentation?.host.isInFocusMode == true,
+            StatusOperationCenter.shared.isRevealed(saveProgress.id)
+        else {
+            savePanel?.orderOut(nil)
+            savePanel = nil
+            return
+        }
+        guard savePanel == nil else { return }
+        let panel = DocumentProgressPanel(
+            title: String(format: Strings.text("save.progress.title", "Saving “%@”"), saveProgress.filename),
+            progressLabel: "Preparing the document to save", cancelLabel: "Cancel saving the document",
+            target: self, cancelAction: #selector(cancelSavePreparation))
+        savePanel = panel
+        panel.indicator.isIndeterminate = true
+        panel.indicator.startAnimation(nil)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func cancelSavePreparation() { preparingSave?.cancel() }
+
     private var preparedSave: (SaveSource, SaveContents)?
     private struct SaveSource: Equatable, Sendable {
         let url: URL
@@ -900,6 +924,10 @@ import UniformTypeIdentifiers
         }
     }
     private func showRecoveryFailure(_ error: Error) {
+        for view in presentations { showRecoveryFailure(error, in: view) }
+    }
+
+    func showRecoveryFailure(_ error: Error, in view: EditorWindowController) {
         let summary = error is PublishedFileSyncFailure ? "⚠︎ Recovery copy unconfirmed" : "⚠︎ Recovery copy not written"
         let paused = automaticRecoveryPaused
         let message =
@@ -907,9 +935,7 @@ import UniformTypeIdentifiers
                 ? "Automatic recovery paused above \(SizePolicy.describe(SizePolicy.standard.automaticRecovery)). Save to keep changes. "
                 : "")
             + summary + ": " + error.localizedDescription
-        windowControllers.compactMap { $0 as? EditorWindowController }.forEach {
-            $0.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
-        }
+        view.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
     }
     private func reportRecovery(_ error: Error?) {
         lastRecoveryError = error
@@ -1011,6 +1037,7 @@ import UniformTypeIdentifiers
         structure.stop()
         projectStyleRead?.cancel()
         preparingSave?.cancel()
+        refreshSaveProgressPanel()
         bulkReceipt = nil
         externalFile.invalidate()
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was closed.")
@@ -1710,8 +1737,12 @@ import UniformTypeIdentifiers
         let status = StatusOperationCenter.shared.begin(
             "Preparing the document to save", in: editor, cancelLabel: "Cancel saving the document"
         ) { work.cancel() }
+        saveProgress = (status, url.lastPathComponent)
+        refreshSaveProgressPanel()
         Task { @MainActor in
             let result = await work.result
+            saveProgress = nil
+            refreshSaveProgressPanel()
             StatusOperationCenter.shared.end(status)
             do {
                 guard !work.isCancelled, !isClosed else { throw CocoaError(.userCancelled) }

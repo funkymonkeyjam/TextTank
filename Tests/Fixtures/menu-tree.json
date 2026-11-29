@@ -3096,6 +3096,15 @@
     "title" : "Group 1"
   },
   {
+    "action" : "invoke:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "workspace.focusMode",
+    "position" : "4.16.6",
+    "target" : "explicit",
+    "title" : "Focus Mode"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",

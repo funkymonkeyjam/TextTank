@@ -49,6 +49,27 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     let groupContainer = EditorGroupContainer()
     var tabStrip: DocumentTabStrip { groupSurfaces[.first]!.strip }
     var tabStrips: [DocumentTabStrip] { model.groups.compactMap { groupSurfaces[$0.slot]?.strip } }
+    // Detach the toolbar while focusing so AppKit keeps its visibility and customization preferences.
+    private var focusModeToolbar: NSToolbar?
+    var isInFocusMode: Bool { focusModeToolbar != nil }
+
+    func toggleFocusMode() {
+        guard let window else { return }
+        if let saved = focusModeToolbar {
+            window.toolbar = saved
+            focusModeToolbar = nil
+            validateToolbar()
+        } else {
+            guard let toolbar = window.toolbar else { return }
+            focusModeToolbar = toolbar
+            window.toolbar = nil
+        }
+        for surface in groupSurfaces.values { surface.needsLayout = true }
+        for tab in presentations { tab.applyFocusMode() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let active { window.makeFirstResponder(active.keyboardFocusView) }
+    }
+
     private let content = NSView()
     /// The root split: the docked Workspace Browser, when shown, beside the editor groups (DS-D11).
     private(set) lazy var sidebarSplit = WorkspaceSidebarSplit(editorArea: content)
@@ -927,7 +948,8 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         toolbar.isVisible = state.visible
     }
     func refreshAutomationToolbar() {
-        guard let toolbar = window?.toolbar, let automations = EditorServices.current?.automations else { return }
+        guard let toolbar = window?.toolbar ?? focusModeToolbar, let automations = EditorServices.current?.automations
+        else { return }
         for index in toolbar.items.indices.reversed()
         where toolbar.items[index].itemIdentifier.rawValue.hasPrefix("TextTank.Automation.") {
             toolbar.removeItem(at: index)

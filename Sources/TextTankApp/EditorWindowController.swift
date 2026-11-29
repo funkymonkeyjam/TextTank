@@ -76,7 +76,43 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusLabel.toolTip = fullStatusText == compact ? nil : fullStatusText
         }
     }
+    private let focusRecoveryWarning = NSTextField(wrappingLabelWithString: "")
+    private lazy var collapsedWarning = focusRecoveryWarning.heightAnchor.constraint(equalToConstant: 0)
+
+    private func updateFocusRecoveryWarning() {
+        let visible = host.isInFocusMode && recoveryStatusFailed
+        focusRecoveryWarning.isHidden = !visible
+        collapsedWarning.isActive = !visible
+        guard visible else { return }
+        focusRecoveryWarning.stringValue = compactStatusText + ". Save the document to keep your work."
+        focusRecoveryWarning.toolTip = fullStatusText
+        focusRecoveryWarning.setAccessibilityHelp(fullStatusText)
+    }
+
     private let statusDetails = StatusBadgeRow()
+    private lazy var bottomAboveStatus = viewContainer.bottomAnchor.constraint(
+        equalTo: statusDetails.topAnchor, constant: -2)
+    private lazy var bottomWithoutStatus = viewContainer.bottomAnchor.constraint(equalTo: presentationRoot.bottomAnchor)
+
+    func applyFocusMode() {
+        let focus = host.isInFocusMode
+        statusDetails.isHidden = focus
+        (document as? TextDocument)?.refreshSaveProgressPanel()
+        updateFocusRecoveryWarning()
+        if focus {
+            bottomAboveStatus.isActive = false
+            bottomWithoutStatus.isActive = true
+        } else {
+            bottomWithoutStatus.isActive = false
+            bottomAboveStatus.isActive = true
+        }
+        let settings = EditorServices.current?.settings?.value ?? EditorSettings()
+        for view in views {
+            view.centeredColumnCharacters =
+                focus || settings.centeredColumnEnabled ? settings.centeredColumnCharacters : 0
+        }
+    }
+
     func configureExternalReload() {
         guard let doc = document as? TextDocument else { return }
         statusDetails.setExternalAction(for: doc.externalFile)
@@ -309,28 +345,35 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         lineBar.onCancel = { [weak self] in self?.cancelGoToLine(nil) }
         // The source split sits inside the container that can place a preview beside it.
         let content = viewContainer
-        [search, lineBar, content, statusDetails].forEach {
+        focusRecoveryWarning.identifier = .init("focus.recoveryWarning")
+        focusRecoveryWarning.textColor = .labelColor
+        focusRecoveryWarning.isHidden = true
+        [focusRecoveryWarning, search, lineBar, content, statusDetails].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview($0)
         }
         NSLayoutConstraint.activate([
             content.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
-            search.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            focusRecoveryWarning.topAnchor.constraint(equalTo: root.topAnchor),
+            focusRecoveryWarning.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
+            focusRecoveryWarning.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+            collapsedWarning,
+            search.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor, constant: 4),
             search.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             search.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
-            lineBar.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            lineBar.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor, constant: 4),
             lineBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             lineBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: statusDetails.topAnchor, constant: -2),
+            bottomAboveStatus,
             statusDetails.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             statusDetails.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             statusDetails.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -2)
         ])
         splitBelowFindBar = content.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 4)
         splitBelowGoToLineBar = content.topAnchor.constraint(equalTo: lineBar.bottomAnchor, constant: 4)
-        splitBelowTabs = content.topAnchor.constraint(equalTo: root.topAnchor)
+        splitBelowTabs = content.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor)
         splitBelowTabs?.isActive = true
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         // DS-61: small text in the secondary colour measured about 3.8:1; the primary label
@@ -411,6 +454,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         refreshStatusOperation()
         visibilityChanged()
         refreshStatusDetails(for: document)
+        if let error = document.lastRecoveryError { document.showRecoveryFailure(error, in: self) }
+        if host.isInFocusMode { applyFocusMode() }
         updateInlineFindValidation()
         // The first document hostWindow opens where the last one was left. A later tab takes the
         // frame of the visible tab when it is shown, which replaces whatever is applied here.
@@ -502,6 +547,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             doc?.compactPausedRecoveryStatus
             ?? (doc?.recoveredOrigin == nil ? message : "Recovered copy — Save As to keep")
         applyStatusMessage(message, compactMessage: failed ? failureSummary : compact)
+        updateFocusRecoveryWarning()
         // The failure is carried by the words, the symbol and the heavier weight; the label
         // colour is the primary one in every state (DS-61, DS-62).
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: failed ? .semibold : .regular)
@@ -521,6 +567,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusDetails.setProgress(nil)
             return
         }
+        (document as? TextDocument)?.refreshSaveProgressPanel()
         let operation = StatusOperationCenter.shared.operation(for: views)
         statusDetails.setProgress(
             operation.map {
