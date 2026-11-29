@@ -234,7 +234,19 @@ import Darwin
                 frame.minY >= text.maxY && frame.height > 0,
                 "the recovery warning occupies its own row above the editor")
         }
+        let host = tab.host
+        let source = try requireValue(tab.tabID, "fixture: draft tab")
+        check(host.setEditorLayout(.twoColumns), "open a second group while recovery has failed")
+        let copy = try requireValue(host.openView(source, in: .second), "fixture: second view of the same draft")
+        let second = try requireValue(host.presentation(for: copy), "fixture: second draft presentation")
+        let secondWarning = DocumentChecks.descendants(second.presentationRoot).first {
+            $0.identifier?.rawValue == "focus.recoveryWarning"
+        }
+        check(secondWarning?.isHidden == false, "opening another view carries the existing recovery warning")
         draft.flushRecovery()
+        check(secondWarning?.isHidden == true, "successful recovery clears the warning in both views")
+        _ = host.setEditorLayout(.single)
+        host.activate(tab, focus: true)
         let recovered = try store.load(id: draft.recoveryID)
         check(
             recovered.text == draft.editor.text && draft.lastRecoveryError == nil && warning?.isHidden == true
