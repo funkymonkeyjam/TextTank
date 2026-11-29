@@ -856,7 +856,7 @@
   },
   {
     "action" : "comment:",
-    "key" : "\/",
+    "key" : "/",
     "modifiers" : "1048576",
     "object" : "toggleLine",
     "position" : "2.12.0",
@@ -978,7 +978,7 @@
     "object" : "",
     "position" : "2.13.7",
     "target" : "responder",
-    "title" : "Column Insert \/ Number…"
+    "title" : "Column Insert / Number…"
   },
   {
     "action" : "submenuAction:",
@@ -1296,11 +1296,20 @@
     "title" : "Format JSON"
   },
   {
-    "action" : "",
+    "action" : "formatDocument:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.19",
+    "target" : "explicit",
+    "title" : "Format Document"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.20",
     "target" : "responder",
     "title" : ""
   },
@@ -1309,7 +1318,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.20",
+    "position" : "2.21",
     "target" : "explicit",
     "title" : "Complete Word"
   },
@@ -1318,7 +1327,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.21",
+    "position" : "2.22",
     "target" : "explicit",
     "title" : "Typing"
   },
@@ -1327,7 +1336,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "toggleOvertype",
-    "position" : "2.21.0",
+    "position" : "2.22.0",
     "target" : "responder",
     "title" : "Toggle Overtype"
   },
@@ -1336,7 +1345,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.21.1",
+    "position" : "2.22.1",
     "target" : "explicit",
     "title" : "Auto-Indent on Return"
   },
@@ -1345,7 +1354,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.21.2",
+    "position" : "2.22.2",
     "target" : "explicit",
     "title" : "Auto-Pair Brackets and Quotes"
   },
@@ -3564,11 +3573,20 @@
     "title" : "Add Sample Text Extension"
   },
   {
-    "action" : "cancel:",
+    "action" : "chooseFormatter:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "6.2.3",
+    "target" : "explicit",
+    "title" : "Choose Formatter for This Language…"
+  },
+  {
+    "action" : "cancel:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "6.2.4",
     "target" : "explicit",
     "title" : "Cancel Running Command"
   },
@@ -3577,7 +3595,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.2.4",
+    "position" : "6.2.5",
     "target" : "responder",
     "title" : ""
   },

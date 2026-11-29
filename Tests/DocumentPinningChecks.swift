@@ -1222,9 +1222,13 @@ extension DocumentChecks {
             let chooseLanguageAdded: [[String: String]] = [
                 ["action": "chooseLanguage:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ]
+            // The formatter and its binding command both target the shared Run controller.
+            let formatterAdded = ["formatDocument:", "chooseFormatter:"].map {
+                ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+            }
             var accounted = identities(
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
-                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded)
+                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + formatterAdded)
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
