@@ -798,7 +798,7 @@ sys.exit(93)
                                           ('EditorBridge', 'EditorBridge', 'TTEditor.h')]:
                 inputs[f'Sources/{folder}/{header}'] = f'// fixture public {name} header\n'
                 inputs[f'Sources/{folder}/module.modulemap'] = f'framework module {name} {{ umbrella header "{header}" export * }}\n'
-            for folder in ['scintilla', 'lexilla', 'yaml-0.2.7']:
+            for folder in artifacts.bootstrap.SOURCE_FOLDERS:
                 vendor = fixture / 'Vendor' / folder / 'fixture.h'
                 vendor.parent.mkdir(parents=True)
                 vendor.write_text('// pinned fixture dependency\n')

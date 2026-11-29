@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def resource_paths(root):
-    paths = ['Resources/AutomationTemplates/recipe-ingredient-cleanup.rules.json', 'Resources/AutomationTemplates/sort-unique-lines.rules.json', 'Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json', 'Resources/Brand/Inter-OFL.txt', 'Resources/Brand/SpaceGrotesk-OFL.txt', 'Resources/Credits.rtf', 'Resources/LanguageProfiles.json', 'Resources/Localizable.xcstrings', 'Resources/Preview/preview.css', 'Resources/TextTank-License.txt', 'Resources/TextTank-User-Guide.txt', 'Resources/TextTank-Welcome.txt', 'Resources/TextTank.icns', 'Resources/boost-License.txt', 'Resources/libyaml-License.txt', 'Resources/lexilla-License.txt', 'Resources/scintilla-License.txt']
+    paths = ['Resources/AutomationTemplates/recipe-ingredient-cleanup.rules.json', 'Resources/AutomationTemplates/sort-unique-lines.rules.json', 'Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json', 'Resources/Brand/Inter-OFL.txt', 'Resources/Brand/SpaceGrotesk-OFL.txt', 'Resources/Credits.rtf', 'Resources/LanguageProfiles.json', 'Resources/Localizable.xcstrings', 'Resources/Preview/preview.css', 'Resources/TextTank-License.txt', 'Resources/TextTank-User-Guide.txt', 'Resources/TextTank-Welcome.txt', 'Resources/TextTank.icns', 'Resources/boost-License.txt', 'Resources/libyaml-License.txt', 'Resources/lexilla-License.txt', 'Resources/scintilla-License.txt', 'Resources/tree-sitter-License.txt', 'Resources/tree-sitter-json-License.txt', 'Resources/tree-sitter-unicode-License.txt']
     for path in paths:
         if not (root / path).is_file():
             raise ValueError(f"Required bundled resource missing: {path}")
@@ -53,6 +53,11 @@ def main():
                        core_builds if str(path) in CORE_SOURCES else
                        runtime_builds if path.suffix == '.swift' and str(path) != 'Sources/TextTankApp/TextTankMain.swift' else builds)
         destination.append(add('build:' + str(path), 'PBXBuildFile', fileRef=f, **{'settings': {'COMPILER_FLAGS': cxx_flags}} if path.suffix == '.cxx' else {}))
+    parser_root = 'Vendor/tree-sitter-0.27.2'
+    for path in (f'{parser_root}/src/lib.c', 'Vendor/tree-sitter-json-0.24.8/src/parser.c'):
+        ref = add(path, 'PBXFileReference', lastKnownFileType='sourcecode.c.c', path=path, sourceTree='<group>')
+        files.append(ref)
+        editor_builds.append(add('build:' + path, 'PBXBuildFile', fileRef=ref))
     yaml_root = 'Vendor/yaml-0.2.7'
     for name in ('api', 'dumper', 'emitter', 'loader', 'parser', 'reader', 'scanner', 'writer'):
         path = f'{yaml_root}/src/{name}.c'
@@ -166,6 +171,7 @@ def main():
         search_configs.append(add('NativeSearch:config:' + name, 'XCBuildConfiguration', name=name, buildSettings=search_settings))
         editor_settings = {**settings, 'PRODUCT_NAME': 'EditorBridge', 'PRODUCT_MODULE_NAME': 'EditorBridge', 'PRODUCT_BUNDLE_IDENTIFIER': 'app.texttank.EditorBridge', 'DEFINES_MODULE': 'YES', 'GENERATE_INFOPLIST_FILE': 'YES', 'MODULEMAP_FILE': 'Sources/EditorBridge/module.modulemap', 'SKIP_INSTALL': 'YES', 'LD_DYLIB_INSTALL_NAME': '@rpath/$(EXECUTABLE_PATH)', 'OTHER_LDFLAGS': ['$(inherited)', '$(PROJECT_DIR)/build/vendor/$(CONFIGURATION)/liblexilla.a', '-framework', 'Cocoa', '-lc++'], 'SWIFT_OPTIMIZATION_LEVEL': '-O' if name == 'Release' else '-Onone', 'GCC_OPTIMIZATION_LEVEL': '3' if name == 'Release' else '0'}
         editor_settings['HEADER_SEARCH_PATHS'] = [value for value in settings['HEADER_SEARCH_PATHS'] if '/Sources/Search/' not in value]
+        editor_settings['HEADER_SEARCH_PATHS'].append('$(PROJECT_DIR)/' + parser_root + '/include')
         for key in ['INFOPLIST_FILE', 'SWIFT_OBJC_BRIDGING_HEADER']:
             editor_settings.pop(key, None)
         if name == 'Debug':

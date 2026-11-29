@@ -26,6 +26,26 @@
       "version": "0.2.7",
       "commit": "1ebd83d894d4fc476a23977e85a2164c28aadf6b",
       "license": "MIT"
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter/tree-sitter-0.27.2.crate",
+      "file": "tree-sitter-0.27.2.crate",
+      "bytes": 230209,
+      "sha256": "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8",
+      "folder": "tree-sitter-0.27.2",
+      "version": "0.27.2",
+      "commit": "3fb7be49145acfb07e33b61ed5689e2b6771b2e9",
+      "license": "MIT"
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-json/tree-sitter-json-0.24.8.crate",
+      "file": "tree-sitter-json-0.24.8.crate",
+      "bytes": 13236,
+      "sha256": "4d727acca406c0020cffc6cf35516764f36c8e3dc4408e5ebe2cb35a947ec471",
+      "folder": "tree-sitter-json-0.24.8",
+      "version": "0.24.8",
+      "commit": "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24",
+      "license": "MIT"
     }
   ],
   "patches": [

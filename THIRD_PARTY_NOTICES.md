@@ -12,6 +12,33 @@ TextTank project code is GPL-3.0-or-later. LICENSE retains the upstream Notepad+
 
 Dependency archive URLs/versions/SHA-256 values and the in-tree Boost/LexUser provenance registry are in Dependencies.lock.json; their per-file source/port hashes remain in the cited PROVENANCE.json files. The local review package includes exact dependency source archives and a corresponding project source archive. No Apple frameworks are redistributed outside the platform-provided runtime.
 
+## Tree-sitter and its JSON grammar
+
+EditorBridge includes the native Tree-sitter 0.27.2 parser and tree-sitter-json 0.24.8. Their MIT notices are in Resources/tree-sitter-License.txt and Resources/tree-sitter-json-License.txt. The Unicode headers used by the parser carry the upstream notices in Resources/tree-sitter-unicode-License.txt. The review package includes the exact source archives and these notices. Dependencies.lock.json records both source commits and archive checksums.
+
+The following MIT permission applies to both projects.
+
+Tree-sitter core, Copyright (c) 2018 Max Brunsfeld
+tree-sitter-json, Copyright (c) 2014 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## LibYAML 0.2.7
 
 TextTank uses the local parser and its event data for YAML selections. The release archive and source commit are pinned in Dependencies.lock.json.
