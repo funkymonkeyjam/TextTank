@@ -614,6 +614,12 @@ import NativeSearch
         }
         let window = form.window
         try choosePane("shortcuts", in: window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let selectionHint = try field("settings.shortcuts.selection", window)
+        let hintCell = try requireValue(selectionHint.cell, "fixture: shortcut selection label")
+        check(
+            !selectionHint.stringValue.isEmpty && hintCell.cellSize.width <= selectionHint.bounds.width + 1,
+            "the complete Shortcuts instruction fits before a command is selected")
         let pane = try ShortcutPaneDriver(window)
         let table = pane.table, recorder = pane.recorder, message = pane.message, note = pane.note
         func text(_ row: Int, _ column: Int) -> String { pane.text(row, column) }

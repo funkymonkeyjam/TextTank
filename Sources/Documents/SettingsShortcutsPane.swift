@@ -280,7 +280,7 @@ final class ShortcutRecorder: NSButton {
 
         let space = NSView()
         space.setContentHuggingPriority(.init(1), for: .horizontal)
-        let detail = NSStackView(views: [selection, space, recorder, useDefault, clear])
+        let detail = NSStackView(views: [space, recorder, useDefault, clear])
         detail.spacing = 8
         let answerSpace = NSView()
         answerSpace.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -290,7 +290,8 @@ final class ShortcutRecorder: NSButton {
         view.alignment = .leading
         view.spacing = 8
         view.distribution = .fill
-        for part in [search, scroll, detail, note, message, answers] as [NSView] {
+        // DS-67: the instruction and selected command have the full width above their actions.
+        for part in [search, scroll, selection, detail, note, message, answers] as [NSView] {
             view.addArrangedSubview(part)
             part.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
         }
