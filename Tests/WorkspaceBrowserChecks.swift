@@ -12,6 +12,66 @@ import os
     @MainActor static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
+    @MainActor static func workspaceSymbolChecks(in directory: URL) throws {
+        let root = directory.appendingPathComponent("Symbols", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let first = root.appendingPathComponent("First.py")
+        let second = root.appendingPathComponent("Second.py")
+        let csv = root.appendingPathComponent("Ledger.csv")
+        let fresh = "def live_name():\n    return 1\n"
+        try Data("def old_name():\n    pass\n".utf8).write(to: first)
+        try Data("def live_name():\n    pass\nlive_name()\n".utf8).write(to: second)
+        try Data("Name,Amount\nNotes,12\n".utf8).write(to: csv)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Alias.py"), withDestinationURL: first)
+        let catalog = try LanguageCatalog.decode(
+            Data(contentsOf: TestPaths.resources.appendingPathComponent("LanguageProfiles.json")))
+        let source = WorkspaceSymbolBuffer(text: fresh, profileID: "python", grammar: "python")
+        func scan(csvHeadings: Bool, excluded: Set<String> = [], progress: Progress = Progress(totalUnitCount: 1))
+            throws -> WorkspaceSymbolIndex
+        {
+            try WorkspaceSymbolIndex.scan(
+                roots: [root], open: [first.path: source], excluded: excluded, catalog: catalog, customized: [],
+                csvHeadings: csvHeadings, progress: progress, cancellation: FolderSearchCancellation())
+        }
+        let index = try scan(csvHeadings: true)
+        let hits = index.hits.filter { $0.symbol.name == "live_name" }
+        check(
+            Set(hits.map(\.path)) == Set(["First.py", "Second.py"]) && hits.count == 2,
+            "Workspace Symbols separates identically named definitions by file and excludes calls and symlink aliases")
+        check(
+            !index.hits.contains { $0.symbol.name == "old_name" }
+                && hits.first(where: { $0.path == "First.py" })?.digest == WorkspaceSymbolIndex.digest(fresh),
+            "Workspace Symbols searches the unsaved open buffer and records its content identity")
+        check(
+            index.hits.filter { $0.url == csv }.map { $0.symbol.name } == ["Name", "Amount"],
+            "Workspace Symbols includes first-record CSV headings")
+        let live = try requireValue(hits.first(where: { $0.path == "First.py" }), "open file symbol")
+        check(
+            live.selection(in: fresh) == NSRange(location: 4, length: 9)
+                && live.selection(in: "# changed\n" + fresh) == nil,
+            "Workspace navigation checks the complete current text before selecting its stored range")
+        var customized = catalog
+        let indexOfPython = try requireValue(
+            customized.profiles.firstIndex(where: { $0.id == "python" }), "Python profile")
+        customized.profiles[indexOfPython].functionPattern = #"(?m)^def (test_\w+)"#
+        let testsOnly = try WorkspaceSymbolIndex.scan(
+            roots: [root], open: [first.path: source], excluded: [], catalog: customized, customized: ["python"],
+            csvHeadings: false, progress: Progress(totalUnitCount: 1), cancellation: FolderSearchCancellation())
+        check(
+            testsOnly.hits.isEmpty, "Workspace Symbols keeps a saved rule that deliberately excludes ordinary functions"
+        )
+        let limited = try scan(csvHeadings: false, excluded: [second.path])
+        check(
+            limited.hits.map { $0.symbol.name } == ["live_name"] && limited.skipped == 1,
+            "Workspace Symbols respects the saved CSV setting and skips excluded open buffers")
+        let progress = Progress(totalUnitCount: 1)
+        progress.cancel()
+        rejects("A cancelled workspace scan has no published results") {
+            _ = try scan(csvHeadings: true, progress: progress)
+        }
+    }
+
     /// Quick Open over open documents, recent files and workspace files.
     @MainActor static func quickOpenChecks(in root: URL) throws {
         let manager = FileManager.default
@@ -1148,6 +1208,7 @@ import os
             controller.show(nil)
             check(!controller.isShown && sidebarHost.sidebarSplit.sidebar == nil, "the same command hides the sidebar")
             check(listed() == 0, "a hidden sidebar holds no documents")
+            try workspaceSymbolChecks(in: root)
             try quickOpenChecks(in: root)
             try ExternalFileObservationChecks.run(in: root)
             try ExternalFilePolicyChecks.run(in: root)

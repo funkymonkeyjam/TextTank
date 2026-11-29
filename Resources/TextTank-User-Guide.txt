@@ -70,3 +70,5 @@ Open a CSV file and choose Function List. Select a column and press Return to ju
 
 Code and document navigation
 Function List recognizes declarations in code files. In structured documents it shows useful places such as Markdown headings, JSON keys, INI sections, XML tags and HTML IDs. Select an entry and press Return to jump to it. Saved Function List rules take precedence.
+
+Choose Find > Workspace Symbols to search names in your workspace folders. Type part of a name, use the arrow keys to select a result, and press Return to jump to it. The list uses current edits in open files. Close the window to cancel a scan.

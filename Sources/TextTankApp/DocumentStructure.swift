@@ -117,7 +117,7 @@ import TextTankCore
 
     /// Existing language choices take precedence. A freshly detected Plain Text fallback can
     /// still have a known grammar even when TextTank has no matching Lexilla profile.
-    static func grammar(profile: String, filename: String?, detectByName: Bool) -> String? {
+    nonisolated static func grammar(profile: String, filename: String?, detectByName: Bool) -> String? {
         let name = filename?.lowercased() ?? ""
         let ext = (name as NSString).pathExtension
         let candidate: String
@@ -143,7 +143,7 @@ import TextTankCore
         return TTStructureSnapshot.supportsGrammar(candidate) ? candidate : nil
     }
 
-    private static let filenameGrammars = [
+    nonisolated private static let filenameGrammars = [
         "bat": "batch", "cmd": "batch", "clj": "clojure", "cljc": "clojure", "cljs": "clojure",
         "csv": "csv", "dart": "dart", "dockerfile": "dockerfile", "ex": "elixir", "exs": "elixir",
         "gql": "graphql", "graphql": "graphql", "hcl": "hcl", "jl": "julia", "jsx": "javascript",

@@ -96,6 +96,7 @@ struct CommandRecents: Equatable {
         (["Edit", "Typing"], "View"),
         (["Find", "Bookmarks"], "Search › Bookmarked Lines"),
         (["Find", "Function List…"], "Language"),
+        (["Find", "Workspace Symbols…"], "Workspace"),
         (["Find"], "Search"),
         (["View", "Show"], "View"),
         (["View", "Syntax Highlighting"], "Language"),

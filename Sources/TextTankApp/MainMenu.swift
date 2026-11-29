@@ -234,6 +234,8 @@ extension AppDelegate {
         ] { bookmarks.addCommand(value) }
         find.addItem(.separator())
         find.addItem(languages.functionListMenuItem())
+        find.addItem(
+            title: "Workspace Symbols…", action: #selector(showWorkspaceSymbols(_:)), keyEquivalent: "", target: self)
         return find
     }
 

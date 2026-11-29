@@ -2,7 +2,7 @@
 import Foundation
 import CryptoKit
 
-package struct UserDefinedLanguage: Codable, Equatable {
+package struct UserDefinedLanguage: Codable, Equatable, Sendable {
     package init(
         name: String, extensions: String, version: String, global: [String: String], prefix: [String: String],
         keywords: [String: String], styles: [Style]
@@ -16,7 +16,7 @@ package struct UserDefinedLanguage: Codable, Equatable {
         self.styles = styles
     }
 
-    package struct Style: Codable, Equatable {
+    package struct Style: Codable, Equatable, Sendable {
         package init(name: String, attributes: [String: String]) {
             self.name = name
             self.attributes = attributes

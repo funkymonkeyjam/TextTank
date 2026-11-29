@@ -21,6 +21,7 @@ import AppKit
         controller.activeDocument = { [weak self] in self?.currentDocument }
         return controller
     }()
+    @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
         controller.currentDocument = { [weak self] in self?.currentDocument }

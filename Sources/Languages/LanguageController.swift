@@ -94,7 +94,7 @@ private final class LanguageMenu: NSMenu {
             "The saved language profiles could not be read, so the built-in languages are in use. The file has not been changed. Open any Language settings command to move it aside.\n\nReason: \(loadError.localizedDescription)\n\nFile: \(storage.path)"
     }
     private let storage: URL
-    private var customizedFunctionLists: Set<String> = []
+    private(set) var customizedFunctionLists: Set<String> = []
     private var navigator: LanguageFunctionController?
     /// Called with the reason when a caret jump that macros cannot record has happened (F277).
     var onUnrecordableCommand: ((String) -> Void)?
@@ -980,17 +980,7 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
         loadSymbols(
             empty: "No definitions found.", instructions: "Select a definition and press Return to go to its name."
         ) { text, progress in
-            let bytes = Data(text.utf8)
-            guard
-                let tree = snapshot
-                    ?? TTStructureSnapshot.parse(
-                        grammar: grammar, bytes: bytes, previous: nil,
-                        prefix: 0, suffix: 0, progress: progress),
-                let ranges = tree.definitionNameRanges(in: bytes, progress: progress)
-            else {
-                throw LanguageError.invalid("Function List could not read all definitions in this document.")
-            }
-            return try LanguageFunctions.symbols(in: text, byteRanges: ranges.map(\.rangeValue))
+            try DocumentDefinitions.symbols(in: text, grammar: grammar, snapshot: snapshot, progress: progress)
         }
     }
 
@@ -1064,5 +1054,24 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
         guard editor.setSelectionAnchor(start, caret: end) else { return false }
         EditorLifetime.activate(editor)
         return true
+    }
+}
+
+/// Read declaration names from a captured version of the document.
+enum DocumentDefinitions {
+    static func symbols(in text: String, grammar: String, snapshot: TTStructureSnapshot? = nil, progress: Progress)
+        throws -> [LanguageSymbol]
+    {
+        let bytes = Data(text.utf8)
+        guard
+            let tree = snapshot
+                ?? TTStructureSnapshot.parse(
+                    grammar: grammar, bytes: bytes, previous: nil,
+                    prefix: 0, suffix: 0, progress: progress),
+            let ranges = tree.definitionNameRanges(in: bytes, progress: progress)
+        else {
+            throw LanguageError.invalid("Function List could not read all definitions in this document.")
+        }
+        return try LanguageFunctions.symbols(in: text, byteRanges: ranges.map(\.rangeValue))
     }
 }
