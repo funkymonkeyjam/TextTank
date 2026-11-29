@@ -468,13 +468,24 @@ import UniformTypeIdentifiers
     var originalDiskFingerprint: String? { diskDigest }
     private let structure = DocumentStructure()
     private var detectsStructureByFilename = true
+    private var restoredStructureFilename: String?
+    var savedStructureChoice: SessionDocument.StructureChoice {
+        .init(usesFilename: detectsStructureByFilename, filename: fileURL == nil ? restoredStructureFilename : nil)
+    }
+    func restoreStructureChoice(_ choice: SessionDocument.StructureChoice?, originalURL: URL?) {
+        // Restored sessions make independent untitled copies. Use only the stored basename.
+        restoredStructureFilename =
+            choice?.filename.map { ($0 as NSString).lastPathComponent } ?? originalURL?.lastPathComponent
+        if let choice { detectsStructureByFilename = choice.usesFilename }
+        refreshStructure(reset: true)
+    }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
     private func refreshStructure(reset: Bool = false) {
         guard !isClosed, deferredLargeFileLanguage == nil else {
             structure.stop()
             return
         }
-        let filename = fileURL?.lastPathComponent
+        let filename = fileURL?.lastPathComponent ?? restoredStructureFilename
         let languages = EditorServices.current?.languages
         let profile: String
         if detectsStructureByFilename, languageIdentifier == LanguageProfile.plainTextID, let filename {
