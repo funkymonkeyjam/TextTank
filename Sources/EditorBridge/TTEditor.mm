@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
 #import "ScintillaView.h"
-#include "ILexer.h"
+#import "TTStructureLexer.h"
 #include "ILoader.h"
 #include "Lexilla.h"
+#include "SciLexer.h"
 #include <vector>
 #include <string>
 #include <cstring>
@@ -677,6 +678,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSMutableIndexSet *_insertedPairPositions;
     char _pairBytes[2];
     BOOL _hasSharedDocument;
+    std::shared_ptr<TTStructureFoldState> _structureFolds;
     NSMutableArray<NSNumber *> *_heldSelection;
     sptr_t _heldTop, _heldDocument;
     BOOL _heldDisplaced;
@@ -785,6 +787,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         _historyNames = [NSMutableArray array];
         _cachedRedoCursor = -1;
         _syntaxStyles=[NSMutableDictionary dictionary];_syntaxFonts=[NSMutableDictionary dictionary];
+        _structureFolds = std::make_shared<TTStructureFoldState>();
+        [_structureFolds->views addObject:self];
         _engine = [[TTScintillaView alloc] initWithFrame:NSZeroRect];
         ((TTContentView *)_engine.content).editor = self;
         // The engine's own blank margins beside the text, which the ordinary layout keeps.
@@ -1580,6 +1584,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [TTTrackedDocuments() removeObject:@([_engine message:SCI_GETDOCPOINTER])];
     [self applyChangeTracking];
     ++_revision;
+    _structureFolds->snapshot = nil;
     ++_selectionGeneration;
     _braceCacheValid = NO;
     [self updateLineNumberMargin:NO];
@@ -2124,6 +2129,9 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     _hasSharedDocument = YES;
     other->_hasSharedDocument = YES;
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:[other.engine message:SCI_GETDOCPOINTER]];
+    [_structureFolds->views removeObject:self];
+    _structureFolds = other->_structureFolds;
+    [_structureFolds->views addObject:self];
     self.revision = other.revision;
     _historyNames = other->_historyNames;
     _cachedRedoCursor = -1;
@@ -2682,6 +2690,22 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     });
     return languages;
 }
+- (void)applyStructureFolds:(TTStructureSnapshot *)snapshot {
+    [self assertThread];
+    if (snapshot && snapshot.byteLength != self.byteLength) return;
+    if (!snapshot && !_structureFolds->enabled) return;
+    if (snapshot && _structureFolds->snapshot == snapshot) return;
+    _structureFolds->enabled = snapshot != nil;
+    _structureFolds->snapshot = snapshot;
+    if (snapshot && [_engine message:SCI_GETLEXER] == SCLEX_CONTAINER) [self installLexer:@"null"];
+    if (!snapshot) {
+        for (TTEditor *view in _structureFolds->views)
+            [view.engine message:SCI_FOLDALL wParam:SC_FOLDACTION_EXPAND];
+        [_engine message:SCI_CLEARDOCUMENTSTYLE];
+    }
+    [_engine message:SCI_SETPROPERTY wParam:(uptr_t)"texttank.refresh.structure.folds" lParam:(sptr_t)"1"];
+    for (TTEditor *view in _structureFolds->views) [view.engine.scrollView.documentView setNeedsDisplay:YES];
+}
 /// Install the lexer and defaults before styling the visible range with its completed configuration.
 - (void)installLexer:(NSString *)language {
     _braceCacheValid = NO;
@@ -2689,10 +2713,10 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [_syntaxStyles removeAllObjects];[_syntaxFonts removeAllObjects];
     auto lexer = [language isEqualToString:@"user"] ? TextTankCreateUserLexer() : CreateLexer(language.UTF8String);
     if (!lexer) lexer = CreateLexer("null");
-    [_engine message:SCI_SETILEXER wParam:0 lParam:(sptr_t)lexer];
+    if (lexer) [_engine message:SCI_SETILEXER wParam:0 lParam:(sptr_t)new TTStructureLexer(lexer, _structureFolds)];
     // The null lexer assumes every style byte is already 0 and only marks the document as styled,
     // so the previous language's styles and fold levels have to be cleared for it.
-    if ([language isEqualToString:@"null"]) [_engine message:SCI_CLEARDOCUMENTSTYLE];
+    if ([language isEqualToString:@"null"] && !_structureFolds->enabled) [_engine message:SCI_CLEARDOCUMENTSTYLE];
     [_engine message:SCI_SETPROPERTY wParam:(uptr_t)"fold" lParam:(sptr_t)"1"];
     // A bare cpp lexer, with no language profile, keeps a small C-like keyword list and palette.
     _cppDefaults = [language isEqualToString:@"cpp"];
@@ -3363,6 +3387,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         // Every stale-result guard compares `revision`, so it advances with each step. The
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
         _revision++;
+        _structureFolds->snapshot = nil;
         _selectionGeneration++;
         if (_onTextEdit) {
             const BOOL inserted = (type & SC_MOD_INSERTTEXT) != 0;

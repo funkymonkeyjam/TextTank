@@ -621,6 +621,7 @@ final class QuietListWindow: NSWindow { override func makeKeyAndOrderFront(_ sen
                 editorProvider: { editor }, languageProvider: { selected }, setLanguage: { selected = $0 },
                 bundledCatalog: bundledURL)
             let catalog = try requireValue(controller.catalog, "fixture: language catalog loaded")
+            try checkLegacyLanguageFolds(controller, catalog: catalog)
             try syntaxAppearanceChecks(controller)
             let text = "# café\nclass Example:\n    def work(self):\n        return 1\n"
             editor.text = text

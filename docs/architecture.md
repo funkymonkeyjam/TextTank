@@ -726,10 +726,20 @@ The native EditorBridge exposes immutable document structure snapshots for its p
 A worker can parse captured UTF-8 bytes and pass a prior tree with validated unchanged prefix
 and suffix lengths. It edits a copy of that tree. Cancellation yields no snapshot. The result
 retains the tree and line-start byte offsets for point lookup. Scintilla owns the editable bytes
-and Undo. Connecting snapshots to the document lifecycle is the next part of item 27.
+and Undo. Each snapshot also records multiline ranges from named syntax nodes. The range
+starts on the visible header and includes the last physical line of the body. A function
+and its separate opening brace share one header on the line with the function name. Nested
+statements retain their own ranges. The worker counts CR, LF and CRLF as editor line endings.
 
 TextDocument schedules parsing from its canonical editor after text edits. Multiple views share
 the map. The bridge reports edit lengths even inside Undo groups so a worker can reuse unchanged
 parts of the tree. A short debounce and a deadline coalesce captures. Only a result for the current
 revision, language and open document is published. Unsupported profiles and large-file mode
 release the map. This work changes neither the lexer’s colours nor the document’s Undo history.
+
+The existing folding margin and View commands use the current structure map when a grammar
+recognizes the document (DS-D4). Highlighting still uses the configured Lexilla profile.
+Scintilla requests fold levels as it styles a region and each split keeps its own expanded
+lines. Edits invalidate the old map before the worker publishes a replacement. In a profile
+without a structure grammar, the linked lexer supplies its usual folding. The native language
+checks exercise Fold All and Unfold All for each such built-in profile.
