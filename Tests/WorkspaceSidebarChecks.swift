@@ -421,7 +421,10 @@ import EditorBridge
         check(
             controls.count == 3
                 && controls.allSatisfy {
-                    sidebar.bounds.insetBy(dx: 7.5, dy: 7.5).contains($0.convert($0.bounds, to: sidebar))
+                    guard let parent = $0.superview else { return false }
+                    let aligned = parent.convert($0.alignmentRect(forFrame: $0.frame), to: sidebar)
+                    return sidebar.bounds.contains($0.convert($0.bounds, to: sidebar))
+                        && sidebar.bounds.insetBy(dx: 7.5, dy: 7.5).contains(aligned)
                 }
                 && !controls.indices.contains { a in
                     controls.indices.contains { b in a < b && frame(controls[a]).intersects(frame(controls[b])) }
