@@ -417,7 +417,7 @@ private final class LanguageMenu: NSMenu {
     private static func color(_ style: LanguageProfile.Style, imported: Bool) -> NSColor {
         if style.useCustomColor == true { return rgb(style.foreground) }
         if imported { return .textColor }
-        guard let category = SyntaxColor.category(style) else { return .textColor }
+        guard let category = SyntaxColor.category(style) else { return TTEditor.editorInkColor }
         let pair = category.colors, light = rgb(pair.light), dark = rgb(pair.dark)
         return NSColor(
             name: nil,
@@ -429,13 +429,13 @@ private final class LanguageMenu: NSMenu {
         case comment, string, keyword, type, function, number, property, tag, attribute
         case variable, `operator`, directive, escape, error
 
-        // All pairs exceed 4.5:1 on the editor's paper/carbon backgrounds (DS-60/61).
+        // All pairs exceed 4.5:1 on the editor's paper/graphite backgrounds (DS-60/61).
         // Category separation is checked against actual Scintilla output in both appearances.
         var colors: (light: String, dark: String) {
             switch self {
             case .comment: return ("426B38", "89B66B")
             case .string: return ("A33A00", "F2A567")
-            case .keyword: return ("6037C9", "B49AFF")
+            case .keyword: return ("634968", "DAC1DF")
             case .type: return ("00676B", "51D4CF")
             case .function: return ("756400", "F8DD54")
             case .number: return ("AD235F", "F18EC8")

@@ -536,13 +536,17 @@ struct InlineFindPublication {
     func cancel(restore: Bool) {
         cancelPending()
         clearHighlights()
-        if restore { restoreSelection() }
+        if restore {
+            editor?.clearCurrentFindResult()
+            restoreSelection()
+        }
     }
     func search(
         options: SearchOptions, isCurrent: @escaping @MainActor () -> Bool,
         publish: @escaping @MainActor (InlineFindPublication) -> Void
     ) {
         cancelPending()
+        editor?.clearCurrentFindResult()
         guard !options.query.isEmpty else {
             clearHighlights()
             restoreSelection()
@@ -609,7 +613,7 @@ struct InlineFindPublication {
             editor.findPreviewLineLength(atByte: UInt(selected.location)) <= Self.paintLineLimit
         {
             if mayMoveSelection, EditorServices.current?.macros?.isRecording(in: editor) != true,
-                stillOwnsSelection(editor), editor.setSelectionAnchor(selected.location, caret: NSMaxRange(selected))
+                stillOwnsSelection(editor), editor.selectFindResult(from: selected.location, to: NSMaxRange(selected))
             {
                 selectionAtPublication = selected
             }

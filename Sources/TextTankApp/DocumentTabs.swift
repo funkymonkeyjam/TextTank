@@ -762,8 +762,10 @@ final class DocumentTabStrip: NSView {
             c.edited = doc.isDocumentEdited
             c.changedOutside = notice != nil
             c.compared = compared
-            c.select.title = name
-            c.select.font = .systemFont(ofSize: NSFont.systemFontSize, weight: active ? .semibold : .regular)
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: active ? .semibold : .regular)
+            c.select.font = font
+            c.select.attributedTitle = NSAttributedString(
+                string: name, attributes: [.font: font, .foregroundColor: NSColor.labelColor])
             c.select.toolTip = Self.tabToolTip(name: name, path: doc.fileURL?.path, notice: notice)
             c.select.setAccessibilityValue(NSNumber(value: selected))
             c.select.setAccessibilitySelected(selected)
