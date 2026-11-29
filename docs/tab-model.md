@@ -315,10 +315,12 @@ restored layout, Add Folder, Monitor Current File) never moves the keyboard. Non
 document, its selection, scroll position, Undo history or the active tab. In the list the arrow keys
 move, typing selects by name, and Return opens the selected file or selects its tab, expands a folder,
 or shows an open document. The sidebar is an accessibility group named "Workspace Browser" holding an
-outline labelled "Workspace files". Tab and Shift-Tab move through its controls; past the last, or
-before the first, the keyboard goes to the text of the tab that is active when the key is pressed.
-That target is never stored, so it follows a tab switch, a change between Source, Preview and Both, a
-closed tab and a layout restored before any document was open. With no document open the controls wrap. The three views are chosen from a pop-up, because three segment titles do not fit 260 points.
+outline labelled "Workspace files". Open Files appears above Folders. Both groups have disclosure
+triangles and can be collapsed independently. A context click on a row opens its menu. Control-Return
+or the accessibility Show Menu action opens the same menu for the selected row. It offers Open,
+Refresh, Add Folder and Remove Folder. Only saved roots can be removed. File → Reopen Recent File
+and Quick Open provide access to recent files. Tab and Shift-Tab return to the active editor or
+preview. With no document open the outline keeps keyboard focus.
 
 `WorkspaceLayoutState` version 1 gains optional keys: `sidebarAwaitsRoom`, above, and `sidebarShown` and `sidebarWidth` (points,
 greater than 0 and at most 10,000; clamped to the bounds when applied). A workspace whose sidebar was
