@@ -97,6 +97,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     func applyFocusMode() {
         let focus = host.isInFocusMode
         statusDetails.isHidden = focus
+        (document as? TextDocument)?.refreshSaveProgressPanel()
         updateFocusRecoveryWarning()
         if focus {
             bottomAboveStatus.isActive = false
@@ -566,6 +567,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusDetails.setProgress(nil)
             return
         }
+        (document as? TextDocument)?.refreshSaveProgressPanel()
         let operation = StatusOperationCenter.shared.operation(for: views)
         statusDetails.setProgress(
             operation.map {

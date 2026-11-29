@@ -45,6 +45,17 @@
         }
       }
     },
+    "save.progress.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving “%@”"
+          }
+        }
+      }
+    },
     "automation.advanced.help": {
       "extractionState": "manual",
       "localizations": {

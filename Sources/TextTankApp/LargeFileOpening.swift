@@ -32,8 +32,7 @@ private final class CoordinatedOpenRead: @unchecked Sendable {
     private var completions: [Completion] = []
     private var operation: UUID?
     private var timer: Timer?
-    private var panel: NSPanel?
-    private var indicator: NSProgressIndicator?
+    private var panel: DocumentProgressPanel?
     private var committed: NSDocument?
     private var alreadyOpen = false
     private var finished = false
@@ -150,27 +149,42 @@ private final class CoordinatedOpenRead: @unchecked Sendable {
             panel?.orderOut(nil)
             return
         }
-        if panel == nil { makePanel() }
-        indicator?.isIndeterminate = finalizing
-        if finalizing { indicator?.startAnimation(nil) } else { indicator?.doubleValue = progress.fractionCompleted }
-        if panel?.isVisible == false { panel?.makeKeyAndOrderFront(nil) }
+        if panel == nil {
+            panel = DocumentProgressPanel(
+                title: String(format: Strings.text("open.large.title", "Opening “%@”"), url.lastPathComponent),
+                progressLabel: Strings.text("open.large.progress", "Opening the document"),
+                cancelLabel: Strings.text("open.large.cancel", "Cancel opening the document"),
+                target: self, cancelAction: #selector(cancel))
+        }
+        guard let panel else { return }
+        panel.indicator.isIndeterminate = finalizing
+        if finalizing {
+            panel.indicator.startAnimation(nil)
+        } else {
+            panel.indicator.doubleValue = progress.fractionCompleted
+        }
+        if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
     }
+}
 
-    private func makePanel() {
-        let panel = NSPanel(
+/// The same keyboard-accessible modeless window serves Open and Save when their status row is hidden.
+@MainActor final class DocumentProgressPanel: NSPanel {
+    let indicator = NSProgressIndicator()
+
+    init(title: String, progressLabel: String, cancelLabel: String, target: AnyObject, cancelAction: Selector) {
+        super.init(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 104),
             styleMask: [.titled], backing: .buffered, defer: false)
-        panel.title = String(format: Strings.text("open.large.title", "Opening “%@”"), url.lastPathComponent)
-        panel.isReleasedWhenClosed = false
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = false
+        self.title = title
+        isReleasedWhenClosed = false
+        let bar = indicator
         bar.minValue = 0
         bar.maxValue = 1
-        bar.setAccessibilityLabel(Strings.text("open.large.progress", "Opening the document"))
-        let cancel = NSButton(title: Strings.text("common.cancel", "Cancel"), target: self, action: #selector(cancel))
+        bar.setAccessibilityLabel(progressLabel)
+        let cancel = NSButton(title: Strings.text("common.cancel", "Cancel"), target: target, action: cancelAction)
         cancel.keyEquivalent = "\u{1b}"
-        cancel.setAccessibilityLabel(Strings.text("open.large.cancel", "Cancel opening the document"))
-        guard let content = panel.contentView else { return }
+        cancel.setAccessibilityLabel(cancelLabel)
+        guard let content = contentView else { return }
         for control in [bar as NSView, cancel] {
             control.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(control)
@@ -182,10 +196,8 @@ private final class CoordinatedOpenRead: @unchecked Sendable {
             cancel.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             cancel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
         ])
-        panel.initialFirstResponder = cancel
-        panel.center()
-        self.panel = panel
-        indicator = bar
+        initialFirstResponder = cancel
+        center()
     }
 }
 
