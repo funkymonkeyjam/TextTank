@@ -67,10 +67,14 @@ import Foundation
             }
             check(python.completions.contains("def"), "source keywords supply completion")
             let declarations = "😀\r\nfunc Café() {}\rfunc total() {}"
-            let targets = try LanguageFunctions.symbols(in: declarations, byteRanges: [
-                NSRange(location: 11, length: 5), NSRange(location: 27, length: 5)])
-            check(targets.map(\.name) == ["Café", "total"] && targets.map(\.line) == [2, 3]
-                && targets.allSatisfy { (declarations as NSString).substring(with: $0.range) == $0.name },
+            let targets = try LanguageFunctions.symbols(
+                in: declarations,
+                byteRanges: [
+                    NSRange(location: 11, length: 5), NSRange(location: 27, length: 5)
+                ])
+            check(
+                targets.map(\.name) == ["Café", "total"] && targets.map(\.line) == [2, 3]
+                    && targets.allSatisfy { (declarations as NSString).substring(with: $0.range) == $0.name },
                 "native UTF-8 names select the matching UTF-16 source ranges after emoji, CRLF and CR")
             let explicitRules = LanguageOverrides(
                 changing: catalog, to: catalog, preservingFunctionRules: [python.id, LanguageProfile.plainTextID])
