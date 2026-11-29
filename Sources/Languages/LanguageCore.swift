@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-package struct LanguageProfile: Codable, Equatable, Identifiable {
+package struct LanguageProfile: Codable, Equatable, Identifiable, Sendable {
     package init(
         id: String, title: String, lexer: String, extensions: [String], keywordLists: [String: String],
         referenceKeywordClasses: [String: String], properties: [String: String], styles: [Style],
@@ -20,7 +20,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
         self.comments = comments
     }
 
-    package struct Style: Codable, Equatable {
+    package struct Style: Codable, Equatable, Sendable {
         package init(
             id: Int, name: String, foreground: String, fontStyle: Int, useCustomColor: Bool? = nil,
             fontName: String? = nil, fontSize: Double? = nil
@@ -39,7 +39,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
         package var fontName: String?
         package var fontSize: Double?
     }
-    package struct Comments: Codable, Equatable {
+    package struct Comments: Codable, Equatable, Sendable {
         package init(line: String? = nil, blockOpen: String? = nil, blockClose: String? = nil) {
             self.line = line
             self.blockOpen = blockOpen
@@ -214,7 +214,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
 }
 /// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
-package struct LanguageCatalog: VersionedLibrary, Equatable {
+package struct LanguageCatalog: VersionedLibrary, Equatable, Sendable {
     package init(
         version: Int = 1, sourceCommit: String, sourceHashes: [String: String], limitations: [String],
         profiles: [LanguageProfile]

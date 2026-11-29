@@ -1620,6 +1620,15 @@
     "title" : "Function List…"
   },
   {
+    "action" : "showWorkspaceSymbols:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "3.14",
+    "target" : "explicit",
+    "title" : "Workspace Symbols…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
