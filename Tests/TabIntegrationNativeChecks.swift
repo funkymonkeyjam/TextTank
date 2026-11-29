@@ -347,7 +347,7 @@ import Darwin
                 })
         else { return }
         let editor = document.editor
-        _ = editor.setSelectionAnchor(7, caretByte: 9)
+        _ = editor.setSelectionAnchor(7, caret: 9)
         check(editor.replaceSelection("true"), "ordinary editor input replaces the captured number")
         check(document.structureMap == nil, "the previous syntax map is hidden immediately on edit")
         guard
@@ -368,7 +368,7 @@ import Darwin
         check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
         let secondView = TTEditor(frame: .zero)
         secondView.shareDocument(with: editor)
-        _ = secondView.setSelectionAnchor(7, caretByte: 9)
+        _ = secondView.setSelectionAnchor(7, caret: 9)
         _ = secondView.replaceSelection("null")
         guard
             spinUntil(
