@@ -176,6 +176,7 @@ extension AppDelegate {
         format.addItem(utilities.menuItem(.formatJSON))
         format.addItem(utilities.menuItem(.formatXML))
         format.addItem(utilities.menuItem(.formatYAML))
+        edit.addItem(title: "Format Document", action: #selector(RunController.formatDocument(_:)), target: runner)
         edit.addItem(.separator())
         edit.addItem(languages.completeWordMenuItem())
         let typing = edit.addSubmenu(titled: "Typing")

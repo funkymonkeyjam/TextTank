@@ -71,6 +71,11 @@ extension NSMenu {
 /// It does not float and it stays on screen when the application is deactivated: a long folder
 /// search or a command's output must not vanish when the person switches to another app.
 final class ToolPanel: NSPanel {
+    var localKeyDown: ((NSEvent) -> Bool)?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, localKeyDown?(event) == true { return }
+        super.sendEvent(event)
+    }
     var localKeyEquivalent: ((NSEvent) -> Bool)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if localKeyEquivalent?(event) == true { return true }

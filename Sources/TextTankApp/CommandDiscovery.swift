@@ -333,6 +333,9 @@ struct CommandRecents: Equatable {
                     ? "This automation sends its result to Reminders. Editor Undo cannot remove those items." : nil
             )
         }
+        if selector == "formatDocument:", item.target is RunController {
+            return ("Runs the saved language formatter • Previews changes to the whole document", nil)
+        }
         if selector == "run:", item.target is RunController {
             return ("Runs a saved process • \(item.toolTip ?? item.title)", nil)
         }
