@@ -7,6 +7,7 @@
 #include <array>
 #import "Checks.h"
 #include <tree_sitter/api.h>
+#import "TreeSitterGrammarChecks.h"
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
@@ -2498,6 +2499,7 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
+        ttchecks::section("first language group", [&] { firstGroupGrammarChecks(); });
         ttchecks::section("bundled JSON grammar", [&] { jsonGrammarChecks(); });
         ttchecks::section("shared bulk-loader styles", [&] { bulkLoaderStyleChecks(); });
         ttchecks::section("loadDocumentText", [&] {
