@@ -332,7 +332,6 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         let more = button("More", #selector(toggleMore(_:)))
         more.setButtonType(.onOff)
         more.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
-        more.alternateImage = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
         more.imagePosition = .imageLeading
         more.setAccessibilityLabel("More search actions")
         more.setAccessibilityExpanded(false)
@@ -448,6 +447,8 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
     @objc private func toggleMore(_ sender: NSButton) {
         let expanded = sender.state == .on
         moreActions.isHidden = !expanded
+        sender.image = NSImage(
+            systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
         sender.setAccessibilityExpanded(expanded)
     }
     @objc func showSearch(_ sender: Any?) {

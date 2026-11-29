@@ -192,12 +192,14 @@ final class ProgressTicks: @unchecked Sendable {
                 && findPanel.localKeyDown?(backTab) == true
                 && panel.firstResponder === controller.queryField.currentEditor(),
             "both directions resolve the native field editor and skip a hidden error")
+        let collapsedIcon = more.image?.tiffRepresentation
         let initialText = editor.text, initialHistory = controller.findHistory
         more.performClick(nil)
         let expandedTitles = visibleButtons(in: panelContent).map(\.title)
         check(
             (primary + secondary).allSatisfy(expandedTitles.contains) && more.isAccessibilityExpanded()
-                && more.accessibilityLabel() == "More search actions",
+                && more.accessibilityLabel() == "More search actions" && collapsedIcon != nil
+                && more.image?.tiffRepresentation != collapsedIcon,
             "More exposes all secondary actions and announces its state")
         panel.makeFirstResponder(more)
         check(
