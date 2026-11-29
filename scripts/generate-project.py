@@ -48,6 +48,11 @@ def grammar_sources(root):
                 if not target.exists() or target.read_text() != contents:
                     target.write_text(contents)
                 yield wrapper, upstream.parent
+    registry = root / directory / 'GrammarList.inc'
+    entries = '// Generated from Dependencies.lock.json.\n' + ''.join(f'TT_GRAMMAR({name})\n' for name in sorted(seen))
+    if not registry.exists() or registry.read_text() != entries:
+        registry.write_text(entries)
+
 
 
 objects = {}
@@ -82,7 +87,7 @@ def main():
         f = add(str(path), 'PBXFileReference', lastKnownFileType={'.swift': 'sourcecode.swift', '.cxx': 'sourcecode.cpp.cpp'}.get(path.suffix, 'sourcecode.cpp.objcpp'), path=str(path), sourceTree='<group>')
         files.append(f)
         destination = (search_builds if str(path) == 'Sources/Search/TTSearchEngine.mm' else
-                       editor_builds if str(path) in ['Sources/EditorBridge/TTEditor.mm', 'Sources/Languages/LexUserPort/LexUser.cxx'] else
+                       editor_builds if str(path) in ['Sources/EditorBridge/TTEditor.mm', 'Sources/EditorBridge/TTStructureSnapshot.mm', 'Sources/Languages/LexUserPort/LexUser.cxx'] else
                        core_builds if str(path) in CORE_SOURCES else
                        runtime_builds if path.suffix == '.swift' and str(path) != 'Sources/TextTankApp/TextTankMain.swift' else builds)
         destination.append(add('build:' + str(path), 'PBXBuildFile', fileRef=f, **{'settings': {'COMPILER_FLAGS': cxx_flags}} if path.suffix == '.cxx' else {}))

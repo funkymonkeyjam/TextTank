@@ -25,6 +25,12 @@ static void documentStructureChecks() {
     check([[second nodeKindAtByte:9] isEqualToString:@"true"], "an incremental map recognizes the changed value after CRLF and a multibyte name");
     check([[first nodeKindAtByte:7] isEqualToString:@"number"], "updating a copy preserves the previous structure tree");
     check([second nodeKindAtByte:updated.length] == nil, "an out-of-range position has no syntax node");
+    NSData *python = [@"count = 12\n" dataUsingEncoding:NSUTF8StringEncoding];
+    id<TTStructureCheckInstance> other = [factory parseGrammar:@"python" bytes:python previous:second prefix:1 suffix:1 progress:progress];
+    check([[other nodeKindAtByte:8] isEqualToString:@"integer"], "changing the grammar gives a fresh tree");
+    id<TTStructureCheckInstance> fallback = [factory parseGrammar:@"json" bytes:original previous:second
+                                                           prefix:NSUIntegerMax suffix:1 progress:progress];
+    check([[fallback nodeKindAtByte:7] isEqualToString:@"number"], "an invalid edit range falls back to a full parse");
     [progress cancel];
     check([factory parseGrammar:@"json" bytes:original previous:second prefix:1 suffix:1 progress:progress] == nil,
           "a cancelled structure parse publishes no tree");
