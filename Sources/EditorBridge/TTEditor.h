@@ -222,6 +222,11 @@ __attribute__((objc_subclassing_restricted))
 - (NSInteger)previewLine:(NSInteger)line column:(NSInteger)column NS_SWIFT_NAME(preview(line:column:));
 /// NO for a one-based line that is hidden in a fold or does not exist.
 - (BOOL)lineIsVisible:(NSInteger)line NS_SWIFT_NAME(lineIsVisible(_:));
+/// Structural selections are view-local. Shrink retraces only successful expansions.
+- (BOOL)canExpandSelectionUsingStructure:(TTStructureSnapshot *)structure NS_SWIFT_NAME(canExpandSelection(using:));
+- (BOOL)expandSelectionUsingStructure:(TTStructureSnapshot *)structure NS_SWIFT_NAME(expandSelection(using:));
+@property(nonatomic, readonly) BOOL canShrinkStructureSelection;
+- (BOOL)shrinkStructureSelection;
 /// Every selection of this view exactly as it is: each range with its virtual space, which one
 /// is the main selection, and stream, line or rectangular mode. Opaque; only
 /// restoreSelectionSnapshot: reads it.

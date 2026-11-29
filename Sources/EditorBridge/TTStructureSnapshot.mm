@@ -259,6 +259,24 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     }
 }
 
+// The caller uses UTF-8 byte offsets and strictly grows each step. Wrappers spanning
+// the same bytes as their child do not introduce a duplicate selection.
+- (NSRange)enclosingBytesFrom:(NSUInteger)start to:(NSUInteger)end {
+    if (end < start || end > _byteLength || !_byteLength) return NSMakeRange(NSNotFound, 0);
+    @synchronized (self) {
+        const uint32_t first = static_cast<uint32_t>(std::min(start, _byteLength - 1));
+        const uint32_t limit = std::max(first + 1, static_cast<uint32_t>(end));
+        TSNode node = ts_node_named_descendant_for_byte_range(ts_tree_root_node(_tree), first, limit);
+        while (!ts_node_is_null(node)) {
+            const uint32_t left = ts_node_start_byte(node), right = ts_node_end_byte(node);
+            if (!ts_node_is_error(node) && left <= start && right >= end && (left < start || right > end))
+                return NSMakeRange(left, right - left);
+            node = ts_node_parent(node);
+        }
+    }
+    return NSMakeRange(NSNotFound, 0);
+}
+
 - (NSString *)nodeKindAtByte:(NSUInteger)position {
     if (position >= _byteLength) return nil;
     @synchronized (self) {

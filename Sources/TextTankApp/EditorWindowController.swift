@@ -1106,6 +1106,13 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         secondary?.onReadOnlyAttempt = nil
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+    @objc func changeStructureSelection(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let id = sender.representedObject as? String,
+            let action = StructureSelectionCommand(rawValue: id),
+            action.perform(in: activeEditor, map: (document as? TextDocument)?.structureMap)
+        else { return }
+        EditorServices.current?.macros?.invalidateRecording(reason: "A code selection changed while recording.")
+    }
     @objc func command(_ sender: NSMenuItem) {
         guard !CompareCommandScope.blocksWorkspace else { return }
         guard let id = sender.representedObject as? String else { return }
@@ -2030,6 +2037,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(setDocumentViewMode(_:)): return validateDocumentViewMode(item)
         case #selector(toggleDocumentPreview(_:)): return validateToggleDocumentPreview(item)
         case #selector(toggleSyncPreviewScrolling(_:)): return validateSyncPreviewScrolling(item)
+        case #selector(changeStructureSelection(_:)):
+            guard !((NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView),
+                let id = item.representedObject as? String, let action = StructureSelectionCommand(rawValue: id)
+            else { return false }
+            return action.isAvailable(in: activeEditor, map: (document as? TextDocument)?.structureMap)
         case #selector(command(_:)):
             if (NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView { return false }
             guard let id = item.representedObject as? String else { return false }

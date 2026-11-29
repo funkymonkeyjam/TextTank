@@ -743,3 +743,9 @@ Scintilla requests fold levels as it styles a region and each split keeps its ow
 lines. Edits invalidate the old map before the worker publishes a replacement. In a profile
 without a structure grammar, the linked lexer supplies its usual folding. The native language
 checks exercise Fold All and Unfold All for each such built-in profile.
+
+Edit → Selection includes Expand Selection and Shrink Selection (DS-D4). On a document with a
+current syntax tree, Expand grows the highlighted text from a word to its enclosing pieces of
+code. If two selections grow into the same expression, it is highlighted once. Shrink restores
+one previous step, including the original direction and carets. New manual selections and text
+edits end the sequence. These commands use the active split view and preserve document Undo.

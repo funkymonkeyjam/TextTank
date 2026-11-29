@@ -158,6 +158,11 @@ extension AppDelegate {
             .rectangularSelection, .streamSelection, .addNextOccurrence, .selectAllOccurrences,
             .clearAdditionalSelections, .duplicateSelection
         ] { selection.addCommand(value) }
+        for command in StructureSelectionCommand.allCases {
+            selection.addItem(
+                title: command.title, action: #selector(EditorWindowController.changeStructureSelection(_:)),
+                keyEquivalent: "", representedObject: command.rawValue)
+        }
         selection.addItem(.separator())
         selection.addItem(title: "Column Insert / Number…", action: #selector(EditorWindowController.columnInsert(_:)))
         let deletion = edit.addSubmenu(titled: "Delete")

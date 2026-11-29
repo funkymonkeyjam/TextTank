@@ -1233,6 +1233,13 @@ extension DocumentChecks {
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
                     + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + formatterAdded)
             accounted += identities(structuredUtilitiesAdded)
+            accounted += identities(
+                ["structure.expandSelection", "structure.shrinkSelection"].map {
+                    [
+                        "action": "changeStructureSelection:", "object": $0, "key": "", "modifiers": "1048576",
+                        "target": "responder"
+                    ]
+                })
             accounted += identities([
                 [
                     "action": "invoke:", "object": "workspace.focusMode", "key": "", "modifiers": "1048576",
@@ -1342,6 +1349,10 @@ extension DocumentChecks {
             check(
                 Set(commands.filter { $0.hasPrefix("transform.") }.map { String($0.dropFirst(10)) })
                     == Set(EditorTransform.allCases.map(\.rawValue)), "every EditorTransform case has a menu item")
+            let selections = represented(#selector(EditorWindowController.changeStructureSelection(_:)))
+            check(
+                selections.sorted() == StructureSelectionCommand.allCases.map(\.rawValue).sorted(),
+                "every structural selection command has exactly one menu item")
             let comments = represented(#selector(EditorWindowController.comment(_:)))
             check(
                 Set(comments) == Set(CommentCommand.allCases.map(\.rawValue))
