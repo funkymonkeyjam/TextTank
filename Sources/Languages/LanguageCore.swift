@@ -254,6 +254,9 @@ package struct LanguageCatalog: VersionedLibrary, Equatable {
     /// user's changes (`LanguageOverrides`); a file written before that is a full copy of the
     /// catalog, and is read as the changes it makes to today's bundled catalog.
     static package func load(stored data: Data, over bundled: LanguageCatalog) throws -> Self {
+        try storedChanges(data, over: bundled).applied(to: bundled)
+    }
+    package static func storedChanges(_ data: Data, over bundled: LanguageCatalog) throws -> LanguageOverrides {
         guard data.count <= maximumBytes else {
             throw LanguageError.invalid(
                 "Language catalog exceeds \(SizePolicy.describe(SizePolicy.standard.languageCatalog)). Reduce the number or size of language profiles."
@@ -263,9 +266,8 @@ package struct LanguageCatalog: VersionedLibrary, Equatable {
         struct Probe: Decodable { var overridesVersion: Int? }
         if try JSONInputFailure.decode(Probe.self, from: data, context: "Language profiles").overridesVersion != nil {
             return try JSONInputFailure.decode(LanguageOverrides.self, from: data, context: "Language profile changes")
-                .applied(to: bundled)
         }
-        return try LanguageOverrides(changing: bundled, to: decode(data), fullCopy: true).applied(to: bundled)
+        return try LanguageOverrides(changing: bundled, to: decode(data), fullCopy: true)
     }
     /// Profiles are kept in an array for order; lookups by identifier go through this.
     package func indexByID() -> [String: Int] {
@@ -388,6 +390,14 @@ package struct LanguageOverrides: Codable, Equatable {
     package var overridesVersion: Int
     /// The bundled catalog the changes were last written against.
     package var basedOnSourceCommit: String
+    package var customizedFunctionLists: Set<String> {
+        Set(
+            added.map(\.id)
+                + changed.compactMap { change in
+                    change.functionPattern != nil || change.cleared?.contains("functionPattern") == true
+                        ? change.id : nil
+                })
+    }
     package var changed: [Profile]
     /// Profiles with identifiers the bundled catalog does not have: imported UDLs and custom profiles.
     package var added: [LanguageProfile]
@@ -468,7 +478,7 @@ package enum LanguageError: LocalizedError {
         }
     }
 }
-package struct LanguageSymbol: Equatable {
+package struct LanguageSymbol: Equatable, Sendable {
     package init(name: String, range: NSRange, line: Int) {
         self.name = name
         self.range = range
@@ -538,7 +548,10 @@ extension LanguageOverrides {
     /// The changes that turn `bundled` into `catalog`. A `fullCopy` is a catalog file written
     /// before overrides existed: an identifier it lacks was added to the bundled catalog later
     /// rather than deleted, and a profile without `comments` predates that field.
-    package init(changing bundled: LanguageCatalog, to catalog: LanguageCatalog, fullCopy: Bool = false) {
+    package init(
+        changing bundled: LanguageCatalog, to catalog: LanguageCatalog, fullCopy: Bool = false,
+        preservingFunctionRules: Set<String> = []
+    ) {
         let base = bundled.indexByID()
         var changed: [Profile] = [], added: [LanguageProfile] = []
         for profile in catalog.profiles {
@@ -547,7 +560,8 @@ extension LanguageOverrides {
                 continue
             }
             let original = bundled.profiles[index]
-            if PersistedValue.equal(profile, original) { continue }
+            let preserveRule = preservingFunctionRules.contains(profile.id)
+            if !preserveRule && PersistedValue.equal(profile, original) { continue }
             var change = Profile(id: profile.id), cleared: [String] = []
             if !PersistedValue.equal(profile.title, original.title) { change.title = profile.title }
             if !PersistedValue.equal(profile.lexer, original.lexer) { change.lexer = profile.lexer }
@@ -560,7 +574,9 @@ extension LanguageOverrides {
             }
             if !PersistedValue.equal(profile.properties, original.properties) { change.properties = profile.properties }
             if !PersistedValue.equal(profile.styles, original.styles) { change.styles = profile.styles }
-            if !PersistedValue.equal(profile.functionPattern, original.functionPattern) {
+            if preserveRule
+                || !PersistedValue.equal(profile.functionPattern, original.functionPattern)
+            {
                 change.functionPattern = profile.functionPattern
                 if profile.functionPattern == nil { cleared.append("functionPattern") }
             }

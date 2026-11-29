@@ -57,6 +57,8 @@ private final class LanguageMenu: NSMenu {
     private let editorProvider: () -> TTEditor?
     private let languageProvider: () -> String
     private let setLanguage: (String) -> Void
+    var functionGrammar: () -> String? = { nil }
+    weak var functionSettings: SettingsController?
     /// The other views of the document `editor` shows: the other pane of a split view. Injected,
     /// like `openDocuments`, so this file needs no application types.
     var siblingViews: (TTEditor) -> [TTEditor] = { _ in [] }
@@ -91,6 +93,7 @@ private final class LanguageMenu: NSMenu {
             "The saved language profiles could not be read, so the built-in languages are in use. The file has not been changed. Open any Language settings command to move it aside.\n\nReason: \(loadError.localizedDescription)\n\nFile: \(storage.path)"
     }
     private let storage: URL
+    private var customizedFunctionLists: Set<String> = []
     private var navigator: LanguageFunctionController?
     /// Called with the reason when a caret jump that macros cannot record has happened (F277).
     var onUnrecordableCommand: ((String) -> Void)?
@@ -131,7 +134,9 @@ private final class LanguageMenu: NSMenu {
         }
         bundled = defaults
         do {
-            catalog = try LanguageCatalog.load(stored: Self.readRegular(storage, parent: .strict), over: defaults)
+            let changes = try LanguageCatalog.storedChanges(Self.readRegular(storage, parent: .strict), over: defaults)
+            catalog = try changes.applied(to: defaults)
+            customizedFunctionLists = changes.customizedFunctionLists
         } catch  where error.isFileNotFound { catalog = defaults } catch {
             // The bundled languages keep working; the unreadable file is never overwritten.
             catalog = defaults
@@ -744,14 +749,27 @@ private final class LanguageMenu: NSMenu {
             guard let editor = editorProvider(), let profile = profile(identifier: languageProvider()) else {
                 throw loadError ?? LanguageError.invalid("Choose a language first.")
             }
-            guard profile.functionPattern != nil else {
-                throw LanguageError.invalid(
-                    "This profile has no native function pattern yet. Add a bounded pattern with symbol capture group 1 in Edit Language Profiles. Reference function-list parser parity remains incomplete."
-                )
+            guard editor.byteLength <= SizePolicy.standard.functionNavigation else {
+                throw LanguageError.invalid("This file is too large for Function List. Use Find in this document.")
             }
+            let automaticCSV =
+                functionGrammar() == "csv" && profile.udl == nil && !customizedFunctionLists.contains(profile.id)
             let text = editor.text, revision = editor.revision
-            let symbols = try LanguageFunctions.symbols(text: text, profile: profile)
-            navigator = LanguageFunctionController(editor: editor, text: text, revision: revision, symbols: symbols)
+            let list: LanguageFunctionController
+            if automaticCSV, let functionSettings {
+                list = LanguageFunctionController(editor: editor, text: text, revision: revision, symbols: [])
+                list.configureCSV(settings: functionSettings)
+            } else {
+                guard profile.functionPattern != nil else {
+                    throw LanguageError.invalid(
+                        "This profile has no native function pattern yet. Add a bounded pattern with symbol capture group 1 in Edit Language Profiles. Reference function-list parser parity remains incomplete."
+                    )
+                }
+                let symbols = try LanguageFunctions.symbols(text: text, profile: profile)
+                list = LanguageFunctionController(editor: editor, text: text, revision: revision, symbols: symbols)
+            }
+            navigator?.close()
+            navigator = list
             navigator?.onNavigate = { [weak self] in
                 self?.onUnrecordableCommand?("Function-list navigation is not recorded in macros yet.")
             }
@@ -788,7 +806,16 @@ private final class LanguageMenu: NSMenu {
         try loadState.requireWritable()
         guard let bundled else { throw LanguageError.invalid("The language catalog is missing from the application.") }
         try proposed.validate()
-        let overrides = LanguageOverrides(changing: bundled, to: proposed)
+        // A bundled update can acquire the same rule a user explicitly chose or removed.
+        // Keep that choice across unrelated edits, so automatic detection still defers to it.
+        let keptRules = Set(
+            proposed.profiles.compactMap { next -> String? in
+                guard customizedFunctionLists.contains(next.id), let prior = profile(identifier: next.id),
+                    prior.functionPattern == next.functionPattern
+                else { return nil }
+                return next.id
+            })
+        let overrides = LanguageOverrides(changing: bundled, to: proposed, preservingFunctionRules: keptRules)
         // What is written must read back as exactly the profiles that were asked for.
         let merged = try overrides.applied(to: bundled)
         guard PersistedValue.equal(merged.profiles, proposed.profiles) else {
@@ -808,6 +835,7 @@ private final class LanguageMenu: NSMenu {
         try PrivateFileStore.write(
             bytes, to: storage, maximumBytes: LanguageCatalog.maximumBytes,
             temporaryPrefix: ".languages-")
+        customizedFunctionLists = overrides.customizedFunctionLists
         catalog = merged
     }
     nonisolated private static func readRegular(_ url: URL, parent: PrivateFileStore.ParentPolicy = .selectedInput)
@@ -826,10 +854,14 @@ private final class LanguageMenu: NSMenu {
     }
 }
 
-final class LanguageFunctionController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+final class LanguageFunctionController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate
+{
     private(set) weak var editor: TTEditor?
     private var retirementObserver: NSObjectProtocol?
-    private let text: String, revision: UInt, symbols: [LanguageSymbol]
+    private let text: String, revision: UInt
+    private var symbols: [LanguageSymbol]
+    private weak var csvSettings: SettingsController?
+    private var headingTask: Task<Void, Never>?
     /// Called after a row moved the caret.
     var onNavigate: (() -> Void)?
     let table = ActivatingTableView(),
@@ -896,6 +928,89 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
     func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
         symbols.indices.contains(row) ? "\(symbols[row].line) · \(symbols[row].name)" : nil
     }
+    func configureCSV(settings: SettingsController) {
+        csvSettings = settings
+        let box = NSButton(
+            checkboxWithTitle: "Use first row as column names", target: self, action: #selector(toggleCSV(_:)))
+        box.identifier = .init("function-list.csv-headings")
+        box.state = settings.value.csvFirstRowAsHeadings == false ? .off : .on
+        box.toolTip = "Remember this choice for CSV files."
+        (window?.contentView as? NSStackView)?.insertArrangedSubview(box, at: 0)
+        if let panel = window as? ToolPanel {
+            panel.delegate = self
+            panel.localKeyDown = { [weak panel, weak box, weak table] event in
+                let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                guard event.keyCode == 48, modifiers.isEmpty || modifiers == .shift, let panel, let table, let box
+                else {
+                    return false
+                }
+                if panel.firstResponder === table { return panel.makeFirstResponder(box) }
+                if panel.firstResponder === box { return panel.makeFirstResponder(table) }
+                return false
+            }
+        }
+        loadCSV(enabled: box.state == .on)
+    }
+
+    @objc private func toggleCSV(_ sender: NSButton) {
+        guard let settings = csvSettings else { return }
+        var next = settings.value
+        let enabled = sender.state == .on
+        next.csvFirstRowAsHeadings = enabled ? nil : false
+        do {
+            try settings.save(next, requiringCurrent: true)
+            loadCSV(enabled: enabled)
+        } catch {
+            sender.state = settings.value.csvFirstRowAsHeadings == false ? .off : .on
+            status.stringValue = error.localizedDescription
+            Announce.say(status.stringValue, from: window)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        headingTask?.cancel()
+    }
+
+    private func loadCSV(enabled: Bool) {
+        headingTask?.cancel()
+        symbols = []
+        table.reloadData()
+        guard enabled else {
+            status.stringValue = "Column navigation is off for CSV files."
+            return
+        }
+        guard editor?.revision == revision else {
+            status.stringValue = "The document changed or closed. Refresh the function list."
+            return
+        }
+        status.stringValue = "Reading column names…"
+        let source = text
+        headingTask = Task { [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { try DelimitedTable.columnHeadings(in: source) }
+            do {
+                let result = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !Task.isCancelled, let self else { return }
+                guard self.editor?.revision == self.revision else {
+                    self.status.stringValue = "The document changed or closed. Refresh the function list."
+                    return
+                }
+                self.symbols = result
+                self.table.reloadData()
+                self.status.stringValue =
+                    result.isEmpty
+                    ? "This file has no column names."
+                    : "Select a column and press Return to go to its heading."
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.status.stringValue = error.localizedDescription
+            }
+        }
+    }
+
     /// A double-click. `clickedRow` is -1 for the header and the empty area below the rows.
     @objc func openSelected() { open(row: table.clickedRow) }
     /// What a double-click or Return on a listed symbol does.

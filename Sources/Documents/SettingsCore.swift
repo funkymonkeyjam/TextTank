@@ -38,6 +38,8 @@ package struct EditorSettings: Codable, Equatable {
     package var defaultZoom: Int?
     package var basePointSize: Double { fontSize ?? 14 }
     package var initialZoom: Int { defaultZoom ?? 0 }
+    /// Missing in older settings. A CSV file uses its first record as column names by default.
+    package var csvFirstRowAsHeadings: Bool?
     package var currentLineHighlight: Bool?
     package var currentLineHighlightEnabled: Bool { currentLineHighlight ?? true }
     package var indentGuides: Bool?

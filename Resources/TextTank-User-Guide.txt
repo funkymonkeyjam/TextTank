@@ -64,3 +64,6 @@ Save changes you intend to keep in their file. When you quit, TextTank asks abou
 After a crash or power loss the same happens for untitled documents: they reopen with the last text TextTank stored, which can be up to a few seconds old. For a file with unsaved edits TextTank offers a recovery copy instead. A recovery copy opens separately so you can decide where to save it. Compare the recovery copy with the file before replacing either version.
 
 In Focus Mode, Highlight Current Line places a short mark in the gutter. Outside Focus Mode the same preference outlines the line. Find outlines its current nonempty match separately from the other highlighted matches.
+
+CSV column navigation
+Open a CSV file and choose Function List. Select a column and press Return to jump to its heading. Clear “Use first row as column names” for headerless CSV files. TextTank remembers this choice for CSV files.
