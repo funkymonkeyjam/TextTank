@@ -20,6 +20,9 @@ NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
 /// Document bytes supply the text for query predicates. They must match this snapshot.
 - (nullable NSArray<NSValue *> *)definitionNameRangesInBytes:(nullable NSData *)bytes progress:(NSProgress *)progress
     NS_SWIFT_NAME(definitionNameRanges(in:progress:));
+/// Alternating declaration-name and enclosing syntax-node byte ranges in source order.
+- (nullable NSArray<NSValue *> *)definitionLocationsInBytes:(NSData *)bytes progress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionLocations(in:progress:));
 + (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
                              previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
                                suffix:(NSUInteger)suffix progress:(NSProgress *)progress

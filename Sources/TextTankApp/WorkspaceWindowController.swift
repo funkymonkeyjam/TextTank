@@ -43,6 +43,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         guard editors.count == 2 else { return nil }
         return (editors[0], editors[1])
     }
+    let visitHistory = VisitHistory()
     var active: EditorWindowController? { model.activeTab.flatMap { presentation(for: $0.id) } }
     private var openIDs: Set<DocumentID> { Set(documents.keys) }
     private(set) var groupSurfaces: [GroupSlot: EditorGroupSurface] = [:]
@@ -211,7 +212,9 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             tabCommands.cancelReopen()
             endBackgroundCloseReturn()
         }
+        let departing = active.flatMap { $0 !== presentation ? VisitedPlace($0) : nil }
         do { try model.activate(id, openDocuments: openIDs) } catch { return }
+        visitHistory.depart(departing)
         if explicit && !preserveSelection { tabSelection.collapse(in: model) }
         recent[document.runtimeID] = [id] + (recent[document.runtimeID] ?? []).filter { $0 != id }
         syncGroups()

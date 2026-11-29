@@ -1,37 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Each query captures only declaration names. Call sites and ordinary identifiers have no capture.
 static constexpr char bashSymbolQuery[] = R"query(
-(function_definition name: (_) @name)
+(function_definition name: (_) @name) @scope
 )query";
 static constexpr char pythonSymbolQuery[] = R"query(
-(function_definition name: (_) @name)
+(function_definition name: (_) @name) @scope
 (class_definition name: (_) @name)
 )query";
 static constexpr char kotlinSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
 (class_declaration name: (_) @name)
 (object_declaration name: (_) @name)
 )query";
 static constexpr char swiftSymbolQuery[] = R"query(
-(function_declaration "func" . name: (_) @name)
+(function_declaration "func" . name: (_) @name) @scope
 (class_declaration name: (type_identifier) @name)
 (protocol_declaration name: (type_identifier) @name)
-(protocol_function_declaration "func" . name: (_) @name)
+(protocol_function_declaration "func" . name: (_) @name) @scope
 )query";
 static constexpr char goSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
-(method_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
+(method_declaration name: (_) @name) @scope
 (type_spec name: (_) @name)
 (type_alias name: (_) @name)
-(method_elem name: (_) @name)
+(method_elem name: (_) @name) @scope
 )query";
 static constexpr char javaSymbolQuery[] = R"query(
 (class_declaration name: (_) @name)
 (interface_declaration name: (_) @name)
 (enum_declaration name: (_) @name)
 (record_declaration name: (_) @name)
-(constructor_declaration name: (_) @name)
-(method_declaration name: (_) @name)
+(constructor_declaration name: (_) @name) @scope
+(method_declaration name: (_) @name) @scope
 )query";
 static constexpr char c_sharpSymbolQuery[] = R"query(
 (class_declaration name: (_) @name)
@@ -39,13 +39,13 @@ static constexpr char c_sharpSymbolQuery[] = R"query(
 (struct_declaration name: (_) @name)
 (enum_declaration name: (_) @name)
 (record_declaration name: (_) @name)
-(constructor_declaration name: (_) @name)
-(method_declaration name: (_) @name)
-(local_function_statement name: (_) @name)
+(constructor_declaration name: (_) @name) @scope
+(method_declaration name: (_) @name) @scope
+(local_function_statement name: (_) @name) @scope
 )query";
 static constexpr char rustSymbolQuery[] = R"query(
-(function_item name: (_) @name)
-(function_signature_item name: (_) @name)
+(function_item name: (_) @name) @scope
+(function_signature_item name: (_) @name) @scope
 (struct_item name: (_) @name)
 (enum_item name: (_) @name)
 (trait_item name: (_) @name)
@@ -53,48 +53,48 @@ static constexpr char rustSymbolQuery[] = R"query(
 (mod_item name: (_) @name)
 )query";
 static constexpr char javascriptSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
-(generator_function_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
+(generator_function_declaration name: (_) @name) @scope
 (class_declaration name: (_) @name)
-(method_definition name: (_) @name)
-(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)])
+(method_definition name: (_) @name) @scope
+(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)]) @scope
 )query";
 static constexpr char typescriptSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
-(generator_function_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
+(generator_function_declaration name: (_) @name) @scope
 (class_declaration name: (_) @name)
-(method_definition name: (_) @name)
+(method_definition name: (_) @name) @scope
 (abstract_class_declaration name: (_) @name)
 (interface_declaration name: (_) @name)
 (enum_declaration name: (_) @name)
 (type_alias_declaration name: (_) @name)
-(function_signature name: (_) @name)
-(method_signature name: (_) @name)
-(abstract_method_signature name: (_) @name)
-(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)])
+(function_signature name: (_) @name) @scope
+(method_signature name: (_) @name) @scope
+(abstract_method_signature name: (_) @name) @scope
+(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)]) @scope
 )query";
 static constexpr char batchSymbolQuery[] = R"query(
 (label) @name
 )query";
 static constexpr char cSymbolQuery[] = R"query(
 (struct_specifier name: (type_identifier) @name body: (field_declaration_list))
-(function_definition declarator: [(function_declarator declarator: (identifier) @name) (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))])
+(function_definition declarator: [(function_declarator declarator: (identifier) @name) (pointer_declarator declarator: (function_declarator declarator: (identifier) @name))]) @scope
 )query";
 static constexpr char clojureSymbolQuery[] = R"query(
-((list_lit . (sym_lit name: (sym_name) @kind) . (sym_lit name: (sym_name) @name)) (#any-of? @kind "ns" "def" "defn" "defn-" "defmacro" "defprotocol" "deftype" "defrecord" "defmulti" "defmethod"))
+((list_lit . (sym_lit name: (sym_name) @kind) . (sym_lit name: (sym_name) @name)) @scope (#any-of? @kind "ns" "def" "defn" "defn-" "defmacro" "defprotocol" "deftype" "defrecord" "defmulti" "defmethod"))
 )query";
 static constexpr char cppSymbolQuery[] = R"query(
 (namespace_definition name: (_) @name)
 (class_specifier name: (_) @name body: (_))
 (struct_specifier name: (_) @name body: (_))
-(function_definition declarator: (function_declarator declarator: [(identifier) (field_identifier) (qualified_identifier)] @name))
+(function_definition declarator: (function_declarator declarator: [(identifier) (field_identifier) (qualified_identifier)] @name)) @scope
 )query";
 static constexpr char cssSymbolQuery[] = R"query(
 (rule_set (selectors) @name)
 )query";
 static constexpr char dartSymbolQuery[] = R"query(
 (class_definition name: (_) @name)
-(function_signature name: (_) @name)
+(function_signature name: (_) @name) @scope
 )query";
 static constexpr char diffSymbolQuery[] = R"query(
 (new_file (filename) @name)
@@ -104,11 +104,11 @@ static constexpr char dockerfileSymbolQuery[] = R"query(
 (from_instruction as: (image_alias) @name)
 )query";
 static constexpr char elixirSymbolQuery[] = R"query(
-((call target: (identifier) @kind (arguments . [(alias) @name (identifier) @name (call target: (identifier) @name)])) (#any-of? @kind "defmodule" "defprotocol" "defimpl" "defstruct" "def" "defp" "defmacro" "defmacrop"))
+((call target: (identifier) @kind (arguments . [(alias) @name (identifier) @name (call target: (identifier) @name)])) @scope (#any-of? @kind "defmodule" "defprotocol" "defimpl" "defstruct" "def" "defp" "defmacro" "defmacrop"))
 )query";
 static constexpr char erlangSymbolQuery[] = R"query(
 (module_attribute name: (atom) @name)
-(function_clause name: (atom) @name)
+(function_clause name: (atom) @name) @scope
 )query";
 static constexpr char graphqlSymbolQuery[] = R"query(
 (object_type_definition . (name) @name)
@@ -118,7 +118,7 @@ static constexpr char graphqlSymbolQuery[] = R"query(
 static constexpr char haskellSymbolQuery[] = R"query(
 (header module: (module) @name)
 (bind name: (_) @name)
-(function name: (_) @name)
+(function name: (_) @name) @scope
 )query";
 static constexpr char hclSymbolQuery[] = R"query(
 (attribute . (identifier) @name)
@@ -134,13 +134,13 @@ static constexpr char jsonSymbolQuery[] = R"query(
 (pair key: (string) @name)
 )query";
 static constexpr char juliaSymbolQuery[] = R"query(
-(function_definition (signature (call_expression . (identifier) @name)))
+(function_definition (signature (call_expression . (identifier) @name))) @scope
 )query";
 static constexpr char latexSymbolQuery[] = R"query(
 [(section text: (curly_group (text) @name)) (subsection text: (curly_group (text) @name)) (subsubsection text: (curly_group (text) @name)) (chapter text: (curly_group (text) @name)) (label_definition name: (curly_group_label label: (label) @name))]
 )query";
 static constexpr char luaSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
 )query";
 static constexpr char makeSymbolQuery[] = R"query(
 (targets (word) @name)
@@ -158,28 +158,28 @@ static constexpr char nixSymbolQuery[] = R"query(
 static constexpr char objcSymbolQuery[] = R"query(
 (class_interface . (identifier) @name)
 (class_implementation . (identifier) @name)
-(method_declaration (method_type) . (identifier) @name)
-(method_definition (method_type) . (identifier) @name)
+(method_declaration (method_type) . (identifier) @name) @scope
+(method_definition (method_type) . (identifier) @name) @scope
 )query";
 static constexpr char ocamlSymbolQuery[] = R"query(
-(let_binding pattern: (value_name) @name)
+(let_binding pattern: (value_name) @name) @scope
 )query";
 static constexpr char ocaml_interfaceSymbolQuery[] = R"query(
 (value_specification . (value_name) @name)
 )query";
 static constexpr char perlSymbolQuery[] = R"query(
-(subroutine_declaration_statement name: (_) @name)
+(subroutine_declaration_statement name: (_) @name) @scope
 )query";
 static constexpr char phpSymbolQuery[] = R"query(
 (class_declaration name: (_) @name)
-(method_declaration name: (_) @name)
-(function_definition name: (_) @name)
+(method_declaration name: (_) @name) @scope
+(function_definition name: (_) @name) @scope
 )query";
 static constexpr char powershellSymbolQuery[] = R"query(
-(function_statement (function_name) @name)
+(function_statement (function_name) @name) @scope
 )query";
 static constexpr char rSymbolQuery[] = R"query(
-(binary_operator lhs: (identifier) @name operator: ["<-" "="] rhs: (function_definition))
+(binary_operator lhs: (identifier) @name operator: ["<-" "="] rhs: (function_definition)) @scope
 )query";
 static constexpr char rstSymbolQuery[] = R"query(
 (section (title) @name)
@@ -187,13 +187,13 @@ static constexpr char rstSymbolQuery[] = R"query(
 static constexpr char rubySymbolQuery[] = R"query(
 (module name: (_) @name)
 (class name: (_) @name)
-(method name: (_) @name)
-(singleton_method name: (_) @name)
+(method name: (_) @name) @scope
+(singleton_method name: (_) @name) @scope
 )query";
 static constexpr char scalaSymbolQuery[] = R"query(
 (object_definition name: (_) @name)
 (class_definition name: (_) @name)
-(function_definition name: (_) @name)
+(function_definition name: (_) @name) @scope
 )query";
 static constexpr char scssSymbolQuery[] = R"query(
 (rule_set (selectors) @name)
@@ -201,8 +201,8 @@ static constexpr char scssSymbolQuery[] = R"query(
 static constexpr char sqlSymbolQuery[] = R"query(
 (create_table (object_reference name: (_) @name))
 (create_view (object_reference name: (_) @name))
-(create_function (object_reference name: (_) @name))
-(create_procedure (object_reference name: (_) @name))
+(create_function (object_reference name: (_) @name)) @scope
+(create_procedure (object_reference name: (_) @name)) @scope
 )query";
 static constexpr char svelteSymbolQuery[] = R"query(
 [(script_element (start_tag (tag_name) @name)) (style_element (start_tag (tag_name) @name))]
@@ -226,7 +226,7 @@ static constexpr char yamlSymbolQuery[] = R"query(
 [(block_mapping_pair key: (flow_node) @name) (flow_pair key: (flow_node) @name)]
 )query";
 static constexpr char zigSymbolQuery[] = R"query(
-(function_declaration name: (_) @name)
+(function_declaration name: (_) @name) @scope
 )query";
 struct SymbolGrammar { const TSLanguage *(*load)(); const char *query; };
 static constexpr SymbolGrammar symbolGrammars[] = {

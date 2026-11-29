@@ -1051,7 +1051,9 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
             let range = Range(symbol.range, in: text)
         else { return false }
         let start = text[..<range.lowerBound].utf8.count, end = text[..<range.upperBound].utf8.count
+        let origin = EditorLifetime.visitOrigin(for: editor)
         guard editor.setSelectionAnchor(start, caret: end) else { return false }
+        EditorLifetime.recordJump(from: origin, in: editor)
         EditorLifetime.activate(editor)
         return true
     }

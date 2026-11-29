@@ -45,6 +45,12 @@ import EditorBridge
         guard document(for: editor) != nil else { return }
         binding(editor)?.presentation?.revealSource()
     }
+    static func visitOrigin(for editor: TTEditor) -> VisitedPlace? {
+        binding(editor)?.presentation.flatMap { VisitedPlace($0, editor: editor) }
+    }
+    static func recordJump(from place: VisitedPlace?, in editor: TTEditor) {
+        binding(editor)?.presentation?.host.visitHistory.depart(place)
+    }
     static func activate(_ editor: TTEditor, focus: Bool = true) {
         guard isOpen(editor) else { return }
         if let presentation = binding(editor)?.presentation, document(for: editor) != nil {

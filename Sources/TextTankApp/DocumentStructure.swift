@@ -3,9 +3,39 @@ import AppKit
 import EditorBridge
 import TextTankCore
 
+/// The selected name and the declaration containing it, in Scintilla's UTF-8 coordinates.
+struct DeclarationLocation: Sendable {
+    let title: String
+    let name: NSRange
+    let scope: NSRange
+
+    static func read(_ tree: TTStructureSnapshot?, bytes: Data, progress: Progress) -> [Self] {
+        guard bytes.count <= SizePolicy.standard.functionNavigation,
+            let pairs = tree?.definitionLocations(in: bytes, progress: progress), pairs.count.isMultiple(of: 2)
+        else { return [] }
+        var result: [Self] = []
+        for index in stride(from: 0, to: pairs.count, by: 2) {
+            if progress.isCancelled { return [] }
+            let name = pairs[index].rangeValue, scope = pairs[index + 1].rangeValue
+            guard name.length > 0, name.length <= 512, NSMaxRange(scope) <= bytes.count,
+                NSIntersectionRange(name, scope) == name,
+                let title = String(data: bytes[name.location..<NSMaxRange(name)], encoding: .utf8),
+                !title.contains(where: { $0.isNewline })
+            else { continue }
+            result.append(Self(title: title, name: name, scope: scope))
+        }
+        return result
+    }
+
+    static func enclosing(_ byte: Int, in locations: [Self]) -> Self? {
+        locations.lazy.filter { NSLocationInRange(byte, $0.scope) }.min { $0.scope.length < $1.scope.length }
+    }
+}
+
 @MainActor final class DocumentStructure {
     private(set) var grammar: String?
     private var base: TTStructureSnapshot?
+    private(set) var locations: [DeclarationLocation] = []
     private var baseRevision: UInt?
     private var observedRevision: UInt?
     private var observedLength = 0
@@ -36,6 +66,7 @@ import TextTankCore
         grammar = nil
         base = nil
         baseRevision = nil
+        locations = []
         observedRevision = nil
         prefix = nil
         suffix = nil
@@ -96,16 +127,18 @@ import TextTankCore
         let token = Progress(totalUnitCount: 1)
         work = token
         let task = Task.detached(priority: .utility) {
-            TTStructureSnapshot.parse(
+            let tree = TTStructureSnapshot.parse(
                 grammar: grammar, bytes: bytes, previous: previous, prefix: start, suffix: end, progress: token)
+            return (tree, DeclarationLocation.read(tree, bytes: bytes, progress: token))
         }
         Task { @MainActor [weak self, weak editor] in
-            let result = await task.value
+            let (result, locations) = await task.value
             guard let self, let editor, self.work === token, !token.isCancelled, editor.revision == revision else {
                 return
             }
             self.work = nil
             editor.applyStructureFolds(result)
+            self.locations = locations
             self.base = result
             self.baseRevision = result == nil ? nil : revision
             self.observedRevision = revision

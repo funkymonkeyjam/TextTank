@@ -2,6 +2,23 @@
 #pragma once
 
 static void structureSymbolChecks() {
+    NSString *nested = @"def outer():\n    def inner():\n        return 3\n    return inner()\n\nprint(3)\n";
+    NSData *nestedBytes = [nested dataUsingEncoding:NSUTF8StringEncoding];
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
+    TTStructureSnapshot *snapshot = [TTStructureSnapshot parseGrammar:@"python" bytes:nestedBytes previous:nil
+        prefix:0 suffix:0 progress:progress];
+    NSArray<NSValue *> *positions = [snapshot definitionLocationsInBytes:nestedBytes progress:progress];
+    bool correct = positions.count == 4;
+    if (correct) {
+        NSRange outer = positions[1].rangeValue;
+        NSRange inner = positions[3].rangeValue;
+        correct = [nested substringWithRange:positions[0].rangeValue].length == 5 &&
+            [[nested substringWithRange:positions[2].rangeValue] isEqual:@"inner"] &&
+            NSLocationInRange([nested rangeOfString:@"return 3"].location, inner) &&
+            NSIntersectionRange(outer, inner).length == inner.length &&
+            !NSLocationInRange([nested rangeOfString:@"print"].location, outer);
+    }
+    check(correct, "Path Bar keeps the containing function body and excludes following top-level code");
     NSDictionary<NSString *, NSArray *> *samples = @{
         @"batch": @[@":Notes\r\necho :fake\r\ngoto :Notes\r\n:Exit\r\n", @[@":Notes", @":Exit"]],
         @"c": @[@"struct Part { int x; };\nint *make(int *p) { return p; }\nint total(void) { return *make(0); }\n", @[@"Part", @"make", @"total"]],

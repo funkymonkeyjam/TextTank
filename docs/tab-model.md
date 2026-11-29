@@ -504,3 +504,7 @@ tab menu, from a secondary click, a Control-click or the accessibility Show Menu
 through one of the strip's two presenters, which checks replace so that no menu is tracked on the
 desktop. A check likewise injects the close decision (`TabCommandController.decisionHandler`), which
 a single edited tab's close now honours in place of its review sheet, as a bulk close already did.
+
+### Path bar
+
+Each tab has a path bar below its tab strip. View > Editor Groups > Path Bar toggles it across tabs. Focus Mode temporarily hides it. Back and Forward share the window’s bounded history of deliberate jumps. The file menu offers enclosing folders. The definition menu follows the current syntax tree and rechecks its revision before selecting text.

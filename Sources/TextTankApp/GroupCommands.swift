@@ -6,7 +6,7 @@ import TextTankCore
 @MainActor final class GroupCommandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private unowned let host: WorkspaceWindowController
     private weak var groupsMenu: NSMenu?
-    private enum Action { case layout(LayoutKind), move, additional, close, focus, focusMode }
+    private enum Action { case layout(LayoutKind), move, additional, close, focus, focusMode, pathBar }
     @MainActor private final class Invocation: NSObject {
         nonisolated let commandID: String
         nonisolated override var description: String { commandID }
@@ -24,6 +24,7 @@ import TextTankCore
             case .additional: commandID = "group.additional"
             case .close: commandID = "group.close"
             case .focus: commandID = "group.focus"
+            case .pathBar: commandID = "workspace.pathBar"
             case .focusMode: commandID = "workspace.focusMode"
             }
             self.action = action
@@ -64,6 +65,7 @@ import TextTankCore
         for item in items(target: host.model.activeTab?.id, includeLayout: true, includeFocus: true) {
             menu.addItem(item)
         }
+        menu.addItem(make("Path Bar", Invocation(.pathBar, host: host, target: nil), id: "pathBar"))
         menu.addItem(make("Focus Mode", Invocation(.focusMode, host: host, target: nil), id: "focusMode"))
     }
     func contextMenu(for target: TabID) -> NSMenu {
@@ -181,6 +183,10 @@ import TextTankCore
         // An item that is not a group command is a heading; only the comparison scope disables it.
         guard let call = item.representedObject as? Invocation else { return !CompareCommandScope.blocksWorkspace }
         guard commandsAvailable else { return false }
+        if case .pathBar = call.action {
+            item.state = EditorServices.current?.settings?.value.pathBar == false ? .off : .on
+            return !host.isInFocusMode && host.active != nil
+        }
         if case .focusMode = call.action {
             item.state = host.isInFocusMode ? .on : .off
             return host.isInFocusMode || host.active != nil
@@ -220,6 +226,7 @@ import TextTankCore
         switch call.action {
         case .layout(let layout): _ = host.setEditorLayout(layout)
         case .focus: if let slot = call.destination { host.focusGroup(slot) }
+        case .pathBar: EditorServices.current?.settings?.toggle(.pathBar)
         case .focusMode: host.toggleFocusMode()
         case .close: host.closeEditorGroup(call.source)
         case .move:

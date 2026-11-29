@@ -505,6 +505,7 @@ import UniformTypeIdentifiers
         refreshStructure(reset: true)
     }
     var structureGrammar: String? { structure.grammar }
+    var declarationLocations: [DeclarationLocation] { structureMap == nil ? [] : structure.locations }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
     private func refreshStructure(reset: Bool = false) {
         guard !isClosed, deferredLargeFileLanguage == nil else {

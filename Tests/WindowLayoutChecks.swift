@@ -250,6 +250,35 @@ import EditorBridge
         let plainID = try requireValue(plainTab.tabID, "fixture: plain tab")
         let notesID = try requireValue(notesTab.tabID, "fixture: notes tab")
         host.activate(plainTab)
+        let toggle = try item(["View", "Editor Groups", "Path Bar"])
+        let previousVisibility = app.settings.value.pathBar ?? true
+        if !previousVisibility { app.settings.toggle(.pathBar) }
+        plainTab.updatePathBarVisibility()
+        let pathArea = try requireValue(
+            host.areaFocus.areas().first { $0.kind == .pathBar }, "the visible file path is a keyboard area")
+        check(
+            pathArea.target.isDescendant(of: plainTab.pathBar) && !plainTab.pathBar.isHidden,
+            "the path bar exposes the active file")
+        let beforeJump = VisitedPlace(plainTab)
+        host.activate(notesTab)
+        host.activate(plainTab)
+        check(host.visitHistory.back.contains(where: { $0.tab == notesID }), "switching tabs records their locations")
+        if let place = host.visitHistory.back.last {
+            host.visitHistory.visit(place, backwards: true, from: plainTab)
+            check(
+                host.active === notesTab && host.visitHistory.forward.last?.tab == beforeJump?.tab,
+                "Back activates the prior tab and preserves the return location")
+            if let returning = host.visitHistory.forward.last {
+                host.visitHistory.visit(returning, backwards: false, from: notesTab)
+            }
+            check(host.active === plainTab, "Forward restores the departed tab")
+        }
+        check(choose(toggle), "View toggles the path bar")
+        plainTab.updatePathBarVisibility()
+        check(
+            plainTab.pathBar.isHidden && !host.areaFocus.areas().contains(where: { $0.kind == .pathBar }),
+            "hiding Path Bar removes its row from the keyboard route")
+        defer { if previousVisibility { app.settings.toggle(.pathBar) } }
         let editor = plainTab.primaryEditor
         _ = editor.setSelectionAnchor(40, caret: 55)
         editor.restoreClosedTabView(anchor: 40, caret: 55, firstVisibleLine: 120)

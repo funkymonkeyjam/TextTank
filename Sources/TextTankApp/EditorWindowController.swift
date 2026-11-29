@@ -3,6 +3,16 @@ import EditorBridge
 import NativeSearch
 import AppKit
 
+private final class PresentationRoot: NSView {
+    var compactHeightChanged: (() -> Void)?
+    static let compactHeight: CGFloat = 200
+    override func setFrameSize(_ newSize: NSSize) {
+        let wasCompact = bounds.height <= Self.compactHeight
+        super.setFrameSize(newSize)
+        if wasCompact != (bounds.height <= Self.compactHeight) { compactHeightChanged?() }
+    }
+}
+
 final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToolbarItemValidation,
     NSMenuItemValidation, NSSearchFieldDelegate, NSSplitViewDelegate
 {
@@ -76,6 +86,17 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusLabel.toolTip = fullStatusText == compact ? nil : fullStatusText
         }
     }
+    lazy var pathBar = EditorPathBar(self)
+    private lazy var pathHeight = pathBar.heightAnchor.constraint(equalToConstant: 25)
+    func updatePathBarVisibility() {
+        let needsRoom =
+            (findBarVisible || goToLineBarVisible) && presentationRoot.bounds.height <= PresentationRoot.compactHeight
+        let hidden = needsRoom || host.isInFocusMode || EditorServices.current?.settings?.value.pathBar == false
+        pathBar.isHidden = hidden
+        pathHeight.constant = hidden ? 0 : 25
+        if let doc = document as? TextDocument { pathBar.refresh(doc) }
+    }
+
     private let focusRecoveryWarning = NSTextField(wrappingLabelWithString: "")
     private lazy var collapsedWarning = focusRecoveryWarning.heightAnchor.constraint(equalToConstant: 0)
 
@@ -96,6 +117,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
 
     func applyFocusMode() {
         let focus = host.isInFocusMode
+        updatePathBarVisibility()
         statusDetails.isHidden = focus
         (document as? TextDocument)?.refreshSaveProgressPanel()
         updateFocusRecoveryWarning()
@@ -247,7 +269,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     init(document: TextDocument, editor: TTEditor? = nil) {
         primaryEditor = editor ?? document.editor
         host = WorkspaceWindowController.current
-        presentationRoot = NSView()
+        presentationRoot = PresentationRoot()
         super.init(window: nil)
         let hostWindow = host.window!
         lastEditor = primaryEditor
@@ -349,7 +371,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         focusRecoveryWarning.identifier = .init("focus.recoveryWarning")
         focusRecoveryWarning.textColor = .labelColor
         focusRecoveryWarning.isHidden = true
-        [focusRecoveryWarning, search, lineBar, content, statusDetails].forEach {
+        [focusRecoveryWarning, pathBar, search, lineBar, content, statusDetails].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview($0)
         }
@@ -359,10 +381,14 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             focusRecoveryWarning.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             focusRecoveryWarning.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             collapsedWarning,
-            search.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor, constant: 4),
+            pathBar.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor),
+            pathBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            pathBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            pathHeight,
+            search.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 4),
             search.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             search.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
-            lineBar.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor, constant: 4),
+            lineBar.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 4),
             lineBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             lineBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -374,8 +400,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         ])
         splitBelowFindBar = content.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 4)
         splitBelowGoToLineBar = content.topAnchor.constraint(equalTo: lineBar.bottomAnchor, constant: 4)
-        splitBelowTabs = content.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor)
+        splitBelowTabs = content.topAnchor.constraint(equalTo: pathBar.bottomAnchor)
         splitBelowTabs?.isActive = true
+        (root as? PresentationRoot)?.compactHeightChanged = { [weak self] in self?.updatePathBarVisibility() }
+        updatePathBarVisibility()
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         // DS-61: small text in the secondary colour measured about 3.8:1; the primary label
         // colour is well above 4.5:1 in both appearances.
@@ -611,6 +639,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Explicit action refreshes keep their immediate metrics capture.
     func refreshStatusDetails(for suppliedDocument: TextDocument? = nil, source: StatusRefreshSource = .explicit) {
         guard let doc = suppliedDocument ?? document as? TextDocument else { return }
+        pathBar.refresh(doc)
         statusDetails.showsLargeFileAction = doc.deferredLargeFileLanguage != nil
         if let offered = statusFollowUp, !offered.isCurrent() { offerStatusFollowUp(nil) }
         statusRefreshCount += 1
@@ -959,6 +988,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         // The preview goes back first, so the jump is made from where the person was: one move,
         // and the one that unfolds the line if it was hidden.
         jump.restoreSelection()
+        let departure = VisitedPlace(self, editor: editor)
         // This is the jump: the one a macro recording has to know about (F277).
         guard
             Self.goTo(line: target.line, column: target.column, in: editor, macros: EditorServices.current?.macros)
@@ -967,6 +997,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
                 "There is no line \(target.line). \(GoToLineEntry.range(editor.statusInfo.lines))", rejected: true)
             return
         }
+        host.visitHistory.depart(departure)
         closeGoToLineBar(restoring: false, returningKeyboard: true)
         refreshStatusDetails()
     }
@@ -1208,6 +1239,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         rules.filter { $0.0 != bar }.forEach { $0.1?.isActive = false }
         findBar.isHidden = bar != .find
         goToLineBar.isHidden = bar != .goToLine
+        updatePathBarVisibility()
         rules.first { $0.0 == bar }?.1?.isActive = true
     }
     private func setFindBar(visible: Bool) {

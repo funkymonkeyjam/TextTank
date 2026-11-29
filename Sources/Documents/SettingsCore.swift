@@ -65,6 +65,7 @@ package struct EditorSettings: Codable, Equatable {
     /// View > Centered Text Column (DS-D13), for every editor view, and the column's width in
     /// characters of the editor font. Off unless `centeredColumn` is `true`; a missing width is
     /// 90. A stored width outside 40...240 is read as the nearest bound and is not rewritten.
+    package var pathBar: Bool?
     package var centeredColumn: Bool?
     package var centeredColumnEnabled: Bool { centeredColumn ?? false }
     package var centeredColumnWidth: Int?
@@ -286,7 +287,7 @@ package enum EditorViewPreference: String {
     case syncPreviewScrolling
     case lineNumbers, showWhitespace, showLineEndings
     /// View > Show > Change Bars and View > Centered Text Column (DS-D13).
-    case changeBars, centeredColumn
+    case changeBars, centeredColumn, pathBar
     package func enabled(in settings: EditorSettings) -> Bool {
         switch self {
         case .autoIndent: return settings.autoIndentEnabled
@@ -299,6 +300,7 @@ package enum EditorViewPreference: String {
         case .showWhitespace: return settings.showWhitespaceEnabled
         case .showLineEndings: return settings.showLineEndingsEnabled
         case .changeBars: return settings.changeBarsEnabled
+        case .pathBar: return settings.pathBar ?? true
         case .centeredColumn: return settings.centeredColumnEnabled
         }
     }
