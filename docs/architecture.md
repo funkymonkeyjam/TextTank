@@ -721,3 +721,9 @@ When a file opens, TextTank reads matching sections in local `.editorconfig` fil
 On Save or Save As, TextTank reads the destination's project rules. With `trim_trailing_whitespace = true`, it removes spaces and tabs at the ends of lines. With `insert_final_newline = true`, it adds one line break to a nonempty file that needs one. Existing line endings and blank lines are preserved. Either edit can be enabled independently. Save Copy preserves the captured text. Project settings never invoke a formatter.
 
 The native Save command prepares the encoded bytes off the main thread and offers Cancel in the existing document status row for longer work (DS-40, DS-70, DS-72). The file write and local history use those exact bytes. After the write succeeds, the editor applies the captured edits in one Undo group if the same document still has the captured version. A newer edit stays in the editor as unsaved work.
+
+The native EditorBridge exposes immutable document structure snapshots for its pinned grammars.
+A worker can parse captured UTF-8 bytes and pass a prior tree with validated unchanged prefix
+and suffix lengths. It edits a copy of that tree. Cancellation yields no snapshot. The result
+retains the tree and line-start byte offsets for point lookup. Scintilla owns the editable bytes
+and Undo. Connecting snapshots to the document lifecycle is the next part of item 27.

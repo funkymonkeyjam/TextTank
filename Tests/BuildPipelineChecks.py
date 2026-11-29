@@ -598,6 +598,25 @@ sys.exit(93)
         for log in ['macro-native-checks.log', 'document-checks.log', 'folder-search-controller-checks.log', 'full-acceptance.log']:
             self.assertIn(log, scripts)
 
+    def test_packaged_grammar_is_verified_under_its_versioned_folder(self):
+        bootstrap = module('bootstrap', 'bootstrap.py')
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / 'grammar.tgz'
+            payload = b'/* native parser fixture */'
+            with tarfile.open(archive, 'w:gz') as tar:
+                entry = tarfile.TarInfo('package/src/parser.c')
+                entry.size = len(payload)
+                tar.addfile(entry, io.BytesIO(payload))
+            manifest = {'src/parser.c': hashlib.sha256(payload).hexdigest()}
+            vendor = root / 'Vendor'
+            with self.assertRaises(ValueError):
+                bootstrap.extract_archive(archive, vendor, 'grammar-1.0', manifest, archive_root='release')
+            self.assertFalse((vendor / 'grammar-1.0').exists())
+            bootstrap.extract_archive(archive, vendor, 'grammar-1.0', manifest, archive_root='package')
+            self.assertEqual((vendor / 'grammar-1.0/src/parser.c').read_bytes(), payload)
+            self.assertFalse((vendor / 'package').exists())
+
     def test_atomic_extraction_failure_never_leaves_a_partial_vendor_tree(self):
         bootstrap = module('bootstrap', 'bootstrap.py')
         with tempfile.TemporaryDirectory() as work:
@@ -798,7 +817,7 @@ sys.exit(93)
                                           ('EditorBridge', 'EditorBridge', 'TTEditor.h')]:
                 inputs[f'Sources/{folder}/{header}'] = f'// fixture public {name} header\n'
                 inputs[f'Sources/{folder}/module.modulemap'] = f'framework module {name} {{ umbrella header "{header}" export * }}\n'
-            for folder in ['scintilla', 'lexilla', 'yaml-0.2.7']:
+            for folder in artifacts.bootstrap.SOURCE_FOLDERS:
                 vendor = fixture / 'Vendor' / folder / 'fixture.h'
                 vendor.parent.mkdir(parents=True)
                 vendor.write_text('// pinned fixture dependency\n')

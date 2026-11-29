@@ -6,6 +6,19 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSNotificationName const TTEditorWillRetireNotification;
 extern NSString *const TTEditorSuccessorKey;
 
+/// Immutable syntax tree. Parsing may run on a worker. No editor view or document bytes are retained.
+NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
+@interface TTStructureSnapshot : NSObject
+@property(nonatomic, readonly) NSUInteger byteLength;
++ (BOOL)supportsGrammar:(NSString *)grammar;
++ (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
+                             previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
+                               suffix:(NSUInteger)suffix progress:(NSProgress *)progress
+    NS_SWIFT_NAME(parse(grammar:bytes:previous:prefix:suffix:progress:));
+- (nullable NSString *)nodeKindAtByte:(NSUInteger)position NS_SWIFT_NAME(nodeKind(atByte:));
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 extern NSErrorDomain const TTEditorErrorDomain;
 typedef NS_ERROR_ENUM(TTEditorErrorDomain, TTEditorError) {
     /// The document is read-only; see -requireWritable:.

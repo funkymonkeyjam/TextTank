@@ -14,6 +14,62 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_FOLDERS = (
+    'scintilla',
+    'lexilla',
+    'yaml-0.2.7',
+    'tree-sitter-0.27.2',
+    'tree-sitter-json-0.24.8',
+    'tree-sitter-python-0.25.0',
+    'tree-sitter-javascript-0.25.0',
+    'tree-sitter-typescript-0.23.2',
+    'tree-sitter-html-0.23.2',
+    'tree-sitter-css-0.25.0',
+    'tree-sitter-c-0.24.2',
+    'tree-sitter-cpp-0.23.4',
+    'tree-sitter-swift-0.7.4',
+    'tree-sitter-rust-77a3747266f4d621d0757825e6b11edcbf991ca5',
+    'tree-sitter-go-0.25.0',
+    'tree-sitter-java-0.23.5',
+    'tree-sitter-ruby-0.23.1',
+    'tree-sitter-bash-0.25.1',
+    'tree-sitter-yaml-0.7.2',
+    'tree-sitter-md-0.5.4',
+    'tree-sitter-sequel-0.3.13',
+    'tree-sitter-xml-0.7.0',
+    'tree-sitter-toml-ng-0.7.0',
+    'tree-sitter-ini-f0285fe577ad298ad79f8633e643ad60646e3027',
+    'tree-sitter-csv-cda48a5e890b30619da5bc3ff55be1b1d3d08c8d',
+    'tree-sitter-diff-ada384ac7bfc1307f32de474620120add29998fb',
+    'tree-sitter-powershell-0.26.6',
+    'ts-parser-perl-2.1.2',
+    'tree-sitter-lua-0.5.0',
+    'tree-sitter-r-346d3707b8c9301f1051e8f6e32666e67529f7d2',
+    'tree-sitter-dockerfile-0.2.0',
+    'tree-sitter-make-1.1.1',
+    'tree-sitter-hcl-fad991865fee927dd1de5e172fb3f08ac674d914',
+    'tree-sitter-c-sharp-0.24.0',
+    'tree-sitter-php-0.25.2',
+    'tree-sitter-kotlin-ng-1.1.0',
+    'tree-sitter-dart-0038280b774b65c1b89ba7fec50624d8baed9fe1',
+    'tree-sitter-scala-0.26.14',
+    'tree-sitter-objc-3.0.2',
+    'tree-sitter-scss-c478c6868648eff49eb04a4df90d703dc45b312a',
+    'tree-sitter-vue-ce8011a414fdf8091f4e4071752efc376f4afb08',
+    'tree-sitter-svelte-ng-1.0.2',
+    'tree-sitter-graphql-5e66e961eee421786bdda8495ed1db045e06b5fe',
+    'tree-sitter-latex-0.6.0',
+    'tree-sitter-rst-0.2.0',
+    'tree-sitter-zig-1.1.2',
+    'tree-sitter-elixir-0.3.5',
+    'tree-sitter-haskell-0.24.1',
+    'tree-sitter-ocaml-0.26.0',
+    'tree-sitter-julia-e0f9dcd180fdcfcfa8d79a3531e11d99e79321d3',
+    'tree-sitter-nix-0.3.0',
+    'tree-sitter-clojure-3a1ace906c151dd631cf6f149b5083f2b60e6a9e',
+    'tree-sitter-erlang-0.22.0',
+    'tree-sitter-batch-0.11.1',
+)
 
 
 def digest(path):
@@ -86,7 +142,11 @@ def obtain_archive(dependency, archive, provided=None):
     return archive
 
 
-def extract_archive(archive, vendor, folder, manifest):
+def extract_archive(archive, vendor, folder, manifest, *, archive_root=None):
+    archive_root = folder if archive_root is None else archive_root
+    for name in (folder, archive_root):
+        if not re.fullmatch(r'[A-Za-z0-9._-]+', name) or name in ('.', '..'):
+            raise ValueError('Expected a single dependency directory name')
     vendor.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.texttank-extract-', dir=vendor) as work:
         stage = Path(work)
@@ -95,7 +155,7 @@ def extract_archive(archive, vendor, folder, manifest):
             for member in source.getmembers():
                 path = PurePosixPath(member.name)
                 if (path.is_absolute() or '..' in path.parts or not path.parts
-                        or path.parts[0] != folder or member.name in seen
+                        or path.parts[0] != archive_root or member.name in seen
                         or not (member.isfile() or member.isdir())):
                     raise ValueError(f'Unsafe archive member: {member.name}')
                 seen.add(member.name)
@@ -105,11 +165,11 @@ def extract_archive(archive, vendor, folder, manifest):
                 source.extractall(stage, filter='data')
             else:
                 source.extractall(stage)
-        verify_tree(stage / folder, manifest)
+        verify_tree(stage / archive_root, manifest)
         target = vendor / folder
         if target.exists() or target.is_symlink():
             raise ValueError(f'Vendor destination already exists: {folder}; no tree was overwritten.')
-        os.replace(stage / folder, target)
+        os.replace(stage / archive_root, target)
 
 
 def scintilla_plan(root):
@@ -187,7 +247,7 @@ def main():
     arguments = parser.parse_args()
     for dependency in lock['dependencies']:
         folder = dependency['folder']
-        if folder not in ('scintilla', 'lexilla', 'yaml-0.2.7') or PurePosixPath(dependency['file']).name != dependency['file']:
+        if folder not in SOURCE_FOLDERS or PurePosixPath(dependency['file']).name != dependency['file']:
             raise ValueError('Unsupported dependency folder or unsafe filename')
         manifest = json.loads((ROOT / 'scripts' / f'{folder}-source-hashes.json').read_text())
         target = ROOT / 'Vendor' / folder
@@ -195,7 +255,7 @@ def main():
             verify_tree(target, manifest)
             continue
         archive = obtain_archive(dependency, ROOT / 'build/downloads' / dependency['file'])
-        extract_archive(archive, ROOT / 'Vendor', folder, manifest)
+        extract_archive(archive, ROOT / 'Vendor', folder, manifest, archive_root=dependency.get('archiveRoot'))
     source = prepare_scintilla(ROOT)
     if arguments.print_scintilla_source:
         print(source)

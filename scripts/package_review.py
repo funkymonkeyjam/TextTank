@@ -184,7 +184,7 @@ def main():
         (package / 'Launch-TextTank.command').chmod(493)
         licenses = package / 'Licenses'
         licenses.mkdir()
-        for path in [root / 'Resources/scintilla-License.txt', root / 'Resources/lexilla-License.txt', root / 'Resources/libyaml-License.txt', root / 'Resources/boost-License.txt', root / 'Resources/Brand/Inter-OFL.txt', root / 'Resources/Brand/SpaceGrotesk-OFL.txt']:
+        for path in [root / 'Resources/scintilla-License.txt', root / 'Resources/lexilla-License.txt', root / 'Resources/libyaml-License.txt', root / 'Resources/boost-License.txt', root / 'Resources/tree-sitter-License.txt', root / 'Resources/tree-sitter-json-License.txt', root / 'Resources/tree-sitter-first-group-Licenses.txt', root / 'Resources/tree-sitter-second-group-Licenses.txt', root / 'Resources/tree-sitter-unicode-License.txt', root / 'Resources/Brand/Inter-OFL.txt', root / 'Resources/Brand/SpaceGrotesk-OFL.txt']:
             shutil.copyfile(path, licenses / path.name)
         def tree_hash(directory):
             digest = hashlib.sha256()
