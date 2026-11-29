@@ -67,3 +67,6 @@ In Focus Mode, Highlight Current Line places a short mark in the gutter. Outside
 
 CSV column navigation
 Open a CSV file and choose Function List. Select a column and press Return to jump to its heading. Clear “Use first row as column names” for headerless CSV files. TextTank remembers this choice for CSV files.
+
+Code definitions
+Function List recognizes declarations in Bash, C#, Go, Java, JavaScript, Kotlin, Python, Rust, Swift, TypeScript and TSX. Select a definition and press Return to jump to its name. Saved Function List rules take precedence.

@@ -93,6 +93,7 @@ import AppKit
             },
             setLanguage: { [weak self] id in self?.currentDocument?.noteAppliedLanguage(id) })
         controller.functionGrammar = { [weak self] in self?.currentDocument?.structureGrammar }
+        controller.functionStructure = { [weak self] in self?.currentDocument?.structureMap }
         controller.functionSettings = settings
         controller.siblingViews = { editor in
             for case let document as TextDocument in NSDocumentController.shared.documents {

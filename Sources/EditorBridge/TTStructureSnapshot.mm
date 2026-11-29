@@ -19,6 +19,8 @@ constexpr Grammar grammars[] = {
 #include "../Languages/TreeSitter/GrammarList.inc"
 #undef TT_GRAMMAR
 };
+#include "TTDefinitionQueries.inc"
+
 const TSLanguage *languageFor(NSString *name) {
     for (const auto &entry : grammars) {
         if ([name isEqualToString:@(entry.name)]) return entry.load();
@@ -195,6 +197,47 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     return self;
 }
 - (void)dealloc { if (_tree) ts_tree_delete(_tree); }
+
++ (BOOL)supportsDefinitionNamesForGrammar:(NSString *)grammar {
+    return symbolQueryFor(languageFor(grammar)) != nullptr;
+}
+- (NSArray<NSValue *> *)definitionNameRangesWithProgress:(NSProgress *)progress {
+    const char *rules = symbolQueryFor(_language);
+    if (!rules || progress.cancelled) return nil;
+    uint32_t offset;
+    TSQueryError error;
+    TSQuery *query = ts_query_new(_language, rules, static_cast<uint32_t>(strlen(rules)), &offset, &error);
+    if (!query) return nil;
+    TSTree *tree;
+    @synchronized (self) { tree = ts_tree_copy(_tree); }
+    TSQueryCursor *cursor = ts_query_cursor_new();
+    ts_query_cursor_set_match_limit(cursor, 10000);
+    TSQueryCursorOptions options{(__bridge void *)progress, [](TSQueryCursorState *state) {
+        return (bool)[(__bridge NSProgress *)state->payload isCancelled];
+    }};
+    ts_query_cursor_exec_with_options(cursor, query, ts_tree_root_node(tree), &options);
+    std::vector<std::pair<uint32_t, uint32_t>> ranges;
+    TSQueryMatch match;
+    uint32_t index;
+    while (!progress.cancelled && ranges.size() <= 10000 && ts_query_cursor_next_capture(cursor, &match, &index)) {
+        TSNode name = match.captures[index].node;
+        auto start = ts_node_start_byte(name), end = ts_node_end_byte(name);
+        if (end > start && !ts_node_has_error(name)) ranges.emplace_back(start, end);
+    }
+    const bool truncated = ranges.size() > 10000 || ts_query_cursor_did_exceed_match_limit(cursor);
+    ts_query_cursor_delete(cursor);
+    ts_tree_delete(tree);
+    ts_query_delete(query);
+    if (progress.cancelled || truncated) return nil;
+    std::sort(ranges.begin(), ranges.end());
+    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
+    for (const auto &range : ranges) {
+        if (progress.cancelled) return nil;
+        [result addObject:[NSValue valueWithRange:NSMakeRange(range.first, range.second - range.first)]];
+    }
+    return result;
+}
 
 + (BOOL)supportsGrammar:(NSString *)grammar { return languageFor(grammar) != nullptr; }
 

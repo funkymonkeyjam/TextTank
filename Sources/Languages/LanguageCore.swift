@@ -487,6 +487,33 @@ package struct LanguageSymbol: Equatable, Sendable {
     package let name: String, range: NSRange, line: Int
 }
 package enum LanguageFunctions {
+    /// Convert sorted native UTF-8 ranges to the panel's UTF-16 ranges in a single forward pass.
+    package static func symbols(in text: String, byteRanges: [NSRange]) throws -> [LanguageSymbol] {
+        let bytes = Array(text.utf8)
+        var last = 0, units = 0, line = 1
+        var result: [LanguageSymbol] = []
+        func advance(to end: Int) {
+            for i in last..<end where bytes[i] == 13 || (bytes[i] == 10 && (i == 0 || bytes[i - 1] != 13)) { line += 1 }
+            units += String(decoding: bytes[last..<end], as: UTF8.self).utf16.count
+            last = end
+        }
+        for range in byteRanges {
+            try Task.checkCancellation()
+            guard range.location >= last, range.location <= bytes.count, range.length > 0,
+                range.length <= bytes.count - range.location
+            else {
+                throw LanguageError.invalid("The document changed. Refresh Function List.")
+            }
+            advance(to: range.location)
+            let start = units, firstLine = line, end = NSMaxRange(range)
+            let name = String(decoding: bytes[last..<end], as: UTF8.self)
+            advance(to: end)
+            result.append(
+                LanguageSymbol(name: name, range: NSRange(location: start, length: units - start), line: firstLine))
+        }
+        return result
+    }
+
     static package func symbols(text: String, profile: LanguageProfile, timeLimit: TimeInterval = 0.1) throws
         -> [LanguageSymbol]
     {
