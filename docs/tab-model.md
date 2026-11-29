@@ -122,7 +122,7 @@ visible; exactly one focused group supplies global commands. A known empty focus
 group returns nil, never the last occupied group's document. New/Open stay available.
 Native Focus Group menus (View > Editor Groups > Focus Group) and AX actions provide a keyboard route without unverified keys.
 
-View → Editor Groups → Focus Mode toggles the workspace presentation. The same tabs, editor views, selections and Undo histories stay active. The workspace temporarily detaches its toolbar, collapses each tab strip and status row, and applies the saved column width to the text. Exiting restores the toolbar and uses the current centered-column preference. A large Open uses its modeless progress window. If writing a recovery copy fails, each view of that document shows the warning above its text until a later recovery write succeeds.
+View → Editor Groups → Focus Mode toggles the workspace presentation. The same tabs, editor views, selections and Undo histories stay active. The workspace temporarily detaches its toolbar, collapses each tab strip and status row, and applies the saved column width to the text. Exiting restores the toolbar and uses the current centered-column preference. A large Open and a slow Save each show a small modeless progress window while the bottom row is hidden. Escape cancels the displayed operation. Cancelling Save preparation keeps the edits in the editor and preserves the previous file (DS-44, DS-51, DS-70, DS-100). If writing a recovery copy fails, each view of that document shows the warning above its text until a later recovery write succeeds.
 
 
 Runtime document registration is by DocumentID, presentation ownership by TabID.
