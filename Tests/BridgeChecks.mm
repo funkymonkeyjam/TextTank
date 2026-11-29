@@ -11,6 +11,7 @@
 #import "BundledHighlightChecks.h"
 #import "DocumentStructureChecks.h"
 #import "StructureFoldChecks.h"
+#import "StructureSelectionChecks.h"
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
@@ -2504,6 +2505,7 @@ int main(int argc, char **argv) {
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
         ttchecks::section("document structure", [&] {
             documentStructureChecks();
+            structureSelectionChecks();
             structureFoldChecks((Class<TTStructureCheckFactory>)NSClassFromString(@"TTStructureSnapshot"));
         });
         ttchecks::section("bundled highlight queries", [&] {

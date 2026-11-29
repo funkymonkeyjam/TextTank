@@ -5,11 +5,16 @@
 #include "ILoader.h"
 #include "Lexilla.h"
 #include "SciLexer.h"
+#include <algorithm>
 #include <vector>
 #include <string>
 #include <cstring>
 #include <cmath>
 extern "C" Scintilla::ILexer5 *TextTankCreateUserLexer();
+
+@interface TTStructureSnapshot (SelectionRanges)
+- (NSRange)enclosingBytesFrom:(NSUInteger)start to:(NSUInteger)end;
+@end
 
 @implementation TTByteRange
 + (BOOL)accessInstanceVariablesDirectly { return NO; }
@@ -678,6 +683,10 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSMutableIndexSet *_insertedPairPositions;
     char _pairBytes[2];
     BOOL _hasSharedDocument;
+    NSMutableArray<NSArray<NSNumber *> *> *_expansionHistory;
+    NSArray<NSNumber *> *_expandedSelection;
+    NSUInteger _expansionRevision;
+    BOOL _selectingStructure;
     std::shared_ptr<TTStructureFoldState> _structureFolds;
     NSMutableArray<NSNumber *> *_heldSelection;
     sptr_t _heldTop, _heldDocument;
@@ -1259,7 +1268,11 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 }
 /// The selection, or view state shown beside it, may have changed through the bridge. Scintilla
 /// reports selection changes only when it next paints, which a hidden view never does.
-- (void)noteStateChange { _selectionGeneration++; [self scheduleStateNotification]; }
+- (void)noteStateChange {
+    [self forgetChangedStructureSelection];
+    _selectionGeneration++;
+    [self scheduleStateNotification];
+}
 /// Redraws the filler line numbers only when what they show can have changed: the line count,
 /// the rows the document occupies (folding, wrapping), the scroll position, the row height (zoom,
 /// font) or the margin width.
@@ -1647,6 +1660,95 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 - (BOOL)lineIsVisible:(NSInteger)line {
     [self assertThread];
     return line >= 1 && line <= [_engine message:SCI_GETLINECOUNT] && [_engine message:SCI_GETLINEVISIBLE wParam:line - 1] != 0;
+}
+- (void)forgetChangedStructureSelection {
+    if (!_selectingStructure && _expandedSelection &&
+        (_expansionRevision != self.revision || ![_expandedSelection isEqual:self.selectionSnapshot])) {
+        _expandedSelection = nil;
+        _expansionHistory = nil;
+    }
+}
+- (BOOL)canShrinkStructureSelection {
+    [self assertThread];
+    [self forgetChangedStructureSelection];
+    return _expansionHistory.count != 0;
+}
+- (BOOL)shrinkStructureSelection {
+    if (!self.canShrinkStructureSelection) return NO;
+    _selectingStructure = YES;
+    BOOL restored = [self restoreSelectionSnapshot:_expansionHistory.lastObject];
+    _selectingStructure = NO;
+    if (restored) {
+        [_expansionHistory removeLastObject];
+        _expandedSelection = _expansionHistory.count ? self.selectionSnapshot : nil;
+    }
+    return restored;
+}
+- (NSRange)nextStructureRange:(TTSelectionRange *)selection in:(TTStructureSnapshot *)structure {
+    const NSUInteger start = MIN(selection.anchor, selection.caret);
+    const NSUInteger end = MAX(selection.anchor, selection.caret);
+    // Scintilla knows this view's word characters and UTF-8 boundaries, including within a string.
+    const sptr_t left = [_engine message:SCI_WORDSTARTPOSITION wParam:start lParam:1];
+    const sptr_t right = [_engine message:SCI_WORDENDPOSITION wParam:start lParam:1];
+    if (left >= 0 && (NSUInteger)left <= start && right > left && (NSUInteger)right >= end &&
+        ((NSUInteger)left < start || (NSUInteger)right > end)) return NSMakeRange(left, right - left);
+    return [structure enclosingBytesFrom:start to:end];
+}
+- (BOOL)canExpandSelectionUsingStructure:(TTStructureSnapshot *)structure {
+    [self assertThread];
+    if (!structure || structure.byteLength != self.byteLength || self.selectionCount > 10000) return NO;
+    for (TTSelectionRange *selection in self.selectionRanges)
+        if ([self nextStructureRange:selection in:structure].location != NSNotFound) return YES;
+    return NO;
+}
+- (BOOL)expandSelectionUsingStructure:(TTStructureSnapshot *)structure {
+    [self assertThread];
+    [self forgetChangedStructureSelection];
+    if (!structure || structure.byteLength != self.byteLength || self.selectionCount > 10000) return NO;
+    struct Part { NSUInteger start, end; bool backward, primary; };
+    const NSUInteger primary = [_engine message:SCI_GETMAINSELECTION];
+    std::vector<Part> parts;
+    bool changed = false;
+    for (TTSelectionRange *selection in self.selectionRanges) {
+        NSRange next = [self nextStructureRange:selection in:structure];
+        const NSUInteger start = MIN(selection.anchor, selection.caret), end = MAX(selection.anchor, selection.caret);
+        if (next.location == NSNotFound) next = NSMakeRange(start, end - start);
+        else changed = true;
+        parts.push_back({next.location, NSMaxRange(next), selection.anchor > selection.caret, parts.size() == primary});
+    }
+    if (!changed) return NO;
+    std::stable_sort(parts.begin(), parts.end(), [](const Part &a, const Part &b) { return a.start < b.start; });
+    // Two words can expand into the same expression. Merge their highlights for this step;
+    // the stored snapshot restores every original caret and the original primary selection.
+    std::vector<Part> groups;
+    for (const Part &part : parts) {
+        if (!groups.empty() && (part.start < groups.back().end || part.start == groups.back().start)) {
+            auto &group = groups.back();
+            group.end = std::max(group.end, part.end);
+            if (part.primary) { group.primary = true; group.backward = part.backward; }
+        } else {
+            groups.push_back(part);
+        }
+    }
+    NSMutableArray *nextSelections = [NSMutableArray arrayWithCapacity:groups.size()];
+    NSUInteger main = 0;
+    for (const Part &group : groups) {
+        if (group.primary) main = nextSelections.count;
+        [nextSelections addObject:[[TTSelectionRange alloc] initWithAnchor:group.backward ? group.end : group.start
+                                                                    caret:group.backward ? group.start : group.end]];
+    }
+    NSArray *previous = self.selectionSnapshot;
+    _selectingStructure = YES;
+    BOOL applied = [self setSelectionRanges:nextSelections];
+    if (applied) [_engine message:SCI_SETMAINSELECTION wParam:main];
+    _selectingStructure = NO;
+    if (applied) {
+        if (!_expansionHistory) _expansionHistory = [NSMutableArray array];
+        [_expansionHistory addObject:previous];
+        _expansionRevision = self.revision;
+        _expandedSelection = self.selectionSnapshot;
+    }
+    return applied;
 }
 // Layout: length, mode, moveExtends, main, rectangular anchor/caret and their virtual space,
 // then anchor, caret and their virtual space for each selection.
@@ -2132,6 +2234,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [_structureFolds->views removeObject:self];
     _structureFolds = other->_structureFolds;
     [_structureFolds->views addObject:self];
+    _expandedSelection = nil;
+    _expansionHistory = nil;
     self.revision = other.revision;
     _historyNames = other->_historyNames;
     _cachedRedoCursor = -1;
@@ -3377,7 +3481,10 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     else if (code == SCN_MODIFIED && notification->linesAdded != 0 && [self lineNumberDigits] != _marginDigits) [self updateLineNumberMargin:NO];
     if (code == SCN_ZOOM || (code == SCN_UPDATEUI && (notification->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL)))) [self comparisonViewportChanged];
     if (code == SCN_UPDATEUI) {
-        if (notification->updated & SC_UPDATE_SELECTION) _selectionGeneration++;
+        if (notification->updated & SC_UPDATE_SELECTION) {
+            _selectionGeneration++;
+            [self forgetChangedStructureSelection];
+        }
         if (notification->updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) [self scheduleStateNotification];
     }
     if (_heldSelection && code == SCN_MODIFIED && (type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
@@ -3387,6 +3494,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         // Every stale-result guard compares `revision`, so it advances with each step. The
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
         _revision++;
+        _expansionHistory = nil;
+        _expandedSelection = nil;
         _structureFolds->snapshot = nil;
         _selectionGeneration++;
         if (_onTextEdit) {

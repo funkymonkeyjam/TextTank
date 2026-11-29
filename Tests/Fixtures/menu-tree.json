@@ -963,11 +963,29 @@
     "title" : "Duplicate Selection"
   },
   {
+    "action" : "changeStructureSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "structure.expandSelection",
+    "position" : "2.13.6",
+    "target" : "responder",
+    "title" : "Expand Selection"
+  },
+  {
+    "action" : "changeStructureSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "structure.shrinkSelection",
+    "position" : "2.13.7",
+    "target" : "responder",
+    "title" : "Shrink Selection"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.13.6",
+    "position" : "2.13.8",
     "target" : "responder",
     "title" : ""
   },
@@ -976,7 +994,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.13.7",
+    "position" : "2.13.9",
     "target" : "responder",
     "title" : "Column Insert / Number…"
   },

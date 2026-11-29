@@ -152,3 +152,24 @@ import TextTankCore
         "tsx": "tsx", "vue": "vue", "zig": "zig", "zon": "zig"
     ]
 }
+
+enum StructureSelectionCommand: String, CaseIterable {
+    case expand = "structure.expandSelection"
+    case shrink = "structure.shrinkSelection"
+
+    var title: String { self == .expand ? "Expand Selection" : "Shrink Selection" }
+
+    @MainActor func isAvailable(in editor: TTEditor, map: TTStructureSnapshot?) -> Bool {
+        switch self {
+        case .expand: return map.map { editor.canExpandSelection(using: $0) } ?? false
+        case .shrink: return editor.canShrinkStructureSelection
+        }
+    }
+
+    @MainActor func perform(in editor: TTEditor, map: TTStructureSnapshot?) -> Bool {
+        switch self {
+        case .expand: return map.map { editor.expandSelection(using: $0) } ?? false
+        case .shrink: return editor.shrinkStructureSelection()
+        }
+    }
+}
