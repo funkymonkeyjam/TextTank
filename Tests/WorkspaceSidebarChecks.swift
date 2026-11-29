@@ -231,10 +231,8 @@ import EditorBridge
             return !host.sidebarHasKeyboard
         }
         check(
-            sequence(first: browser.firstKeyView, next: { $0.nextKeyView }).prefix(8).contains {
-                $0 === browser.outline
-            } && browser.lastKeyView.nextKeyView === browser.firstKeyView,
-            "the sidebar's controls are in key-view order, in a loop that stores no view outside the sidebar")
+            browser.outline.canBecomeKeyView && window.firstResponder === browser.outline,
+            "the outline is ready for keyboard navigation")
         check(
             try tabOut(forward: true) && keyboard(in: plainTab.keyboardFocusView, of: host),
             "Tab past the sidebar's last control reaches the text")
@@ -328,27 +326,45 @@ import EditorBridge
         window.makeFirstResponder(plainTab.keyboardFocusView)
         try browser.addChosenFolder(folder)
         let outline = browser.outline
-        check(
-            browser.store.contains(folder) && host.isSidebarShown && browser.isShown && outline.numberOfRows == 1
-                && (outline.item(atRow: 0) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent == "sidebar",
-            "a folder added by Add Folder is saved and the docked sidebar shows it under Folders")
-        check(
-            keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
-                && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
-            "without a floating panel and without taking the keyboard")
-        outline.selectRowIndexes([0], byExtendingSelection: false)
-        window.makeFirstResponder(outline)
-        outline.keyDown(with: try key(36, "\r", in: window))
-        check(outline.numberOfRows == 4, "Return on a folder opens it in place")
         func row(_ name: String) throws -> Int {
             try requireValue(
                 (0..<outline.numberOfRows).first {
                     (outline.item(atRow: $0) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent == name
                 }, "fixture: row for \(name)")
         }
+        let folderRow = try row("sidebar")
+        let initialRows = outline.numberOfRows
+        let section = try requireValue(
+            outline.parent(forItem: outline.item(atRow: folderRow)), "the root has a section")
+        check(
+            browser.store.contains(folder) && host.isSidebarShown && browser.isShown
+                && browser.outlineView(outline, objectValueFor: nil, byItem: section) as? String == "Folders"
+                && outline.row(forItem: plain) >= 0,
+            "a saved folder appears under Folders while open files remain visible")
+        let rootMenu = browser.contextMenu(forRow: folderRow)
+        check(
+            rootMenu.items.map(\.title) == ["Open", "Refresh", "Add Folder…", "Remove Folder"]
+                && rootMenu.items.allSatisfy(browser.validateMenuItem),
+            "the saved root offers all four workspace actions")
+        let blankMenu = browser.contextMenu(forRow: -1)
+        check(
+            blankMenu.items.filter(browser.validateMenuItem).map(\.title) == ["Refresh", "Add Folder…"],
+            "a context click in empty space offers only applicable actions")
+        check(
+            keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
+                && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
+            "without a floating panel and without taking the keyboard")
+        outline.selectRowIndexes([folderRow], byExtendingSelection: false)
+        window.makeFirstResponder(outline)
+        outline.keyDown(with: try key(36, "\r", in: window))
+        check(outline.numberOfRows == initialRows + 3, "Return on a folder opens it in place")
         outline.keyDown(with: try key(125, String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!), in: window))
-        check(outline.selectedRow == 1, "the Down Arrow key moves the selection")
+        check(outline.selectedRow == folderRow + 1, "the Down Arrow key moves the selection")
         outline.selectRowIndexes([try row("other.txt")], byExtendingSelection: false)
+        let childMenu = browser.contextMenu(forRow: try row("other.txt"))
+        check(
+            !browser.validateMenuItem(childMenu.items[3]) && browser.validateMenuItem(rootMenu.items[3]),
+            "Remove applies to the original root even when a child is selected")
         let documentsBefore = NSDocumentController.shared.documents.count
         outline.keyDown(with: try key(36, "\r", in: window))
         let other = try requireValue(
@@ -380,18 +396,20 @@ import EditorBridge
             abs(sidebar.frame.width - CGFloat(WorkspaceSidebarGeometry.minimumWidth)) < 0.5,
             "the divider stops at the sidebar's minimum width")
         window.contentView?.layoutSubtreeIfNeeded()
-        let buttons = descendants(sidebar).filter { $0 is NSButton }
+        let controls = descendants(sidebar).filter {
+            $0 is NSScrollView || ["workspace.status", "workspace.monitorStatus"].contains($0.accessibilityIdentifier())
+        }
         check(
-            buttons.count == 5
-                && buttons.allSatisfy {
+            controls.count == 3
+                && controls.allSatisfy {
                     sidebar.bounds.insetBy(dx: 7.5, dy: 7.5).contains($0.convert($0.bounds, to: sidebar))
                 }
-                && !buttons.indices.contains { a in
-                    buttons.indices.contains { b in a < b && frame(buttons[a]).intersects(frame(buttons[b])) }
-                },
-            "at that width every control is inside the sidebar and none overlap: "
-                + buttons.map { "\(type(of: $0)) \(NSStringFromRect($0.convert($0.bounds, to: sidebar)))" }.joined(
-                    separator: "; "))
+                && !controls.indices.contains { a in
+                    controls.indices.contains { b in a < b && frame(controls[a]).intersects(frame(controls[b])) }
+                }, "the list and both status labels fit at minimum width without overlap")
+        check(
+            !descendants(sidebar).contains { $0 is NSPopUpButton || ($0 as? NSButton)?.title == "Refresh" },
+            "navigation and workspace actions no longer require permanent button rows")
         split.setPosition(900, ofDividerAt: 0)
         check(
             abs(sidebar.frame.width - CGFloat(WorkspaceSidebarGeometry.maximumWidth)) < 0.5
