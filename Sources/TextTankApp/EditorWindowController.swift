@@ -108,6 +108,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
         let settings = EditorServices.current?.settings?.value ?? EditorSettings()
         for view in views {
+            view.focusLineInGutter = focus
             view.centeredColumnCharacters =
                 focus || settings.centeredColumnEnabled ? settings.centeredColumnCharacters : 0
         }
@@ -1475,6 +1476,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         endFindPreview()
         cancelInlineSearch()
         let editor = activeEditor
+        editor.clearCurrentFindResult()
         setFindBar(visible: false)
         if returningKeyboard { hostWindow?.makeFirstResponder(editor) }
     }

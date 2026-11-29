@@ -23,6 +23,7 @@ import AppKit
                 editor.autoIndentEnabled = value.autoIndentEnabled
                 editor.autoPairEnabled = value.autoPairEnabled
                 editor.braceHighlightEnabled = value.braceHighlightEnabled
+                editor.focusLineInGutter = focusMode
                 editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
                 editor.indentGuidesEnabled = value.indentGuidesEnabled
                 editor.lineNumbersVisible = value.lineNumbersEnabled

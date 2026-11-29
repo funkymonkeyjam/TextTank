@@ -229,7 +229,7 @@ Owner decision, 23 November 2026:
 ### Colour, contrast and appearance
 
 - DS-60. Chrome uses semantic `NSColor`s. Editor colours come in light and dark pairs, applied when the
-  appearance changes. No new literal colour in chrome.
+  appearance changes. The default canvas is warm paper (#F9F8F5) or graphite (#222323). The active tab uses semantic label text and the system accent. No new literal colour in chrome.
 - DS-61. Text is at least 4.5:1 against its background; marks, indicators and other non-text cues are at
   least 3:1, in light and in dark. Selection uses the system selection colours.
 - DS-62. State is never carried by colour alone or by sound alone. A beep comes with words in the status
