@@ -150,6 +150,15 @@ final class ProgressTicks: @unchecked Sendable {
         @MainActor func finished() async { await waitUntil("the search to finish") { !controller.isSearching } }
         let panel = try requireValue(controller.window, "fixture: the Find and Replace window")
         func inWindow(_ view: NSView) -> Bool { view.window === panel && !view.isHiddenOrHasHiddenAncestor }
+        func visibleButtons(in view: NSView) -> [NSButton] {
+            if view.isHiddenOrHasHiddenAncestor { return [] }
+            return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { visibleButtons(in: $0) }
+        }
+        let panelContent = try requireValue(panel.contentView, "fixture: the search controls")
+        let initialTitles = visibleButtons(in: panelContent).map(\.title)
+        check(
+            initialTitles.contains("More") && !initialTitles.contains("Bookmark Matches"),
+            "Find and Replace starts with its secondary actions behind More")
         check(
             controller.queryCaption.stringValue == "Find" && controller.replacementCaption.stringValue == "Replace with"
                 && inWindow(controller.queryCaption) && inWindow(controller.replacementCaption)
