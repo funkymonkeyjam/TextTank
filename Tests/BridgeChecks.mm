@@ -6,6 +6,33 @@
 #import <objc/runtime.h>
 #include <array>
 #import "Checks.h"
+#include <tree_sitter/api.h>
+
+extern "C" const TSLanguage *tree_sitter_json(void);
+
+static void jsonGrammarChecks() {
+    NSData *fixture = [NSData dataWithContentsOfFile:@"Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json"];
+    check(fixture.length > 0, "the shipped cleanup recipe is available to the JSON grammar");
+    if (!fixture.length) return;
+    TSParser *parser = ts_parser_new();
+    bool compatible = parser && ts_parser_set_language(parser, tree_sitter_json());
+    check(compatible, "the bundled JSON grammar is compatible with the bundled parser");
+    if (compatible) {
+        auto parse = [&](NSData *input, bool expectError) {
+            TSTree *tree = ts_parser_parse_string(parser, nullptr, (const char *)input.bytes, (uint32_t)input.length);
+            check(tree != nullptr, "the parser returns a tree");
+            if (!tree) return;
+            TSNode root = ts_tree_root_node(tree);
+            check(strcmp(ts_node_type(root), "document") == 0 && ts_node_end_byte(root) == input.length,
+                  "the JSON root covers the complete fixture");
+            check(ts_node_has_error(root) == expectError, "the JSON tree reports the expected syntax status");
+            ts_tree_delete(tree);
+        };
+        parse(fixture, false);
+        parse([@"{\"title\": \"Draft\", \"steps\": [" dataUsingEncoding:NSUTF8StringEncoding], true);
+    }
+    if (parser) ts_parser_delete(parser);
+}
 #import "EditorWordSelectionChecks.h"
 #import "BidiSelectionChecks.inc"
 // Count conversions on this string only; all encoded bytes come from Foundation.
@@ -2470,6 +2497,7 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
+        ttchecks::section("bundled JSON grammar", [&] { jsonGrammarChecks(); });
         ttchecks::section("shared bulk-loader styles", [&] { bulkLoaderStyleChecks(); });
         ttchecks::section("loadDocumentText", [&] {
         TTEditor *ed=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,600,400)];
