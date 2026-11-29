@@ -453,6 +453,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         refreshStatusOperation()
         visibilityChanged()
         refreshStatusDetails(for: document)
+        if let error = document.lastRecoveryError { document.showRecoveryFailure(error, in: self) }
         if host.isInFocusMode { applyFocusMode() }
         updateInlineFindValidation()
         // The first document hostWindow opens where the last one was left. A later tab takes the

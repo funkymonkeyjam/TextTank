@@ -853,6 +853,10 @@ import UniformTypeIdentifiers
         }
     }
     private func showRecoveryFailure(_ error: Error) {
+        for view in presentations { showRecoveryFailure(error, in: view) }
+    }
+
+    func showRecoveryFailure(_ error: Error, in view: EditorWindowController) {
         let summary = error is PublishedFileSyncFailure ? "⚠︎ Recovery copy unconfirmed" : "⚠︎ Recovery copy not written"
         let paused = automaticRecoveryPaused
         let message =
@@ -860,9 +864,7 @@ import UniformTypeIdentifiers
                 ? "Automatic recovery paused above \(SizePolicy.describe(SizePolicy.standard.automaticRecovery)). Save to keep changes. "
                 : "")
             + summary + ": " + error.localizedDescription
-        windowControllers.compactMap { $0 as? EditorWindowController }.forEach {
-            $0.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
-        }
+        view.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
     }
     private func reportRecovery(_ error: Error?) {
         lastRecoveryError = error
