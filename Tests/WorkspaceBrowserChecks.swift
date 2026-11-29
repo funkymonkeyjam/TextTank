@@ -1044,12 +1044,15 @@ import os
                     "structure restoration keeps the snapshot unsaved and intact")
                 reopened.close()
             }
-            for stored in ["null", nil] as [String?] {
+            legacy.originalURL = folder.appendingPathComponent("older.kt")
+            legacy.structureChoice = nil
+            for stored in [LanguageProfile.plainTextID, "null", nil] as [String?] {
                 legacy.language = stored
                 let plain = try WorkspaceController().restore(
                     WorkspaceSession(id: UUID(), name: "Legacy plain", documents: [legacy], activeDocumentID: nil))[0]
                 check(
-                    plain.languageIdentifier == LanguageProfile.plainTextID
+                    plain.languageIdentifier == LanguageProfile.plainTextID && plain.structureMap == nil
+                        && !plain.savedStructureChoice.usesFilename
                         && app.languages.profile(identifier: plain.languageIdentifier)?.lexer == "null"
                         && (plain.windowControllers.first as? EditorWindowController)?.status.stringValue.contains(
                             "unavailable") == false

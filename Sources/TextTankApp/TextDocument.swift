@@ -476,7 +476,8 @@ import UniformTypeIdentifiers
         // Restored sessions make independent untitled copies. Use only the stored basename.
         restoredStructureFilename =
             choice?.filename.map { ($0 as NSString).lastPathComponent } ?? originalURL?.lastPathComponent
-        if let choice { detectsStructureByFilename = choice.usesFilename }
+        // Old sessions recorded a language, but did not distinguish fallback from a manual choice.
+        detectsStructureByFilename = choice?.usesFilename ?? false
         refreshStructure(reset: true)
     }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
