@@ -619,6 +619,7 @@ import os
             }
             check(sectionTitles == ["Open Files", "Folders"], "one sidebar shows Open Files above Folders")
             // F91: the Open Documents list follows the documents without Refresh and without the status line.
+            try require(sectionTitles.count == 2, "fixture: both sidebar sections are available")
             let openFiles = controller.outlineView(controller.outline, child: 0, ofItem: nil)
             let folders = controller.outlineView(controller.outline, child: 1, ofItem: nil)
             @MainActor func listed() -> Int {
@@ -684,7 +685,10 @@ import os
             check(closedDocument == nil, "the list does not keep a closed document alive")
             // Refresh rebuilds the folder nodes, which is what re-reads the disk; expansion survives it.
             @MainActor func rootNode() throws -> WorkspaceBrowserNode {
-                try requireValue(
+                try require(
+                    controller.outlineView(controller.outline, numberOfChildrenOfItem: folders) > 0,
+                    "fixture: a saved root exists")
+                return try requireValue(
                     controller.outlineView(controller.outline, child: 0, ofItem: folders) as? WorkspaceBrowserNode,
                     "fixture: the saved folder is listed")
             }

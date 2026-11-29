@@ -362,8 +362,12 @@ import EditorBridge
         check(outline.selectedRow == folderRow + 1, "the Down Arrow key moves the selection")
         outline.selectRowIndexes([try row("other.txt")], byExtendingSelection: false)
         let childMenu = browser.contextMenu(forRow: try row("other.txt"))
+        let childRemove = try requireValue(
+            childMenu.item(withTitle: "Remove Folder"), "fixture: nested row remove action")
+        let rootRemove = try requireValue(
+            rootMenu.item(withTitle: "Remove Folder"), "fixture: saved root remove action")
         check(
-            !browser.validateMenuItem(childMenu.items[3]) && browser.validateMenuItem(rootMenu.items[3]),
+            !browser.validateMenuItem(childRemove) && browser.validateMenuItem(rootRemove),
             "Remove applies to the original root even when a child is selected")
         let documentsBefore = NSDocumentController.shared.documents.count
         outline.keyDown(with: try key(36, "\r", in: window))
@@ -383,8 +387,20 @@ import EditorBridge
             NSDocumentController.shared.documents.count == documentsBefore + 1
                 && (host.active?.document as? TextDocument) === other,
             "Return on a file that is already open selects its tab")
+        check(
+            (outline.item(atRow: outline.selectedRow) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent
+                == "other.txt",
+            "opening a document preserves selection in the folder tree")
         other.close()
         host.activate(plainTab)
+        browser.removeFolder(childRemove)
+        check(browser.store.contains(folder), "a nested row cannot remove the saved root")
+        browser.removeFolder(rootRemove)
+        check(
+            !browser.store.contains(folder)
+                && FileManager.default.fileExists(atPath: folder.appendingPathComponent("other.txt").path)
+                && !browser.validateMenuItem(rootRemove),
+            "the context action removes only the saved root and expires with it")
 
         // The divider: minimum, maximum, and a width that is remembered.
         let split = host.sidebarSplit
@@ -399,6 +415,9 @@ import EditorBridge
         let controls = descendants(sidebar).filter {
             $0 is NSScrollView || ["workspace.status", "workspace.monitorStatus"].contains($0.accessibilityIdentifier())
         }
+        let controlFrames = controls.map { view in
+            "\(type(of: view)) \(NSStringFromRect(view.convert(view.bounds, to: sidebar)))"
+        }.joined(separator: ", ")
         check(
             controls.count == 3
                 && controls.allSatisfy {
@@ -406,7 +425,9 @@ import EditorBridge
                 }
                 && !controls.indices.contains { a in
                     controls.indices.contains { b in a < b && frame(controls[a]).intersects(frame(controls[b])) }
-                }, "the list and both status labels fit at minimum width without overlap")
+                },
+            "the list and both status labels fit at minimum width without overlap: \(controlFrames), bounds \(sidebar.bounds)"
+        )
         check(
             !descendants(sidebar).contains { $0 is NSPopUpButton || ($0 as? NSButton)?.title == "Refresh" },
             "navigation and workspace actions no longer require permanent button rows")
