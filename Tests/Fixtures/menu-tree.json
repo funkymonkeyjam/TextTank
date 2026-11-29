@@ -1314,6 +1314,15 @@
     "title" : "Format XML"
   },
   {
+    "action" : "run:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "formatYAML",
+    "position" : "2.18.2",
+    "target" : "explicit",
+    "title" : "Format YAML"
+  },
+  {
     "action" : "formatDocument:",
     "key" : "",
     "modifiers" : "1048576",
@@ -3654,11 +3663,20 @@
     "title" : "Validate XML"
   },
   {
+    "action" : "run:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "validateYAML",
+    "position" : "6.7",
+    "target" : "explicit",
+    "title" : "Validate YAML"
+  },
+  {
     "action" : "convertNumber:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.7",
+    "position" : "6.8",
     "target" : "explicit",
     "title" : "Number Conversion…"
   },
@@ -3667,7 +3685,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.8",
+    "position" : "6.9",
     "target" : "responder",
     "title" : ""
   },
@@ -3676,7 +3694,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.9",
+    "position" : "6.10",
     "target" : "explicit",
     "title" : "Export Styled Text"
   },
@@ -3685,7 +3703,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = clipboard;\n    format = html;\n}",
-    "position" : "6.9.0",
+    "position" : "6.10.0",
     "target" : "explicit",
     "title" : "Copy Styled Text as HTML"
   },
@@ -3694,7 +3712,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = file;\n    format = html;\n}",
-    "position" : "6.9.1",
+    "position" : "6.10.1",
     "target" : "explicit",
     "title" : "Export Styled Text as HTML…"
   },
@@ -3703,7 +3721,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = clipboard;\n    format = rtf;\n}",
-    "position" : "6.9.2",
+    "position" : "6.10.2",
     "target" : "explicit",
     "title" : "Copy Styled Text as RTF"
   },
@@ -3712,7 +3730,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = file;\n    format = rtf;\n}",
-    "position" : "6.9.3",
+    "position" : "6.10.3",
     "target" : "explicit",
     "title" : "Export Styled Text as RTF…"
   },

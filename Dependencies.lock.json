@@ -16,6 +16,16 @@
       "sha256": "fa4093ad5c48acf49a6f3eca1b75143a5c824ef1a6f5b0ee59e8c3d6a970f229",
       "folder": "lexilla",
       "version": "5.5.5"
+    },
+    {
+      "url": "https://github.com/yaml/libyaml/releases/download/0.2.7/yaml-0.2.7.tar.gz",
+      "file": "yaml-0.2.7.tar.gz",
+      "bytes": 667781,
+      "sha256": "0c39256b8be0fc689f5c7bfdea1bc9f3fb1fd648468fd3cc6fd375e09ffb6f13",
+      "folder": "yaml-0.2.7",
+      "version": "0.2.7",
+      "commit": "1ebd83d894d4fc476a23977e85a2164c28aadf6b",
+      "license": "MIT"
     }
   ],
   "patches": [

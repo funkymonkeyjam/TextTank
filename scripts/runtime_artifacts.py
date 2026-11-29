@@ -100,7 +100,7 @@ def toolchain():
 
 
 def verify_dependencies(root, *, producer=True):
-    for folder in ('scintilla', 'lexilla'):
+    for folder in ('scintilla', 'lexilla', 'yaml-0.2.7'):
         manifest = json.loads((root / 'scripts' / f'{folder}-source-hashes.json').read_text())
         bootstrap.verify_tree(root / 'Vendor' / folder, manifest)
     selected, effective, layers = bootstrap.scintilla_plan(root)

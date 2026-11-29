@@ -5,9 +5,9 @@ import NativeSearch
 import AppKit
 
 @MainActor final class UtilityController: NSObject {
-    private var xmlWork: Task<String, Error>?
-    var isProcessingXML: Bool { xmlWork != nil }
-    func cancelXML() { xmlWork?.cancel() }
+    private var selectionWork: Task<String, Error>?
+    var isProcessingSelection: Bool { selectionWork != nil }
+    func cancelSelectionWork() { selectionWork?.cancel() }
     private let editorProvider: () -> TTEditor?
     var activeEditor: () -> TTEditor? { editorProvider }
     /// Called immediately before a utility changes the document, and at no other time: asking
@@ -32,14 +32,17 @@ import AppKit
         .quotedPrintableEncode, .quotedPrintableDecode, .samlDecode, .hexEncode, .hexDecode
     ]
     /// The utilities that only report on the selection; the menu bar lists them in Tools.
-    static let inspections: [TextUtility] = [.inspectUnicode, .validateJSON, .validateXML]
+    static let inspections: [TextUtility] = [.inspectUnicode, .validateJSON, .validateXML, .validateYAML]
     /// The conversions that replace the selection, grouped by format for the Edit menu (DS-23).
     func encodeAndDecodeMenu() -> NSMenu {
         precondition(Thread.isMainThread)
         // Every utility has a place here, in Edit as Format JSON, or in Tools; a new case must be given one.
         assert(
             Set(TextUtility.allCases)
-                == Set(Self.base64 + Self.url + Self.otherEncodings + Self.inspections + [.formatJSON, .formatXML]),
+                == Set(
+                    Self.base64 + Self.url + Self.otherEncodings + Self.inspections + [
+                        .formatJSON, .formatXML, .formatYAML
+                    ]),
             "a TextUtility has no menu item")
         let menu = NSMenu(title: "Encode and Decode")
         for (title, utilities) in [("Base64", Self.base64), ("URL", Self.url)] {
@@ -272,8 +275,8 @@ import AppKit
             }
         } catch { TTAlert.present(error) }
     }
-    private func processXML(_ utility: TextUtility) throws {
-        guard xmlWork == nil else { throw FormFailure.busy }
+    private func processStructuredSelection(_ utility: TextUtility) throws {
+        guard selectionWork == nil else { throw FormFailure.busy }
         guard let target = editorProvider(), EditorLifetime.isOpen(target), let parent = target.window else {
             throw UtilityFailure.noDocument
         }
@@ -282,15 +285,17 @@ import AppKit
         guard target.selectionEnd - target.selectionStart <= SizePolicy.standard.utilitySelection else {
             throw UtilityFailure.tooLarge
         }
-        if utility == .formatXML { try target.requireWritable() }
+        let formatting = utility == .formatXML || utility == .formatYAML
+        if formatting { try target.requireWritable() }
         let revision = target.revision, selected = target.selectionRanges, input = target.selectedText
         let work = Task.detached(priority: .userInitiated) { try utility.apply(input) }
-        xmlWork = work
+        selectionWork = work
+        let kind = utility == .formatYAML || utility == .validateYAML ? "yaml" : "xml"
         let progress = FormPanel(
-            title: utility.title, identifier: "utility.xml.progress", size: NSSize(width: 360, height: 120))
-        progress.note(utility == .formatXML ? "Formatting the selection…" : "Validating the selection…")
-        progress.button("Cancel", identifier: "utility.xml.cancel", cancel: true) { progress.close() }
-        progress.onClose = { [weak self] in self?.cancelXML() }
+            title: utility.title, identifier: "utility." + kind + ".progress", size: NSSize(width: 360, height: 120))
+        progress.note(formatting ? "Formatting the selection…" : "Validating the selection…")
+        progress.button("Cancel", identifier: "utility." + kind + ".cancel", cancel: true) { progress.close() }
+        progress.onClose = { [weak self] in self?.cancelSelectionWork() }
         let delay = Task { [weak parent] in
             try await Task.sleep(nanoseconds: 150_000_000)
             guard let parent, parent.isVisible, !work.isCancelled else { return }
@@ -302,7 +307,7 @@ import AppKit
             progress.onClose = nil
             progress.close()
             guard let self else { return }
-            self.xmlWork = nil
+            self.selectionWork = nil
             guard !work.isCancelled, let target, let parent, EditorLifetime.isOpen(target) else { return }
             do {
                 guard self.editorProvider() === target, target.revision == revision, target.selectionRanges == selected
@@ -310,7 +315,7 @@ import AppKit
                     throw UtilityFailure.documentChanged
                 }
                 let output = try outcome.get()
-                if utility == .validateXML {
+                if !formatting {
                     let report = TTAlert()
                     report.messageText = utility.title
                     report.informativeText = output
@@ -332,8 +337,8 @@ import AppKit
 
     func apply(_ utility: TextUtility) throws {
         precondition(Thread.isMainThread)
-        if utility == .validateXML || utility == .formatXML {
-            try processXML(utility)
+        if [.validateXML, .formatXML, .validateYAML, .formatYAML].contains(utility) {
+            try processStructuredSelection(utility)
             return
         }
         if utility == .inspectUnicode || utility == .validateJSON {

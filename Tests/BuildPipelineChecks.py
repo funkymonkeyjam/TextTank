@@ -36,6 +36,28 @@ def module(name, filename):
 
 
 class BuildPipelineChecks(unittest.TestCase):
+    def test_mixed_target_requires_exact_swift_and_c_producers(self):
+        import link_evidence
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ['Utility.swift', 'parser.c']:
+                (root / name).write_text(name)
+            swift, native = str(root / 'Utility.o'), str(root / 'parser.o')
+            mapping = root / 'Core-OutputFileMap.json'
+            mapping.write_text(json.dumps({str(root / 'Utility.swift'): {'object': swift}}))
+            members = {'Core': ['Utility.swift', 'parser.c']}
+            inputs = [{'path': swift}, {'path': native}]
+            compiles = {native: str(root / 'parser.c')}
+            result = link_evidence.source_objects(root, 'Core', inputs, members, compiles, None)
+            self.assertEqual(set(result['sources']), set(members['Core']))
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs, members, {}, None)
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs[:1], members, compiles, None)
+            mapping.write_text(json.dumps({str(root / 'Utility.swift'): {'object': native}}))
+            with self.assertRaises(ValueError):
+                link_evidence.source_objects(root, 'Core', inputs, members, compiles, None)
+
     def swift_header_probe(self, header, body):
         with tempfile.TemporaryDirectory(prefix='bridge-types-', dir=ROOT / 'build/tests') as work:
             folder = Path(work)
@@ -494,7 +516,8 @@ sys.exit(93)
                 config.load_identity(fixture)
             (fixture / 'Dependencies.lock.json').write_text(json.dumps({**lock, 'deploymentTarget': ALTERNATE_TARGET}))
             self.assertEqual(config.load_identity(fixture)['deploymentTarget'], ALTERNATE_TARGET)
-            for relative in ['scripts/env.sh', 'scripts/build_config.py', 'scripts/generate-project.py', 'scripts/core_sources.py', 'scripts/user-lexer-flags.txt']:
+            for relative in ['scripts/env.sh', 'scripts/build_config.py', 'scripts/generate-project.py', 'scripts/core_sources.py', 'scripts/user-lexer-flags.txt',
+                             'Sources/Utilities/TextTankCore.h']:
                 destination = fixture / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes((ROOT / relative).read_bytes())
@@ -775,7 +798,7 @@ sys.exit(93)
                                           ('EditorBridge', 'EditorBridge', 'TTEditor.h')]:
                 inputs[f'Sources/{folder}/{header}'] = f'// fixture public {name} header\n'
                 inputs[f'Sources/{folder}/module.modulemap'] = f'framework module {name} {{ umbrella header "{header}" export * }}\n'
-            for folder in ['scintilla', 'lexilla']:
+            for folder in ['scintilla', 'lexilla', 'yaml-0.2.7']:
                 vendor = fixture / 'Vendor' / folder / 'fixture.h'
                 vendor.parent.mkdir(parents=True)
                 vendor.write_text('// pinned fixture dependency\n')
@@ -1070,6 +1093,9 @@ sys.exit(93)
         self.assertIn('Resources/Localizable.xcstrings', resources)
         self.assertIn('Resources/TextTank.icns', resources)
         self.assertIn('Resources/Brand/Inter-OFL.txt', resources)
+        self.assertIn('Resources/libyaml-License.txt', resources)
+        self.assertEqual((ROOT / 'Resources/libyaml-License.txt').read_bytes(),
+                         (ROOT / 'Vendor/yaml-0.2.7/License').read_bytes())
         self.assertNotIn('Resources/Brand/ICON.md', resources)
         self.assertFalse(any(p.endswith('.svg') or '/.' in p for p in resources))
         self.assertEqual((ROOT / 'LICENSE').read_bytes(), (ROOT / 'Resources/TextTank-License.txt').read_bytes())

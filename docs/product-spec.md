@@ -17,3 +17,9 @@ The workspace host uses one native window with a compact tab strip and one, two 
 Tools → Validate XML checks a single selected XML document and reports the line and column of malformed input. Edit → Format Selection → Format XML indents element-only content with two spaces. Mixed text, explicit preserved whitespace, CDATA, comments, attributes and the original declaration are copied from the selection. DTDs and entity declarations are unsupported. Neither command fetches external resources.
 
 Validation also works on read-only text. Formatting checks the captured editor, revision and selection before applying and groups the changes into one Undo. Both operations have the existing 16 MiB utility limit, a 128-element nesting limit and a 250,000-segment bound. Longer operations offer Cancel. The native commands and feedback follow DS-20, DS-21, DS-23, DS-43, DS-70, DS-72, DS-90 and DS-97.
+
+### YAML selections
+
+Tools → Validate YAML checks the selected stream's syntax and alias references with the bundled LibYAML parser. Errors give a line and column. Edit → Format Selection → Format YAML uses two-space block indentation and spaces after flow separators. It retains comments, scalar spelling, anchors, tags and existing line breaks. Before offering an edit, it parses the candidate again and checks node order, styles and scalar values against the original. Validation covers YAML syntax and references; application-specific schemas are outside its scope.
+
+The commands share XML's selection capture, cancellation, read-only validation, output limit and one-step Undo. The parser limits nesting to 128 collections and accepts up to 250,000 events. Formatting additionally bounds token and line counts. The menu, progress and feedback follow DS-20, DS-21, DS-23, DS-43, DS-70, DS-72, DS-90 and DS-97.

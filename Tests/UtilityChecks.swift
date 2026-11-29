@@ -31,13 +31,13 @@ import zlib
         _ = target.setSelectionAnchor(7, caret: 7 + "<root><a/><b/></root>".utf8.count)
         func settle() {
             let until = Date().addingTimeInterval(5)
-            while controller.isProcessingXML && Date() < until {
+            while controller.isProcessingSelection && Date() < until {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.01))
             }
-            check(!controller.isProcessingXML, "XML worker finished")
+            check(!controller.isProcessingSelection, "XML worker finished")
         }
         try controller.apply(.formatXML)
-        controller.cancelXML()
+        controller.cancelSelectionWork()
         settle()
         check(target.text == before, "cancelling XML formatting preserves the selection and document")
         try controller.apply(.formatXML)
@@ -45,6 +45,17 @@ import zlib
         check(target.text == "before <root>\n  <a/>\n  <b/>\n</root> after", "only the chosen XML range is formatted")
         _ = target.executeCommand(.init(rawValue: "undo"))
         check(target.text == before, "one Undo restores the original XML selection")
+        let yaml = "root:\n    key: '001' # spelling\n"
+        target.text = "before\n" + yaml + "after"
+        _ = target.setSelectionAnchor(7, caret: 7 + yaml.utf8.count)
+        target.readOnly = true
+        rejects("YAML formatting refuses a read-only selection") { try controller.apply(.formatYAML) }
+        target.readOnly = false
+        try controller.apply(.formatYAML)
+        settle()
+        check(target.text == "before\nroot:\n  key: '001' # spelling\nafter", "only the selected YAML is formatted")
+        _ = target.executeCommand(.init(rawValue: "undo"))
+        check(target.text == "before\n" + yaml + "after", "one Undo restores the original YAML selection")
     }
 
     @MainActor static func main() {
@@ -90,6 +101,39 @@ import zlib
                 }
             } else {
                 check(false, "XML validation and formatting are available as text utilities")
+            }
+            if let validate = TextUtility(rawValue: "validateYAML"), let format = TextUtility(rawValue: "formatYAML") {
+                let source = "# notes\nroot:\n    message: '001' # keep spelling\n    items: [one,two]\n# end\n"
+                check(try validate.apply(source) == "Valid YAML.", "validate YAML with nested blocks and comments")
+                let output = try format.apply(source)
+                check(
+                    output != source && output.contains("  message: '001' # keep spelling\n"),
+                    "format YAML indentation and retain scalar style and inline comments")
+                check(
+                    output.hasPrefix("# notes\n") && output.hasSuffix("# end\n"),
+                    "format YAML without dropping leading and trailing comments")
+                check(try format.apply(output) == output, "formatting YAML twice is stable")
+                let scalar = "root:\r\n    text: |-\r\n      first\r\n        second\r\n"
+                check(
+                    try format.apply(scalar) == "root:\r\n  text: |-\r\n    first\r\n      second\r\n",
+                    "formatting preserves the relative indentation of a literal scalar and its CRLF breaks")
+                let alias = "---\nsource: &base ['001',two]\ncopy: *base # keep\n"
+                check(
+                    try format.apply(alias) == "---\nsource: &base ['001', two]\ncopy: *base # keep\n",
+                    "YAML flow separators change without expanding aliases or rewriting quoted scalars")
+                rejects("an alias cannot refer to another YAML document") {
+                    _ = try validate.apply("---\na: &a value\n---\nb: *a")
+                }
+                do {
+                    _ = try validate.apply("first: [one, two\nsecond: missing bracket\n")
+                    check(false, "malformed YAML must fail validation")
+                } catch {
+                    check(
+                        error.localizedDescription.contains("line") && error.localizedDescription.contains("column"),
+                        "YAML syntax errors identify the line and column")
+                }
+            } else {
+                check(false, "YAML validation and formatting are available as text utilities")
             }
             func rejectsMalformed(_ op: TextUtility, _ value: String, line: UInt = #line) {
                 rejects("\(op) rejects malformed \(value.debugDescription)", line: line) { _ = try op.apply(value) }
@@ -332,7 +376,7 @@ import zlib
                 encodings.items.flatMap { $0.submenu?.items ?? [$0] }
                 + UtilityController.inspections.map(controller.menuItem)
                 + [
-                    controller.menuItem(.formatJSON), controller.menuItem(.formatXML),
+                    controller.menuItem(.formatJSON), controller.menuItem(.formatXML), controller.menuItem(.formatYAML),
                     controller.numberConversionMenuItem()
                 ]
                 + controller.styledTextMenu().items
