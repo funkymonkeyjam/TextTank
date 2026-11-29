@@ -326,10 +326,13 @@ import Darwin
     }
 
     static func structureMapChecks(root: URL) throws {
-        check(DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: true) == "vue",
-              "an automatically recognized Vue file uses its native component grammar")
-        check(DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: false) == "javascript",
-              "a manually chosen JavaScript profile keeps its grammar")
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: true) == "vue",
+            "an automatically recognized Vue file uses its native component grammar")
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: false)
+                == "javascript",
+            "a manually chosen JavaScript profile keeps its grammar")
         let url = root.appendingPathComponent("Structure.json")
         try Data("{\"key\":12}".utf8).write(to: url)
         let document = TextDocument()

@@ -133,7 +133,7 @@ import TextTankCore
             guard ext != "sml" && ext != "thy" else { return nil }
             candidate = ext == "mli" ? "ocaml_interface" : "ocaml"
         case "cs": candidate = "c_sharp"
-        case "javascript.js": candidate = "javascript"
+        case "javascript.js": candidate = detectByName && ext == "vue" ? "vue" : "javascript"
         case "makefile": candidate = "make"
         case "tex": candidate = "latex"
         default: candidate = profile

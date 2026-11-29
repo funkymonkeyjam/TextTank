@@ -513,15 +513,15 @@ import UniformTypeIdentifiers
     }
     func enableLargeFileEditing() {
         guard let identifier = deferredLargeFileLanguage else { return }
+        let automatic = detectsStructureByFilename
         if identifier == LanguageProfile.plainTextID {
-            let automatic = detectsStructureByFilename
             usePlainTextLanguage()
-            detectsStructureByFilename = automatic
-            refreshStructure()
         } else if !applyLanguage(identifier, using: EditorServices.current?.languages) {
             presentations.forEach { $0.showUnavailableLanguage() }
             return
         }
+        detectsStructureByFilename = automatic
+        refreshStructure()
         for view in presentations.flatMap(\.views) {
             view.wrap = EditorServices.current?.settings?.value.wrap ?? false
             // Out of large-file mode the document follows View > Show > Change Bars like any other.
@@ -1554,9 +1554,8 @@ import UniformTypeIdentifiers
             for view in presentations.flatMap(\.views) + [editor] { view.stopChangeTracking() }
         } else if let detected {
             _ = applyLanguage(detected, using: languages)
-        } else {
-            detectsStructureByFilename = true
         }
+        detectsStructureByFilename = true
     }
     /// The source's own extension; ".txt" only for an untitled document, nothing for a name without one.
     var suggestedCopyName: String {
