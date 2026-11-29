@@ -1,6 +1,6 @@
 # Workspace browser implementation evidence
 
-`WorkspaceBrowserController` provides native Open Documents, Folders and Recent Files views, a lazy expandable folder tree, Add/Remove Folder, Refresh and explicit Open. Removing a root only changes workspace configuration; it never deletes files. The menu provides a recent-file submenu. Existing dirty documents are focused/reused without reload.
+`WorkspaceBrowserController` provides a native outline with Open Files above Folders, a lazy expandable folder tree, Add/Remove Folder, Refresh and explicit Open. Removing a root only changes workspace configuration; it never deletes files. The contextual menu exposes all four workspace actions. Recent files appear in the File menu and Quick Open. Existing dirty documents are focused/reused without reload.
 
 `WorkspaceBrowserStore` persists versioned folder/recent identities through the private regular-file store. It never automatically opens document paths or executes imported content. Invalid or unsupported stored data is preserved; mutation is blocked until the configuration is repaired or moved. Opening an ordinary document can still succeed, with a visible recent-history persistence error.
 
@@ -12,6 +12,6 @@ The Workspace menu includes Monitor Current File and a separate Reload Monitored
 
 This is a useful partial workspace implementation, not full project parity. Named multi-project workspaces, explicit file membership, project file-membership search, moved-file resolution, full panel/tab/window persistence and complete keyboard/VoiceOver behavior remain open. Directory refresh/open currently run synchronously; network-filesystem and large-directory responsiveness are not certified. Physical GUI interaction remains separate from native object tests.
 
-The Open Documents list reloads when a document window closes or becomes main while the panel is visible, and after the browser opens a file; it does not rewrite the status line. The edited marker on a row is still only as fresh as the last reload. The panel drops its document list when it closes. Expanded folders are remembered by path and expanded again after Refresh or a change of view.
+The Open Files group reloads when a document window closes or becomes main while the panel is visible, and after the browser opens a file; it does not rewrite the status line. The edited marker on a row is still only as fresh as the last reload. The panel drops its document list when it closes. Expanded folders are remembered by path and expanded again after Refresh or reopening the Folders group.
 
 Open Session Snapshot shows its first prompt from the session file alone. The referenced originals are read only after Check Originals…, on a background queue behind a Cancel prompt, hashed in 64 KiB steps through the same no-follow regular-file open; the prompt then returns with one status line per document. The session file itself is still read on the main thread, and a session with many documents still produces a long prompt.
