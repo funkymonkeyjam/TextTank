@@ -45,7 +45,289 @@
       "folder": "tree-sitter-json-0.24.8",
       "version": "0.24.8",
       "commit": "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24",
-      "license": "MIT"
+      "license": "MIT",
+      "grammars": {
+        "json": [
+          "src/parser.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-python/tree-sitter-python-0.25.0.crate",
+      "file": "tree-sitter-python-0.25.0.crate",
+      "bytes": 180146,
+      "sha256": "6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c",
+      "folder": "tree-sitter-python-0.25.0",
+      "version": "0.25.0",
+      "commit": "293fdc02038ee2bf0e2e206711b69c90ac0d413f",
+      "license": "MIT",
+      "grammars": {
+        "python": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-javascript/tree-sitter-javascript-0.25.0.crate",
+      "file": "tree-sitter-javascript-0.25.0.crate",
+      "bytes": 151425,
+      "sha256": "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5",
+      "folder": "tree-sitter-javascript-0.25.0",
+      "version": "0.25.0",
+      "commit": "44c892e0be055ac465d5eeddae6d3e194424e7de",
+      "license": "MIT",
+      "grammars": {
+        "javascript": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-typescript/tree-sitter-typescript-0.23.2.crate",
+      "file": "tree-sitter-typescript-0.23.2.crate",
+      "bytes": 829457,
+      "sha256": "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff",
+      "folder": "tree-sitter-typescript-0.23.2",
+      "version": "0.23.2",
+      "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "license": "MIT",
+      "grammars": {
+        "typescript": [
+          "typescript/src/parser.c",
+          "typescript/src/scanner.c"
+        ],
+        "tsx": [
+          "tsx/src/parser.c",
+          "tsx/src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-html/tree-sitter-html-0.23.2.crate",
+      "file": "tree-sitter-html-0.23.2.crate",
+      "bytes": 21295,
+      "sha256": "261b708e5d92061ede329babaaa427b819329a9d427a1d710abb0f67bbef63ee",
+      "folder": "tree-sitter-html-0.23.2",
+      "version": "0.23.2",
+      "commit": "5a5ca8551a179998360b4a4ca2c0f366a35acc03",
+      "license": "MIT",
+      "grammars": {
+        "html": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-css/tree-sitter-css-0.25.0.crate",
+      "file": "tree-sitter-css-0.25.0.crate",
+      "bytes": 52131,
+      "sha256": "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f",
+      "folder": "tree-sitter-css-0.25.0",
+      "version": "0.25.0",
+      "commit": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f",
+      "license": "MIT",
+      "grammars": {
+        "css": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-c/tree-sitter-c-0.24.2.crate",
+      "file": "tree-sitter-c-0.24.2.crate",
+      "bytes": 249792,
+      "sha256": "a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728",
+      "folder": "tree-sitter-c-0.24.2",
+      "version": "0.24.2",
+      "commit": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "license": "MIT",
+      "grammars": {
+        "c": [
+          "src/parser.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-cpp/tree-sitter-cpp-0.23.4.crate",
+      "file": "tree-sitter-cpp-0.23.4.crate",
+      "bytes": 971129,
+      "sha256": "df2196ea9d47b4ab4a31b9297eaa5a5d19a0b121dceb9f118f6790ad0ab94743",
+      "folder": "tree-sitter-cpp-0.23.4",
+      "version": "0.23.4",
+      "commit": "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "license": "MIT",
+      "grammars": {
+        "cpp": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-swift/tree-sitter-swift-0.7.4.crate",
+      "file": "tree-sitter-swift-0.7.4.crate",
+      "bytes": 1195129,
+      "sha256": "2688c06564afa397313e0db17d140a73e2c6a47f3884794614246167c9dd5dfd",
+      "folder": "tree-sitter-swift-0.7.4",
+      "version": "0.7.4",
+      "commit": "171fa3bc343233fe07f5e17205aaada33d778825",
+      "license": "MIT",
+      "grammars": {
+        "swift": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-rust/tar.gz/77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "file": "tree-sitter-rust-77a3747266f4d621d0757825e6b11edcbf991ca5.tar.gz",
+      "bytes": 468573,
+      "sha256": "dee82ddfd01bfc3a8ed201cc03b56448107d3217a4b3a7a8fc7fa6bc32b2405b",
+      "folder": "tree-sitter-rust-77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "version": "0.24.2",
+      "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "license": "MIT",
+      "grammars": {
+        "rust": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-go/tree-sitter-go-0.25.0.crate",
+      "file": "tree-sitter-go-0.25.0.crate",
+      "bytes": 110415,
+      "sha256": "c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea",
+      "folder": "tree-sitter-go-0.25.0",
+      "version": "0.25.0",
+      "commit": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "license": "MIT",
+      "grammars": {
+        "go": [
+          "src/parser.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-java/tree-sitter-java-0.23.5.crate",
+      "file": "tree-sitter-java-0.23.5.crate",
+      "bytes": 159677,
+      "sha256": "0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6",
+      "folder": "tree-sitter-java-0.23.5",
+      "version": "0.23.5",
+      "commit": "94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "license": "MIT",
+      "grammars": {
+        "java": [
+          "src/parser.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-ruby/tree-sitter-ruby-0.23.1.crate",
+      "file": "tree-sitter-ruby-0.23.1.crate",
+      "bytes": 512753,
+      "sha256": "be0484ea4ef6bb9c575b4fdabde7e31340a8d2dbc7d52b321ac83da703249f95",
+      "folder": "tree-sitter-ruby-0.23.1",
+      "version": "0.23.1",
+      "commit": "71bd32fb7607035768799732addba884a37a6210",
+      "license": "MIT",
+      "grammars": {
+        "ruby": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-bash/tree-sitter-bash-0.25.1.crate",
+      "file": "tree-sitter-bash-0.25.1.crate",
+      "bytes": 438310,
+      "sha256": "9e5ec769279cc91b561d3df0d8a5deb26b0ad40d183127f409494d6d8fc53062",
+      "folder": "tree-sitter-bash-0.25.1",
+      "version": "0.25.1",
+      "commit": "a06c2e4415e9bc0346c6b86d401879ffb44058f7",
+      "license": "MIT",
+      "grammars": {
+        "bash": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-yaml/tree-sitter-yaml-0.7.2.crate",
+      "file": "tree-sitter-yaml-0.7.2.crate",
+      "bytes": 107299,
+      "sha256": "53c223db85f05e34794f065454843b0668ebc15d240ada63e2b5939f43ce7c97",
+      "folder": "tree-sitter-yaml-0.7.2",
+      "version": "0.7.2",
+      "commit": "7708026449bed86239b1cd5bce6e3c34dbca6415",
+      "license": "MIT",
+      "grammars": {
+        "yaml": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-md/tree-sitter-md-0.5.4.crate",
+      "file": "tree-sitter-md-0.5.4.crate",
+      "bytes": 332210,
+      "sha256": "8ed661bfe3c264961425f77cd89ad2998bf5d629e71ce8bab1e5d7e940d6246e",
+      "folder": "tree-sitter-md-0.5.4",
+      "version": "0.5.4",
+      "commit": "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
+      "license": "MIT",
+      "grammars": {
+        "markdown": [
+          "tree-sitter-markdown/src/parser.c",
+          "tree-sitter-markdown/src/scanner.c"
+        ],
+        "markdown_inline": [
+          "tree-sitter-markdown-inline/src/parser.c",
+          "tree-sitter-markdown-inline/src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-sequel/tree-sitter-sequel-0.3.13.crate",
+      "file": "tree-sitter-sequel-0.3.13.crate",
+      "bytes": 2900089,
+      "sha256": "711e236e1ae0708f911d8413c3b5656f522416cba683ea91589aebc49eda1b5a",
+      "folder": "tree-sitter-sequel-0.3.13",
+      "version": "0.3.13",
+      "commit": "4cd7224bfcf1fee23227c4d626760341c9b26772",
+      "license": "MIT",
+      "grammars": {
+        "sql": [
+          "src/parser.c",
+          "src/scanner.c"
+        ]
+      }
+    },
+    {
+      "url": "https://static.crates.io/crates/tree-sitter-xml/tree-sitter-xml-0.7.0.crate",
+      "file": "tree-sitter-xml-0.7.0.crate",
+      "bytes": 75507,
+      "sha256": "e670041f591d994f54d597ddcd8f4ebc930e282c4c76a42268743b71f0c8b6b3",
+      "folder": "tree-sitter-xml-0.7.0",
+      "version": "0.7.0",
+      "commit": "4b64dd3a03ec002258d6268d712fd93716d6ab57",
+      "license": "MIT",
+      "grammars": {
+        "xml": [
+          "xml/src/parser.c",
+          "xml/src/scanner.c"
+        ]
+      }
     }
   ],
   "patches": [

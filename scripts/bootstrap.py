@@ -14,7 +14,30 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_FOLDERS = ('scintilla', 'lexilla', 'yaml-0.2.7', 'tree-sitter-0.27.2', 'tree-sitter-json-0.24.8')
+SOURCE_FOLDERS = (
+    'scintilla',
+    'lexilla',
+    'yaml-0.2.7',
+    'tree-sitter-0.27.2',
+    'tree-sitter-json-0.24.8',
+    'tree-sitter-python-0.25.0',
+    'tree-sitter-javascript-0.25.0',
+    'tree-sitter-typescript-0.23.2',
+    'tree-sitter-html-0.23.2',
+    'tree-sitter-css-0.25.0',
+    'tree-sitter-c-0.24.2',
+    'tree-sitter-cpp-0.23.4',
+    'tree-sitter-swift-0.7.4',
+    'tree-sitter-rust-77a3747266f4d621d0757825e6b11edcbf991ca5',
+    'tree-sitter-go-0.25.0',
+    'tree-sitter-java-0.23.5',
+    'tree-sitter-ruby-0.23.1',
+    'tree-sitter-bash-0.25.1',
+    'tree-sitter-yaml-0.7.2',
+    'tree-sitter-md-0.5.4',
+    'tree-sitter-sequel-0.3.13',
+    'tree-sitter-xml-0.7.0',
+)
 
 
 def digest(path):
