@@ -325,6 +325,33 @@ import Darwin
             "large UTF-16 opening retains the BOM, encoding, decoded length and original-byte fingerprint")
     }
 
+    static func structureMapChecks(root: URL) throws {
+        let url = root.appendingPathComponent("Structure.json")
+        try Data("{\"key\":12}".utf8).write(to: url)
+        let document = TextDocument()
+        document.fileURL = url
+        try document.read(from: url, ofType: "public.plain-text")
+        defer { document.close() }
+        guard spinUntil("opened JSON has a document structure map", {
+            document.structureMap?.nodeKind(atByte: 7) == "number"
+        }) else { return }
+        let editor = document.editor
+        _ = editor.setSelectionAnchor(7, caretByte: 9)
+        check(editor.replaceSelection("true"), "ordinary editor input replaces the captured number")
+        check(document.structureMap == nil, "the previous syntax map is hidden immediately on edit")
+        guard spinUntil("the edited revision has a boolean node", {
+            document.structureMap?.nodeKind(atByte: 7) == "true"
+        }) else { return }
+        editor.executeCommand(.init(rawValue: "undo"))
+        guard spinUntil("one native Undo restores the number and its structure", {
+            document.structureMap?.nodeKind(atByte: 7) == "number"
+        }) else { return }
+        check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
+        document.usePlainTextLanguage()
+        check(document.structureMap == nil, "explicit Plain Text releases the tree")
+        check((try? Data(contentsOf: url)) == Data("{\"key\":12}".utf8), "background parsing preserves the source file")
+    }
+
     static func run(root: URL) throws {
         try pasteThroughChecks()
         let priorDelegate = NSApp.delegate, priorServices = EditorServices.current,
@@ -343,6 +370,7 @@ import Darwin
             NSApp.delegate = priorDelegate
             front?.activate(options: [.activateAllWindows])
         }
+        try structureMapChecks(root: root)
         try cancelLargeOpen(root: root)
         func reset() {
             commands.isTerminating = true
