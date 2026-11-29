@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
+#include "ILexer.h"
+#include "Scintilla.h"
 #include <algorithm>
 #include <cstring>
 #include <utility>
@@ -37,6 +39,7 @@ TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
     auto row = std::upper_bound(lineStarts.begin(), lineStarts.end(), offset) - lineStarts.begin() - 1;
     return {static_cast<uint32_t>(row), offset - lineStarts[row]};
 }
+struct FoldLevelRun { NSUInteger start; int level; };
 struct FoldLines { uint32_t header; uint32_t last; };
 
 // A C-family function can carry its name inside several declarators, including
@@ -152,15 +155,41 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     TSTree *_tree;
     std::vector<uint32_t> _lineStarts;
     const TSLanguage *_language;
+    std::vector<FoldLevelRun> _foldLevels;
 }
 
 - (instancetype)initWithTree:(TSTree *)tree language:(const TSLanguage *)language length:(uint32_t)length
-                       lines:(std::vector<uint32_t> &&)lines folds:(NSArray<NSValue *> *)folds {
+                       lines:(std::vector<uint32_t> &&)lines folds:(NSArray<NSValue *> *)folds progress:(NSProgress *)progress {
     if ((self = [super init])) {
         _tree = tree;
         _language = language;
         _byteLength = length;
         _foldLineRanges = folds;
+        std::vector<NSUInteger> ends;
+        auto emit = [&](NSUInteger line, bool header) {
+            constexpr size_t maxDepth = SC_FOLDLEVELNUMBERMASK - SC_FOLDLEVELBASE;
+            const int depth = static_cast<int>(std::min(ends.size(), maxDepth));
+            const int level = SC_FOLDLEVELBASE + depth + (header && ends.size() < maxDepth ? SC_FOLDLEVELHEADERFLAG : 0);
+            if (!_foldLevels.empty() && _foldLevels.back().start == line) _foldLevels.pop_back();
+            if (_foldLevels.empty() || _foldLevels.back().level != level) _foldLevels.push_back({line, level});
+        };
+        for (NSValue *value in folds) {
+            if (progress.cancelled) return nil;
+            NSRange range = value.rangeValue;
+            while (!ends.empty() && ends.back() <= range.location) {
+                const NSUInteger end = ends.back();
+                ends.pop_back();
+                emit(end, false);
+            }
+            emit(range.location, true);
+            ends.push_back(NSMaxRange(range));
+            emit(range.location + 1, false);
+        }
+        while (!ends.empty()) {
+            const NSUInteger end = ends.back();
+            ends.pop_back();
+            emit(end, false);
+        }
         _lineStarts = std::move(lines);
     }
     return self;
@@ -217,7 +246,17 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     if (progress.cancelled) { ts_tree_delete(result); return nil; }
     NSArray *folds = collectFolds(result, input, editorLines.empty() ? lines : editorLines, progress);
     if (!folds || progress.cancelled) { ts_tree_delete(result); return nil; }
-    return [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds];
+    return [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds progress:progress];
+}
+
+- (void)applyFoldLevelsTo:(Scintilla::IDocument *)document from:(Sci_Position)first through:(Sci_Position)last {
+    auto next = std::upper_bound(_foldLevels.begin(), _foldLevels.end(), static_cast<NSUInteger>(first),
+        [](NSUInteger line, const FoldLevelRun &run) { return line < run.start; });
+    int level = next == _foldLevels.begin() ? SC_FOLDLEVELBASE : (next - 1)->level;
+    for (Sci_Position line = first; line <= last; ++line) {
+        if (next != _foldLevels.end() && next->start == static_cast<NSUInteger>(line)) level = (next++)->level;
+        if (document->GetLevel(line) != level) document->SetLevel(line, level);
+    }
 }
 
 - (NSString *)nodeKindAtByte:(NSUInteger)position {

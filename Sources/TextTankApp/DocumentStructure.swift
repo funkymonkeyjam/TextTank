@@ -21,6 +21,7 @@ import TextTankCore
 
     func configure(_ next: String?, editor: TTEditor, reset: Bool = false) {
         guard reset || next != grammar else { return }
+        if next != grammar { editor.applyStructureFolds(nil) }
         stop()
         grammar = next
         if next != nil { schedule(editor) }
@@ -104,6 +105,7 @@ import TextTankCore
                 return
             }
             self.work = nil
+            editor.applyStructureFolds(result)
             self.base = result
             self.baseRevision = result == nil ? nil : revision
             self.observedRevision = revision

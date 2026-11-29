@@ -507,6 +507,7 @@ import UniformTypeIdentifiers
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
     private func refreshStructure(reset: Bool = false) {
         guard !isClosed, deferredLargeFileLanguage == nil else {
+            editor.applyStructureFolds(nil)
             structure.stop()
             return
         }
@@ -1034,6 +1035,7 @@ import UniformTypeIdentifiers
         presentation?.host.tabCommands.willClose(self)
         isClosed = true
         editor.onTextEdit = nil
+        editor.applyStructureFolds(nil)
         structure.stop()
         projectStyleRead?.cancel()
         preparingSave?.cancel()

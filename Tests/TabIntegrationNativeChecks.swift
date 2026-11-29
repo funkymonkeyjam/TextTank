@@ -477,6 +477,42 @@ import Darwin
             "large UTF-16 opening retains the BOM, encoding, decoded length and original-byte fingerprint")
     }
 
+    private static func structureFoldingChecks(root: URL) throws {
+        let url = root.appendingPathComponent("Folding.cpp")
+        let source = "int total()\n{\n    if (true)\n    {\n        return 3;\n    }\n    return 0;\n}\n"
+        try Data(source.utf8).write(to: url)
+        let doc = TextDocument()
+        doc.fileURL = url
+        try doc.read(from: url, ofType: "public.plain-text")
+        defer { doc.close() }
+        guard spinUntil("opened C++ has structure for folding", { doc.structureMap != nil }) else { return }
+        let editor = doc.editor
+        let split = TTEditor(frame: .zero)
+        split.shareDocument(with: editor)
+        let revision = editor.revision
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        _ = editor.executeCommand(.init(rawValue: "foldCurrent"))
+        check(
+            editor.lineIsVisible(1) && !editor.lineIsVisible(2) && !editor.lineIsVisible(8)
+                && editor.lineIsVisible(9) && split.lineIsVisible(2),
+            "folding at the C++ function name hides the separate brace and keeps the other view open")
+        _ = split.executeCommand(.init(rawValue: "foldLevel2"))
+        check(
+            split.lineIsVisible(3) && !split.lineIsVisible(4) && !split.lineIsVisible(6) && split.lineIsVisible(7),
+            "the nested if is the second-level header in a split view")
+        _ = editor.executeCommand(.init(rawValue: "unfoldAll"))
+        check((1...9).allSatisfy { editor.lineIsVisible($0) }, "Unfold All restores the full document")
+        check(
+            editor.revision == revision && !editor.modified && editor.text == source,
+            "folding preserves the text and Undo"
+        )
+        doc.usePlainTextLanguage()
+        _ = editor.executeCommand(.init(rawValue: "foldAll"))
+        check(
+            (1...9).allSatisfy { editor.lineIsVisible($0) && split.lineIsVisible($0) },
+            "switching to Plain Text expands both views and removes structure arrows")
+    }
+
     static func structureMapChecks(root: URL) throws {
         check(
             DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: true) == "vue",
@@ -574,6 +610,7 @@ import Darwin
             front?.activate(options: [.activateAllWindows])
         }
         try structureMapChecks(root: root)
+        try structureFoldingChecks(root: root)
         try cancelLargeOpen(root: root)
         func reset() {
             commands.isTerminating = true
