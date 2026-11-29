@@ -204,6 +204,56 @@ import Darwin
             "empty transformed output leaves the selected range and clipboard intact")
     }
 
+    private static func focusModeOpen(_ url: URL, beside neighbor: TextDocument) throws {
+        let tab = try requireValue(neighbor.presentation, "fixture: edited tab for Focus Mode")
+        let host = tab.host
+        let menu = host.groupCommands.menu()
+        guard let toggle = menu.items.first(where: { $0.title == "Focus Mode" }), let action = toggle.action else {
+            check(false, "View offers Focus Mode in Editor Groups")
+            return
+        }
+        let toolbar = try requireValue(host.window?.toolbar, "fixture: workspace toolbar")
+        let toolbarWasVisible = toolbar.isVisible
+        let column = neighbor.editor.centeredColumnCharacters
+        let text = neighbor.editor.checkedUTF8Data
+        let status = try requireValue(
+            DocumentChecks.descendants(tab.presentationRoot).first { $0 is StatusBadgeRow }, "fixture: status row")
+        check(NSApp.sendAction(action, to: toggle.target, from: toggle), "enter Focus Mode through its command")
+        host.window?.contentView?.layoutSubtreeIfNeeded()
+        check(
+            host.tabStrips.allSatisfy { $0.isHidden && $0.frame.height == 0 }
+                && status.isHidden && !toolbar.isVisible && neighbor.editor.centeredColumnCharacters > 0,
+            "Focus Mode reclaims the tab strip, hides status and toolbar, and centers the existing editor")
+        let controller = NSDocumentController.shared
+        var delivered = false
+        var outcome: Error?
+        controller.openDocument(withContentsOf: url, display: true) { _, _, error in
+            outcome = error
+            delivered = true
+        }
+        let panel = NSApp.windows.compactMap { $0 as? NSPanel }.first { $0.isVisible && $0.title.contains(url.lastPathComponent) }
+        let controls = panel?.contentView.map(DocumentChecks.descendants) ?? []
+        let cancel = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\u{1b}" }
+        check(
+            panel != nil && NSApp.modalWindow == nil && status.isHidden && controls.contains { $0 is NSProgressIndicator }
+                && cancel?.accessibilityLabel() == "Cancel opening the document",
+            "large Open in Focus Mode leaves the bottom hidden and offers modeless progress with Cancel")
+        cancel?.performClick(nil)
+        _ = spinUntil("Focus Mode open completes", { delivered })
+        check(
+            (outcome as? CocoaError)?.code == .userCancelled && controller.document(for: url) == nil
+                && panel?.isVisible == false && host.active === tab && neighbor.editor.checkedUTF8Data == text
+                && neighbor.isDocumentEdited,
+            "Cancel in Focus Mode preserves the selected draft and dismisses progress")
+        controller.document(for: url)?.close()
+        _ = NSApp.sendAction(action, to: toggle.target, from: toggle)
+        host.window?.contentView?.layoutSubtreeIfNeeded()
+        check(
+            host.tabStrips.allSatisfy { !$0.isHidden && $0.frame.height == 36 } && !status.isHidden
+                && toolbar.isVisible == toolbarWasVisible && neighbor.editor.centeredColumnCharacters == column,
+            "leaving Focus Mode restores tab, status, toolbar and column preferences")
+    }
+
     /// File > Open must leave the workspace available to cancel before it publishes a large file.
     private static func cancelLargeOpen(root: URL) throws {
         let controller = NSDocumentController.shared
@@ -266,6 +316,7 @@ import Darwin
         let neighbor = DocumentFactory.makeUntitled()
         neighbor.editor.replaceSelection("kept draft")
         defer { neighbor.close() }
+        try focusModeOpen(url, beside: neighbor)
         var replies: [(NSDocument?, Bool, Error?)] = []
         for _ in 0..<2 {
             controller.openDocument(withContentsOf: url, display: true) { replies.append(($0, $1, $2)) }
