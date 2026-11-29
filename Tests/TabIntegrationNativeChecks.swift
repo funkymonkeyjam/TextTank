@@ -272,9 +272,17 @@ import Darwin
             !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == "Cancel saving the document"
         }
         check(cancel?.isEnabled == true, "Focus Mode still offers a visible Cancel while preparing a save")
-        if let cancel {
-            cancel.performClick(nil)
-        } else if let operation = StatusOperationCenter.shared.operation(for: [draft.editor]) {
+        let panel = cancel?.window as? NSPanel
+        let escape = panel.flatMap {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: $0.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+        }
+        let escaped = escape.flatMap { panel?.performKeyEquivalent(with: $0) } == true
+        check(
+            panel?.title.contains(destination.lastPathComponent) == true && NSApp.modalWindow == nil && escaped,
+            "the modeless Focus Mode save window names the destination and handles Escape")
+        if !escaped, let operation = StatusOperationCenter.shared.operation(for: [draft.editor]) {
             // Keep the private destination intact while reproducing a missing visible control.
             StatusOperationCenter.shared.cancel(operation.id)
         }
@@ -283,7 +291,7 @@ import Darwin
         check(
             (outcome as? CocoaError)?.code == .userCancelled && disk == original
                 && draft.editor.checkedUTF8Data == bytes
-                && draft.isDocumentEdited && draft.presentation?.host.isInFocusMode == true,
+                && draft.isDocumentEdited && draft.presentation?.host.isInFocusMode == true && panel?.isVisible == false,
             "cancelling save preparation preserves both the previous file and the edited draft in Focus Mode")
     }
 
