@@ -12,6 +12,10 @@ TextTank project code is GPL-3.0-or-later. LICENSE retains the upstream Notepad+
 
 Dependency archive URLs/versions/SHA-256 values and the in-tree Boost/LexUser provenance registry are in Dependencies.lock.json; their per-file source/port hashes remain in the cited PROVENANCE.json files. The local review package includes exact dependency source archives and a corresponding project source archive. No Apple frameworks are redistributed outside the platform-provided runtime.
 
+## Tree-sitter and its JSON grammar
+
+EditorBridge includes the native Tree-sitter 0.27.2 parser and tree-sitter-json 0.24.8. Their MIT notices are in Resources/tree-sitter-License.txt and Resources/tree-sitter-json-License.txt. The Unicode headers used by the parser carry the upstream notices in Resources/tree-sitter-unicode-License.txt. The review package includes the exact source archives and these notices. Dependencies.lock.json records both source commits and archive checksums.
+
 ## LibYAML 0.2.7
 
 TextTank uses the local parser and its event data for YAML selections. The release archive and source commit are pinned in Dependencies.lock.json.

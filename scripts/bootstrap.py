@@ -14,6 +14,7 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE_FOLDERS = ('scintilla', 'lexilla', 'yaml-0.2.7', 'tree-sitter-0.27.2', 'tree-sitter-json-0.24.8')
 
 
 def digest(path):
@@ -187,7 +188,7 @@ def main():
     arguments = parser.parse_args()
     for dependency in lock['dependencies']:
         folder = dependency['folder']
-        if folder not in ('scintilla', 'lexilla', 'yaml-0.2.7') or PurePosixPath(dependency['file']).name != dependency['file']:
+        if folder not in SOURCE_FOLDERS or PurePosixPath(dependency['file']).name != dependency['file']:
             raise ValueError('Unsupported dependency folder or unsafe filename')
         manifest = json.loads((ROOT / 'scripts' / f'{folder}-source-hashes.json').read_text())
         target = ROOT / 'Vendor' / folder
