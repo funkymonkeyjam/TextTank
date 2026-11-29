@@ -406,6 +406,13 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         resultsHeight.priority = .defaultHigh
         resultsHeight.isActive = true
         window.minSize = NSSize(width: 780, height: 500)
+        let fields: [NSControl] = [queryField, patternNotice, replacementField, mode, scope]
+        let flagsInOrder = [caseButton, wordButton, dotButton, wrapButton]
+        let tabOrder = fields + flagsInOrder + primary + [cancel, more] + secondary + [resetPreferencesButton, table]
+        window.localKeyDown = { [weak window] event in
+            guard let window else { return false }
+            return Self.moveKeyboard(for: event, in: window, controls: tabOrder)
+        }
         window.initialFirstResponder = queryField
         WindowFrames.track(window, as: "TextTank.FindAndReplace")
     }
@@ -415,6 +422,27 @@ final class SearchController: NSWindowController, NSWindowDelegate, NSTableViewD
         MainActor.assumeIsolated {
             if let retirementObserver { NotificationCenter.default.removeObserver(retirementObserver) }
         }
+    }
+    /// DS-73: follow the panel's visible controls even when the Mac normally tabs between fields only.
+    private static func moveKeyboard(for event: NSEvent, in window: NSWindow, controls: [NSControl]) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.keyCode == 48, flags.isEmpty || flags == .shift,
+            let responder = window.firstResponder, (responder as? NSTextView)?.hasMarkedText() != true
+        else { return false }
+        let backwards = flags.contains(.shift)
+        let current =
+            controls.firstIndex {
+                $0 === responder || ($0 is NSTextField && $0.currentEditor() === responder)
+            } ?? (backwards ? 0 : controls.count - 1)
+        for offset in 1...controls.count {
+            let next = controls[(current + (backwards ? controls.count - offset : offset)) % controls.count]
+            if next.window === window, next.isEnabled, !next.isHiddenOrHasHiddenAncestor,
+                window.makeFirstResponder(next)
+            {
+                return true
+            }
+        }
+        return false
     }
     /// DS-10, DS-35, DS-70: disclosure changes only the actions visible in the panel.
     @objc private func toggleMore(_ sender: NSButton) {
