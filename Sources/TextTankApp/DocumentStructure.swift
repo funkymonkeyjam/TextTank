@@ -4,7 +4,7 @@ import EditorBridge
 import TextTankCore
 
 @MainActor final class DocumentStructure {
-    private var grammar: String?
+    private(set) var grammar: String?
     private var base: TTStructureSnapshot?
     private var baseRevision: UInt?
     private var observedRevision: UInt?

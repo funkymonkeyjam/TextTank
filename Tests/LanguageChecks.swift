@@ -66,6 +66,25 @@ import Foundation
                     "F213 language validation names the affected profile, style and color field")
             }
             check(python.completions.contains("def"), "source keywords supply completion")
+            let explicitRules = LanguageOverrides(
+                changing: catalog, to: catalog, preservingFunctionRules: [python.id, LanguageProfile.plainTextID])
+            let storedRules = try LanguageCatalog.storedChanges(explicitRules.encoded(), over: catalog)
+            check(
+                storedRules.customizedFunctionLists == [python.id, LanguageProfile.plainTextID],
+                "an explicitly kept rule and an explicitly empty list still outrank automatic detection")
+            check(
+                LanguageOverrides(changing: catalog, to: catalog).customizedFunctionLists.isEmpty,
+                "unchanged bundled rules allow automatic symbols")
+            let header = "\u{FEFF}É,\"Unit, price\",,\"first\r\nsecond\",\"say \"\"hi\"\"\"\r\napple,42,,,value"
+            let columns = try DelimitedTable.columnHeadings(in: header)
+            check(
+                columns.map(\.name) == ["É", "Unit, price", "Column 3", "first second", "say \"hi\""],
+                "CSV Function List reads one logical row, including empty and quoted column names")
+            check(
+                columns.map { (header as NSString).substring(with: $0.range) }
+                    == ["É", "\"Unit, price\"", "", "\"first\r\nsecond\"", "\"say \"\"hi\"\"\""]
+                    && columns.map(\.line) == [1, 1, 1, 1, 2], "CSV headings point to the original source fields")
+            check(try DelimitedTable.columnHeadings(in: "").isEmpty, "empty CSV has no column names")
             let symbols = try LanguageFunctions.symbols(
                 text: "# café\r\nclass Example:\r\n    def work(self):\r\n        return 1\r\n", profile: python)
             check(

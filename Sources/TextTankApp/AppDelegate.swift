@@ -92,6 +92,8 @@ import AppKit
                 self?.currentDocument?.languageIdentifier ?? LanguageProfile.plainTextID
             },
             setLanguage: { [weak self] id in self?.currentDocument?.noteAppliedLanguage(id) })
+        controller.functionGrammar = { [weak self] in self?.currentDocument?.structureGrammar }
+        controller.functionSettings = settings
         controller.siblingViews = { editor in
             for case let document as TextDocument in NSDocumentController.shared.documents {
                 let views = document.presentations.flatMap(\.views)
