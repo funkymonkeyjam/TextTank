@@ -58,6 +58,7 @@ private final class LanguageMenu: NSMenu {
     private let languageProvider: () -> String
     private let setLanguage: (String) -> Void
     var functionGrammar: () -> String? = { nil }
+    var functionStructure: () -> TTStructureSnapshot? = { nil }
     weak var functionSettings: SettingsController?
     /// The other views of the document `editor` shows: the other pane of a split view. Injected,
     /// like `openDocuments`, so this file needs no application types.
@@ -752,13 +753,15 @@ private final class LanguageMenu: NSMenu {
             guard editor.byteLength <= SizePolicy.standard.functionNavigation else {
                 throw LanguageError.invalid("This file is too large for Function List. Use Find in this document.")
             }
-            let automaticCSV =
-                functionGrammar() == "csv" && profile.udl == nil && !customizedFunctionLists.contains(profile.id)
+            let grammar = profile.udl == nil && !customizedFunctionLists.contains(profile.id) ? functionGrammar() : nil
             let text = editor.text, revision = editor.revision
             let list: LanguageFunctionController
-            if automaticCSV, let functionSettings {
+            if grammar == "csv", let functionSettings {
                 list = LanguageFunctionController(editor: editor, text: text, revision: revision, symbols: [])
                 list.configureCSV(settings: functionSettings)
+            } else if let grammar, TTStructureSnapshot.supportsDefinitionNames(grammar: grammar) {
+                list = LanguageFunctionController(editor: editor, text: text, revision: revision, symbols: [])
+                list.configureDefinitions(grammar: grammar, snapshot: functionStructure())
             } else {
                 guard profile.functionPattern != nil else {
                     throw LanguageError.invalid(
@@ -861,7 +864,7 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
     private let text: String, revision: UInt
     private var symbols: [LanguageSymbol]
     private weak var csvSettings: SettingsController?
-    private var headingTask: Task<Void, Never>?
+    private var symbolTask: Task<Void, Never>?
     /// Called after a row moved the caret.
     var onNavigate: (() -> Void)?
     let table = ActivatingTableView(),
@@ -968,11 +971,30 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
     }
 
     func windowWillClose(_ notification: Notification) {
-        headingTask?.cancel()
+        symbolTask?.cancel()
+    }
+
+    func configureDefinitions(grammar: String, snapshot: TTStructureSnapshot?) {
+        window?.delegate = self
+        status.stringValue = "Reading definitions…"
+        loadSymbols(
+            empty: "No definitions found.", instructions: "Select a definition and press Return to go to its name."
+        ) { text, progress in
+            guard
+                let tree = snapshot
+                    ?? TTStructureSnapshot.parse(
+                        grammar: grammar, bytes: Data(text.utf8), previous: nil,
+                        prefix: 0, suffix: 0, progress: progress),
+                let ranges = tree.definitionNameRanges(progress: progress)
+            else {
+                throw LanguageError.invalid("Function List could not read all definitions in this document.")
+            }
+            return try LanguageFunctions.symbols(in: text, byteRanges: ranges.map(\.rangeValue))
+        }
     }
 
     private func loadCSV(enabled: Bool) {
-        headingTask?.cancel()
+        symbolTask?.cancel()
         symbols = []
         table.reloadData()
         guard enabled else {
@@ -984,13 +1006,27 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
             return
         }
         status.stringValue = "Reading column names…"
+        loadSymbols(
+            empty: "This file has no column names.",
+            instructions: "Select a column and press Return to go to its heading."
+        ) {
+            source, _ in try DelimitedTable.columnHeadings(in: source)
+        }
+    }
+
+    private func loadSymbols(
+        empty: String, instructions: String,
+        read: @escaping @Sendable (String, Progress) throws -> [LanguageSymbol]
+    ) {
         let source = text
-        headingTask = Task { [weak self] in
-            let worker = Task.detached(priority: .userInitiated) { try DelimitedTable.columnHeadings(in: source) }
+        let progress = Progress(totalUnitCount: 1)
+        symbolTask = Task { [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { try read(source, progress) }
             do {
                 let result = try await withTaskCancellationHandler {
                     try await worker.value
                 } onCancel: {
+                    progress.cancel()
                     worker.cancel()
                 }
                 guard !Task.isCancelled, let self else { return }
@@ -1000,10 +1036,7 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
                 }
                 self.symbols = result
                 self.table.reloadData()
-                self.status.stringValue =
-                    result.isEmpty
-                    ? "This file has no column names."
-                    : "Select a column and press Return to go to its heading."
+                self.status.stringValue = result.isEmpty ? empty : instructions
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.status.stringValue = error.localizedDescription

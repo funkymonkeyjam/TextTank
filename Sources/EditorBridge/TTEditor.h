@@ -13,6 +13,10 @@ NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
 /// Zero-based physical line ranges, each including the visible header and all its folded lines.
 @property(nonatomic, readonly, copy) NSArray<NSValue *> *foldLineRanges;
 + (BOOL)supportsGrammar:(NSString *)grammar;
++ (BOOL)supportsDefinitionNamesForGrammar:(NSString *)grammar NS_SWIFT_NAME(supportsDefinitionNames(grammar:));
+/// Ordered UTF-8 declaration-name ranges; nil means cancelled, unavailable, or too many results.
+- (nullable NSArray<NSValue *> *)definitionNameRangesWithProgress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionNameRanges(progress:));
 + (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
                              previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
                                suffix:(NSUInteger)suffix progress:(NSProgress *)progress
