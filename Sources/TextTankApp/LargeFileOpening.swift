@@ -142,10 +142,11 @@ private final class CoordinatedOpenRead: @unchecked Sendable {
         let finalizing = bytes >= signature.size
         center.update(operation, done: Int(bytes), total: finalizing ? 0 : Int(signature.size))
         guard !finished, center.operation(for: [])?.id == operation else { return }
-        let hasEditor = controller.documents.contains {
-            ($0 as? TextDocument)?.presentation?.hostWindow?.isVisible == true
+        let hasVisibleStatusRow = controller.documents.contains {
+            guard let tab = ($0 as? TextDocument)?.presentation else { return false }
+            return tab.hostWindow?.isVisible == true && !tab.host.isInFocusMode
         }
-        if hasEditor {
+        if hasVisibleStatusRow {
             panel?.orderOut(nil)
             return
         }

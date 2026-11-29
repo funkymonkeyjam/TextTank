@@ -222,7 +222,8 @@ import Darwin
         host.window?.contentView?.layoutSubtreeIfNeeded()
         check(
             host.tabStrips.allSatisfy { $0.isHidden && $0.frame.height == 0 }
-                && status.isHidden && !toolbar.isVisible && neighbor.editor.centeredColumnCharacters > 0,
+                && status.isHidden && host.window?.toolbar?.isVisible != true
+                && neighbor.editor.centeredColumnCharacters > 0,
             "Focus Mode reclaims the tab strip, hides status and toolbar, and centers the existing editor")
         let controller = NSDocumentController.shared
         var delivered = false
@@ -231,11 +232,14 @@ import Darwin
             outcome = error
             delivered = true
         }
-        let panel = NSApp.windows.compactMap { $0 as? NSPanel }.first { $0.isVisible && $0.title.contains(url.lastPathComponent) }
+        let panel = NSApp.windows.compactMap { $0 as? NSPanel }.first {
+            $0.isVisible && $0.title.contains(url.lastPathComponent)
+        }
         let controls = panel?.contentView.map(DocumentChecks.descendants) ?? []
         let cancel = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\u{1b}" }
         check(
-            panel != nil && NSApp.modalWindow == nil && status.isHidden && controls.contains { $0 is NSProgressIndicator }
+            panel != nil && NSApp.modalWindow == nil && status.isHidden
+                && controls.contains { $0 is NSProgressIndicator }
                 && cancel?.accessibilityLabel() == "Cancel opening the document",
             "large Open in Focus Mode leaves the bottom hidden and offers modeless progress with Cancel")
         cancel?.performClick(nil)
@@ -250,7 +254,8 @@ import Darwin
         host.window?.contentView?.layoutSubtreeIfNeeded()
         check(
             host.tabStrips.allSatisfy { !$0.isHidden && $0.frame.height == 36 } && !status.isHidden
-                && toolbar.isVisible == toolbarWasVisible && neighbor.editor.centeredColumnCharacters == column,
+                && host.window?.toolbar === toolbar && toolbar.isVisible == toolbarWasVisible
+                && neighbor.editor.centeredColumnCharacters == column,
             "leaving Focus Mode restores tab, status, toolbar and column preferences")
     }
 

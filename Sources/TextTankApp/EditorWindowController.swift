@@ -77,6 +77,27 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
     }
     private let statusDetails = StatusBadgeRow()
+    private lazy var bottomAboveStatus = viewContainer.bottomAnchor.constraint(
+        equalTo: statusDetails.topAnchor, constant: -2)
+    private lazy var bottomWithoutStatus = viewContainer.bottomAnchor.constraint(equalTo: presentationRoot.bottomAnchor)
+
+    func applyFocusMode() {
+        let focus = host.isInFocusMode
+        statusDetails.isHidden = focus
+        if focus {
+            bottomAboveStatus.isActive = false
+            bottomWithoutStatus.isActive = true
+        } else {
+            bottomWithoutStatus.isActive = false
+            bottomAboveStatus.isActive = true
+        }
+        let settings = EditorServices.current?.settings?.value ?? EditorSettings()
+        for view in views {
+            view.centeredColumnCharacters =
+                focus || settings.centeredColumnEnabled ? settings.centeredColumnCharacters : 0
+        }
+    }
+
     func configureExternalReload() {
         guard let doc = document as? TextDocument else { return }
         statusDetails.setExternalAction(for: doc.externalFile)
@@ -323,7 +344,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             lineBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: statusDetails.topAnchor, constant: -2),
+            bottomAboveStatus,
             statusDetails.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             statusDetails.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             statusDetails.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -2)
@@ -411,6 +432,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         refreshStatusOperation()
         visibilityChanged()
         refreshStatusDetails(for: document)
+        if host.isInFocusMode { applyFocusMode() }
         updateInlineFindValidation()
         // The first document hostWindow opens where the last one was left. A later tab takes the
         // frame of the visible tab when it is shown, which replaces whatever is applied here.

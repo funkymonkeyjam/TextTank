@@ -15,6 +15,7 @@ import AppKit
             if previous?.diskChangeBehavior != value.diskChangeBehavior {
                 doc.externalFile.setPolicy(value.diskChangeBehavior)
             }
+            let focusMode = doc.presentations.first?.host.isInFocusMode == true
             let views = doc.presentations.flatMap(\.views)
             for editor in views.isEmpty ? [doc.editor] : views {
                 if let font { editor.setBaseFontName(font.fontName, size: font.pointSize) }
@@ -28,7 +29,8 @@ import AppKit
                 editor.whitespaceVisible = value.showWhitespaceEnabled
                 editor.lineEndingsVisible = value.showLineEndingsEnabled
                 applyChangeBars(value.changeBarsEnabled, to: editor, of: doc)
-                editor.centeredColumnCharacters = value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
+                editor.centeredColumnCharacters =
+                    focusMode || value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
                 if let previous {
                     let info = editor.statusInfo
                     if !doc.usesProjectIndentation,
