@@ -204,6 +204,43 @@ import Darwin
             "empty transformed output leaves the selected range and clipboard intact")
     }
 
+    private static func focusModeRecovery(_ draft: TextDocument, tab: EditorWindowController) throws {
+        // This process owns the recovery directory. Block only this draft's metadata file.
+        draft.flushRecovery()
+        let store = TextDocument.recovery
+        let file = store.fileURL(for: draft.recoveryID)
+        let backup = file.deletingPathExtension().appendingPathExtension("fixture-backup")
+        let manager = FileManager.default
+        try manager.moveItem(at: file, to: backup)
+        defer { if manager.fileExists(atPath: backup.path) { try? manager.moveItem(at: backup, to: file) } }
+        try manager.createDirectory(at: file, withIntermediateDirectories: false)
+        draft.flushRecovery()
+        try manager.removeItem(at: file)
+        try manager.moveItem(at: backup, to: file)
+        tab.showTransientStatus("Temporary search result", announce: false)
+        tab.presentationRoot.layoutSubtreeIfNeeded()
+        let warning = DocumentChecks.descendants(tab.presentationRoot).compactMap { $0 as? NSTextField }.first {
+            $0.identifier?.rawValue == "focus.recoveryWarning"
+        }
+        check(
+            tab.host.isInFocusMode && warning?.isHiddenOrHasHiddenAncestor == false
+                && warning?.stringValue.contains("Recovery copy") == true
+                && warning?.stringValue.contains("Save") == true && draft.lastRecoveryError != nil,
+            "a failed recovery write stays visible above the text through transient messages in Focus Mode")
+        if let warning {
+            let frame = warning.convert(warning.bounds, to: tab.presentationRoot)
+            let text = tab.viewContainer.convert(tab.viewContainer.bounds, to: tab.presentationRoot)
+            check(
+                frame.minY >= text.maxY && frame.height > 0,
+                "the recovery warning occupies its own row above the editor")
+        }
+        draft.flushRecovery()
+        let recovered = try store.load(id: draft.recoveryID)
+        check(
+            recovered.text == draft.editor.text && draft.lastRecoveryError == nil && warning?.isHidden == true
+                && tab.host.isInFocusMode, "a successful recovery write clears the warning and keeps Focus Mode active")
+    }
+
     private static func focusModeOpen(_ url: URL, beside neighbor: TextDocument) throws {
         let tab = try requireValue(neighbor.presentation, "fixture: edited tab for Focus Mode")
         let host = tab.host
@@ -225,6 +262,7 @@ import Darwin
                 && status.isHidden && host.window?.toolbar?.isVisible != true
                 && neighbor.editor.centeredColumnCharacters > 0,
             "Focus Mode reclaims the tab strip, hides status and toolbar, and centers the existing editor")
+        try focusModeRecovery(neighbor, tab: tab)
         let controller = NSDocumentController.shared
         var delivered = false
         var outcome: Error?
