@@ -17,6 +17,9 @@ NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
 /// Ordered UTF-8 declaration-name ranges; nil means cancelled, unavailable, or too many results.
 - (nullable NSArray<NSValue *> *)definitionNameRangesWithProgress:(NSProgress *)progress
     NS_SWIFT_NAME(definitionNameRanges(progress:));
+/// Document bytes supply the text for query predicates. They must match this snapshot.
+- (nullable NSArray<NSValue *> *)definitionNameRangesInBytes:(nullable NSData *)bytes progress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionNameRanges(in:progress:));
 + (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
                              previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
                                suffix:(NSUInteger)suffix progress:(NSProgress *)progress

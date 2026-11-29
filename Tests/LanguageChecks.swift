@@ -66,6 +66,18 @@ import Foundation
                     "F213 language validation names the affected profile, style and color field")
             }
             check(python.completions.contains("def"), "source keywords supply completion")
+            let mappingKey = "? {part: one, code: 42}\n: amount\nsimple: value\n"
+            let nestedKeys = try LanguageFunctions.symbols(
+                in: mappingKey,
+                byteRanges: [
+                    NSRange(location: 2, length: 21), NSRange(location: 3, length: 4),
+                    NSRange(location: 14, length: 4), NSRange(location: 33, length: 6)
+                ])
+            check(
+                nestedKeys.map(\.name) == ["{part: one, code: 42}", "part", "code", "simple"]
+                    && nestedKeys.map(\.line) == [1, 1, 1, 3]
+                    && nestedKeys.allSatisfy { (mappingKey as NSString).substring(with: $0.range) == $0.name },
+                "Function List preserves overlapping mapping keys and subsequent lines")
             let declarations = "😀\r\nfunc Café() {}\rfunc total() {}"
             let targets = try LanguageFunctions.symbols(
                 in: declarations,
