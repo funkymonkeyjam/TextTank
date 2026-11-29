@@ -435,7 +435,7 @@ private final class LanguageMenu: NSMenu {
             switch self {
             case .comment: return ("426B38", "89B66B")
             case .string: return ("A33A00", "F2A567")
-            case .keyword: return ("634968", "DAC1DF")
+            case .keyword: return ("6037C9", "B49AFF")
             case .type: return ("00676B", "51D4CF")
             case .function: return ("756400", "F8DD54")
             case .number: return ("AD235F", "F18EC8")
