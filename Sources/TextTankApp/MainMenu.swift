@@ -172,7 +172,9 @@ extension AppDelegate {
         }
         edit.addItem(.separator())
         edit.addSubmenu(utilities.encodeAndDecodeMenu())
-        edit.addItem(utilities.menuItem(.formatJSON))
+        let format = edit.addSubmenu(titled: "Format Selection")
+        format.addItem(utilities.menuItem(.formatJSON))
+        format.addItem(utilities.menuItem(.formatXML))
         edit.addItem(title: "Format Document", action: #selector(RunController.formatDocument(_:)), target: runner)
         edit.addItem(.separator())
         edit.addItem(languages.completeWordMenuItem())

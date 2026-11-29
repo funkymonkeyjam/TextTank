@@ -11,7 +11,7 @@ package enum TextUtility: String, CaseIterable {
     case urlEncode, urlEncodeExtended, urlEncodeFull, urlEncodeLines, urlEncodeExtendedLines, urlEncodeFullLines,
         urlDecode
     case hexEncode, hexDecode
-    case inspectUnicode, validateJSON, formatJSON
+    case inspectUnicode, validateJSON, formatJSON, validateXML, formatXML
     package var title: String {
         switch self {
         case .base64EncodeLines: return "Base64 Encode by Line"
@@ -32,6 +32,8 @@ package enum TextUtility: String, CaseIterable {
         case .urlEncodeLines: return "URL Encode (RFC1738) by Line"
         case .urlDecode: return "URL Decode"
         case .inspectUnicode: return "Inspect Unicode Selection"
+        case .validateXML: return "Validate XML"
+        case .formatXML: return "Format XML"
         case .validateJSON: return "Validate JSON"
         case .formatJSON: return "Format JSON"
         case .hexEncode: return "UTF-8 to Hex"
@@ -41,6 +43,7 @@ package enum TextUtility: String, CaseIterable {
     package func apply(_ input: String) throws -> String {
         guard input.utf8.count <= SizePolicy.standard.utilitySelection else { throw UtilityFailure.tooLarge }
         switch self {
+        case .validateXML, .formatXML: return try XMLSelection.apply(input, format: self == .formatXML)
         case .validateJSON, .formatJSON:
             var json = JSONSelection(input, format: self == .formatJSON)
             return try json.run()
