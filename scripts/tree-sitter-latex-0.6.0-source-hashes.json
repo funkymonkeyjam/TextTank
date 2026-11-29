@@ -1,0 +1,17 @@
+{
+  "LICENSE": "7174d0c27fa92745f89c7e64bdf3cdc94eacac77915cad97790d993cdc24a010",
+  "README.md": "c0f98d4df83eff40aaec649e71498988bee6cba05134614f4eef86de53d9031f",
+  "binding.gyp": "ba821e758703f88c375c3db00b525a07af541a23db7fd081b771a55803595016",
+  "bindings/node/binding.cc": "de9cd285acf5b186a13d31c814d4e5772ae44747215ca7b9191b83dff8062b02",
+  "bindings/node/index.d.ts": "5f593f781f7cb12a3dcdcab2f9c063a77b9965f537bb01c5c05958947f5ff8fd",
+  "bindings/node/index.js": "609bdf22b8fd183025b3c24e8587f6211d50358e8f2e4c526b9217349ed9dbc0",
+  "grammar.js": "e603628bf632f1b455fd920aae2938e634edc72e6a3343157cbf274c7e92b5cd",
+  "package.json": "67be2f4070d7a0a41d5bf624dd5d359cb0cd5a95154873308e6614d750b5779e",
+  "src/grammar.json": "a52e24f6ef5c249b11b0bfbdb5d045b810008d620becf39460fa6ab581c9d234",
+  "src/node-types.json": "c8cdff2bc4b3676f05f64d61beb4903770125dcb359c73726fed2de4e6afb029",
+  "src/parser.c": "3039a83c2f96493f6106fd23fdb142963dfad5d1c87004cb0b3820b584c04890",
+  "src/scanner.c": "8a7475b893beb61bd263d3e940a9b78e5b14590d6cc0e0a503f61b92eab198cd",
+  "src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+  "src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+  "src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"
+}

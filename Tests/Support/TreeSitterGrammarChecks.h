@@ -34,14 +34,36 @@ static bool containsGrammarNode(TSNode node, const char *type) {
     return false;
 }
 
+struct GrammarExample {
+    const char *name;
+    const TSLanguage *(*grammar)();
+    const char *root;
+    const char *child;
+    const char *source;
+};
+
+template <size_t N> static void checkGrammarExamples(const GrammarExample (&examples)[N]) {
+    for (const auto &example : examples) {
+        TSParser *parser = ts_parser_new();
+        const auto message = std::string(example.name) + " parses the whole example and recognizes " + example.child;
+        const auto length = static_cast<uint32_t>(std::strlen(example.source));
+        TSTree *tree = parser && ts_parser_set_language(parser, example.grammar())
+                           ? ts_parser_parse_string(parser, nullptr, example.source, length) : nullptr;
+        bool matches = false;
+        if (tree) {
+            TSNode root = ts_tree_root_node(tree);
+            matches = !ts_node_has_error(root) && std::strcmp(ts_node_type(root), example.root) == 0 &&
+                      ts_node_start_byte(root) == 0 && ts_node_end_byte(root) == length &&
+                      containsGrammarNode(root, example.child);
+            ts_tree_delete(tree);
+        }
+        check(matches, message.c_str());
+        if (parser) ts_parser_delete(parser);
+    }
+}
+
 static void firstGroupGrammarChecks() {
-    const struct {
-        const char *name;
-        const TSLanguage *(*grammar)();
-        const char *root;
-        const char *child;
-        const char *source;
-    } examples[] = {
+    const GrammarExample examples[] = {
         {"python", tree_sitter_python, "module", "function_definition",
          "def total(left, right):\n    return left + right\n"},
         {"javascript", tree_sitter_javascript, "program", "function_declaration",
@@ -81,21 +103,5 @@ static void firstGroupGrammarChecks() {
         {"xml", tree_sitter_xml, "document", "element",
          "<?xml version=\"1.0\"?>\n<note>Title</note>\n"}
     };
-    for (const auto &example : examples) {
-        TSParser *parser = ts_parser_new();
-        const auto message = std::string(example.name) + " parses the whole example and recognizes " + example.child;
-        const auto length = static_cast<uint32_t>(std::strlen(example.source));
-        TSTree *tree = parser && ts_parser_set_language(parser, example.grammar())
-                           ? ts_parser_parse_string(parser, nullptr, example.source, length) : nullptr;
-        bool matches = false;
-        if (tree) {
-            TSNode root = ts_tree_root_node(tree);
-            matches = !ts_node_has_error(root) && std::strcmp(ts_node_type(root), example.root) == 0 &&
-                      ts_node_start_byte(root) == 0 && ts_node_end_byte(root) == length &&
-                      containsGrammarNode(root, example.child);
-            ts_tree_delete(tree);
-        }
-        check(matches, message.c_str());
-        if (parser) ts_parser_delete(parser);
-    }
+    checkGrammarExamples(examples);
 }

@@ -8,6 +8,7 @@
 #import "Checks.h"
 #include <tree_sitter/api.h>
 #import "TreeSitterGrammarChecks.h"
+#import "BundledHighlightChecks.h"
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
@@ -2499,6 +2500,16 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
+        ttchecks::section("bundled highlight queries", [&] {
+            const char *path = getenv("TEXTTANK_ARTIFACT_MANIFEST");
+            NSData *data = path ? [NSData dataWithContentsOfFile:@(path)] : nil;
+            NSDictionary *manifest = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr] : nil;
+            NSURL *app = manifest[@"app"] ? [NSURL fileURLWithPath:manifest[@"app"]] : nil;
+            NSString *resources = app ? [NSBundle bundleWithURL:app].resourcePath : nil;
+            check(resources != nil, "the built application resources can be located");
+            if (resources) bundledHighlightChecks(resources.fileSystemRepresentation);
+        });
+        ttchecks::section("second language group", [&] { secondGroupGrammarChecks(); });
         ttchecks::section("first language group", [&] { firstGroupGrammarChecks(); });
         ttchecks::section("bundled JSON grammar", [&] { jsonGrammarChecks(); });
         ttchecks::section("shared bulk-loader styles", [&] { bulkLoaderStyleChecks(); });
