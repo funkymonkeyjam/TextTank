@@ -613,8 +613,18 @@ import os
                     && controller.sidebarView.window === sidebarHost.window
                     && !NSApp.windows.contains { $0 is NSPanel && $0.title == "Workspace" },
                 "the browser is docked in the workspace window; there is no browser panel")
+            let sectionTitles = (0..<controller.outlineView(controller.outline, numberOfChildrenOfItem: nil)).map {
+                let section = controller.outlineView(controller.outline, child: $0, ofItem: nil)
+                return controller.outlineView(controller.outline, objectValueFor: nil, byItem: section) as? String
+            }
+            check(sectionTitles == ["Open Files", "Folders"], "one sidebar shows Open Files above Folders")
             // F91: the Open Documents list follows the documents without Refresh and without the status line.
-            @MainActor func listed() -> Int { controller.outlineView(controller.outline, numberOfChildrenOfItem: nil) }
+            try require(sectionTitles.count == 2, "fixture: both sidebar sections are available")
+            let openFiles = controller.outlineView(controller.outline, child: 0, ofItem: nil)
+            let folders = controller.outlineView(controller.outline, child: 1, ofItem: nil)
+            @MainActor func listed() -> Int {
+                controller.outlineView(controller.outline, numberOfChildrenOfItem: openFiles)
+            }
             func pump() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
             check(
                 listed() == NSDocumentController.shared.documents.count && listed() > 0,
@@ -631,7 +641,8 @@ import os
                 pump()
                 check(
                     listed() == listedBefore + 1
-                        && controller.outlineView(controller.outline, child: listedBefore, ofItem: nil) as? TextDocument
+                        && controller.outlineView(controller.outline, child: listedBefore, ofItem: openFiles)
+                            as? TextDocument
                             === opened,
                     "a newly opened document appears without Refresh")
                 check(controller.statusText == statusBeforeOpen, "the quiet reload leaves the status line alone")
@@ -657,7 +668,7 @@ import os
                 let managed = NSDocumentController.shared.documents.contains { $0 === held }
                 let registered = NSFileCoordinator.filePresenters.contains { $0 as AnyObject === held }
                 let dataSourceRow = (0..<listed()).contains {
-                    controller.outlineView(controller.outline, child: $0, ofItem: nil) as? TextDocument === held
+                    controller.outlineView(controller.outline, child: $0, ofItem: openFiles) as? TextDocument === held
                 }
                 let outlineRow = (0..<controller.outline.numberOfRows).contains {
                     controller.outline.item(atRow: $0) as? TextDocument === held
@@ -673,10 +684,13 @@ import os
             check(rowRemoved, "a closed document leaves the list without Refresh")
             check(closedDocument == nil, "the list does not keep a closed document alive")
             // Refresh rebuilds the folder nodes, which is what re-reads the disk; expansion survives it.
-            controller.select(mode: 1)
             @MainActor func rootNode() throws -> WorkspaceBrowserNode {
-                try requireValue(
-                    controller.outline.item(atRow: 0) as? WorkspaceBrowserNode, "fixture: the saved folder is listed")
+                try require(
+                    controller.outlineView(controller.outline, numberOfChildrenOfItem: folders) > 0,
+                    "fixture: a saved root exists")
+                return try requireValue(
+                    controller.outlineView(controller.outline, child: 0, ofItem: folders) as? WorkspaceBrowserNode,
+                    "fixture: the saved folder is listed")
             }
             @MainActor func names(_ node: WorkspaceBrowserNode) -> [String] {
                 (0..<controller.outlineView(controller.outline, numberOfChildrenOfItem: node)).compactMap {
@@ -700,16 +714,20 @@ import os
             check(
                 controller.statusText.contains("Open documents:") && controller.statusText.contains("Saved folders:"),
                 "Refresh still ends with the counts summary")
-            controller.select(mode: 0)
-            controller.select(mode: 1)
+            controller.outline.collapseItem(folders)
+            controller.outline.expandItem(folders)
             check(
                 controller.outline.isItemExpanded(try rootNode()),
-                "an expanded folder stays expanded across a change of view")
+                "an expanded folder stays expanded when the Folders group is reopened")
             controller.outline.collapseItem(try rootNode())
             controller.refresh(nil)
             check(
                 !controller.outline.isItemExpanded(try rootNode()), "a collapsed folder stays collapsed across Refresh")
-            controller.select(mode: 0)
+            controller.outline.collapseItem(folders)
+            controller.refresh(nil)
+            check(
+                !controller.outline.isItemExpanded(folders) && controller.outline.isItemExpanded(openFiles),
+                "refresh preserves independently collapsed and expanded groups")
             let recentFiles = try requireValue(controller.recentFilesMenuItem().submenu, "fixture: recent files menu")
             controller.menuNeedsUpdate(recentFiles)
             check(
