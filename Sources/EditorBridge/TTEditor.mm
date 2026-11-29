@@ -3364,6 +3364,10 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
         _revision++;
         _selectionGeneration++;
+        if (_onTextEdit) {
+            const BOOL inserted = (type & SC_MOD_INSERTTEXT) != 0;
+            _onTextEdit(notification->position, inserted ? 0 : notification->length, inserted ? notification->length : 0);
+        }
         const BOOL earlierUndoStep = (type & SC_MULTISTEPUNDOREDO) && !(type & SC_LASTSTEPINUNDOREDO);
         if (earlierUndoStep || [self undoGroupOpen]) [self deferChange]; else [self deliverChange];
         [self scheduleStateNotification];

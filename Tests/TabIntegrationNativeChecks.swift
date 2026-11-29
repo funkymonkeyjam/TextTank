@@ -332,28 +332,44 @@ import Darwin
         document.fileURL = url
         try document.read(from: url, ofType: "public.plain-text")
         defer { document.close() }
-        guard spinUntil("opened JSON has a document structure map", {
-            document.structureMap?.nodeKind(atByte: 7) == "number"
-        }) else { return }
+        guard
+            spinUntil(
+                "opened JSON has a document structure map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
         let editor = document.editor
         _ = editor.setSelectionAnchor(7, caretByte: 9)
         check(editor.replaceSelection("true"), "ordinary editor input replaces the captured number")
         check(document.structureMap == nil, "the previous syntax map is hidden immediately on edit")
-        guard spinUntil("the edited revision has a boolean node", {
-            document.structureMap?.nodeKind(atByte: 7) == "true"
-        }) else { return }
+        guard
+            spinUntil(
+                "the edited revision has a boolean node",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "true"
+                })
+        else { return }
         editor.executeCommand(.init(rawValue: "undo"))
-        guard spinUntil("one native Undo restores the number and its structure", {
-            document.structureMap?.nodeKind(atByte: 7) == "number"
-        }) else { return }
+        guard
+            spinUntil(
+                "one native Undo restores the number and its structure",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
         check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
         let secondView = TTEditor(frame: .zero)
         secondView.shareDocument(with: editor)
         _ = secondView.setSelectionAnchor(7, caretByte: 9)
         _ = secondView.replaceSelection("null")
-        guard spinUntil("an edit from a second view updates the one document map", {
-            document.structureMap?.nodeKind(atByte: 7) == "null"
-        }) else { return }
+        guard
+            spinUntil(
+                "an edit from a second view updates the one document map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "null"
+                })
+        else { return }
         document.usePlainTextLanguage()
         check(document.structureMap == nil, "explicit Plain Text releases the tree")
         let largeURL = root.appendingPathComponent("large-structure.json")
@@ -371,7 +387,9 @@ import Darwin
             kotlin.close()
             return
         }
-        check(large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing")
+        check(
+            large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing"
+        )
         _ = kotlin.editor.replaceSelection("x")
         kotlin.close()
         check(kotlin.structureMap == nil, "closing a document releases its tree and pending parse")

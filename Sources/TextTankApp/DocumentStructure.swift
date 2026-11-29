@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
+import EditorBridge
+import TextTankCore
+
+@MainActor final class DocumentStructure {
+    private var grammar: String?
+    private var base: TTStructureSnapshot?
+    private var baseRevision: UInt?
+    private var observedRevision: UInt?
+    private var observedLength = 0
+    private var prefix: Int?
+    private var suffix: Int?
+    private var timer: Timer?
+    private var deadline: Date?
+    private var work: Progress?
+
+    func map(for editor: TTEditor) -> TTStructureSnapshot? {
+        baseRevision == editor.revision ? base : nil
+    }
+
+    func configure(_ next: String?, editor: TTEditor, reset: Bool = false) {
+        guard reset || next != grammar else { return }
+        stop()
+        grammar = next
+        if next != nil { schedule(editor) }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        deadline = nil
+        work?.cancel()
+        work = nil
+        grammar = nil
+        base = nil
+        baseRevision = nil
+        observedRevision = nil
+        prefix = nil
+        suffix = nil
+    }
+
+    func edited(in editor: TTEditor, at start: Int, removed: Int, inserted: Int) {
+        guard grammar != nil else { return }
+        let length = editor.byteLength
+        // Bound all changes since the last published tree using the prefix and suffix that
+        // still match. This works for multiple selections, shared views and grouped Undo.
+        if base != nil, let prior = observedRevision, editor.revision == prior &+ 1,
+            start >= 0, start <= observedLength, removed >= 0, removed <= observedLength - start,
+            inserted >= 0, inserted <= length, length - inserted == observedLength - removed
+        {
+            let tail = observedLength - start - removed
+            prefix = min(prefix ?? start, start)
+            suffix = min(suffix ?? tail, tail)
+        } else {
+            base = nil
+            baseRevision = nil
+            prefix = nil
+            suffix = nil
+        }
+        observedRevision = editor.revision
+        observedLength = length
+        schedule(editor)
+    }
+
+    private func schedule(_ editor: TTEditor) {
+        work?.cancel()
+        work = nil
+        let now = Date()
+        let last = deadline ?? now.addingTimeInterval(0.35)
+        let when = min(now.addingTimeInterval(0.08), last)
+        deadline = last
+        if let timer {
+            timer.fireDate = when
+            return
+        }
+        let timer = Timer(fire: when, interval: 0, repeats: false) { [weak self, weak editor] _ in
+            MainActor.assumeIsolated {
+                guard let self, let editor else { return }
+                self.timer = nil
+                self.deadline = nil
+                self.parse(editor)
+            }
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func parse(_ editor: TTEditor) {
+        guard let grammar, let bytes = editor.checkedUTF8Data else { return }
+        let revision = editor.revision
+        let previous = base
+        let start = UInt(prefix ?? 0)
+        let end = UInt(suffix ?? 0)
+        let token = Progress(totalUnitCount: 1)
+        work = token
+        let task = Task.detached(priority: .utility) {
+            TTStructureSnapshot.parse(
+                grammar: grammar, bytes: bytes, previous: previous, prefix: start, suffix: end, progress: token)
+        }
+        Task { @MainActor [weak self, weak editor] in
+            let result = await task.value
+            guard let self, let editor, self.work === token, !token.isCancelled, editor.revision == revision else {
+                return
+            }
+            self.work = nil
+            self.base = result
+            self.baseRevision = result == nil ? nil : revision
+            self.observedRevision = revision
+            self.observedLength = editor.byteLength
+            self.prefix = nil
+            self.suffix = nil
+        }
+    }
+
+    /// Existing language choices take precedence. A freshly detected Plain Text fallback can
+    /// still have a known grammar even when TextTank has no matching Lexilla profile.
+    static func grammar(profile: String, filename: String?, detectByName: Bool) -> String? {
+        let name = filename?.lowercased() ?? ""
+        let ext = (name as NSString).pathExtension
+        let candidate: String
+        switch profile {
+        case LanguageProfile.plainTextID:
+            guard detectByName else { return nil }
+            if name == "dockerfile" || name.hasPrefix("dockerfile.") {
+                candidate = "dockerfile"
+            } else {
+                guard let found = filenameGrammars[ext] else { return nil }
+                candidate = found
+            }
+        case "typescript": candidate = ext == "tsx" ? "tsx" : "typescript"
+        case "caml":
+            guard ext != "sml" && ext != "thy" else { return nil }
+            candidate = ext == "mli" ? "ocaml_interface" : "ocaml"
+        case "cs": candidate = "c_sharp"
+        case "javascript.js": candidate = "javascript"
+        case "makefile": candidate = "make"
+        case "tex": candidate = "latex"
+        default: candidate = profile
+        }
+        return TTStructureSnapshot.supportsGrammar(candidate) ? candidate : nil
+    }
+
+    private static let filenameGrammars = [
+        "bat": "batch", "cmd": "batch", "clj": "clojure", "cljc": "clojure", "cljs": "clojure",
+        "csv": "csv", "dart": "dart", "dockerfile": "dockerfile", "ex": "elixir", "exs": "elixir",
+        "gql": "graphql", "graphql": "graphql", "hcl": "hcl", "jl": "julia", "jsx": "javascript",
+        "kt": "kotlin", "kts": "kotlin", "nix": "nix", "rst": "rst", "sc": "scala",
+        "scala": "scala", "scss": "scss", "svelte": "svelte", "tf": "terraform", "tfvars": "terraform",
+        "tsx": "tsx", "vue": "vue", "zig": "zig", "zon": "zig"
+    ]
+}

@@ -466,6 +466,28 @@ import UniformTypeIdentifiers
     private var recoveryRevision: UInt64 { recoveryBase + UInt64(editor.revision) }
     var hasSettledDiskSignature: Bool { diskSignature != nil }
     var originalDiskFingerprint: String? { diskDigest }
+    private let structure = DocumentStructure()
+    private var detectsStructureByFilename = true
+    var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
+    private func refreshStructure(reset: Bool = false) {
+        guard !isClosed, deferredLargeFileLanguage == nil else {
+            structure.stop()
+            return
+        }
+        let filename = fileURL?.lastPathComponent
+        let languages = EditorServices.current?.languages
+        let profile: String
+        if detectsStructureByFilename, languageIdentifier == LanguageProfile.plainTextID, let filename {
+            profile = languages?.detect(filename: filename, text: "") ?? languageIdentifier
+        } else {
+            profile = languageIdentifier
+        }
+        let grammar =
+            languages?.profile(identifier: profile)?.udl == nil
+            ? DocumentStructure.grammar(profile: profile, filename: filename, detectByName: detectsStructureByFilename)
+            : nil
+        structure.configure(grammar, editor: editor, reset: reset)
+    }
     private(set) var languageIdentifier = LanguageProfile.plainTextID { didSet { languageResolved = true } }
     /// State notification after LanguageController already installed the lexer and view styles.
     /// Never applies a profile again: menu/style callbacks use this path.
@@ -473,13 +495,18 @@ import UniformTypeIdentifiers
     func noteAppliedLanguage(_ identifier: String) {
         languageIdentifier = identifier
         deferredLargeFileLanguage = nil
+        detectsStructureByFilename = false
+        refreshStructure()
         // The language decides whether the document has a preview, and which.
         presentations.forEach { $0.previewKindMayHaveChanged() }
     }
     func enableLargeFileEditing() {
         guard let identifier = deferredLargeFileLanguage else { return }
         if identifier == LanguageProfile.plainTextID {
+            let automatic = detectsStructureByFilename
             usePlainTextLanguage()
+            detectsStructureByFilename = automatic
+            refreshStructure()
         } else if !applyLanguage(identifier, using: EditorServices.current?.languages) {
             presentations.forEach { $0.showUnavailableLanguage() }
             return
@@ -550,6 +577,7 @@ import UniformTypeIdentifiers
                     // Only the existing main-thread setter route clears the recovered label.
                     recoveredOrigin = nil
                     recoveredOriginalURL = nil
+                    refreshStructure()
                     // So does the file's extension, and its folder decides what a page may load.
                     presentations.forEach { $0.previewKindMayHaveChanged() }
                 }
@@ -559,6 +587,7 @@ import UniformTypeIdentifiers
                     self?.readProjectStyle()
                     self?.recoveryBase += 1
                     self?.externalFile.invalidate()
+                    self?.refreshStructure()
                     self?.presentations.forEach { $0.previewKindMayHaveChanged() }
                 }
             }
@@ -728,6 +757,10 @@ import UniformTypeIdentifiers
         installChangeObserver()
     }
     private func installChangeObserver() {
+        editor.onTextEdit = { [weak self] start, removed, inserted in
+            guard let self, !self.loading else { return }
+            self.structure.edited(in: self.editor, at: start, removed: removed, inserted: inserted)
+        }
         editor.onChange = { [weak self] in
             guard let self, !self.loading else { return }
             self.updateChangeCount(self.hasUnsavedState ? .changeDone : .changeCleared)
@@ -761,8 +794,10 @@ import UniformTypeIdentifiers
         guard editor === retired.primaryEditor else { return }
         precondition(editor.sharesDocument(with: survivor.primaryEditor))
         editor.onChange = nil
+        editor.onTextEdit = nil
         editor = survivor.primaryEditor
         installChangeObserver()
+        refreshStructure(reset: true)
     }
     /// Common modes include modal panels and event tracking, so the idle and deadline
     /// snapshots still happen while an alert, a menu or interactive macro playback is up.
@@ -960,6 +995,8 @@ import UniformTypeIdentifiers
         if let quitHold, quitHold != recoveryRevision { holdForQuit() }
         presentation?.host.tabCommands.willClose(self)
         isClosed = true
+        editor.onTextEdit = nil
+        structure.stop()
         projectStyleRead?.cancel()
         preparingSave?.cancel()
         bulkReceipt = nil
@@ -1491,6 +1528,7 @@ import UniformTypeIdentifiers
         editor.setSavePoint()
         editor.readOnly = locked
         loading = false
+        defer { refreshStructure(reset: true) }
         guard !languageResolved else { return }
         languageResolved = true
         let languages = EditorServices.current?.languages
@@ -1505,6 +1543,8 @@ import UniformTypeIdentifiers
             for view in presentations.flatMap(\.views) + [editor] { view.stopChangeTracking() }
         } else if let detected {
             _ = applyLanguage(detected, using: languages)
+        } else {
+            detectsStructureByFilename = true
         }
     }
     /// The source's own extension; ".txt" only for an untitled document, nothing for a name without one.
