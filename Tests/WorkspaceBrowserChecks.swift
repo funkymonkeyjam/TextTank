@@ -1017,6 +1017,27 @@ import os
                 "unknown session language safely falls back to plain text")
             // F96: one plain-text identifier. Sessions written before it existed say "null" or nothing.
             var legacy = snapshot
+            for automatic in [true, false] {
+                var saved = snapshot
+                saved.language = LanguageProfile.plainTextID
+                saved.originalURL = root.appendingPathComponent("example.kt")
+                saved.text = "val count = 12"
+                saved.structureChoice = .init(usesFilename: automatic, filename: nil)
+                let workspace = WorkspaceController()
+                let reopened = try workspace.restore(
+                    WorkspaceSession(id: UUID(), name: "Structure choice", documents: [saved], activeDocumentID: nil))[0]
+                if automatic {
+                    _ = spinUntil("a saved automatic choice recognizes Kotlin in the restored snapshot", { reopened.structureMap != nil })
+                } else {
+                    check(reopened.structureMap == nil, "a saved explicit Plain Text choice suppresses structure")
+                }
+                let again = try workspace.capture(name: "Restored structure choice")
+                let recaptured = again.documents.first(where: { $0.id == reopened.recoveryID })
+                check(recaptured?.structureChoice == .init(usesFilename: automatic, filename: "example.kt"),
+                      "resaving the untitled snapshot preserves its filename and automatic choice")
+                check(reopened.fileURL == nil && reopened.editor.text == saved.text, "structure restoration keeps the snapshot unsaved and intact")
+                reopened.close()
+            }
             for stored in ["null", nil] as [String?] {
                 legacy.language = stored
                 let plain = try WorkspaceController().restore(
