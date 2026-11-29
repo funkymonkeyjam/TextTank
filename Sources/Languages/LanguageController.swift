@@ -980,12 +980,13 @@ final class LanguageFunctionController: NSWindowController, NSTableViewDataSourc
         loadSymbols(
             empty: "No definitions found.", instructions: "Select a definition and press Return to go to its name."
         ) { text, progress in
+            let bytes = Data(text.utf8)
             guard
                 let tree = snapshot
                     ?? TTStructureSnapshot.parse(
-                        grammar: grammar, bytes: Data(text.utf8), previous: nil,
+                        grammar: grammar, bytes: bytes, previous: nil,
                         prefix: 0, suffix: 0, progress: progress),
-                let ranges = tree.definitionNameRanges(progress: progress)
+                let ranges = tree.definitionNameRanges(in: bytes, progress: progress)
             else {
                 throw LanguageError.invalid("Function List could not read all definitions in this document.")
             }

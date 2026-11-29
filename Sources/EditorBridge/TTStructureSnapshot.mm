@@ -4,6 +4,7 @@
 #include "Scintilla.h"
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <tree_sitter/api.h>
@@ -20,6 +21,48 @@ constexpr Grammar grammars[] = {
 #undef TT_GRAMMAR
 };
 #include "TTDefinitionQueries.inc"
+
+// Tree-sitter reports predicates for each pattern. Literal comparisons distinguish
+// definitions from ordinary calls in Elixir and Clojure, and HTML IDs from other attributes.
+std::string_view queryString(const TSQuery *query, uint32_t id) {
+    uint32_t length;
+    const char *bytes = ts_query_string_value_for_id(query, id, &length);
+    return {bytes, length};
+}
+
+bool acceptsSymbolMatch(const TSQuery *query, const TSQueryMatch &match, NSData *source) {
+    uint32_t count;
+    const auto *steps = ts_query_predicates_for_pattern(query, match.pattern_index, &count);
+    if (!count) return true;
+    if (!source) return false;
+    uint32_t i = 0;
+    while (i < count) {
+        if (steps[i].type != TSQueryPredicateStepTypeString) return false;
+        auto operation = queryString(query, steps[i++].value_id);
+        if (operation != "eq?" && operation != "any-of?") return false;
+        if (i >= count || steps[i].type != TSQueryPredicateStepTypeCapture) return false;
+        auto captureId = steps[i++].value_id;
+        std::string_view actual;
+        bool found = false;
+        for (uint16_t j = 0; j < match.capture_count; ++j) {
+            if (match.captures[j].index != captureId) continue;
+            TSNode node = match.captures[j].node;
+            auto start = ts_node_start_byte(node), end = ts_node_end_byte(node);
+            if (end > source.length || end <= start) return false;
+            actual = {static_cast<const char *>(source.bytes) + start, end - start};
+            found = true;
+            break;
+        }
+        if (!found) return false;
+        bool accepted = false;
+        while (i < count && steps[i].type == TSQueryPredicateStepTypeString) {
+            const auto allowed = queryString(query, steps[i++].value_id);
+            if (allowed == actual) accepted = true;
+        }
+        if (!accepted || i >= count || steps[i++].type != TSQueryPredicateStepTypeDone) return false;
+    }
+    return true;
+}
 
 const TSLanguage *languageFor(NSString *name) {
     for (const auto &entry : grammars) {
@@ -202,6 +245,10 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     return symbolQueryFor(languageFor(grammar)) != nullptr;
 }
 - (NSArray<NSValue *> *)definitionNameRangesWithProgress:(NSProgress *)progress {
+    return [self definitionNameRangesInBytes:nil progress:progress];
+}
+- (NSArray<NSValue *> *)definitionNameRangesInBytes:(NSData *)bytes progress:(NSProgress *)progress {
+    if (bytes && bytes.length != self.byteLength) return nil;
     const char *rules = symbolQueryFor(_language);
     if (!rules || progress.cancelled) return nil;
     uint32_t offset;
@@ -218,11 +265,16 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     ts_query_cursor_exec_with_options(cursor, query, ts_tree_root_node(tree), &options);
     std::vector<std::pair<uint32_t, uint32_t>> ranges;
     TSQueryMatch match;
-    uint32_t index;
-    while (!progress.cancelled && ranges.size() <= 10000 && ts_query_cursor_next_capture(cursor, &match, &index)) {
-        TSNode name = match.captures[index].node;
-        auto start = ts_node_start_byte(name), end = ts_node_end_byte(name);
-        if (end > start && !ts_node_has_error(name)) ranges.emplace_back(start, end);
+    while (!progress.cancelled && ranges.size() <= 10000 && ts_query_cursor_next_match(cursor, &match)) {
+        if (!acceptsSymbolMatch(query, match, bytes)) continue;
+        for (uint16_t i = 0; i < match.capture_count; ++i) {
+            const auto capture = match.captures[i];
+            uint32_t length;
+            const char *identifier = ts_query_capture_name_for_id(query, capture.index, &length);
+            if (std::string_view(identifier, length) != "name") continue;
+            auto start = ts_node_start_byte(capture.node), end = ts_node_end_byte(capture.node);
+            if (end > start && !ts_node_has_error(capture.node)) ranges.emplace_back(start, end);
+        }
     }
     const bool truncated = ranges.size() > 10000 || ts_query_cursor_did_exceed_match_limit(cursor);
     ts_query_cursor_delete(cursor);

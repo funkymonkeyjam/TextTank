@@ -491,6 +491,8 @@ package enum LanguageFunctions {
     package static func symbols(in text: String, byteRanges: [NSRange]) throws -> [LanguageSymbol] {
         let bytes = Array(text.utf8)
         var last = 0, units = 0, line = 1
+        // Nested collection keys can overlap. Keep total label storage within the existing document budget.
+        var remainingNameBytes = SizePolicy.standard.functionNavigation
         var result: [LanguageSymbol] = []
         func advance(to end: Int) {
             for i in last..<end where bytes[i] == 13 || (bytes[i] == 10 && (i == 0 || bytes[i - 1] != 13)) { line += 1 }
@@ -504,12 +506,14 @@ package enum LanguageFunctions {
             else {
                 throw LanguageError.invalid("The document changed. Refresh Function List.")
             }
+            guard range.length <= remainingNameBytes else {
+                throw LanguageError.invalid("The symbol names exceed the Function List size limit.")
+            }
+            remainingNameBytes -= range.length
             advance(to: range.location)
-            let start = units, firstLine = line, end = NSMaxRange(range)
-            let name = String(decoding: bytes[last..<end], as: UTF8.self)
-            advance(to: end)
+            let name = String(decoding: bytes[last..<NSMaxRange(range)], as: UTF8.self)
             result.append(
-                LanguageSymbol(name: name, range: NSRange(location: start, length: units - start), line: firstLine))
+                LanguageSymbol(name: name, range: NSRange(location: units, length: name.utf16.count), line: line))
         }
         return result
     }

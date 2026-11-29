@@ -754,3 +754,5 @@ CSV Function List uses the document's effective grammar and the shared delimited
 Only the first logical record supplies names. Field ranges refer to the original document, including quoting and empty fields. The panel checks the document revision before navigation. A missing `csvFirstRowAsHeadings` setting enables the list. An explicit saved Function List rule or removal takes precedence.
 
 Automatic document symbols use grammar-specific declaration queries on the immutable document tree. Opening Function List before the first tree arrives parses a bounded snapshot on a cancellable worker. Name ranges stay in source order, use UTF-8 byte offsets in the bridge and convert to the existing panel's UTF-16 locations in one forward pass. A changed document rejects navigation.
+
+Query predicates compare literal bytes from the captured document. They distinguish definitions from ordinary calls in Clojure and Elixir and identify HTML anchors. The tree never retains the document text.
