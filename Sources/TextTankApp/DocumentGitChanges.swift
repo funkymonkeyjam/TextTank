@@ -116,7 +116,13 @@ struct GitMarkBaseline {
             for (url, watch) in zip(watchPaths, watches) { watch.follow(url, generation: 0) }
         }
         guard revision != doc.editor.revision else {
-            if shown { setVisible(true, in: doc) }
+            if shown {
+                setVisible(true, in: doc)
+                doc.editor.finishGitMarginLayout()
+                for case let tab as EditorWindowController in doc.windowControllers {
+                    for view in tab.views where view !== doc.editor { view.finishGitMarginLayout() }
+                }
+            }
             return
         }
         let version = doc.editor.revision

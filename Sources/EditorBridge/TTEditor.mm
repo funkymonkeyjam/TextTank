@@ -747,6 +747,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSUInteger _braceRevision;
     NSString *_recordedReturnIndent;
     BOOL _changeBarsVisible;
+    BOOL _pendingGitRulerPaint;
     NSInteger _unsavedChangeColour, _savedChangeColour;
     NSInteger _centeredColumnCharacters;
     sptr_t _plainMarginLeft, _plainMarginRight;
@@ -1154,8 +1155,22 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     if ([_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] != width) {
         [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:width];
         [self updateRulerAccessibility];
+        _pendingGitRulerPaint = width > 0;
         _engine.scrollView.verticalRulerView.needsDisplay = YES;
     }
+}
+- (void)finishGitMarginLayout {
+    [self assertThread];
+    if (!_pendingGitRulerPaint || !self.window.isVisible) return;
+    NSRulerView *ruler = _engine.scrollView.verticalRulerView;
+    [_engine.scrollView layoutSubtreeIfNeeded];
+    NSInteger width = 0;
+    for (int margin = 0; margin <= TTGitMargin; ++margin)
+        width += [_engine message:SCI_GETMARGINWIDTHN wParam:margin];
+    if (NSWidth(ruler.bounds) < width) return;
+    _pendingGitRulerPaint = NO;
+    [ruler setNeedsDisplay:YES];
+    [ruler displayIfNeeded];
 }
 - (NSInteger)gitMarkAtLine:(NSInteger)line {
     [self assertThread];
@@ -1186,7 +1201,10 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
                 [_engine message:SCI_MARKERADD wParam:line lParam:TTGitFirstMarker+i];
     // Cocoa paints native margins in a separate ruler, including in split views.
     for (TTEditor *view in _structureFolds->views) {
-        if (view.gitMarginVisible) view.engine.scrollView.verticalRulerView.needsDisplay = YES;
+        if (view.gitMarginVisible) {
+            view->_pendingGitRulerPaint = YES;
+            view.engine.scrollView.verticalRulerView.needsDisplay = YES;
+        }
     }
     return YES;
 }
