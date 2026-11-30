@@ -127,6 +127,8 @@ import AppKit
     // an action is committed, through each controller's hook, never by asking for the editor.
     @MainActor lazy var runner: RunController = {
         let controller = RunController()
+        controller.buildLibraryChanged = { [weak self] in self?.knownWorkspace?.refreshBuildToolbar() }
+        controller.buildAvailabilityChanged = { [weak self] in self?.knownWorkspace?.validateToolbar() }
         controller.openBuildLocation = { [weak self] url, line, column in
             guard let self,
                 workspaceBrowser.store.state.folders.contains(where: { WorkspaceBuildPreparation.contains(url, in: $0) }
@@ -614,6 +616,7 @@ import AppKit
         services.settingsProvider = { [weak self] in self?.settings }
         services.languagesProvider = { [weak self] in self?.languages }
         services.macrosProvider = { [weak self] in self?.macros }
+        services.runnerProvider = { [weak self] in self?.runner }
         services.automationsProvider = { [weak self] in self?.automations }
         services.reviewingTermination = { [weak self] in
             self?.reviewingTermination == true

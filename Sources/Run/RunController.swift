@@ -18,14 +18,48 @@ import AppKit
     /// applied to the document. Neither is ever part of a macro recording.
     var onUnrecordableAction: () -> Void = {}
     var confirmFirstRun: (@MainActor (_ invocation: ConfiguredRun, _ directory: URL) -> Bool)?
-    private var askingBeforeRun = false
+    var buildLibraryChanged: () -> Void = {}
+    var buildAvailabilityChanged: () -> Void = {}
+    private(set) var builds: [ConfiguredRun] = []
+    private var selectedBuildID: UUID?
+    var selectedBuild: ConfiguredRun? {
+        builds.first { $0.id == selectedBuildID } ?? builds.first
+    }
+    var canRunBuild: Bool {
+        !builds.isEmpty && !isRunning && !askingBeforeRun && !buildPreparation.busy
+            && !CompareCommandScope.blocksWorkspace && !workspaceFolders().isEmpty
+    }
+    var canStopBuild: Bool { isRunning && buildOutput != nil }
+    @objc func runSelectedBuild(_ sender: Any?) {
+        guard canRunBuild, let selectedBuild else { return }
+        do { try start(selectedBuild) } catch { TTAlert.present(error) }
+    }
+    @objc func stopWorkspaceBuild(_ sender: Any?) {
+        if canStopBuild { execution?.cancel() }
+    }
+    @objc func selectWorkspaceBuild(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID, builds.contains(where: { $0.id == id }) else { return }
+        selectedBuildID = id
+        buildLibraryChanged()
+    }
+    private func updateBuilds() {
+        builds = commands.filter { $0.buildTimeoutSeconds != nil }
+        selectedBuildID = selectedBuild?.id
+        buildLibraryChanged()
+    }
+    private var askingBeforeRun = false { didSet { buildAvailabilityChanged() } }
     private var commands: [ConfiguredRun] = []
     let loadState: StoreLoadState
     private var loadError: Error? {
         get { loadState.error }
         set { loadState.error = newValue }
     }
-    private var execution: RunExecution? { didSet { manager?.refresh() } }
+    private var execution: RunExecution? {
+        didSet {
+            manager?.refresh()
+            buildAvailabilityChanged()
+        }
+    }
     private let menu = NSMenu(title: "Run Commands")
     private var resultWindow: NSWindow?
     private weak var applyButton: NSButton?
@@ -70,6 +104,7 @@ import AppKit
             loadError = error
             commands = []
         }
+        updateBuilds()
     }
     deinit {
         precondition(Thread.isMainThread)
@@ -112,6 +147,7 @@ import AppKit
         commands = updated
         loadError = nil
         rebuild()
+        updateBuilds()
     }
     /// The saved commands as the text Manage Commands shows: the version-1 library, indented.
     func libraryText() throws -> String {
@@ -363,6 +399,8 @@ import AppKit
             return !CompareCommandScope.blocksWorkspace && !isRunning && !askingBeforeRun
                 && editor().flatMap(EditorLifetime.document(for:)) != nil
         }
+        if item.action == #selector(runSelectedBuild(_:)) { return canRunBuild }
+        if item.action == #selector(stopWorkspaceBuild(_:)) { return canStopBuild }
         if item.action == #selector(cancel(_:)) { return isRunning }
         if item.action == #selector(configure(_:)) { return !isRunning }
         return true

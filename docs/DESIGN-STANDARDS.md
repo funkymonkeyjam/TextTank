@@ -186,8 +186,9 @@ Owner decision, 23 November 2026:
 
 - DS-30. Toolbar items are standard `NSToolbarItem`s with an SF Symbol and a label, for the actions used
   most. The toolbar is customisable and remembers its arrangement. An item that offers a short list of
-  choices is a standard menu toolbar item (`NSMenuToolbarItem`); there are two, Automations (DS-D6) and
-  Editor Layout (DS-D12), and the menu bar lists everything either one offers.
+  choices is a standard menu toolbar item (`NSMenuToolbarItem`); Automations (DS-D6) and Editor Layout (DS-D12) are always available. A third
+  menu chooses among saved workspace builds and appears with Run Build and Stop Build only when a
+  build command exists. Tools menus retain access to running and cancelling every build.
 - DS-31. The toolbar does not repeat a control the tab strip or title bar already provides (DS-D3).
 
 ### Find
