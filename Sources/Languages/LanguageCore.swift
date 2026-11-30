@@ -631,3 +631,26 @@ extension LanguageOverrides {
             order: PersistedValue.equal(stored, natural) ? nil : stored)
     }
 }
+
+/// A bounded list of identifiers derived from a disposable UTF-8 snapshot.
+package enum DocumentWords {
+    private static let identifiers = try! NSRegularExpression(pattern: #"[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*"#)
+    package static func matching(_ prefix: String, in bytes: Data) -> [String] {
+        guard bytes.count <= SizePolicy.standard.functionNavigation,
+            let text = String(data: bytes, encoding: .utf8)
+        else { return [] }
+        let source = text as NSString
+        var matches: Set<String> = []
+        identifiers.enumerateMatches(in: text, range: NSRange(location: 0, length: source.length)) { match, _, stop in
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
+            guard let range = match?.range, range.length <= 128 else { return }
+            let word = source.substring(with: range)
+            if word != prefix && word.hasPrefix(prefix) { matches.insert(word) }
+            if matches.count >= 256 { stop.pointee = true }
+        }
+        return matches.sorted()
+    }
+}

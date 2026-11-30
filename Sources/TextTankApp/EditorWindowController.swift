@@ -238,6 +238,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     /// Per-view wiring shared by the primary view and a clone.
     private func wire(_ editor: TTEditor) {
+        editor.onWordTyped = { [weak editor] in
+            guard let editor, EditorServices.current?.settings?.value.wordSuggestions == true else { return }
+            EditorServices.current?.languages?.suggestWords(in: editor)
+        }
         editor.onFocus = { [weak self, weak editor] in
             // App activation can deliver late focus notifications from hidden or sibling
             // views. Only the mounted editor owning the actual native responder may route.

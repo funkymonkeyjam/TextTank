@@ -282,7 +282,10 @@ import NativeSearch
         let expected: [(String, [String])] = [
             (
                 "editing",
-                ["settings.width", "settings.tabs", "settings.autoIndent", "settings.autoPair", "settings.wrap"]
+                [
+                    "settings.width", "settings.tabs", "settings.autoIndent", "settings.autoPair",
+                    "settings.wordSuggestions", "settings.wrap"
+                ]
             ),
             (
                 "appearance",

@@ -249,13 +249,27 @@ struct TTFrameMousePhase {
 }
 - (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
 @property(nonatomic, weak) TTEditor *editor;
+@property(nonatomic) NSUInteger completionInputGeneration;
 @property(nonatomic, copy) NSString *directPairKey;
 @end
 @implementation TTContentView
 - (void)keyDown:(NSEvent *)event {
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeKey:event]; return; }
+    ++_completionInputGeneration;
+    if (!editor.automaticWordSuggestions || !editor.onWordTyped) {
+        [editor performNativeMacroInput:^{ [self dispatchNativeKey:event]; }];
+        return;
+    }
+    const NSUInteger revision = editor.revision;
+    const BOOL composing = self.hasMarkedText;
+    const BOOL listed = editor.completionListOpen;
     [editor performNativeMacroInput:^{ [self dispatchNativeKey:event]; }];
+    if (!composing && !listed && !self.hasMarkedText && editor.onWordTyped && editor.revision != revision &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) &&
+        event.characters.length && [event.characters rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location != NSNotFound) {
+        editor.onWordTyped();
+    }
 }
 - (void)dispatchNativeKey:(NSEvent *)event {
     NSString *input = event.charactersIgnoringModifiers;
@@ -3356,6 +3370,20 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     const char *utf8=text.UTF8String; if(utf8==nullptr)return NO;
     [_engine message:SCI_CALLTIPSHOW wParam:[_engine message:SCI_GETCURRENTPOS] lParam:(sptr_t)utf8];
     return YES;
+}
+- (BOOL)completionListOpen { [self assertThread]; return [_engine message:SCI_AUTOCACTIVE] != 0; }
+- (NSUInteger)completionInputGeneration { return ((TTContentView *)_engine.content).completionInputGeneration; }
+- (NSString *)completionPrefix {
+    [self assertThread];
+    const auto caret = [_engine message:SCI_GETCURRENTPOS];
+    const auto start = [_engine message:SCI_WORDSTARTPOSITION wParam:caret lParam:1];
+    const auto length = caret - start;
+    if (length < 0 || length > 512) return nil;
+    if (!length) return @"";
+    char bytes[513];
+    Sci_TextRangeFull range = {{start, caret}, bytes};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != length) return nil;
+    return [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
 }
 - (BOOL)showCompletions:(NSArray<NSString *> *)words {
     [self assertThread]; if(![words isKindOfClass:NSArray.class] || words.count==0)return NO;

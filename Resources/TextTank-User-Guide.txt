@@ -77,3 +77,5 @@ Path Bar
 The path bar above the text shows the file and its current definition. Use its menus to return to a place you visited, show a folder in Finder, open a nearby file, or jump to a definition. Window > Move Focus reaches the bar. View > Editor Groups > Path Bar remembers its visibility. Focus Mode hides it. Back and Forward remember deliberate jumps. A menu entry names the function, Markdown heading or CSV column when available. It follows the text when you add lines above it. Turning off CSV column names also hides them here.
 
 When you scroll past a function’s declaration, its heading stays above the source until you leave the function. Each split follows its own position. Focus Mode hides the heading.
+
+Edit > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
