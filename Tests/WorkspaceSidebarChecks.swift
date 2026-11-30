@@ -120,7 +120,7 @@ import EditorBridge
 
     private static func gitMarks(in folder: URL, browser: WorkspaceBrowserController) throws {
         let original = "first\nmiddle\nlast\n"
-        let (doc, blameTab) = try open("marks.txt", original, in: folder)
+        let (doc, tab) = try open("marks.txt", original, in: folder)
         defer { doc.close() }
         func git(_ arguments: [String]) throws {
             let tool = Process()
@@ -145,9 +145,9 @@ import EditorBridge
             } while Date() < end
             check(condition(), message)
         }
-        try git(["init", "-q"])
-        let fileMenu = try requireValue(blameTab.pathBar.file.menu, "File path menu")
-        blameTab.pathBar.menuNeedsUpdate(fileMenu)
+        try git(["init", "-q", "-b", "release-review"])
+        let fileMenu = try requireValue(tab.pathBar.file.menu, "File path menu")
+        tab.pathBar.menuNeedsUpdate(fileMenu)
         let actions = fileMenu.items.first { $0.submenu?.title == "marks.txt" }?.submenu
         check(
             actions?.item(withTitle: "Git Blame for Current Line…") != nil
@@ -157,7 +157,14 @@ import EditorBridge
         defer { try? browser.store.removeFolder(folder) }
         doc.refreshGitChanges()
         check(!doc.editor.gitMarginVisible, "Adding a workspace folder leaves Git off")
+        tab.host.metadataChanged()
+        let window = try requireValue(tab.host.window, "Git fixture window")
+        check(window.subtitle == folder.lastPathComponent, "The native title shows the containing workspace folder")
         try browser.store.setGitMarks(true, for: folder)
+        tab.host.metadataChanged()
+        expect("The current file keeps its document title and the subtitle names its branch") {
+            window.title == doc.displayName && window.subtitle == folder.lastPathComponent + " · release-review"
+        }
         let saved = WorkspaceBrowserStore(url: browser.store.url)
         check(saved.state.gitFolder(for: doc.fileURL!) != nil, "The explicit Git choice survives reopening the store")
         expect("Before the first commit the untracked lines appear as additions") {
@@ -171,6 +178,18 @@ import EditorBridge
         expect("An unchanged tracked file has an empty Git margin") {
             doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 0
         }
+        try git(["switch", "-qc", "second-branch"])
+        expect("An external branch switch updates the native subtitle") {
+            window.subtitle == folder.lastPathComponent + " · second-branch"
+        }
+        try git(["switch", "--detach", "-q", "HEAD"])
+        expect("A detached checkout names the commit in the subtitle") {
+            let prefix = folder.lastPathComponent + " · Detached at "
+            guard window.subtitle.hasPrefix(prefix) else { return false }
+            let hash = window.subtitle.dropFirst(prefix.count)
+            return hash.count >= 4 && hash.allSatisfy(\.isHexDigit)
+        }
+        try git(["switch", "-q", "second-branch"])
         doc.editor.text = "first\nchanged\nlast\nextra\n"
         expect("Unsaved replacements and additions have distinct Git marks") {
             doc.editor.gitMark(atLine: 1) == 2 && doc.editor.gitMark(atLine: 3) == 1
@@ -190,6 +209,8 @@ import EditorBridge
         expect("Removing a line marks the surviving neighbour") { doc.editor.gitMark(atLine: 1) == 4 }
         try browser.store.removeFolder(folder)
         doc.refreshGitChanges()
+        tab.host.metadataChanged()
+        check(window.subtitle.isEmpty, "Removing the folder clears the subtitle")
         check(
             !doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 0,
             "Removing the workspace root clears Git marks and permission")

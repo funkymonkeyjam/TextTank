@@ -855,6 +855,12 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         try? next.cycle(direction, openDocuments: openIDs)
         if let tab = next.activeTab, let presentation = entries[tab.id] { activate(presentation) }
     }
+    private let titleContext = WorkspaceTitleContext()
+    func refreshTitleContext() {
+        titleContext.update(
+            window, file: (active?.document as? TextDocument)?.fileURL,
+            state: EditorServices.current?.workspaceBrowser?.store.state)
+    }
     func metadataChanged() {
         guard !isMutatingGroups else { return }
         if let doc = active?.document as? TextDocument {
@@ -866,6 +872,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             window?.representedURL = nil
             window?.isDocumentEdited = false
         }
+        refreshTitleContext()
         groupSurfaces.values.forEach { $0.refresh() }
     }
     /// A tab changed between Source, Preview and Both, or its document gained or lost a preview.

@@ -15,14 +15,16 @@ package struct WorkspaceBrowserState: Codable, Equatable {
     package var folders: [URL]
     package var gitFolders: [URL]?
     package var recent: [URL]
-    package func gitFolder(for file: URL) -> URL? {
-        guard let enabled = gitFolders, !enabled.isEmpty else { return nil }
+    package func workspaceFolder(for file: URL) -> URL? {
         let path = Self.identity(file)
-        let root = folders.filter {
+        return folders.filter {
             let folder = Self.identity($0)
             return path.hasPrefix(folder == "/" ? folder : folder + "/")
         }.max { Self.identity($0).count < Self.identity($1).count }
-        return root.flatMap { root in enabled.contains { Self.identity($0) == Self.identity(root) } ? root : nil }
+    }
+    package func gitFolder(for file: URL) -> URL? {
+        guard let enabled = gitFolders, !enabled.isEmpty, let root = workspaceFolder(for: file) else { return nil }
+        return enabled.contains { Self.identity($0) == Self.identity(root) } ? root : nil
     }
     package func validate() throws {
         guard version == 1, folders.count <= 100, recent.count <= 100 else {

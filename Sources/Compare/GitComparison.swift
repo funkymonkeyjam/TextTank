@@ -16,6 +16,16 @@ enum GitComparison {
 }
 
 enum LocalGit {
+    static func singleLine(_ data: Data) throws -> String {
+        guard var value = String(data: data, encoding: .utf8), value.hasSuffix("\n") else { throw FormFailure.changed }
+        value.removeLast()
+        guard !value.isEmpty else { throw FormFailure.changed }
+        return value
+    }
+    static func line(_ arguments: [String], in directory: URL) async throws -> String {
+        try await singleLine(read(arguments, in: directory))
+    }
+
     static func execute(_ arguments: [String], in directory: URL) async throws -> RunResult {
         try Task.checkCancellation()
         let run = RunExecution(environment: [

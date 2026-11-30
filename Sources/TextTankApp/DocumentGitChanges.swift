@@ -12,12 +12,7 @@ struct GitMarkBaseline {
         let directory = file.deletingLastPathComponent()
         guard WorkspaceBuildPreparation.contains(file, in: folder) else { throw FormFailure.changed }
         func path(_ arguments: [String]) async throws -> String {
-            let data = try await LocalGit.read(arguments, in: directory)
-            guard var value = String(data: data, encoding: .utf8), value.hasSuffix("\n") else {
-                throw FormFailure.changed
-            }
-            value.removeLast()
-            return value
+            try await LocalGit.line(arguments, in: directory)
         }
         let headPath = try await path(["rev-parse", "--path-format=absolute", "--git-path", "HEAD"])
         let logPath = try await path(["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"])
