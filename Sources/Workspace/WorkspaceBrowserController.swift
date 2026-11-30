@@ -58,6 +58,11 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
         if item.action == #selector(openSelected(_:)) { return actionRow(item) != nil }
+        if item.action == #selector(toggleGitMarks(_:)) {
+            guard let root = removableRoot(for: item) else { return false }
+            item.state = gitEnabled(for: root.entry.url) ? .on : .off
+            return true
+        }
         if item.action == #selector(removeFolder(_:)) { return removableRoot(for: item) != nil }
         if item.action == #selector(toggleMonitor(_:)) { item.state = monitor.document == nil ? .off : .on }
         // DS-22: the View menu item is a toggle and carries the sidebar's state.
@@ -410,6 +415,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return sidebar
     }
     @objc func refresh(_ sender: Any?) {
+        refreshGitMarks()
         reloading = true
         documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
         // Fresh nodes every time: a node caches its listing, so this is what re-reads the disk.
@@ -527,6 +533,24 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         else { return nil }
         return node
     }
+    private func gitEnabled(for folder: URL) -> Bool {
+        store.state.gitFolders?.contains {
+            WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder)
+        } == true
+    }
+    @objc func toggleGitMarks(_ sender: NSMenuItem) {
+        guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
+        do {
+            try store.setGitMarks(!gitEnabled(for: root), for: root)
+            refreshGitMarks()
+        } catch { TTAlert.present(error) }
+    }
+    private func refreshGitMarks() {
+        for case let document as TextDocument in NSDocumentController.shared.documents {
+            document.gitChanges.invalidate()
+            document.refreshGitChanges()
+        }
+    }
     func contextMenu(forRow row: Int) -> NSMenu {
         let menu = NSMenu(title: "Workspace actions")
         let targetRow = MenuRow(outline.item(atRow: row) as AnyObject?)
@@ -537,6 +561,14 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = targetRow
+        }
+        if let node = outline.item(atRow: row) as? WorkspaceBrowserNode, nodes.contains(where: { $0 === node }) {
+            let item = menu.addItem(
+                withTitle: "Git Change Marks", action: #selector(toggleGitMarks(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = targetRow
+            item.toolTip = "Compare open files in this folder with the last local Git commit."
+            item.state = gitEnabled(for: node.entry.url) ? .on : .off
         }
         return menu
     }

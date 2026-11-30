@@ -13,12 +13,26 @@ package struct WorkspaceBrowserState: Codable, Equatable {
 
     package var version: Int
     package var folders: [URL]
+    package var gitFolders: [URL]?
     package var recent: [URL]
+    package func gitFolder(for file: URL) -> URL? {
+        guard let enabled = gitFolders, !enabled.isEmpty else { return nil }
+        let path = Self.identity(file)
+        let root = folders.filter {
+            let folder = Self.identity($0)
+            return path.hasPrefix(folder == "/" ? folder : folder + "/")
+        }.max { Self.identity($0).count < Self.identity($1).count }
+        return root.flatMap { root in enabled.contains { Self.identity($0) == Self.identity(root) } ? root : nil }
+    }
     package func validate() throws {
         guard version == 1, folders.count <= 100, recent.count <= 100 else {
             throw WorkspaceError.invalid("Unsupported workspace browser data.")
         }
-        for urls in [folders, recent] {
+        let enabled = gitFolders ?? []
+        guard Set(enabled.map(Self.identity)).isSubset(of: Set(folders.map(Self.identity))) else {
+            throw WorkspaceError.invalid("Git change marks require an added workspace folder.")
+        }
+        for urls in [folders, recent, enabled] {
             for url in urls { try WorkspaceStore.validateLocalURL(url) }
             guard Set(urls.map(Self.identity)).count == urls.count else {
                 throw WorkspaceError.invalid("Duplicate workspace paths.")
@@ -101,8 +115,19 @@ final package class WorkspaceBrowserStore {
     package func contains(_ folder: URL) -> Bool {
         state.folders.contains { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
     }
+    package func setGitMarks(_ enabled: Bool, for folder: URL) throws {
+        guard contains(folder) else { throw WorkspaceError.invalid("Choose an added workspace folder.") }
+        var next = state
+        var roots = (next.gitFolders ?? []).filter {
+            WorkspaceBrowserState.identity($0) != WorkspaceBrowserState.identity(folder)
+        }
+        if enabled { roots.append(folder.standardizedFileURL) }
+        next.gitFolders = roots.isEmpty ? nil : roots
+        try save(next)
+    }
     package func removeFolder(_ folder: URL) throws {
         var next = state
+        next.gitFolders?.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
         next.folders.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
         try save(next)
     }

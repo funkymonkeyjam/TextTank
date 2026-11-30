@@ -555,6 +555,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             visibilityChanged()
             return
         }
+        (document as? TextDocument)?.refreshGitChanges()
         refreshStatusDetails(source: .pollingTick)
         statusTickRevision = (document as? TextDocument)?.editor.revision
     }
