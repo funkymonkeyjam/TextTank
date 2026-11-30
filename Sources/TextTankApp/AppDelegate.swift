@@ -86,6 +86,7 @@ import AppKit
             return true
         }
     }
+    lazy var snippets = SnippetController(editor: { [weak self] in self?.currentEditor })
     @MainActor lazy var languages: LanguageController = {
         let controller = LanguageController(
             editorProvider: { [weak self] in self?.currentEditor },

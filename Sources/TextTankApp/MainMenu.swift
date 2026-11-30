@@ -192,6 +192,10 @@ extension AppDelegate {
         typing.addItem(
             title: "Auto-Pair Brackets and Quotes", action: #selector(SettingsController.toggleAutoPair(_:)),
             target: settings)
+        typing.addItem(
+            title: "Insert Snippet…", action: #selector(SnippetController.insertSnippet(_:)), target: snippets)
+        typing.addItem(
+            title: "Manage Snippets…", action: #selector(SnippetController.manageSnippets(_:)), target: snippets)
         // Every transform has a place above; a new case must be given one.
         assert(
             Set(EditorTransform.allCases).isSubset(of: [

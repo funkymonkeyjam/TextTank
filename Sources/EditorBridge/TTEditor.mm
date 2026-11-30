@@ -257,6 +257,11 @@ struct TTFrameMousePhase {
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeKey:event]; return; }
     ++_completionInputGeneration;
+    if (editor.onSnippetKey && !self.hasMarkedText && !editor.completionListOpen &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
+        if (event.keyCode == 48 && editor.onSnippetKey((event.modifierFlags & NSEventModifierFlagShift) ? -1 : 1)) return;
+        if (event.keyCode == 53 && editor.onSnippetKey(0)) return;
+    }
     if (!editor.automaticWordSuggestions || !editor.onWordTyped) {
         [editor performNativeMacroInput:^{ [self dispatchNativeKey:event]; }];
         return;
@@ -3686,6 +3691,11 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         _expandedSelection = nil;
         _structureFolds->snapshot = nil;
         _selectionGeneration++;
+        if (_onSnippetEdit) {
+            const bool inserted = type & SC_MOD_INSERTTEXT;
+            _onSnippetEdit(notification->position, inserted ? 0 : notification->length, inserted ? notification->length : 0,
+                          (type & (SC_PERFORMED_UNDO | SC_PERFORMED_REDO)) != 0);
+        }
         if (_onTextEdit) {
             const BOOL inserted = (type & SC_MOD_INSERTTEXT) != 0;
             _onTextEdit(notification->position, inserted ? 0 : notification->length, inserted ? notification->length : 0);

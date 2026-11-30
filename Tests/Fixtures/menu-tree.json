@@ -1404,6 +1404,24 @@
     "title" : "Auto-Pair Brackets and Quotes"
   },
   {
+    "action" : "insertSnippet:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.3",
+    "target" : "explicit",
+    "title" : "Insert Snippet…"
+  },
+  {
+    "action" : "manageSnippets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.4",
+    "target" : "explicit",
+    "title" : "Manage Snippets…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

@@ -7,6 +7,7 @@ import Darwin
 package enum AppStorage {
     package enum Location: String {
         case settings = "Settings.json", macros = "Macros.json", automations = "Automations.json"
+        case snippets = "Snippets.json"
         case languages = "LanguageProfiles.json", commands = "RunCommands.json", workspace = "WorkspaceBrowser.json"
         case recovery = "Recovery", reminders = "ReminderExports", pasteThroughChoice = "PasteThroughChoice.json",
             lastSession = "LastSession.json"

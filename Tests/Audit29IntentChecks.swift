@@ -85,6 +85,7 @@ import NativeSearch
                 ["configure:", "manage:", "addSample:", "cancel:", "formatDocument:", "chooseFormatter:"]
             ),
             (composition.utilities, ["run:", "hexOptions:", "convertNumber:", "exportStyled:"]),
+            (composition.snippets, ["insertSnippet:", "manageSnippets:"]),
             (composition.workspaceWindow.groupCommands, ["invoke:"]),
             (composition.workspaceWindow.areaFocus, ["moveFocusToNextArea:", "moveFocusToPreviousArea:"]),
             (

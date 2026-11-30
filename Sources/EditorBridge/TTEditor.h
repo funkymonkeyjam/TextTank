@@ -384,6 +384,9 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) BOOL completionListOpen;
 @property(nonatomic) BOOL automaticWordSuggestions;
 @property(nonatomic, copy, nullable) void (^onWordTyped)(void);
+/// Active snippet only: +1 Tab, -1 Backtab, 0 Escape. NO keeps ordinary editor routing.
+@property(nonatomic, copy, nullable) BOOL (^onSnippetKey)(NSInteger direction);
+@property(nonatomic, copy, nullable) void (^onSnippetEdit)(NSInteger start, NSInteger removed, NSInteger inserted, BOOL undoOrRedo);
 /// NO for an invalid index/foreign colour; valid non-RGB colours retain the existing fallback.
 - (BOOL)setSyntaxStyle:(NSInteger)index foreground:(NSColor *)foreground background:(nullable NSColor *)background bold:(BOOL)bold italic:(BOOL)italic;
 /// NO for NUL-containing or unencodable text.

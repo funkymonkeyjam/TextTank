@@ -4,6 +4,16 @@ import Foundation
 @main struct LanguageChecks {
     static func main() {
         Checks.run("LanguageChecks") {
+            let snippet = try SnippetExpansion("Hi ${2:name}, ${1:é} / $1.$0")
+            check(
+                snippet.text == "Hi name, é / é." && snippet.stops.map(\.number) == [2, 1, 1, 0],
+                "snippets expand numbered fields and mirror defaults using UTF-8 offsets")
+            check(
+                snippet.stops[1].range == NSRange(location: 9, length: 2)
+                    && snippet.stops.last?.range.location == snippet.text.utf8.count,
+                "accented text and the final caret use editor byte positions")
+            let literal = try SnippetExpansion(#"echo $(date) \$1"#)
+            check(literal.text == "echo $(date) $1", "shell-like text and escaped dollar signs are literal")
             let vocabulary = Data("release_notes Release release_notes release2 résumé résume r release.released".utf8)
             check(
                 Set(DocumentWords.matching("rel", in: vocabulary)) == [

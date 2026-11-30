@@ -1233,6 +1233,10 @@ extension DocumentChecks {
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
                     + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + formatterAdded)
             accounted += identities(structuredUtilitiesAdded)
+            accounted += identities(
+                ["insertSnippet:", "manageSnippets:"].map {
+                    ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+                })
             accounted += identities([
                 [
                     "action": "showWorkspaceSymbols:", "object": "", "key": "", "modifiers": "1048576",
