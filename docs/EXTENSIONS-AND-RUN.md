@@ -36,4 +36,6 @@ In Tools → Run Commands → Configure Command, enter the executable and argume
 
 When project files have unsaved edits, **Save and Build** saves them using TextTank’s normal save behavior. A failed or cancelled save stops the build. Earlier completed saves remain on disk. **Build Last Saved Versions** runs against the files on disk and keeps the edits open. **Cancel** keeps the edits and starts no process. Untitled files and files in unrelated folders are left alone.
 
+The first saved workspace build adds a build picker, Run Build and Stop Build to the toolbar. Choosing a name selects it without running anything. Run Build follows the same approval and save choices as Tools. Stop Build cancels only a running workspace build. Removing the last build hides the controls. The toolbar remains customizable (DS-30, DS-73).
+
 The build window shows output while the program runs. **Stop Build** cancels it. When it ends, **Show Problems…** lists up to 500 reported locations written as `file:line: message` or `file:line:column: message` on either output stream. Filter the list and press Return or double-click a row to open that location in the workspace. Lines and columns start at one. The regular 4 MiB output bound applies. DS-20, DS-44, DS-70, DS-73, DS-90 and DS-100 apply.

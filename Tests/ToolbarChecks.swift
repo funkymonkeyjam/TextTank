@@ -28,6 +28,53 @@ import NativeSearch
         }
         return nil
     }
+    private static func checkBuildControls(_ runner: RunController, toolbar: NSToolbar) throws {
+        let original = Data(try runner.libraryText().utf8)
+        defer { try? runner.replaceLibrary(json: original) }
+        let play = NSToolbarItem.Identifier("TextTank.RunBuild")
+        let stop = NSToolbarItem.Identifier("TextTank.StopBuild")
+        let choose = NSToolbarItem.Identifier("TextTank.BuildPicker")
+        func item(_ id: NSToolbarItem.Identifier) -> NSToolbarItem? {
+            toolbar.items.first { $0.itemIdentifier == id }
+        }
+        var first = ConfiguredRun.uppercaseSample
+        first.extensionMode = false
+        first.arguments = []
+        first.name = "Lint"
+        var regular = first
+        regular.id = UUID()
+        try runner.replaceLibrary(json: JSONEncoder().encode([regular]))
+        check([play, stop, choose].allSatisfy { item($0) == nil }, "Ordinary commands do not add build controls")
+        first.buildTimeoutSeconds = 30
+        var second = first
+        second.id = UUID()
+        second.name = "Package"
+        try runner.replaceLibrary(json: JSONEncoder().encode([regular, first, second]))
+        check(item(play) != nil && item(stop)?.isEnabled == false, "Adding a build shows Run and an idle Stop")
+        let picker = try requireValue(
+            item(choose) as? NSMenuToolbarItem, "Build picker appears in the existing toolbar")
+        check(picker.menu.items.map(\.title) == ["Lint", "Package"], "Only workspace builds appear in saved order")
+        let choice = picker.menu.items[1]
+        check(NSApp.sendAction(choice.action!, to: choice.target, from: choice), "A build can be selected")
+        check(!runner.isRunning && picker.menu.items[1].state == .on, "Choosing a build selects it without executing")
+        try runner.replaceLibrary(json: JSONEncoder().encode([regular, first]))
+        check(
+            picker.menu.items.count == 1 && picker.menu.items.first?.state == .on,
+            "Deleting the selection selects the surviving build")
+        for id in [stop, play] {
+            let index = try requireValue(
+                toolbar.items.firstIndex { $0.itemIdentifier == id }, "Build item for customization")
+            toolbar.removeItem(at: index)
+        }
+        toolbar.insertItem(withItemIdentifier: play, at: 0)
+        let customized = toolbar.items.map(\.itemIdentifier)
+        try runner.replaceLibrary(json: JSONEncoder().encode([regular]))
+        check([play, stop, choose].allSatisfy { item($0) == nil }, "Deleting the last build removes all build controls")
+        try runner.replaceLibrary(json: JSONEncoder().encode([first]))
+        check(
+            toolbar.items.map(\.itemIdentifier) == customized, "Re-adding a build remembers moved and removed controls")
+
+    }
     static func run(composition: AppDelegate) throws {
         let suite = "TextTank.ToolbarChecks." + UUID().uuidString
         let preferences = try requireValue(UserDefaults(suiteName: suite), "DT fixture: owned preferences")
@@ -72,6 +119,7 @@ import NativeSearch
         composition.noteActive(controller)
         let window = try requireValue(controller.hostWindow, "DT fixture: document window")
         let toolbar = try requireValue(window.toolbar, "DT fixture: native toolbar")
+        try checkBuildControls(composition.runner, toolbar: toolbar)
         let core = [
             "TextTank.New", "TextTank.Open", "TextTank.Save", "TextTank.Find", "TextTank.Split", "TextTank.Wrap"
         ]

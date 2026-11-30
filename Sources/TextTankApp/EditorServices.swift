@@ -24,6 +24,7 @@ import AppKit
     var settingsProvider: () -> SettingsController? = { nil }
     var languagesProvider: () -> LanguageController? = { nil }
     var macrosProvider: () -> MacroController? = { nil }
+    var runnerProvider: () -> RunController? = { nil }
     var automationsProvider: () -> AutomationController? = { nil }
     var reviewingTermination: () -> Bool = { false }
     var compareProvider: () -> CompareService? = { nil }
