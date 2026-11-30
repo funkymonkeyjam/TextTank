@@ -4,6 +4,18 @@ import Foundation
 @main struct LanguageChecks {
     static func main() {
         Checks.run("LanguageChecks") {
+            let vocabulary = Data("release_notes Release release_notes release2 résumé résume r release.released".utf8)
+            check(
+                Set(DocumentWords.matching("rel", in: vocabulary)) == [
+                    "release_notes", "release2", "release", "released"
+                ],
+                "word suggestions preserve case and underscores, skip duplicates, and stop at punctuation")
+            check(
+                Set(DocumentWords.matching("rés", in: vocabulary)) == ["résumé", "résume"],
+                "word suggestions preserve accents")
+            check(
+                !DocumentWords.matching("release", in: vocabulary).contains("release"),
+                "the already typed prefix is never suggested as a document word")
             let catalog = try LanguageCatalog.decode(
                 Data(contentsOf: TestPaths.resources.appendingPathComponent("LanguageProfiles.json")))
             check(

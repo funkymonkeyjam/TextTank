@@ -379,6 +379,11 @@ __attribute__((objc_subclassing_restricted))
 - (NSAttributedString *)attributedTextForSelection:(BOOL)selection;
 /// Filters invalid words as before. YES when a nonempty filtered list was requested.
 - (BOOL)showCompletions:(NSArray<NSString *> *)words;
+@property(nonatomic, readonly, nullable) NSString *completionPrefix;
+@property(nonatomic, readonly) NSUInteger completionInputGeneration;
+@property(nonatomic, readonly) BOOL completionListOpen;
+@property(nonatomic) BOOL automaticWordSuggestions;
+@property(nonatomic, copy, nullable) void (^onWordTyped)(void);
 /// NO for an invalid index/foreign colour; valid non-RGB colours retain the existing fallback.
 - (BOOL)setSyntaxStyle:(NSInteger)index foreground:(NSColor *)foreground background:(nullable NSColor *)background bold:(BOOL)bold italic:(BOOL)italic;
 /// NO for NUL-containing or unencodable text.

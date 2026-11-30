@@ -736,9 +736,51 @@ private final class LanguageMenu: NSMenu {
         }
         presentChooser(panel, parent)
     }
+    private var pendingCompletion: Task<Void, Never>?
     @objc func complete() {
-        guard let editor = editorProvider(), let profile = profile(identifier: languageProvider()) else { return }
-        editor.showCompletions(profile.completions)
+        guard let editor = editorProvider() else { return }
+        requestCompletions(in: editor, automatic: false)
+    }
+    func suggestWords(in editor: TTEditor) {
+        guard editorProvider() === editor, !editor.completionListOpen,
+            EditorServices.current?.macros?.recordingStatus == .idle
+        else { return }
+        requestCompletions(in: editor, automatic: true)
+    }
+    private func requestCompletions(in editor: TTEditor, automatic: Bool) {
+        pendingCompletion?.cancel()
+        let language = languageProvider()
+        let keywords = profile(identifier: language)?.completions ?? []
+        guard editor.byteLength <= SizePolicy.standard.functionNavigation, !editor.readOnly,
+            editor.selectionCount == 1, editor.selectionStart == editor.selectionEnd,
+            let prefix = editor.completionPrefix
+        else {
+            if !automatic { editor.showCompletions(keywords) }
+            return
+        }
+        guard !automatic || prefix.count >= 2 else { return }
+        let revision = editor.revision, caret = editor.selectionCaret, input = editor.completionInputGeneration
+        pendingCompletion = Task { @MainActor [weak self, weak editor] in
+            if automatic { try? await Task.sleep(nanoseconds: 150_000_000) }
+            guard let self, let editor else { return }
+            @MainActor func current() -> Bool {
+                !Task.isCancelled && self.editorProvider() === editor && editor.revision == revision
+                    && editor.selectionCount == 1 && editor.selectionStart == caret && editor.selectionEnd == caret
+                    && editor.completionInputGeneration == input && self.languageProvider() == language
+                    && (!automatic || EditorServices.current?.settings?.value.wordSuggestions == true)
+                    && (editor.window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
+            }
+            guard current(), let bytes = editor.checkedUTF8Data else { return }
+            let worker = Task.detached(priority: .userInitiated) { DocumentWords.matching(prefix, in: bytes) }
+            let documentWords = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard current(), !editor.completionListOpen else { return }
+            let matches = Set(keywords.filter { $0.hasPrefix(prefix) && $0 != prefix }).union(documentWords)
+            if !matches.isEmpty { editor.showCompletions(Array(matches)) }
+        }
     }
     @objc func callTip() {
         guard let editor = editorProvider(), let profile = profile(identifier: languageProvider()) else { return }

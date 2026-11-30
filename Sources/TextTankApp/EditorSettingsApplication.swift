@@ -23,6 +23,7 @@ import AppKit
                 if previous?.initialZoom != value.initialZoom { editor.applyDefaultZoomLevel(value.initialZoom) }
                 editor.autoIndentEnabled = value.autoIndentEnabled
                 editor.autoPairEnabled = value.autoPairEnabled
+                editor.automaticWordSuggestions = value.wordSuggestions == true
                 editor.braceHighlightEnabled = value.braceHighlightEnabled
                 editor.focusLineInGutter = focusMode
                 editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled

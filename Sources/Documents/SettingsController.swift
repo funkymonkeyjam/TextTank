@@ -98,6 +98,7 @@ extension EditorSettings {
         editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
         editor.autoIndentEnabled = value.autoIndentEnabled
         editor.autoPairEnabled = value.autoPairEnabled
+        editor.automaticWordSuggestions = value.wordSuggestions == true
         editor.braceHighlightEnabled = value.braceHighlightEnabled
         editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
         editor.indentGuidesEnabled = value.indentGuidesEnabled
@@ -566,6 +567,9 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         toggleRow(
             "settings.autoPair", .editing, "Auto-pair brackets and quotes",
             keywords: ["braces", "parentheses", "closing", "match"], \.autoPair, default: standard.autoPairEnabled)
+        toggleRow(
+            "settings.wordSuggestions", .editing, "Suggest words as I type", keywords: ["completion", "suggestions"],
+            \.wordSuggestions, default: false)
         addRow(
             "settings.wrap", .editing, "Wrap lines", keywords: ["word wrap", "soft wrap", "long lines"],
             views: [wrap], differs: { $0.wrap != standard.wrap },

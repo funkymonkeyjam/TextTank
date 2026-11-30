@@ -46,6 +46,7 @@ package struct EditorSettings: Codable, Equatable {
     package var indentGuidesEnabled: Bool { indentGuides ?? true }
     package var braceHighlight: Bool?
     package var braceHighlightEnabled: Bool { braceHighlight ?? true }
+    package var wordSuggestions: Bool?
     package var autoPair: Bool?
     package var autoPairEnabled: Bool { autoPair ?? false }
     package var autoIndent: Bool?
