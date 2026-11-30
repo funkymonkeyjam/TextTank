@@ -121,6 +121,30 @@ package enum DelimitedParsing: Sendable, Equatable {
 }
 
 extension DelimitedTable {
+    /// Source cell starts and header indexes, without retaining a second copy of the CSV.
+    package struct HistoryColumns: Sendable {
+        fileprivate var names: [String]
+        fileprivate var cells: [(byte: UInt32, column: UInt32)] = []
+        package func name(at byte: Int) -> String? {
+            var low = 0, high = cells.count
+            while low < high {
+                let middle = low + (high - low) / 2
+                if cells[middle].byte <= byte { low = middle + 1 } else { high = middle }
+            }
+            guard low > 0 else { return nil }
+            let column = Int(cells[low - 1].column)
+            return column < names.count ? names[column] : nil
+        }
+    }
+
+    package static func historyColumns(in bytes: Data, progress: Progress) -> HistoryColumns? {
+        guard !bytes.isEmpty, bytes.count <= SizePolicy.standard.functionNavigation else { return nil }
+        var reader = DelimitedReader(
+            bytes: Array(bytes), delimiter: 44, limits: .standard,
+            poll: CancellationPoll { progress.isCancelled })
+        return try? reader.historyColumns()
+    }
+
     /// Names are decoded as CSV. Each navigation range includes its original quoting.
     package static func columnHeadings(in text: String) throws -> [LanguageSymbol] {
         guard text.utf8.count <= SizePolicy.standard.functionNavigation else {
@@ -188,6 +212,27 @@ private struct DelimitedReader {
         self.poll = poll
         let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
         if bytes.starts(with: byteOrderMark) { position = byteOrderMark.count }
+    }
+
+    mutating func historyColumns() throws -> DelimitedTable.HistoryColumns {
+        var headers = self
+        let names = try headers.readHeadings().map { String($0.name.prefix(96)) }
+        var result = DelimitedTable.HistoryColumns(names: names)
+        var column: UInt32 = 0
+        while true {
+            result.cells.append((UInt32(position), column))
+            var value: [UInt8] = []
+            switch try readField(into: &value) {
+            case .delimiter: column += 1
+            case .lineBreak:
+                column = 0
+                if position == bytes.count {
+                    result.cells.append((UInt32(position), UInt32.max))
+                    return result
+                }
+            case .endOfInput: return result
+            }
+        }
     }
 
     mutating func readHeadings() throws -> [LanguageSymbol] {

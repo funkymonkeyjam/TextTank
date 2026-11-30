@@ -3126,8 +3126,17 @@
     "action" : "invoke:",
     "key" : "",
     "modifiers" : "1048576",
-    "object" : "workspace.focusMode",
+    "object" : "workspace.pathBar",
     "position" : "4.16.6",
+    "target" : "explicit",
+    "title" : "Path Bar"
+  },
+  {
+    "action" : "invoke:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "workspace.focusMode",
+    "position" : "4.16.7",
     "target" : "explicit",
     "title" : "Focus Mode"
   },

@@ -1248,6 +1248,10 @@ extension DocumentChecks {
                 })
             accounted += identities([
                 [
+                    "action": "invoke:", "object": "workspace.pathBar", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
+                [
                     "action": "invoke:", "object": "workspace.focusMode", "key": "", "modifiers": "1048576",
                     "target": "explicit"
                 ]

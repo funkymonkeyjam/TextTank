@@ -169,6 +169,7 @@ struct WorkspaceSymbolIndex: Sendable {
             guard app.workspaceBrowser.store.contains(hit.root) else {
                 throw LanguageError.invalid("This folder left the workspace. Reopen Workspace Symbols.")
             }
+            let origin = app.workspaceWindow.active.flatMap { VisitedPlace($0) }
             guard let doc = try app.workspaceBrowser.openOfferingEncoding(hit.url) else { return false }
             let editor = doc.editor
             guard editor.byteLength <= SizePolicy.standard.functionNavigation else { throw FormFailure.documentChanged }
@@ -176,6 +177,9 @@ struct WorkspaceSymbolIndex: Sendable {
             guard let range = hit.selection(in: text),
                 editor.setSelectionAnchor(range.location, caret: NSMaxRange(range))
             else { throw LanguageError.invalid("This file changed. Reopen Workspace Symbols to refresh the list.") }
+            if let origin, origin.tab == app.workspaceWindow.active?.tabID {
+                app.workspaceWindow.visitHistory.depart(origin)
+            }
             return true
         }
         let progress = Progress(totalUnitCount: 1)

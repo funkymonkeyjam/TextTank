@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <tree_sitter/api.h>
@@ -21,6 +22,30 @@ constexpr Grammar grammars[] = {
 #undef TT_GRAMMAR
 };
 #include "TTDefinitionQueries.inc"
+
+// Some languages give a callable and a non-callable binding the same outer node,
+// or put the body beside the signature. Keep the Function List's name inventory intact.
+uint32_t callableEnd(const TSLanguage *language, TSNode scope) {
+    if (language == tree_sitter_dart()) {
+        TSNode signature = scope;
+        TSNode parent = ts_node_parent(scope);
+        if (!ts_node_is_null(parent) && std::string_view(ts_node_type(parent)) == "method_signature") signature = parent;
+        TSNode body = ts_node_next_named_sibling(signature);
+        if (!ts_node_is_null(body) && std::string_view(ts_node_type(body)) == "function_body") return ts_node_end_byte(body);
+    }
+    if (language == tree_sitter_ocaml()) {
+        TSNode body = ts_node_child_by_field_name(scope, "body", 4);
+        if (!ts_node_is_null(body)) {
+            auto kind = std::string_view(ts_node_type(body));
+            if (kind == "fun_expression" || kind == "function_expression") return ts_node_end_byte(scope);
+        }
+        for (uint32_t index = 0; index < ts_node_named_child_count(scope); ++index) {
+            if (std::string_view(ts_node_type(ts_node_named_child(scope, index))) == "parameter") return ts_node_end_byte(scope);
+        }
+        return 0;
+    }
+    return ts_node_end_byte(scope);
+}
 
 // Tree-sitter reports predicates for each pattern. Literal comparisons distinguish
 // definitions from ordinary calls in Elixir and Clojure, and HTML IDs from other attributes.
@@ -248,6 +273,12 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     return [self definitionNameRangesInBytes:nil progress:progress];
 }
 - (NSArray<NSValue *> *)definitionNameRangesInBytes:(NSData *)bytes progress:(NSProgress *)progress {
+    return [self queryDefinitionRanges:bytes progress:progress includeScope:NO];
+}
+- (NSArray<NSValue *> *)definitionLocationsInBytes:(NSData *)bytes progress:(NSProgress *)progress {
+    return [self queryDefinitionRanges:bytes progress:progress includeScope:YES];
+}
+- (NSArray<NSValue *> *)queryDefinitionRanges:(NSData *)bytes progress:(NSProgress *)progress includeScope:(BOOL)includeScope {
     if (bytes && bytes.length != self.byteLength) return nil;
     const char *rules = symbolQueryFor(_language);
     if (!rules || progress.cancelled) return nil;
@@ -263,17 +294,30 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
         return (bool)[(__bridge NSProgress *)state->payload isCancelled];
     }};
     ts_query_cursor_exec_with_options(cursor, query, ts_tree_root_node(tree), &options);
-    std::vector<std::pair<uint32_t, uint32_t>> ranges;
+    std::vector<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>> ranges;
     TSQueryMatch match;
     while (!progress.cancelled && ranges.size() <= 10000 && ts_query_cursor_next_match(cursor, &match)) {
         if (!acceptsSymbolMatch(query, match, bytes)) continue;
+        TSNode scope{};
+        uint32_t scopeEnd = 0;
+        if (includeScope) {
+            for (uint16_t i = 0; i < match.capture_count; ++i) {
+                uint32_t size;
+                const char *id = ts_query_capture_name_for_id(query, match.captures[i].index, &size);
+                if (std::string_view(id, size) == "scope") { scope = match.captures[i].node; break; }
+            }
+            if (ts_node_is_null(scope)) continue;
+            scopeEnd = callableEnd(_language, scope);
+            if (!scopeEnd) continue;
+        }
         for (uint16_t i = 0; i < match.capture_count; ++i) {
             const auto capture = match.captures[i];
             uint32_t length;
             const char *identifier = ts_query_capture_name_for_id(query, capture.index, &length);
             if (std::string_view(identifier, length) != "name") continue;
             auto start = ts_node_start_byte(capture.node), end = ts_node_end_byte(capture.node);
-            if (end > start && !ts_node_has_error(capture.node)) ranges.emplace_back(start, end);
+            if (end > start && !ts_node_has_error(capture.node)) ranges.emplace_back(start, end,
+                includeScope ? ts_node_start_byte(scope) : start, includeScope ? scopeEnd : end);
         }
     }
     const bool truncated = ranges.size() > 10000 || ts_query_cursor_did_exceed_match_limit(cursor);
@@ -284,9 +328,10 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     std::sort(ranges.begin(), ranges.end());
     ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranges.size()];
-    for (const auto &range : ranges) {
+    for (const auto &[start, end, outerStart, outerEnd] : ranges) {
         if (progress.cancelled) return nil;
-        [result addObject:[NSValue valueWithRange:NSMakeRange(range.first, range.second - range.first)]];
+        [result addObject:[NSValue valueWithRange:NSMakeRange(start, end - start)]];
+        if (includeScope) [result addObject:[NSValue valueWithRange:NSMakeRange(outerStart, outerEnd - outerStart)]];
     }
     return result;
 }

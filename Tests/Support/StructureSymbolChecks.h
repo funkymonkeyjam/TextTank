@@ -2,6 +2,45 @@
 #pragma once
 
 static void structureSymbolChecks() {
+    NSString *nested = @"def outer():\n    def inner():\n        return 3\n    return inner()\n\nprint(3)\n";
+    NSData *nestedBytes = [nested dataUsingEncoding:NSUTF8StringEncoding];
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
+    TTStructureSnapshot *snapshot = [TTStructureSnapshot parseGrammar:@"python" bytes:nestedBytes previous:nil
+        prefix:0 suffix:0 progress:progress];
+    NSArray<NSValue *> *positions = [snapshot definitionLocationsInBytes:nestedBytes progress:progress];
+    bool correct = positions.count == 4;
+    if (correct) {
+        NSRange outer = positions[1].rangeValue;
+        NSRange inner = positions[3].rangeValue;
+        correct = [nested substringWithRange:positions[0].rangeValue].length == 5 &&
+            [[nested substringWithRange:positions[2].rangeValue] isEqual:@"inner"] &&
+            NSLocationInRange([nested rangeOfString:@"return 3"].location, inner) &&
+            NSIntersectionRange(outer, inner).length == inner.length &&
+            !NSLocationInRange([nested rangeOfString:@"print"].location, outer);
+    }
+    check(correct, "Path Bar keeps the containing function body and excludes following top-level code");
+    NSArray *cases = @[
+        @[@"dart", @"class Box {\n  int total(int x) {\n    return x + 1;\n  }\n}\nint cost() {\n  return 20;\n}\n", @[@"total", @"cost"], @[@"return x", @"return 20"]],
+        @[@"elixir", @"defmodule Shop do\n  @rate 20\n  def total(x) do\n    x + 1\n  end\nend\n", @[@"total"], @[@"x + 1"]],
+        @[@"clojure", @"(ns store)\n(def rate 20)\n(defn price [x]\n  (+ x rate))\n", @[@"price"], @[@"(+ x rate)"]],
+        @[@"ocaml", @"let tax = 7\nlet total n =\n  n + tax\nlet cost = fun x ->\n  x * tax\n", @[@"total",@"cost"], @[@"n + tax", @"x * tax"]]
+    ];
+    for (NSArray *entry in cases) {
+        NSString *source = entry[1];
+        NSData *data = [source dataUsingEncoding:NSUTF8StringEncoding];
+        NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
+        TTStructureSnapshot *tree = [TTStructureSnapshot parseGrammar:entry[0] bytes:data previous:nil prefix:0 suffix:0 progress:progress];
+        NSArray<NSValue *> *ranges = [tree definitionLocationsInBytes:data progress:progress];
+        NSMutableArray *names = [NSMutableArray array];
+        bool inside = true;
+        for (NSUInteger i=0; i+1<ranges.count;i+=2) {
+            NSString *name=[source substringWithRange:ranges[i].rangeValue];[names addObject:name];
+            NSInteger at=[entry[2] indexOfObject:name];
+            if (at!=NSNotFound && !NSLocationInRange([source rangeOfString:entry[3][at]].location, ranges[i+1].rangeValue)) inside=false;
+        }
+        BOOL ok = inside && [entry[2] isEqual:names];
+        check(ok, [[NSString stringWithFormat:@"%@ path navigation encloses function bodies and excludes value or module declarations", entry[0]] UTF8String]);
+    }
     NSDictionary<NSString *, NSArray *> *samples = @{
         @"batch": @[@":Notes\r\necho :fake\r\ngoto :Notes\r\n:Exit\r\n", @[@":Notes", @":Exit"]],
         @"c": @[@"struct Part { int x; };\nint *make(int *p) { return p; }\nint total(void) { return *make(0); }\n", @[@"Part", @"make", @"total"]],

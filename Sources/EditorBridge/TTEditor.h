@@ -20,6 +20,9 @@ NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
 /// Document bytes supply the text for query predicates. They must match this snapshot.
 - (nullable NSArray<NSValue *> *)definitionNameRangesInBytes:(nullable NSData *)bytes progress:(NSProgress *)progress
     NS_SWIFT_NAME(definitionNameRanges(in:progress:));
+/// Alternating declaration-name and enclosing syntax-node byte ranges in source order.
+- (nullable NSArray<NSValue *> *)definitionLocationsInBytes:(NSData *)bytes progress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionLocations(in:progress:));
 + (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
                              previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
                                suffix:(NSUInteger)suffix progress:(NSProgress *)progress
@@ -134,6 +137,11 @@ __attribute__((objc_subclassing_restricted))
 /// Reading makes one copy, decoded straight from the engine's buffer. Do not read it only for
 /// its size (byteLength) or for a background scan of the bytes (utf8Data).
 @property(nonatomic, copy) NSString *text;
+/// Reads the source coordinates of a navigation anchor without moving the caret.
+- (NSInteger)historyLineAtByte:(NSInteger)position NS_SWIFT_NAME(historyLine(at:));
+- (NSInteger)historyColumnAtByte:(NSInteger)position NS_SWIFT_NAME(historyColumn(at:));
+- (NSRange)physicalLineRangeAtByte:(NSInteger)position NS_SWIFT_NAME(physicalLineRange(at:));
+- (nullable NSData *)historyLineSampleAtByte:(NSInteger)position NS_SWIFT_NAME(historyLineSample(at:));
 /// Tests physical line content in bytes, excluding CR and LF, without copying the text.
 - (BOOL)hasLineLongerThan:(NSUInteger)limit;
 /// Length of the document in UTF-8 bytes, without copying it.

@@ -15,6 +15,7 @@ import AppKit
             if previous?.diskChangeBehavior != value.diskChangeBehavior {
                 doc.externalFile.setPolicy(value.diskChangeBehavior)
             }
+            if previous?.pathBar != value.pathBar { doc.presentations.forEach { $0.updatePathBarVisibility() } }
             let focusMode = doc.presentations.first?.host.isInFocusMode == true
             let views = doc.presentations.flatMap(\.views)
             for editor in views.isEmpty ? [doc.editor] : views {

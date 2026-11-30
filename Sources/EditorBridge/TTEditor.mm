@@ -1660,6 +1660,29 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     _cachedRedoCursor = -1;
     return loaded;
 }
+- (NSRange)physicalLineRangeAtByte:(NSInteger)position {
+    [self assertThread];
+    const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+    return NSMakeRange(start, end - start);
+}
+- (NSData *)historyLineSampleAtByte:(NSInteger)position {
+    const auto line = [self physicalLineRangeAtByte:position];
+    if (!line.length || line.length > 512) return nil;
+    char bytes[513];
+    Sci_TextRangeFull range = {{(Sci_Position)line.location, (Sci_Position)NSMaxRange(line)}, bytes};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != (sptr_t)line.length) return nil;
+    return [NSData dataWithBytes:bytes length:line.length];
+}
+- (NSInteger)historyLineAtByte:(NSInteger)position {
+    [self assertThread];
+    return 1 + [_engine message:SCI_LINEFROMPOSITION wParam:position];
+}
+- (NSInteger)historyColumnAtByte:(NSInteger)position {
+    [self assertThread];
+    return 1 + [_engine message:SCI_GETCOLUMN wParam:position];
+}
 - (BOOL)moveCaretToLine:(NSInteger)line {
     [self assertThread];
     if (line < 1 || line > [_engine message:SCI_GETLINECOUNT]) return NO;
