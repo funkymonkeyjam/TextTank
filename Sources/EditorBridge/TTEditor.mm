@@ -1154,6 +1154,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     if ([_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] != width) {
         [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:width];
         [self updateRulerAccessibility];
+        _engine.scrollView.verticalRulerView.needsDisplay = YES;
     }
 }
 - (NSInteger)gitMarkAtLine:(NSInteger)line {
@@ -1183,6 +1184,10 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         for (NSValue *value in lines[i])
             for (NSUInteger line = value.rangeValue.location; line < NSMaxRange(value.rangeValue); ++line)
                 [_engine message:SCI_MARKERADD wParam:line lParam:TTGitFirstMarker+i];
+    // Cocoa paints native margins in a separate ruler, including in split views.
+    for (TTEditor *view in _structureFolds->views) {
+        if (view.gitMarginVisible) view.engine.scrollView.verticalRulerView.needsDisplay = YES;
+    }
     return YES;
 }
 

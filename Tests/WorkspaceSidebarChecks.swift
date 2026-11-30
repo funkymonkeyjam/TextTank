@@ -146,8 +146,6 @@ import EditorBridge
             check(condition(), message)
         }
         try git(["init", "-q"])
-        try git(["add", "--", "marks.txt"])
-        try git(["commit", "-qm", "Fixture"])
         try browser.store.addFolder(folder)
         defer { try? browser.store.removeFolder(folder) }
         doc.refreshGitChanges()
@@ -155,6 +153,14 @@ import EditorBridge
         try browser.store.setGitMarks(true, for: folder)
         let saved = WorkspaceBrowserStore(url: browser.store.url)
         check(saved.state.gitFolder(for: doc.fileURL!) != nil, "The explicit Git choice survives reopening the store")
+        expect("Before the first commit the untracked lines appear as additions") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 1
+        }
+        // Let the initial HEAD subscription deliver its first notification before committing.
+        // A repository may also have local reflogs disabled.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+        try git(["-c", "core.logAllRefUpdates=false", "add", "--", "marks.txt"])
+        try git(["-c", "core.logAllRefUpdates=false", "commit", "-qm", "Fixture"])
         expect("An unchanged tracked file has an empty Git margin") {
             doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 0
         }

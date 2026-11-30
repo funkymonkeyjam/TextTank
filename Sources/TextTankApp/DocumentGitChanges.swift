@@ -59,6 +59,7 @@ struct GitMarkBaseline {
     private var generation: UInt = 0
     private var watchPaths: [URL] = []
     private var watches: [ExternalFileWatch] = []
+    private var nextWatchCheck = ContinuousClock.now
     private var shown = false
     private weak var document: TextDocument?
     func invalidate() {
@@ -107,6 +108,13 @@ struct GitMarkBaseline {
             setVisible(false, in: doc)
             _ = doc.editor.showGitChanges(added: [], modified: [], deleted: [])
         }
+        // The first commit creates the branch ref and the HEAD log without rewriting HEAD.
+        // Reattach any missing watches from the existing visibility tick; attaching a newly
+        // created file delivers the same refresh as a write to an existing reference.
+        if !watches.isEmpty && ContinuousClock.now >= nextWatchCheck {
+            nextWatchCheck = .now.advanced(by: .seconds(2))
+            for (url, watch) in zip(watchPaths, watches) { watch.follow(url, generation: 0) }
+        }
         guard revision != doc.editor.revision else {
             if shown { setVisible(true, in: doc) }
             return
@@ -130,7 +138,7 @@ struct GitMarkBaseline {
                 guard self.generation == serial, doc.fileURL == file, doc.editor.revision == version else { return }
                 self.baseline = base
                 self.follow(base.watchFiles)
-                let bytes = doc.editor.utf8Data
+                guard let bytes = doc.editor.checkedUTF8Data else { throw FormFailure.changed }
                 let diff = try await Task.detached {
                     let current = try TextSnapshot(bytes: bytes, source: .checkpoint(UUID()), label: "Editor")
                     return current
