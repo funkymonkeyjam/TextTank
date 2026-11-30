@@ -260,6 +260,14 @@ import TextTankCore
                         }
                     }
                 }
+                if component == url {
+                    add("Git Blame for Current Line…", to: options) { [weak pane] in
+                        if let pane { GitBlameWindow.show(in: pane, file: url, currentLine: true) }
+                    }
+                    add("Git Blame for File…", to: options) { [weak pane] in
+                        if let pane { GitBlameWindow.show(in: pane, file: url, currentLine: false) }
+                    }
+                }
                 row.submenu = options
                 menu.addItem(row)
                 if component.path == "/" { break }

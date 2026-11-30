@@ -146,6 +146,13 @@ import EditorBridge
             check(condition(), message)
         }
         try git(["init", "-q", "-b", "release-review"])
+        let fileMenu = try requireValue(tab.pathBar.file.menu, "File path menu")
+        tab.pathBar.menuNeedsUpdate(fileMenu)
+        let actions = fileMenu.items.first { $0.submenu?.title == "marks.txt" }?.submenu
+        check(
+            actions?.item(withTitle: "Git Blame for Current Line…") != nil
+                && actions?.item(withTitle: "Git Blame for File…") != nil,
+            "The current file offers explicit line and file blame actions")
         try browser.store.addFolder(folder)
         defer { try? browser.store.removeFolder(folder) }
         doc.refreshGitChanges()
