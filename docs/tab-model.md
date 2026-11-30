@@ -508,3 +508,5 @@ a single edited tab's close now honours in place of its review sheet, as a bulk 
 ### Path bar
 
 Each tab has a path bar below its tab strip. View > Editor Groups > Path Bar toggles it across tabs. Focus Mode temporarily hides it. Back and Forward share the window’s bounded history of deliberate jumps. The file menu offers enclosing folders. The definition menu follows the current syntax tree and rechecks its revision before selecting text. History keeps a live UTF-8 position through edits and Undo. On reopening or reloading a file it can recover a unique short source line. Ambiguous lines use the saved coordinates. Menu labels use the function, Markdown section or CSV heading, with source text or coordinates as a fallback. The CSV headings preference applies here too.
+
+When you scroll past a function’s declaration, its heading stays above the source until you leave the function. Each split follows its own position. Focus Mode hides the heading.

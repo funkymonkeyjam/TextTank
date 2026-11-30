@@ -270,6 +270,9 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) NSInteger firstVisibleLine;
 /// Native logical line and its wrapped display-row offset at the top of this view.
 @property(nonatomic, readonly) NSInteger firstVisibleDocumentLine;
+@property(nonatomic, readonly) NSInteger firstVisibleDocumentByte;
+/// Pins one declaration line above this pane. Pass NSNotFound to clear it.
+- (void)pinDeclarationAtByte:(NSInteger)position NS_SWIFT_NAME(pinDeclaration(atByte:));
 @property(nonatomic, readonly) NSInteger firstVisibleSubline;
 /// Session anchors also cover a mounted view awaiting its first native wrap paint.
 @property(nonatomic, readonly) NSInteger sessionTopDocumentLine;

@@ -87,6 +87,28 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
     }
     lazy var pathBar = EditorPathBar(self)
+    private weak var stickyMap: TTStructureSnapshot?
+    private var stickyPositions: [ObjectIdentifier: Int] = [:]
+
+    private func updateStickyHeadings(_ doc: TextDocument) {
+        let map = host.isInFocusMode || viewMode == .preview ? nil : doc.structureMap
+        if stickyMap !== map {
+            stickyPositions.removeAll()
+            stickyMap = map
+        }
+        // Each split has its own viewport even though both share the document and its tree.
+        let views = self.views
+        stickyPositions = stickyPositions.filter { key, _ in views.contains { ObjectIdentifier($0) == key } }
+        for editor in views {
+            let id = ObjectIdentifier(editor)
+            let top = map == nil ? -1 : editor.firstVisibleDocumentByte
+            guard stickyPositions[id] != top else { continue }
+            stickyPositions[id] = top
+            let location = top > 0 ? DeclarationLocation.enclosing(top, in: doc.declarationLocations) : nil
+            editor.pinDeclaration(atByte: location?.name.location ?? NSNotFound)
+        }
+    }
+
     private lazy var pathHeight = pathBar.heightAnchor.constraint(equalToConstant: 25)
     func updatePathBarVisibility() {
         let needsRoom =
@@ -118,6 +140,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     func applyFocusMode() {
         let focus = host.isInFocusMode
         updatePathBarVisibility()
+        if let doc = document as? TextDocument { updateStickyHeadings(doc) }
         statusDetails.isHidden = focus
         (document as? TextDocument)?.refreshSaveProgressPanel()
         updateFocusRecoveryWarning()
@@ -640,6 +663,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     func refreshStatusDetails(for suppliedDocument: TextDocument? = nil, source: StatusRefreshSource = .explicit) {
         guard let doc = suppliedDocument ?? document as? TextDocument else { return }
         pathBar.refresh(doc)
+        updateStickyHeadings(doc)
         statusDetails.showsLargeFileAction = doc.deferredLargeFileLanguage != nil
         if let offered = statusFollowUp, !offered.isCurrent() { offerStatusFollowUp(nil) }
         statusRefreshCount += 1
