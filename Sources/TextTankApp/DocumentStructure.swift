@@ -36,6 +36,15 @@ struct DeclarationLocation: Sendable {
     private(set) var grammar: String?
     private var base: TTStructureSnapshot?
     private(set) var locations: [DeclarationLocation] = []
+    private var headings: [(name: String, start: Int)] = []
+    private var columns: DelimitedTable.HistoryColumns?
+
+    func historyName(at byte: Int) -> String? {
+        if let columns { return columns.name(at: byte) }
+        if grammar == "markdown" { return headings.last { $0.start <= byte }?.name }
+        return DeclarationLocation.enclosing(byte, in: locations)?.title
+    }
+
     private var baseRevision: UInt?
     private var observedRevision: UInt?
     private var observedLength = 0
@@ -67,6 +76,8 @@ struct DeclarationLocation: Sendable {
         base = nil
         baseRevision = nil
         locations = []
+        headings = []
+        columns = nil
         observedRevision = nil
         prefix = nil
         suffix = nil
@@ -129,16 +140,35 @@ struct DeclarationLocation: Sendable {
         let task = Task.detached(priority: .utility) {
             let tree = TTStructureSnapshot.parse(
                 grammar: grammar, bytes: bytes, previous: previous, prefix: start, suffix: end, progress: token)
-            return (tree, DeclarationLocation.read(tree, bytes: bytes, progress: token))
+            var headings: [(name: String, start: Int)] = []
+            if grammar == "markdown", bytes.count <= SizePolicy.standard.functionNavigation,
+                let ranges = tree?.definitionNameRanges(in: bytes, progress: token)
+            {
+                for value in ranges {
+                    let range = value.rangeValue
+                    guard !token.isCancelled, NSMaxRange(range) <= bytes.count else { break }
+                    if range.length <= 512,
+                        let name = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
+                    {
+                        var start = range.location
+                        while start > 0 && bytes[start - 1] != 10 && bytes[start - 1] != 13 { start -= 1 }
+                        headings.append((String(name.prefix(96)), start))
+                    }
+                }
+            }
+            let columns = grammar == "csv" ? DelimitedTable.historyColumns(in: bytes, progress: token) : nil
+            return (tree, DeclarationLocation.read(tree, bytes: bytes, progress: token), headings, columns)
         }
         Task { @MainActor [weak self, weak editor] in
-            let (result, locations) = await task.value
+            let (result, locations, headings, columns) = await task.value
             guard let self, let editor, self.work === token, !token.isCancelled, editor.revision == revision else {
                 return
             }
             self.work = nil
             editor.applyStructureFolds(result)
             self.locations = locations
+            self.headings = headings
+            self.columns = columns
             self.base = result
             self.baseRevision = result == nil ? nil : revision
             self.observedRevision = revision

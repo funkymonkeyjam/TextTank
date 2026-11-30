@@ -8,6 +8,14 @@ import UniformTypeIdentifiers
 /// name of the Swift module.
 @objc(TextDocument) final class TextDocument: NSDocument {
     let runtimeID = DocumentID()
+    let historyPositions = NSHashTable<HistoryPosition>.weakObjects()
+    func historyName(at byte: Int) -> String? {
+        guard structureMap != nil else { return nil }
+        if structureGrammar == "csv" && EditorServices.current?.settings?.value.csvFirstRowAsHeadings == false {
+            return nil
+        }
+        return structure.historyName(at: byte)
+    }
     var bulkReceipt: BulkChangeReceipt?
     private(set) var loadEpoch: UInt = 0
     private(set) var isClosed = false
@@ -798,6 +806,9 @@ import UniformTypeIdentifiers
     private func installChangeObserver() {
         editor.onTextEdit = { [weak self] start, removed, inserted in
             guard let self, !self.loading else { return }
+            for anchor in self.historyPositions.allObjects {
+                anchor.edited(at: start, removed: removed, inserted: inserted)
+            }
             self.structure.edited(in: self.editor, at: start, removed: removed, inserted: inserted)
         }
         editor.onChange = { [weak self] in

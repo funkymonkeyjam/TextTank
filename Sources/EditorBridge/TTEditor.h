@@ -137,6 +137,11 @@ __attribute__((objc_subclassing_restricted))
 /// Reading makes one copy, decoded straight from the engine's buffer. Do not read it only for
 /// its size (byteLength) or for a background scan of the bytes (utf8Data).
 @property(nonatomic, copy) NSString *text;
+/// Reads the source coordinates of a navigation anchor without moving the caret.
+- (NSInteger)historyLineAtByte:(NSInteger)position NS_SWIFT_NAME(historyLine(at:));
+- (NSInteger)historyColumnAtByte:(NSInteger)position NS_SWIFT_NAME(historyColumn(at:));
+- (NSRange)physicalLineRangeAtByte:(NSInteger)position NS_SWIFT_NAME(physicalLineRange(at:));
+- (nullable NSData *)historyLineSampleAtByte:(NSInteger)position NS_SWIFT_NAME(historyLineSample(at:));
 /// Tests physical line content in bytes, excluding CR and LF, without copying the text.
 - (BOOL)hasLineLongerThan:(NSUInteger)limit;
 /// Length of the document in UTF-8 bytes, without copying it.

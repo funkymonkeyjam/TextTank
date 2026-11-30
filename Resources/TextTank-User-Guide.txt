@@ -74,4 +74,4 @@ Function List recognizes declarations in code files. In structured documents it 
 Choose Find > Workspace Symbols to search names in your workspace folders. Type part of a name, use the arrow keys to select a result, and press Return to jump to it. The list uses current edits in open files. Close the window to cancel a scan.
 
 Path Bar
-The path bar above the text shows the file and its current definition. Use its menus to return to a place you visited, show a folder in Finder, open a nearby file, or jump to a definition. Window > Move Focus reaches the bar. View > Editor Groups > Path Bar remembers its visibility. Focus Mode hides it.
+The path bar above the text shows the file and its current definition. Use its menus to return to a place you visited, show a folder in Finder, open a nearby file, or jump to a definition. Window > Move Focus reaches the bar. View > Editor Groups > Path Bar remembers its visibility. Focus Mode hides it. Back and Forward remember deliberate jumps. A menu entry names the function, Markdown heading or CSV column when available. It follows the text when you add lines above it. Turning off CSV column names also hides them here.
