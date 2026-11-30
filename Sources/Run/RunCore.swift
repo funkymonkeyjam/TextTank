@@ -26,6 +26,7 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
     package var shellMode: Bool
     package var extensionMode: Bool
     package var formatterLanguages: [String]?
+    package var buildTimeoutSeconds: Int?
     package func validate() throws {
         let title = String(name.prefix(200))
         guard version == 1 else {
@@ -78,6 +79,11 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
                     field: .mode,
                     message: "Use unique language identifiers on a saved text extension to assign a formatter.")
             }
+        }
+        if let seconds = buildTimeoutSeconds, extensionMode || !(1...300).contains(seconds) {
+            throw RunFailure.configuration(
+                field: .mode,
+                message: "A workspace build needs a limit of 1–300 seconds and cannot be a text extension.")
         }
         if shellMode && (executable != "/bin/zsh" || arguments.count != 2 || arguments.first != "-c") {
             throw RunFailure.configuration(
@@ -167,13 +173,17 @@ package struct ConfiguredRun: Codable, Equatable, Sendable {
         return commands
     }
     /// The saved command template owns the approval. Document placeholders are resolved only for this invocation.
-    package func approvalDigest(toolSearchPath: String? = nil) throws -> Data {
+    package func approvalDigest(toolSearchPath: String? = nil, workspace: URL? = nil) throws -> Data {
         var identity = try Self.encodeLibrary([self], sortedKeys: true)
         if let toolSearchPath {
             try EditorSettings.validateToolSearchPath(toolSearchPath)
             // A raw NUL cannot occur in the JSON representation of a command.
             identity.append(0)
             identity.append(contentsOf: toolSearchPath.utf8)
+        }
+        if let workspace {
+            identity.append(contentsOf: [0, 0])
+            identity.append(contentsOf: workspace.path.utf8)
         }
         return Data(SHA256.hash(data: identity))
     }
@@ -305,7 +315,8 @@ final package class RunExecution: @unchecked Sendable {
     /// A nil working directory or tool search path inherits the corresponding process value.
     package func execute(
         _ command: ConfiguredRun, input: Data = Data(), timeout: TimeInterval = RunExecution.defaultTimeout,
-        workingDirectory: URL? = nil, toolSearchPath: String? = nil
+        workingDirectory: URL? = nil, toolSearchPath: String? = nil,
+        onOutput: (@Sendable (Data, Data) -> Void)? = nil
     ) throws -> RunResult {
         try command.validate()
         try EditorSettings.validateToolSearchPath(toolSearchPath)
@@ -429,6 +440,14 @@ final package class RunExecution: @unchecked Sendable {
             waitFailed = true
             return true
         }
+        var sentOutput = 0, sentErrors = 0, nextDelivery = 0.0
+        func publishOutput() {
+            guard let onOutput, sentOutput != output.count || sentErrors != errors.count else { return }
+            onOutput(output.subdata(in: sentOutput..<output.count), errors.subdata(in: sentErrors..<errors.count))
+            sentOutput = output.count
+            sentErrors = errors.count
+        }
+        defer { publishOutput() }
         while true {
             // Separate temporary buffers avoid overlapping inout access to output.
             var chunk = Data()
@@ -437,6 +456,10 @@ final package class RunExecution: @unchecked Sendable {
             chunk = Data()
             drain(stderrPipe[0], &chunk, &eof[1])
             errors.append(chunk)
+            if onOutput != nil, ProcessInfo.processInfo.systemUptime >= nextDelivery {
+                publishOutput()
+                nextDelivery = ProcessInfo.processInfo.systemUptime + 0.08
+            }
             if !exited, leaderExited(wait: false) {
                 exited = true
                 exitDate = Date()
@@ -486,5 +509,38 @@ final package class RunExecution: @unchecked Sendable {
         }
         let exitStatus = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
         return RunResult(stdout: output, stderr: errors, status: reaped ? exitStatus : -1, reason: reason)
+    }
+}
+
+package struct WorkspaceBuildProblem: Sendable {
+    package let path: String, line: Int, column: Int, message: String
+
+    package static func read(_ result: RunResult) -> [Self] {
+        let pattern = try! NSRegularExpression(pattern: #"^(.+?):([0-9]+)(?::([0-9]+))?:\s*(.*)$"#)
+        var found: [Self] = []
+        for stream in [result.stdout, result.stderr] {
+            for entry in String(decoding: stream, as: UTF8.self).split(whereSeparator: \.isNewline)
+            where entry.utf8.count <= 4096 {
+                let text = String(entry) as NSString
+                guard
+                    let match = pattern.firstMatch(in: text as String, range: NSRange(location: 0, length: text.length))
+                else { continue }
+                func value(_ index: Int) -> String {
+                    let range = match.range(at: index)
+                    return range.location == NSNotFound ? "" : text.substring(with: range)
+                }
+                var path = value(1).trimmingCharacters(in: .whitespaces)
+                if path.count >= 2, let first = path.first, first == path.last, first == "\"" || first == "'" {
+                    path = String(path.dropFirst().dropLast())
+                }
+                let col = value(3)
+                guard !path.isEmpty, !path.contains("://"), path.rangeOfCharacter(from: .controlCharacters) == nil,
+                    let line = Int(value(2)), line > 0, let column = Int(col.isEmpty ? "1" : col), column > 0
+                else { continue }
+                found.append(Self(path: path, line: line, column: column, message: value(4)))
+                if found.count == 500 { return found }
+            }
+        }
+        return found
     }
 }

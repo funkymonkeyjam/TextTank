@@ -3,6 +3,49 @@ import Foundation
 @main struct RunChecks {
     static func main() {
         Checks.run("RunChecks") {
+            let buildDefinition = Data(
+                #"[{"version":1,"id":"129176CF-123B-487C-AD60-000000000015","name":"Project check","executable":"/usr/bin/true","arguments":[],"shellMode":false,"extensionMode":false,"buildTimeoutSeconds":180}]"#
+                    .utf8)
+            let builds = try ConfiguredRun.decodeLibrary(buildDefinition)
+            let savedBuilds =
+                try JSONSerialization.jsonObject(with: ConfiguredRun.encodeLibrary(builds)) as? [[String: Any]]
+            check(
+                savedBuilds?.first?["buildTimeoutSeconds"] as? Int == 180,
+                "a saved build keeps its explicit workspace build mode and time limit")
+
+            var build = builds[0]
+            let firstRoot = URL(fileURLWithPath: "/first", isDirectory: true)
+            let secondRoot = URL(fileURLWithPath: "/second", isDirectory: true)
+            let firstApproval = try build.approvalDigest(workspace: firstRoot)
+            let secondApproval = try build.approvalDigest(workspace: secondRoot)
+            check(firstApproval != secondApproval, "a build needs separate approval for each workspace")
+            build.extensionMode = true
+            check((try? build.validate()) == nil, "a build cannot also be an extension")
+            build.extensionMode = false
+            build.buildTimeoutSeconds = 301
+            check((try? build.validate()) == nil, "a build keeps the execution time limit bounded")
+            let problemOutput = RunResult(
+                stdout: Data("Sources/Two Words.swift:10:3: first\r\nno issue\n".utf8),
+                stderr: Data("notes.txt:4: second\nother:0: invalid\n".utf8), status: 1, reason: .finished)
+            let parsed = WorkspaceBuildProblem.read(problemOutput)
+            check(
+                parsed.map(\.path) == ["Sources/Two Words.swift", "notes.txt"] && parsed.map(\.line) == [10, 4]
+                    && parsed.map(\.column) == [3, 1],
+                "build problems read line and optional column from either stream")
+            let readyFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: readyFile) }
+            let live = ConfiguredRun(
+                name: "Wait for the output reader", executable: "/bin/sh",
+                arguments: [
+                    "-c", "printf ready; until test -f \"$1\"; do /bin/sleep 0.02; done; printf done >&2", "build",
+                    readyFile.path
+                ])
+            let streamed = try RunExecution().execute(live, timeout: 3) { out, _ in
+                if out == Data("ready".utf8) { try? Data().write(to: readyFile) }
+            }
+            check(
+                streamed.status == 0 && streamed.reason == .finished && streamed.stderr == Data("done".utf8),
+                "live output reaches its consumer while the child is still running")
             for (command, field) in [
                 (ConfiguredRun(name: "", executable: "/bin/echo", arguments: []), "name"),
                 (

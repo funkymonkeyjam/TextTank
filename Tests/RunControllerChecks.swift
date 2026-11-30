@@ -12,6 +12,7 @@ import NativeSearch
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
             try firstRunChecks()
+            try workspaceBuildChecks()
             let document = TextDocument()
             document.makeWindowControllers()
             document.editor.text = "original"
@@ -208,6 +209,86 @@ import NativeSearch
         }
     }
     /// The text of the result window titled `title`, if it is open.
+    @MainActor static func workspaceBuildChecks() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("project.txt"),
+            marker = folder.appendingPathComponent("observed.txt")
+        let original = Data("on disk".utf8), edited = Data("edited text".utf8)
+        try original.write(to: source)
+        let sibling = folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try original.write(to: sibling)
+        defer { try? FileManager.default.removeItem(at: sibling) }
+        try FileManager.default.createSymbolicLink(
+            at: folder.appendingPathComponent("elsewhere"), withDestinationURL: sibling)
+        let rootWithoutSlash = URL(fileURLWithPath: folder.path, isDirectory: false)
+        let location = try WorkspaceBuildPreparation.sourceFile(named: "project.txt", in: rootWithoutSlash)
+        check(
+            location.path == WorkspaceBuildPreparation.canonical(source).path,
+            "workspace roots without a trailing slash resolve a relative build problem")
+        check(
+            (try? WorkspaceBuildPreparation.sourceFile(named: "elsewhere", in: folder)) == nil
+                && (try? WorkspaceBuildPreparation.sourceFile(named: sibling.path, in: folder)) == nil,
+            "a problem cannot open an unrelated file by absolute path or symbolic link")
+        let document = TextDocument()
+        document.fileURL = source
+        document.fileType = "Plain Text"
+        try document.read(from: source, ofType: "Plain Text")
+        NSDocumentController.shared.addDocument(document)
+        defer { document.close() }
+        document.makeWindowControllers()
+        document.editor.text = "edited text"
+        document.updateChangeCount(.changeDone)
+        let runner = RunController()
+        runner.file = { source }
+        runner.editor = { document.editor }
+        runner.workspaceFolders = { [folder] }
+        var reviews = 0
+        runner.confirmFirstRun = { _, dir in
+            reviews += 1
+            check(dir == WorkspaceBuildPreparation.canonical(folder), "approval shows the chosen workspace directory")
+            return true
+        }
+        var build = ConfiguredRun(
+            name: "Inspect saved project", executable: "/bin/zsh",
+            arguments: ["-c", "cat project.txt > observed.txt"], shellMode: true)
+        build.buildTimeoutSeconds = 120
+        func choose(_ id: String) throws {
+            try runner.start(build)
+            guard
+                let form = NSApp.windows.first(where: { $0.identifier?.rawValue == "build.saveReview" && $0.isVisible }
+                ),
+                let root = form.contentView,
+                let button = descendants(root).first(where: { $0.identifier?.rawValue == id }) as? NSButton
+            else { throw FormFailure.changed }
+            button.performClick(nil)
+        }
+        try choose("build.cancelReview")
+        check(
+            reviews == 0 && !FileManager.default.fileExists(atPath: marker.path)
+                && (try? Data(contentsOf: source)) == original,
+            "Cancel keeps edits, leaves disk alone and starts no build")
+        try choose("build.useSaved")
+        spinUntil("build of saved files to finish") {
+            !runner.isRunning && FileManager.default.fileExists(atPath: marker.path)
+        }
+        check(
+            (try? Data(contentsOf: marker)) == original && document.editor.text == "edited text",
+            "build of saved files reads the old disk text and preserves the editor")
+        try FileManager.default.removeItem(at: marker)
+        try choose("build.save")
+        spinUntil("build after project save to finish") {
+            !runner.isRunning && FileManager.default.fileExists(atPath: marker.path)
+        }
+        check(
+            (try? Data(contentsOf: marker)) == edited && (try? Data(contentsOf: source)) == edited && reviews == 1,
+            "Save and Build writes the project before launch and reuses its approval")
+        NSApp.windows.filter { $0.identifier?.rawValue == "build.output" && $0.isVisible }.forEach {
+            $0.performClose(nil)
+        }
+    }
+
     @MainActor static func firstRunChecks() throws {
         let controller = RunController(),
             file = controller.storage.deletingLastPathComponent().appendingPathComponent("owned input.txt")
