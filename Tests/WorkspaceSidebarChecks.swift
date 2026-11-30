@@ -120,7 +120,7 @@ import EditorBridge
 
     private static func gitMarks(in folder: URL, browser: WorkspaceBrowserController) throws {
         let original = "first\nmiddle\nlast\n"
-        let (doc, _) = try open("marks.txt", original, in: folder)
+        let (doc, blameTab) = try open("marks.txt", original, in: folder)
         defer { doc.close() }
         func git(_ arguments: [String]) throws {
             let tool = Process()
@@ -146,6 +146,13 @@ import EditorBridge
             check(condition(), message)
         }
         try git(["init", "-q"])
+        let fileMenu = try requireValue(blameTab.pathBar.file.menu, "File path menu")
+        blameTab.pathBar.menuNeedsUpdate(fileMenu)
+        let actions = fileMenu.items.first { $0.submenu?.title == "marks.txt" }?.submenu
+        check(
+            actions?.item(withTitle: "Git Blame for Current Line…") != nil
+                && actions?.item(withTitle: "Git Blame for File…") != nil,
+            "The current file offers explicit line and file blame actions")
         try browser.store.addFolder(folder)
         defer { try? browser.store.removeFolder(folder) }
         doc.refreshGitChanges()
