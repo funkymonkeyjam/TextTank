@@ -262,6 +262,7 @@ Owner decision, 23 November 2026:
 
 - DS-80. One noun per object, everywhere: **document**, **tab**, **window**, **automation**, **rule** (a
   step of an automation), **favorite** (an automation listed first in the Automations drop-down and editor context menu), **macro**, **snippet** (saved text with optional fields you visit with Tab), **Run command**,
+  **workspace build** (a Run command started in a workspace folder), **build problem** (a reported file and line),
   **workspace**, **session**, **recovery copy**, **earlier version** (a copy local history kept at a
   save, DS-D10). Do not introduce synonyms (workflow, step, snapshot,
   draft, batch, root).

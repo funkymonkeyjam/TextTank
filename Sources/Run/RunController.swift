@@ -9,6 +9,10 @@ import AppKit
     var file: () -> URL? = { nil }
     var comparisonService: () -> CompareService? = { nil }
     private var formatterChooser: ChoicePanel?
+    var workspaceFolders: () -> [URL] = { [] }
+    var openBuildLocation: (URL, Int, Int) throws -> Bool = { _, _, _ in throw FormFailure.changed }
+    private let buildPreparation = WorkspaceBuildPreparation()
+    private var buildOutput: WorkspaceBuildOutput?
     var toolSearchPath: () -> String? = { nil }
     /// Called when a configured command is actually started and again before its result is
     /// applied to the document. Neither is ever part of a macro recording.
@@ -292,6 +296,10 @@ import AppKit
         ext.cell?.setAccessibilityLabel("Text extension mode for this Run command")
         form.add(shell)
         form.add(ext)
+        let buildLimit = form.field(
+            "Workspace build time limit (seconds)", value: initial?.buildTimeoutSeconds.map(String.init) ?? "",
+            identifier: "run.command.buildTimeout")
+        buildLimit.placeholderString = "Leave blank for a regular Run command"
         let id = initial?.id ?? UUID()
         form.button("Use Changes", identifier: "run.command.save") {
             guard form.commitEditing() else { return }
@@ -305,6 +313,16 @@ import AppKit
                 var command = ConfiguredRun(
                     name: name.stringValue, executable: shellMode ? "/bin/zsh" : path.stringValue, arguments: argv,
                     shellMode: shellMode, extensionMode: ext.state == .on)
+                let limit = buildLimit.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !limit.isEmpty {
+                    guard let seconds = Int(limit), (1...300).contains(seconds) else {
+                        form.showValidation(
+                            RunFailure.configuration(
+                                field: .mode, message: "Enter 1–300 seconds for a workspace build."), field: buildLimit)
+                        return
+                    }
+                    command.buildTimeoutSeconds = seconds
+                }
                 command.id = id
                 command.formatterLanguages = initial?.formatterLanguages
                 try command.validate()
@@ -425,15 +443,7 @@ import AppKit
         let cancel = form.button("Cancel", identifier: "run.approval.cancel", cancel: true) { [weak form] in
             form?.close()
         }
-        let reviewControls: [NSView] = [cancel, confirm, text]
-        form.window.localKeyDown = { [weak window = form.window] event in
-            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            guard event.keyCode == 48, modifiers.isEmpty || modifiers == .shift, let window,
-                let index = reviewControls.firstIndex(where: { $0 === window.firstResponder })
-            else { return false }
-            let step = modifiers.isEmpty ? 1 : reviewControls.count - 1
-            return window.makeFirstResponder(reviewControls[(index + step) % reviewControls.count])
-        }
+        form.cycleTab(through: [cancel, confirm, text])
         form.window.initialFirstResponder = cancel
         form.show(parent: parent)
     }
@@ -447,7 +457,31 @@ import AppKit
     /// Starts one configured command. Throws, starting nothing, while another is running, when the
     /// configuration cannot be resolved, or when an extension has no writable single selection.
     func start(_ configured: ConfiguredRun) throws {
-        try start(configured, formatting: nil)
+        guard configured.buildTimeoutSeconds != nil else {
+            try start(configured, formatting: nil)
+            return
+        }
+        try configured.validate()
+        guard execution == nil, !askingBeforeRun, !buildPreparation.busy else { throw RunFailure.busy }
+        let saved = commands.contains { $0.id == configured.id }
+        let originalFile = file(), origin = editor(), searchPath = toolSearchPath()
+        let revision = origin?.revision, anchor = origin?.selectionAnchor, caret = origin?.selectionCaret
+        let usesSelection = !configured.shellMode && configured.arguments.contains("{selection}")
+        let identity = try configured.approvalDigest(toolSearchPath: searchPath)
+        try buildPreparation.choose(folders: workspaceFolders(), file: originalFile, parent: origin?.window) {
+            [weak self, weak origin] workspace, useDisk in
+            guard let self else { return }
+            guard file() == originalFile, editor() === origin, toolSearchPath() == searchPath,
+                !usesSelection
+                    || (origin?.revision == revision && origin?.selectionAnchor == anchor
+                        && origin?.selectionCaret == caret)
+            else { throw FormFailure.documentChanged }
+            let current = commands.first(where: { $0.id == configured.id })
+            guard try !saved || current?.approvalDigest(toolSearchPath: searchPath) == identity else {
+                throw FormFailure.changed
+            }
+            try start(configured, formatting: nil, workspace: workspace, useDisk: useDisk)
+        }
     }
     private struct FormatterInput {
         let original: CompareDocumentInput
@@ -467,8 +501,10 @@ import AppKit
             }
         }
     }
-    private func start(_ configured: ConfiguredRun, formatting: FormatterInput?) throws {
-        guard execution == nil, !askingBeforeRun else { throw RunFailure.busy }
+    private func start(
+        _ configured: ConfiguredRun, formatting: FormatterInput?, workspace: URL? = nil, useDisk: Bool = false
+    ) throws {
+        guard execution == nil, !askingBeforeRun, !buildPreparation.busy else { throw RunFailure.busy }
         let target = editor(), selected = (target?.selectionStart != target?.selectionEnd),
             revision = target?.revision ?? 0
         let anchor = target?.selectionAnchor ?? 0, caret = target?.selectionCaret ?? 0
@@ -487,16 +523,22 @@ import AppKit
             try validateDestination()
             let document = file()
             let command = try configured.resolved(file: document, selection: target?.selectedText ?? "")
-            let directory = Self.workingDirectory(for: document)
+            let directory = workspace ?? Self.workingDirectory(for: document)
             let approvalFolder = storage.deletingLastPathComponent().appendingPathComponent(
                 "RunApprovals", isDirectory: true)
             let approvalFile = approvalFolder.appendingPathComponent(configured.id.uuidString + ".sha256")
             let searchPath = toolSearchPath()
-            let digest = try configured.approvalDigest(toolSearchPath: searchPath)
+            let digest = try configured.approvalDigest(toolSearchPath: searchPath, workspace: workspace)
             // An unavailable approval record never authorizes a command. Explicit review still works.
             let known = (try? PrivateFileStore.read(approvalFile, maximumBytes: 32)) == digest
             let fromLibrary = commands.contains { $0.id == configured.id }
             func launch() throws {
+                if let workspace {
+                    guard workspaceFolders().contains(where: { WorkspaceBuildPreparation.canonical($0) == workspace }),
+                        (try? workspace.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+                        useDisk || WorkspaceBuildPreparation.edited(in: workspace).isEmpty
+                    else { throw FormFailure.changed }
+                }
                 if !known {
                     if configured.extensionMode, target?.readOnly == true {
                         throw RunFailure.configuration(
@@ -510,7 +552,10 @@ import AppKit
                             field: .identity,
                             message: "The tool search path changed during review. Choose the command again.")
                     }
-                    guard try !fromLibrary || current?.approvalDigest(toolSearchPath: searchPath) == digest else {
+                    guard
+                        try !fromLibrary
+                            || current?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest
+                    else {
                         throw RunFailure.configuration(
                             field: .identity,
                             message: "The saved command changed while it was being reviewed. Choose it again.")
@@ -527,7 +572,13 @@ import AppKit
                 applyButton?.isEnabled = false
                 resultWindow?.close()
                 resultWindow = nil
+                buildOutput?.close()
+                let output = workspace.map {
+                    WorkspaceBuildOutput(name: configured.name, workspace: $0, open: openBuildLocation)
+                }
+                buildOutput = output
                 let run = RunExecution()
+                output?.show { run.cancel() }
                 execution = run
                 onUnrecordableAction()
                 // Capture weak UI references on main; the worker holds only this delivery
@@ -542,7 +593,9 @@ import AppKit
                             try PrivateFileStore.write(digest, to: approvalFile, maximumBytes: 32)
                         } catch { approvalError = error }
                     }
-                    if let formatting, let self {
+                    if let output {
+                        output.finish(outcome)
+                    } else if let formatting, let self {
                         self.finishFormatter(outcome, command: command, input: formatting)
                     } else {
                         self?.show(
@@ -551,9 +604,18 @@ import AppKit
                     }
                     if let approvalError { TTAlert.present(approvalError) }
                 }
+                let stream: (@Sendable (Data, Data) -> Void)?
+                if let output {
+                    stream = { stdout, stderr in DispatchQueue.main.async { output.append(stdout, stderr) } }
+                } else {
+                    stream = nil
+                }
                 DispatchQueue.global(qos: .userInitiated).async {
                     let outcome = Result {
-                        try run.execute(command, input: input, workingDirectory: directory, toolSearchPath: searchPath)
+                        try run.execute(
+                            command, input: input,
+                            timeout: configured.buildTimeoutSeconds.map(Double.init) ?? RunExecution.defaultTimeout,
+                            workingDirectory: directory, toolSearchPath: searchPath, onOutput: stream)
                     }
                     DispatchQueue.main.async { deliver(outcome) }
                 }

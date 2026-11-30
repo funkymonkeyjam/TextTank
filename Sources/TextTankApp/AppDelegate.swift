@@ -127,6 +127,19 @@ import AppKit
     // an action is committed, through each controller's hook, never by asking for the editor.
     @MainActor lazy var runner: RunController = {
         let controller = RunController()
+        controller.openBuildLocation = { [weak self] url, line, column in
+            guard let self,
+                workspaceBrowser.store.state.folders.contains(where: { WorkspaceBuildPreparation.contains(url, in: $0) }
+                )
+            else { throw FormFailure.changed }
+            let origin = workspaceWindow.active.flatMap { VisitedPlace($0) }
+            guard let doc = try workspaceBrowser.openOfferingEncoding(url) else { return false }
+            doc.editor.show(line: line, column: column)
+            if let origin, origin.tab == workspaceWindow.active?.tabID { workspaceWindow.visitHistory.depart(origin) }
+            macros.invalidateRecording(reason: "Opening a build problem is not recorded in macros.")
+            return true
+        }
+        controller.workspaceFolders = { [weak self] in self?.workspaceBrowser.store.state.folders ?? [] }
         controller.comparisonService = { [weak self] in self?.compare }
         controller.toolSearchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.editor = { [weak self] in self?.currentEditor }
