@@ -653,6 +653,17 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             try fixtureGit(["add", "."])
             try fixtureGit(["commit", "-qm", "Fixture"])
             try unstaged.write(to: tracked)
+            let blame = try await GitBlame.read(
+                file: tracked, encoding: .utf8, current: Data("new\r\nolder\r\n".utf8), only: nil)
+            check(
+                blame.count == 2 && blame.first?.credit == nil && blame.last?.credit?.author == "Fixture"
+                    && blame.last?.credit?.subject == "Fixture" && blame.last?.offset == 5,
+                "File blame preserves the author of a shifted line and marks inserted text as uncommitted")
+            let one = try await GitBlame.read(file: tracked, encoding: .utf8, current: committed, only: 1)
+            check(
+                one.count == 1 && one.first?.credit?.hash == blame.last?.credit?.hash,
+                "Line blame resolves the same committed identity in the nested file with punctuation")
+
             pickerDoc.fileURL = tracked
             commitPicker.kind.selectItem(withTitle: "Last Commit and Tab")
             _ = NSApp.sendAction(commitPicker.kind.action!, to: commitPicker.kind.target, from: commitPicker.kind)

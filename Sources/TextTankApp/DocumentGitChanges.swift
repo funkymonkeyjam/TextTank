@@ -6,6 +6,7 @@ import TextTankCore
 struct GitMarkBaseline {
     let snapshot: TextSnapshot
     let watchFiles: [URL]
+    let trackedCommit: String?
 
     static func load(file: URL, folder: URL, encoding: FileEncoding) async throws -> Self {
         let directory = file.deletingLastPathComponent()
@@ -28,6 +29,7 @@ struct GitMarkBaseline {
         let revision = try await LocalGit.execute(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: directory)
         guard revision.reason == .finished else { throw FormFailure.changed }
         var bytes = Data()
+        var trackedCommit: String?
         let commit = String(decoding: revision.stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
         if revision.status == 0 {
             guard [40, 64].contains(commit.count), commit.allSatisfy(\.isHexDigit) else { throw FormFailure.changed }
@@ -37,13 +39,14 @@ struct GitMarkBaseline {
                 let blob = try await LocalGit.read(
                     ["cat-file", "blob", commit + ":./" + file.lastPathComponent], in: directory)
                 bytes = Data(try FileCodec.decode(blob, encoding: encoding).text.utf8)
+                trackedCommit = commit
             }
         } else if revision.status != 1 {
             throw FormFailure.changed
         }
         return Self(
             snapshot: try TextSnapshot(bytes: bytes, source: .checkpoint(UUID()), label: "Last commit"),
-            watchFiles: watches)
+            watchFiles: watches, trackedCommit: trackedCommit)
     }
 }
 
