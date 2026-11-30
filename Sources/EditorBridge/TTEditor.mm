@@ -730,6 +730,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSInteger _centeredColumnCharacters;
     sptr_t _plainMarginLeft, _plainMarginRight;
     sptr_t _naturalScrollWidth, _paddedScrollWidth;
+    NSTextField *_stickyHeading;
     id _textAreaObserver;
 }
 @property(nonatomic, strong) ScintillaView *engine;
@@ -922,7 +923,14 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
 }
 - (void)layout {
     [super layout];
-    _engine.frame = self.bounds;
+    NSRect textRect = self.bounds;
+    if (_stickyHeading && !_stickyHeading.hidden) {
+        NSRect header;
+        NSDivideRect(self.bounds, &header, &textRect, MIN(23, NSHeight(self.bounds) / 3),
+                     self.isFlipped ? NSMinYEdge : NSMaxYEdge);
+        _stickyHeading.frame = NSInsetRect(header, 6, 1);
+    }
+    _engine.frame = textRect;
     _emptyLineNumbers.frame = _engine.scrollView.verticalRulerView.bounds;
     _emptyLineNumbers.needsDisplay = YES;
     // A taller view draws more filler numbers past the end of the document.
@@ -1917,6 +1925,53 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 }
 - (void)scrollCaretIntoView { [self assertThread]; [_engine message:SCI_SCROLLCARET]; }
 - (NSInteger)firstVisibleLine { [self assertThread]; return [_engine message:SCI_GETFIRSTVISIBLELINE]; }
+- (NSInteger)firstVisibleDocumentByte {
+    [self assertThread];
+    return [_engine message:SCI_POSITIONFROMLINE wParam:self.firstVisibleDocumentLine];
+}
+- (void)pinDeclarationAtByte:(NSInteger)position {
+    [self assertThread];
+    NSString *heading = nil;
+    if (position >= 0 && position < self.firstVisibleDocumentByte) {
+        const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+        const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+        const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+        // Copy only one bounded display string, without moving Scintilla’s selection or target.
+        char bytes[1025];
+        auto length = std::min<sptr_t>(sizeof(bytes) - 1, end - start);
+        if (start + length < end) {
+            const auto boundary = [_engine message:SCI_POSITIONBEFORE wParam:start + length];
+            length = boundary - start;
+        }
+        Sci_TextRangeFull range = {{start, start + length}, bytes};
+        if (length > 0 && [_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] == length) {
+            NSString *lineText = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+            heading = [lineText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            if (heading.length && start + length < end) heading = [heading stringByAppendingString:@"…"];
+        }
+    }
+    if (!heading.length) {
+        if (_stickyHeading && !_stickyHeading.hidden) {
+            _stickyHeading.hidden = YES;
+            self.needsLayout = YES;
+        }
+        return;
+    }
+    if (!_stickyHeading) {
+        _stickyHeading = [NSTextField labelWithString:@""];
+        _stickyHeading.identifier = @"editor.stickyHeading";
+        _stickyHeading.accessibilityLabel = @"Enclosing function";
+        _stickyHeading.lineBreakMode = NSLineBreakByTruncatingTail;
+        _stickyHeading.maximumNumberOfLines = 1;
+        _stickyHeading.hidden = YES;
+        [self addSubview:_stickyHeading];
+    }
+    if (![_stickyHeading.stringValue isEqualToString:heading]) _stickyHeading.stringValue = heading;
+    if (_stickyHeading.hidden) {
+        _stickyHeading.hidden = NO;
+        self.needsLayout = YES;
+    }
+}
 - (NSInteger)firstVisibleDocumentLine {
     [self assertThread]; return [_engine message:SCI_DOCLINEFROMVISIBLE wParam:self.firstVisibleLine];
 }

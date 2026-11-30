@@ -226,6 +226,35 @@ import EditorBridge
         document.showWindows()
         return (document, try requireValue(document.presentation, "fixture: tab adapter for \(name)"))
     }
+    static func stickyHeading(root: URL) throws {
+        let lines = String(repeating: "        price += 1\n", count: 160)
+        let source =
+            "def invoice():\n    def total(price):\n" + lines + "        return price\n"
+            + String(repeating: "    return total(3)\n", count: 160) + String(repeating: "report = 3\n", count: 160)
+        let (doc, pane) = try open("invoice.py", source, in: root.appendingPathComponent("sticky"))
+        defer { doc.close() }
+        let editor = pane.primaryEditor
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while doc.declarationLocations.isEmpty && Date() < deadline { settle(0.03) }
+        try require(doc.declarationLocations.count == 2, "fixture: the nested Python functions are mapped")
+        let original = editor.selectionSnapshot
+        func heading(_ line: Int) -> String? {
+            editor.scrollTo(documentLine: line, subline: 0)
+            pane.refreshStatusDetails()
+            pane.presentationRoot.layoutSubtreeIfNeeded()
+            return descendants(editor).compactMap { $0 as? NSTextField }.first {
+                $0.identifier?.rawValue == "editor.stickyHeading" && !$0.isHiddenOrHasHiddenAncestor
+            }?.stringValue
+        }
+        check(heading(40) == "def total(price):", "sticky scroll pins the innermost function’s declaration")
+        check(
+            heading(230) == "def invoice():", "sticky scroll reveals the outer function after the inner function ends")
+        check(heading(350) == nil && heading(0) == nil, "the heading clears at file scope and at the declaration")
+        check(
+            editor.selectionSnapshot == original && !doc.isDocumentEdited,
+            "scrolling through functions preserves the selection and document")
+    }
+
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
