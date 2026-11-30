@@ -118,10 +118,80 @@ import EditorBridge
 
     // MARK: The sidebar in the workspace window
 
+    private static func gitMarks(in folder: URL, browser: WorkspaceBrowserController) throws {
+        let original = "first\nmiddle\nlast\n"
+        let (doc, _) = try open("marks.txt", original, in: folder)
+        defer { doc.close() }
+        func git(_ arguments: [String]) throws {
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            tool.arguments =
+                [
+                    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c",
+                    "core.hooksPath=/dev/null"
+                ] + arguments
+            tool.currentDirectoryURL = folder
+            tool.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"]
+            try tool.run()
+            tool.waitUntilExit()
+            guard tool.terminationStatus == 0 else { throw FormFailure.changed }
+        }
+        func expect(_ message: String, _ condition: () -> Bool) {
+            let end = Date(timeIntervalSinceNow: 10)
+            repeat {
+                doc.refreshGitChanges()
+                if condition() { break }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            } while Date() < end
+            check(condition(), message)
+        }
+        try git(["init", "-q"])
+        try browser.store.addFolder(folder)
+        defer { try? browser.store.removeFolder(folder) }
+        doc.refreshGitChanges()
+        check(!doc.editor.gitMarginVisible, "Adding a workspace folder leaves Git off")
+        try browser.store.setGitMarks(true, for: folder)
+        let saved = WorkspaceBrowserStore(url: browser.store.url)
+        check(saved.state.gitFolder(for: doc.fileURL!) != nil, "The explicit Git choice survives reopening the store")
+        expect("Before the first commit the untracked lines appear as additions") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 1
+        }
+        // Let the initial HEAD subscription deliver its first notification before committing.
+        // A repository may also have local reflogs disabled.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+        try git(["-c", "core.logAllRefUpdates=false", "add", "--", "marks.txt"])
+        try git(["-c", "core.logAllRefUpdates=false", "commit", "-qm", "Fixture"])
+        expect("An unchanged tracked file has an empty Git margin") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 0
+        }
+        doc.editor.text = "first\nchanged\nlast\nextra\n"
+        expect("Unsaved replacements and additions have distinct Git marks") {
+            doc.editor.gitMark(atLine: 1) == 2 && doc.editor.gitMark(atLine: 3) == 1
+        }
+        let file = try requireValue(doc.fileURL, "Git fixture file")
+        let savedBytes = try Data(contentsOf: file)
+        check(savedBytes == Data(original.utf8), "Reading Git marks preserves the saved file")
+        try Data(doc.editor.text.utf8).write(to: file)
+        try git(["add", "--", "marks.txt"])
+        browser.refresh(nil)
+        expect("Staged changes remain marked") { doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 2 }
+        try git(["commit", "-qm", "Apply fixture"])
+        expect("A new local commit clears the marks without a document edit") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 0 && doc.editor.gitMark(atLine: 3) == 0
+        }
+        doc.editor.text = "first\nlast\nextra\n"
+        expect("Removing a line marks the surviving neighbour") { doc.editor.gitMark(atLine: 1) == 4 }
+        try browser.store.removeFolder(folder)
+        doc.refreshGitChanges()
+        check(
+            !doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 0,
+            "Removing the workspace root clears Git marks and permission")
+    }
     static func run(root: URL, app: AppDelegate, host: WorkspaceWindowController) throws {
         try core()
         let window = try requireValue(host.window, "fixture: workspace window")
         let browser = app.workspaceBrowser
+        try gitMarks(in: root.appendingPathComponent("git-marks"), browser: browser)
         let folder = root.appendingPathComponent("sidebar")
         let originalSize = window.contentView?.bounds.size ?? NSSize(width: 1080, height: 720)
         // Room that does not depend on the display; the too-small cases below inject their own.
@@ -343,9 +413,9 @@ import EditorBridge
             "a saved folder appears under Folders while open files remain visible")
         let rootMenu = browser.contextMenu(forRow: folderRow)
         check(
-            rootMenu.items.map(\.title) == ["Open", "Refresh", "Add Folder…", "Remove Folder"]
+            rootMenu.items.map(\.title) == ["Open", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks"]
                 && rootMenu.items.allSatisfy(browser.validateMenuItem),
-            "the saved root offers all four workspace actions")
+            "the saved root offers folder actions and the opt-in Git Change Marks command")
         let blankMenu = browser.contextMenu(forRow: -1)
         check(
             blankMenu.items.filter(browser.validateMenuItem).map(\.title) == ["Refresh", "Add Folder…"],

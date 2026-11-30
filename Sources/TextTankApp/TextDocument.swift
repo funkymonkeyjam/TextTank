@@ -498,6 +498,8 @@ import UniformTypeIdentifiers
     private var recoveryRevision: UInt64 { recoveryBase + UInt64(editor.revision) }
     var hasSettledDiskSignature: Bool { diskSignature != nil }
     var originalDiskFingerprint: String? { diskDigest }
+    let gitChanges = DocumentGitChanges()
+    func refreshGitChanges() { gitChanges.refresh(self) }
     private let structure = DocumentStructure()
     private var detectsStructureByFilename = true
     private var restoredStructureFilename: String?
@@ -1046,6 +1048,7 @@ import UniformTypeIdentifiers
         // Text typed after the copy was verified: write it again, or keep the earlier copy.
         if let quitHold, quitHold != recoveryRevision { holdForQuit() }
         presentation?.host.tabCommands.willClose(self)
+        gitChanges.invalidate()
         isClosed = true
         editor.onTextEdit = nil
         editor.applyStructureFolds(nil)

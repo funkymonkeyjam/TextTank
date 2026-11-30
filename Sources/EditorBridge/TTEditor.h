@@ -417,6 +417,12 @@ __attribute__((objc_subclassing_restricted))
 /// `changeTrackingActive`. Turning it off hides the margin and keeps recording, so the bars are
 /// complete when it is turned on again. Always off in a comparison pane. Defaults to NO.
 @property(nonatomic) BOOL changeBarsVisible;
+@property(nonatomic) BOOL gitMarginVisible;
+/// Byte spans from the current revision. Empty deletions mark their neighbouring line.
+- (BOOL)showGitAdditions:(NSArray<NSValue *> *)added modifications:(NSArray<NSValue *> *)modified deletions:(NSArray<NSValue *> *)deleted NS_SWIFT_NAME(showGitChanges(added:modified:deleted:));
+/// Complete a pending native ruler repaint after AppKit has laid out its new width.
+- (void)finishGitMarginLayout;
+- (NSInteger)gitMarkAtLine:(NSInteger)line NS_SWIFT_NAME(gitMark(atLine:));
 /// YES while this view's document records its changes. A load, reload or revert through this view
 /// starts the record again from the loaded text.
 @property(nonatomic, readonly) BOOL changeTrackingActive;

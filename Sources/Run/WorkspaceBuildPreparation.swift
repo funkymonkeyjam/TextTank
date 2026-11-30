@@ -7,11 +7,11 @@ import TextTankCore
     private var saving = false
     var busy: Bool { saving || prompt != nil }
 
-    static func canonical(_ url: URL) -> URL {
+    nonisolated static func canonical(_ url: URL) -> URL {
         url.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL
     }
 
-    static func contains(_ file: URL, in folder: URL) -> Bool {
+    nonisolated static func contains(_ file: URL, in folder: URL) -> Bool {
         canonical(file).pathComponents.starts(with: canonical(folder).pathComponents)
     }
 

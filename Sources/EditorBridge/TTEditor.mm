@@ -99,6 +99,8 @@ static const int TTBookmarkMarker = 1;
 static const int TTBookmarkMask = 1 << TTBookmarkMarker;
 /// The change-bar margin, beside the text, and its width: a saved bar is Scintilla's 4 px left
 /// rectangle and an unsaved one fills the margin, so the two differ by width as well as colour (DS-62).
+static const int TTGitMargin = 4;
+static const int TTGitFirstMarker = 5;
 static const int TTChangeMargin = 3;
 static const int TTChangeMarginWidth = 8;
 /// Documents, by pointer, whose change record began with an empty Undo history. Scintilla has no
@@ -745,6 +747,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSUInteger _braceRevision;
     NSString *_recordedReturnIndent;
     BOOL _changeBarsVisible;
+    BOOL _pendingGitRulerPaint;
     NSInteger _unsavedChangeColour, _savedChangeColour;
     NSInteger _centeredColumnCharacters;
     sptr_t _plainMarginLeft, _plainMarginRight;
@@ -908,6 +911,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_MODIFIED lParam:SC_MARK_FULLRECT];
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_SAVED lParam:SC_MARK_LEFTRECT];
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:SC_MARK_BAR];
+        [_engine message:SCI_SETMARGINTYPEN wParam:TTGitMargin lParam:SC_MARGIN_BACK];
+        [_engine message:SCI_SETMARGINMASKN wParam:TTGitMargin lParam:7 << TTGitFirstMarker];
+        [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:0];
+        const int gitShapes[] = { SC_MARK_PLUS, SC_MARK_FULLRECT, SC_MARK_MINUS };
+        for (int i = 0; i < 3; ++i)
+            [_engine message:SCI_MARKERDEFINE wParam:TTGitFirstMarker+i lParam:gitShapes[i]];
         [self applyChangeBarColours];
         // The text area's width changes with the window, a split, the sidebar and the gutter.
         NSClipView *textArea = _engine.scrollView.contentView;
@@ -1087,6 +1096,11 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     _unsavedChangeColour = dark ? 0x54B4FF : (highContrast ? 0x00337A : 0x0A52B4);
     _savedChangeColour = dark ? 0x8CD06F : (highContrast ? 0x224D0E : 0x3A7A1F);
+    const NSInteger gitColours[] = {_savedChangeColour, _unsavedChangeColour, dark ? 0x98A3FF : 0x272F97};
+    for (int i = 0; i < 3; ++i) {
+        [_engine message:SCI_MARKERSETFORE wParam:TTGitFirstMarker+i lParam:gitColours[i]];
+        [_engine message:SCI_MARKERSETBACK wParam:TTGitFirstMarker+i lParam:gitColours[i]];
+    }
     for (int marker : {SC_MARKNUM_HISTORY_MODIFIED, SC_MARKNUM_HISTORY_REVERTED_TO_MODIFIED}) {
         [_engine message:SCI_MARKERSETFORE wParam:marker lParam:_unsavedChangeColour];
         [_engine message:SCI_MARKERSETBACK wParam:marker lParam:_unsavedChangeColour];
@@ -1119,12 +1133,82 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_SETCHANGEHISTORY wParam:option];
     }
     [_engine message:SCI_SETMARGINWIDTHN wParam:TTChangeMargin lParam:shown ? TTChangeMarginWidth : 0];
+    [self updateRulerAccessibility];
+}
+- (void)updateRulerAccessibility {
+    const BOOL shown = _changeBarsVisible && !_comparisonPresentation;
     NSRulerView *ruler = _engine.scrollView.verticalRulerView;
     ruler.accessibilityLabel = shown ? @"Line numbers, bookmarks and change bars" : @"Line numbers and bookmarks";
     ruler.accessibilityHelp = shown
         ? @"A wide bar marks a line changed since the document was opened and not saved. A narrow bar marks a changed line that is saved. A hollow bar in the middle marks a line undone to its original text after a save."
         : nil;
+    if (self.gitMarginVisible) {
+        ruler.accessibilityLabel = [ruler.accessibilityLabel stringByAppendingString:@", Git change marks"];
+        NSString *gitHelp = @"Compared with the last Git commit, a plus marks added lines, a solid bar marks changed lines, and a minus marks deleted lines.";
+        ruler.accessibilityHelp = shown ? [NSString stringWithFormat:@"%@ %@", ruler.accessibilityHelp, gitHelp] : gitHelp;
+    }
 }
+- (BOOL)gitMarginVisible { [self assertThread]; return [_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] > 0; }
+- (void)setGitMarginVisible:(BOOL)visible {
+    [self assertThread];
+    const int width = visible && !_comparisonPresentation ? 12 : 0;
+    if ([_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] != width) {
+        [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:width];
+        [self updateRulerAccessibility];
+        _pendingGitRulerPaint = width > 0;
+        _engine.scrollView.verticalRulerView.needsDisplay = YES;
+    }
+}
+- (void)finishGitMarginLayout {
+    [self assertThread];
+    if (!_pendingGitRulerPaint || !self.window.isVisible) return;
+    NSRulerView *ruler = _engine.scrollView.verticalRulerView;
+    [_engine.scrollView layoutSubtreeIfNeeded];
+    NSInteger width = 0;
+    for (int margin = 0; margin <= TTGitMargin; ++margin)
+        width += [_engine message:SCI_GETMARGINWIDTHN wParam:margin];
+    if (NSWidth(ruler.bounds) < width) return;
+    _pendingGitRulerPaint = NO;
+    [ruler setNeedsDisplay:YES];
+    [ruler displayIfNeeded];
+}
+- (NSInteger)gitMarkAtLine:(NSInteger)line {
+    [self assertThread];
+    if (line < 0 || line >= self.lineCount) return 0;
+    return ([_engine message:SCI_MARKERGET wParam:line] >> TTGitFirstMarker) & 7;
+}
+- (BOOL)showGitAdditions:(NSArray<NSValue *> *)added modifications:(NSArray<NSValue *> *)modified deletions:(NSArray<NSValue *> *)deleted {
+    [self assertThread];
+    for (int i = 0; i < 3; ++i) [_engine message:SCI_MARKERDELETEALL wParam:TTGitFirstMarker+i];
+    const NSUInteger length = self.byteLength;
+    NSMutableArray<NSValue *> *lines[3] = {[NSMutableArray array], [NSMutableArray array], [NSMutableArray array]};
+    NSArray *groups = @[added, modified, deleted];
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < groups.count; ++i) {
+        for (NSValue *value in groups[i]) {
+            NSRange span = value.rangeValue;
+            if (span.location > length || span.length > length-span.location) return NO;
+            NSInteger first = [_engine message:SCI_LINEFROMPOSITION wParam:span.location];
+            NSInteger last = [_engine message:SCI_LINEFROMPOSITION wParam:span.location + (span.length ? span.length-1 : 0)];
+            count += last-first+1;
+            if (count > 4096) return NO;
+            [lines[i] addObject:[NSValue valueWithRange:NSMakeRange(first, last-first+1)]];
+        }
+    }
+    for (int i = 0; i < 3; ++i)
+        for (NSValue *value in lines[i])
+            for (NSUInteger line = value.rangeValue.location; line < NSMaxRange(value.rangeValue); ++line)
+                [_engine message:SCI_MARKERADD wParam:line lParam:TTGitFirstMarker+i];
+    // Cocoa paints native margins in a separate ruler, including in split views.
+    for (TTEditor *view in _structureFolds->views) {
+        if (view.gitMarginVisible) {
+            view->_pendingGitRulerPaint = YES;
+            view.engine.scrollView.verticalRulerView.needsDisplay = YES;
+        }
+    }
+    return YES;
+}
+
 - (BOOL)changeBarsVisible { [self assertThread]; return _changeBarsVisible; }
 - (void)setChangeBarsVisible:(BOOL)visible {
     [self assertThread];
