@@ -738,7 +738,8 @@ revision, language and open document is published. Unsupported profiles and larg
 release the map. This work changes neither the lexer’s colours nor the document’s Undo history.
 
 The existing folding margin and View commands use the current structure map when a grammar
-recognizes the document (DS-D4). Highlighting still uses the configured Lexilla profile.
+recognizes the document (DS-D4). A right-pointing chevron marks a collapsed header and a downward
+chevron marks an expanded header. Body lines have no fold symbol. Highlighting still uses the configured Lexilla profile.
 Scintilla requests fold levels as it styles a region and each split keeps its own expanded
 lines. Edits invalidate the old map before the worker publishes a replacement. In a profile
 without a structure grammar, the linked lexer supplies its usual folding. The native language

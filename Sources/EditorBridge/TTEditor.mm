@@ -897,10 +897,13 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_SETUNDOSELECTIONHISTORY wParam:SC_UNDO_SELECTION_HISTORY_ENABLED | SC_UNDO_SELECTION_HISTORY_SCROLL];
         [_engine message:SCI_SETTABWIDTH wParam:4];
         [_engine message:SCI_SETPROPERTY wParam:(uptr_t)"fold" lParam:(sptr_t)"1"];
-        for(int marker=SC_MARKNUM_FOLDEREND;marker<=SC_MARKNUM_FOLDEROPEN;++marker) {
-            int symbol=(marker==SC_MARKNUM_FOLDER || marker==SC_MARKNUM_FOLDEREND) ? SC_MARK_BOXPLUS : (marker==SC_MARKNUM_FOLDEROPEN || marker==SC_MARKNUM_FOLDEROPENMID) ? SC_MARK_BOXMINUS : SC_MARK_VLINE;
-            [_engine message:SCI_MARKERDEFINE wParam:marker lParam:symbol];
-        }
+        // Scintilla selects the header marker for both structure and lexer folds.
+        for (int marker : {SC_MARKNUM_FOLDER, SC_MARKNUM_FOLDEREND})
+            [_engine message:SCI_MARKERDEFINE wParam:marker lParam:SC_MARK_CHARACTER + 0x203A]; // ›
+        for (int marker : {SC_MARKNUM_FOLDEROPEN, SC_MARKNUM_FOLDEROPENMID})
+            [_engine message:SCI_MARKERDEFINE wParam:marker lParam:SC_MARK_CHARACTER + 0x2304]; // ⌄
+        for (int marker : {SC_MARKNUM_FOLDERSUB, SC_MARKNUM_FOLDERTAIL, SC_MARKNUM_FOLDERMIDTAIL})
+            [_engine message:SCI_MARKERDEFINE wParam:marker lParam:SC_MARK_EMPTY];
         [_engine message:SCI_SETMARGINTYPEN wParam:2 lParam:SC_MARGIN_SYMBOL];
         [_engine message:SCI_SETMARGINMASKN wParam:2 lParam:SC_MASK_FOLDERS];
         [_engine message:SCI_SETMARGINWIDTHN wParam:2 lParam:16];
@@ -1045,7 +1048,10 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0x9EA5A3 : 0x616968];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:TTGutter(dark)];
     [_engine message:SCI_SETFOLDMARGINCOLOUR wParam:1 lParam:background];[_engine message:SCI_SETFOLDMARGINHICOLOUR wParam:1 lParam:background];
-    for(int marker=SC_MARKNUM_FOLDEREND;marker<=SC_MARKNUM_FOLDEROPEN;++marker){[_engine message:SCI_MARKERSETFORE wParam:marker lParam:background];[_engine message:SCI_MARKERSETBACK wParam:marker lParam:foreground];}
+    for (int marker = SC_MARKNUM_FOLDEREND; marker <= SC_MARKNUM_FOLDEROPEN; ++marker) {
+        [_engine message:SCI_MARKERSETFORE wParam:marker lParam:foreground];
+        [_engine message:SCI_MARKERSETBACK wParam:marker lParam:background];
+    }
     [self applySearchIndicatorStyle];
     // Transparent outline for a pair and a squiggle for a mismatch. Native indicator drawing
     // preserves lexer glyph styles, including imported styles that use slots 34 and 35.
