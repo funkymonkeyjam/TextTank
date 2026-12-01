@@ -832,6 +832,14 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             coordinator.pane.message == "1 external resource was blocked.",
             "the message row says the remote image was blocked: \(coordinator.pane.message ?? "nil")")
 
+        let pageColour =
+            script(
+                coordinator.pane.webPresenter?.webView,
+                """
+                getComputedStyle(document.body).backgroundColor === (matchMedia('(prefers-color-scheme: dark)').matches
+                  ? 'rgb(34, 35, 35)' : 'rgb(249, 248, 245)')
+                """) as? Bool
+        check(pageColour == true, "DS-60 the rendered Markdown canvas matches the editor in this appearance")
         picture(tab, "markdown")
         // Scroll the preview, then type: the preview follows without jumping to the top.
         let web = try requireValue(coordinator.pane.webPresenter?.webView, "web view")

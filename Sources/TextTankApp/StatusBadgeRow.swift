@@ -271,6 +271,12 @@ private final class StatusButton: NSButton, StatusFieldControl {
 final class StatusBadgeRow: NSView, NSMenuDelegate {
     /// DS-74: the default size of a Mac control.
     static let height: CGFloat = 28
+    private static let horizontalInset: CGFloat = 16
+
+    override func draw(_ dirtyRect: NSRect) {
+        TTEditor.editorMarginColor.setFill()
+        bounds.intersection(dirtyRect).fill()
+    }
     /// The fields that run a command directly; every other field opens a menu.
     static let commandFields: Set<StatusField> = [.position, .language]
     var menuProvider: ((StatusField) -> NSMenu?)?
@@ -511,8 +517,8 @@ final class StatusBadgeRow: NSView, NSMenuDelegate {
         // In the row only while a field has collapsed: a hidden control would still be a status
         // control with no element for assistive technology to reach.
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.horizontalInset),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.horizontalInset),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             heightAnchor.constraint(equalToConstant: Self.height)
@@ -684,13 +690,14 @@ final class StatusBadgeRow: NSView, NSMenuDelegate {
         }
         func collapse(_ text: String) {
             hidden = []
-            for field in Self.collapseOrder where requiredWidth(text) > max(0, bounds.width - 8) {
+            for field in Self.collapseOrder where requiredWidth(text) > max(0, bounds.width - 2 * Self.horizontalInset)
+            {
                 if popups.contains(where: { $0.field == field }) { hidden.insert(field) }
             }
         }
         var text = fullLeadingText
         collapse(text)
-        if requiredWidth(text) > max(0, bounds.width - 8) {
+        if requiredWidth(text) > max(0, bounds.width - 2 * Self.horizontalInset) {
             // The full message remains the real native accessibility name and tooltip. Only
             // path/diagnostic prose yields to the concise essential save/failure state.
             text = compactLeadingText

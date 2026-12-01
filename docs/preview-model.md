@@ -190,7 +190,7 @@ of these documents and observe the header's policy refusing what it should.
 - `wrapFragment(_:title:stylesheet:)` builds a complete page around rendered Markdown or the SVG
   image tag: charset, the policy, an escaped title, and the stylesheet in a `<style>` element. The
   stylesheet is the bundled `Resources/Preview/preview.css`
-  (`PreviewStylesheet.resourceName`/`resourceExtension`), which uses system colours and the system
+  (`PreviewStylesheet.resourceName`/`resourceExtension`), which uses the editor canvas and ink in Markdown, system colours for the image page and the system
   font and loads nothing.
 - `prepare(html:)` takes the user's HTML document and inserts the policy `<meta>` after the first
   `<head>` tag the scan finds. Without one, a head is created after the `<html>` start tag, else

@@ -89,6 +89,24 @@ import TextTankCore
         return text
     }
 
+    /// CSS media queries also follow an appearance change while this page is already open.
+    private static func markdownColours() -> String {
+        func properties(_ name: NSAppearance.Name) -> String {
+            guard let appearance = NSAppearance(named: name) else { return "" }
+            var rules = ""
+            appearance.performAsCurrentDrawingAppearance {
+                for (key, colour) in [("canvas", TTEditor.editorCanvasColor), ("ink", TTEditor.editorInkColor)] {
+                    guard let rgb = colour.usingColorSpace(.sRGB) else { continue }
+                    let channels = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+                    let hex = channels.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+                    rules += "--editor-\(key):#\(hex);"
+                }
+            }
+            return ":root{\(rules)}"
+        }
+        return properties(.aqua) + "@media(prefers-color-scheme:dark){" + properties(.darkAqua) + "}"
+    }
+
     init(pane: PreviewPane, tab: Tab) {
         self.pane = pane
         self.tab = tab
@@ -192,7 +210,7 @@ import TextTankCore
         }
         let request = PreviewRequest(
             kind: kind, source: editor.utf8Data, revision: revision, title: tab.documentName(),
-            stylesheet: Self.stylesheet)
+            stylesheet: kind == .markdown ? Self.stylesheet + Self.markdownColours() : Self.stylesheet)
         let renderer = self.renderer
         let requested = generation
         renderCount += 1
