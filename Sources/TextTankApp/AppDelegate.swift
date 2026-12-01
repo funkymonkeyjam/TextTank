@@ -24,6 +24,7 @@ import AppKit
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
+        controller.languageTools.searchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.currentDocument = { [weak self] in self?.currentDocument }
         return controller
     }()
@@ -779,7 +780,10 @@ import AppKit
     /// Runs once the quit is committed, never while the unsaved-documents review can still be
     /// cancelled. A running Run command is a scoped job: its process group is stopped here, with
     /// a bounded wait, instead of being left to run on after TextTank has gone.
-    func applicationWillTerminate(_ notification: Notification) { _ = runner.cancelAndWait(timeout: 1.0) }
+    func applicationWillTerminate(_ notification: Notification) {
+        workspaceBrowser.languageTools.stopAll()
+        _ = runner.cancelAndWait(timeout: 1.0)
+    }
     /// The two AppKit calls of the dirty-quit path. They are properties only so that a check
     /// can observe the request and the reply without presenting the review or ending the process.
     var requestUnsavedReview: @MainActor (AppDelegate) -> Void = { delegate in

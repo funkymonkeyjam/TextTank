@@ -76,6 +76,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     static let awaitingRoomHelp =
         "The Workspace Browser will appear when this window has room for it. Choose this command to cancel."
+    let languageTools = WorkspaceLanguageTools()
     let store: WorkspaceBrowserStore
     let monitor = DocumentMonitor()
     var chooseEncoding: @MainActor (URL, Error) -> FileEncoding? = EncodingChoice.present
@@ -496,6 +497,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         }
         do {
             try store.removeFolder(node.entry.url)
+            languageTools.remove(node.entry.url)
             refresh(nil)
         } catch { TTAlert.present(error) }
     }
@@ -538,6 +540,10 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder)
         } == true
     }
+    @objc func showLanguageServer(_ sender: NSMenuItem) {
+        guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
+        languageTools.show(folder: root, store: store)
+    }
     @objc func toggleGitMarks(_ sender: NSMenuItem) {
         guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
         do {
@@ -569,6 +575,13 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             item.representedObject = targetRow
             item.toolTip = "Compare open files in this folder with the last local Git commit."
             item.state = gitEnabled(for: node.entry.url) ? .on : .off
+            let tool = menu.addItem(
+                withTitle: "Language Server…", action: #selector(showLanguageServer(_:)), keyEquivalent: "")
+            tool.target = self
+            tool.representedObject = targetRow
+            tool.toolTip =
+                languageTools.session(for: node.entry.url)?.status
+                ?? "Choose and start a local language tool for this folder."
         }
         return menu
     }
