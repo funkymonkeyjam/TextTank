@@ -25,7 +25,7 @@ while True:
     with Path("language-session.log").open("a") as log:
         print(method, file=log)
     if method == "initialize":
-        send(id=message["id"], result={"capabilities": {"hoverProvider": True, "completionProvider": {}, "definitionProvider": True, "textDocumentSync": 2}})
+        send(id=message["id"], result={"capabilities": {"hoverProvider": True, "completionProvider": {}, "definitionProvider": True, "renameProvider": True, "textDocumentSync": 2}})
     elif method == "textDocument/didOpen":
         doc = message["params"]["textDocument"]
         assert doc["text"] == "/* 🦊 */ int number;\r\n"
@@ -37,6 +37,13 @@ while True:
         assert change["text"] == "/* 🦊 */ int replacement;\r\n"
         diagnostic(params["textDocument"], "Check replacement", 13, 24)
         diagnostic(doc, "Stale message", 13, 19)
+    elif method == "textDocument/rename":
+        from urllib.parse import urljoin
+        name = message["params"]["newName"]
+        def edit(start, end):
+            return {"range": {"start": {"line": 0, "character": start}, "end": {"line": 0, "character": end}}, "newText": name}
+        send(id=message["id"], result={"changes": {
+            doc["uri"]: [edit(13, 19)], urljoin(doc["uri"], "Uses.c"): [edit(4, 10)], urljoin(doc["uri"], "Closed.c"): [edit(4, 10)]}})
     elif method == "textDocument/definition":
         from urllib.parse import urljoin
         span = {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 10}}
