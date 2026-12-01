@@ -39,3 +39,7 @@ When project files have unsaved edits, **Save and Build** saves them using TextT
 The first saved workspace build adds a build picker, Run Build and Stop Build to the toolbar. Choosing a name selects it without running anything. Run Build follows the same approval and save choices as Tools. Stop Build cancels only a running workspace build. Removing the last build hides the controls. The toolbar remains customizable (DS-30, DS-73).
 
 The build window shows output while the program runs. **Stop Build** cancels it. When it ends, **Show Problems…** lists up to 500 reported locations written as `file:line: message` or `file:line:column: message` on either output stream. Filter the list and press Return or double-click a row to open that location in the workspace. Lines and columns start at one. The regular 4 MiB output bound applies. DS-20, DS-44, DS-70, DS-73, DS-90 and DS-100 apply.
+
+## Local language servers
+
+In Workspace Browser, open a saved folder’s context menu and choose **Language Server…**. Choose a locally installed executable and enter each argument on its own line. **Save** remembers the tool for that folder. **Start** saves the configuration and launches it with the folder as its working directory. Opening a file or restarting TextTank leaves the tool stopped. The panel shows its status and offers **Stop**. Removing the folder or quitting TextTank stops its process group. Clear the executable field and save to forget the tool.

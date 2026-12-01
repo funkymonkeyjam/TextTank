@@ -441,7 +441,12 @@ import EditorBridge
             "a saved folder appears under Folders while open files remain visible")
         let rootMenu = browser.contextMenu(forRow: folderRow)
         check(
-            rootMenu.items.map(\.title) == ["Open", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks"]
+            rootMenu.item(withTitle: "Language Server…") != nil,
+            "The saved folder offers its local language server controls")
+        check(
+            rootMenu.items.map(\.title) == [
+                "Open", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks", "Language Server…"
+            ]
                 && rootMenu.items.allSatisfy(browser.validateMenuItem),
             "the saved root offers folder actions and the opt-in Git Change Marks command")
         let blankMenu = browser.contextMenu(forRow: -1)
@@ -452,6 +457,7 @@ import EditorBridge
             keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
                 && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
             "without a floating panel and without taking the keyboard")
+        try checkLanguageServer(in: folder, browser: browser, menu: rootMenu)
         outline.selectRowIndexes([folderRow], byExtendingSelection: false)
         window.makeFirstResponder(outline)
         outline.keyDown(with: try key(36, "\r", in: window))
@@ -816,5 +822,65 @@ import EditorBridge
             "after all of it the document is unedited and Undo still steps back the one edit made before")
         _ = notes
     }
+    private static func checkLanguageServer(in folder: URL, browser: WorkspaceBrowserController, menu: NSMenu) throws {
+        let item = try requireValue(menu.item(withTitle: "Language Server…"), "saved folder language action")
+        check(choose(item), "keyboard-accessible folder action opens the modeless language server controls")
+        let form = try requireValue(
+            FormPanel.visible.first { $0.window.identifier?.rawValue == "workspace.languageServer" },
+            "language server controls")
+        defer {
+            form.close()
+            browser.languageTools.remove(folder)
+        }
+        let views = descendants(form.window.contentView!)
+        func control<T: NSView>(_ id: String, _: T.Type) throws -> T {
+            try requireValue(
+                views.first { $0.identifier?.rawValue == "languageServer." + id } as? T, "language server control " + id
+            )
+        }
+        let path = try control("path", NSTextField.self)
+        let arguments = try control("arguments", NSTextView.self)
+        let script = TestPaths.fixtures.appendingPathComponent("language-server-fixture.py")
+        let log = folder.appendingPathComponent("language-session.log")
+        func events() -> [Substring] { (try? String(contentsOf: log, encoding: .utf8).split(separator: "\n")) ?? [] }
+        func expect(_ description: String, _ ready: () -> Bool) {
+            let deadline = Date().addingTimeInterval(8)
+            while !ready() && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            if !ready() {
+                print(
+                    "Language session status:", browser.languageTools.session(for: folder)?.status ?? "none", "events:",
+                    events())
+            }
+            check(ready(), description)
+        }
+        path.stringValue = "/usr/bin/python3"
+        arguments.string = "-I\n" + script.path
+        try control("save", NSButton.self).performClick(nil)
+        let restored = WorkspaceBrowserController(storeURL: browser.store.url, recordsSystemRecent: false)
+        let saved = restored.store.state.languageTools?[WorkspaceBrowserState.identity(folder)]
+        check(
+            saved?.arguments == ["-I", script.path] && restored.languageTools.session(for: folder) == nil
+                && events().isEmpty,
+            "saving and reopening a workspace remembers literal arguments without launching its language tool")
+        try control("start", NSButton.self).performClick(nil)
+        let session = try requireValue(browser.languageTools.session(for: folder), "explicitly started session")
+        expect("explicit Start completes the stdio handshake in the saved folder") {
+            session.phase == .running && session.capabilities["hoverProvider"] as? Bool == true
+                && events() == ["initialize", "initialized"]
+        }
+        try control("stop", NSButton.self).performClick(nil)
+        expect("Stop completes shutdown and exit on the same child") {
+            session.phase == .stopped && events() == ["initialize", "initialized", "shutdown", "exit"]
+        }
+        let isolatedURL = folder.deletingLastPathComponent().appendingPathComponent("language-store-copy.json")
+        try FileManager.default.copyItem(at: browser.store.url, to: isolatedURL)
+        let copy = WorkspaceBrowserStore(url: isolatedURL)
+        try copy.removeFolder(folder)
+        check(copy.state.languageTools?.isEmpty != false, "removing a folder forgets its tool")
+        // Leave the shared sidebar fixture ready for its following navigation checks.
+        try browser.store.setLanguageTool(nil, for: folder)
+        try? FileManager.default.removeItem(at: log)
+    }
+
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 }
