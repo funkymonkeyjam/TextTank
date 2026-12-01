@@ -763,3 +763,5 @@ WorkspaceBrowser.json may contain an optional gitFolders list of explicitly enab
 The optional `languageTools` dictionary in WorkspaceBrowser.json maps a saved folder’s standardized path to an executable and its literal arguments. Missing entries need no migration. Process state exists only in memory. The path bar subscribes an open file after an explicit language action. Its Scintilla buffer remains authoritative, with immutable snapshots for requests. Closing, reloading or moving the file, removing the folder or stopping the server invalidates the subscription.
 
 The default editor uses Menlo at 14 points, six points of left padding, and one extra point above and below each line. Line numbers inherit the editor face at one point smaller, with a minimum of six points. Explicit style sizes take precedence. The current line uses a light tint beneath the text; Increase Contrast uses a two-point frame. Plain-text Focus keeps the margin tick.
+
+The single status row uses small system text for descriptions and fixed-width digits for the changing cursor position and counts. The controls keep their 28-point height. Fields that do not fit remain available from More.
