@@ -1055,6 +1055,18 @@ int main(int argc, char **argv) {
             [neighbor shareDocumentWith:fold];
             ScintillaView *engine = (ScintillaView *)fold.subviews.firstObject;
             ScintillaView *peer = (ScintillaView *)neighbor.subviews.firstObject;
+            for (ScintillaView *view in @[engine, peer]) {
+                auto symbol = [&](int marker) { return [view message:SCI_MARKERSYMBOLDEFINED wParam:marker]; };
+                check(symbol(SC_MARKNUM_FOLDER) == SC_MARK_CHARACTER + 0x203A
+                          && symbol(SC_MARKNUM_FOLDEREND) == SC_MARK_CHARACTER + 0x203A,
+                      "Collapsed fold headers use a right chevron in each split");
+                check(symbol(SC_MARKNUM_FOLDEROPEN) == SC_MARK_CHARACTER + 0x2304
+                          && symbol(SC_MARKNUM_FOLDEROPENMID) == SC_MARK_CHARACTER + 0x2304,
+                      "Expanded fold headers use a down chevron in each split");
+                check(symbol(SC_MARKNUM_FOLDERSUB) == SC_MARK_EMPTY && symbol(SC_MARKNUM_FOLDERMIDTAIL) == SC_MARK_EMPTY
+                          && symbol(SC_MARKNUM_FOLDERTAIL) == SC_MARK_EMPTY,
+                      "Body and tail lines have no disclosure symbol");
+            }
             auto visible = [&](NSInteger line) { return [engine message:SCI_GETLINEVISIBLE wParam:line] != 0; };
             [engine message:SCI_EMPTYUNDOBUFFER];
             [fold setSavePoint];
