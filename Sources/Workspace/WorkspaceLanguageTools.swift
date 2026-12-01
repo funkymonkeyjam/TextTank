@@ -31,7 +31,9 @@ import TextTankCore
         let form = FormPanel(
             title: "Language Server — " + folder.lastPathComponent, identifier: "workspace.languageServer")
         forms[key] = form
-        form.note("Choose a local language tool for this folder. Start runs it for this session.")
+        form.note(
+            "Start runs the local tool for this session. Using a language action shares that file and its edits with the tool until you close the file or stop the tool."
+        )
         let path = form.field("Executable", value: saved?.executable ?? "", identifier: "languageServer.path")
         let choose = form.button("Choose…", identifier: "languageServer.choose") { [weak form] in
             guard let form else { return }

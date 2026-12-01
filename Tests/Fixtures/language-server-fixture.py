@@ -1,12 +1,18 @@
-"""Small stdio peer for the native workspace language-server lifecycle checks."""
+"""Deterministic stdio peer for the native language-tool checks."""
 import json
 from pathlib import Path
 import sys
 
-def reply(identifier, result):
-    body = json.dumps({"jsonrpc": "2.0", "id": identifier, "result": result}).encode()
+def send(**fields):
+    body = json.dumps(dict(jsonrpc="2.0", **fields)).encode()
     sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
     sys.stdout.buffer.flush()
+
+def diagnostic(document, message, start, end):
+    span = {"start": {"line": 0, "character": start}, "end": {"line": 0, "character": end}}
+    send(method="textDocument/publishDiagnostics", params={
+        "uri": document["uri"], "version": document["version"],
+        "diagnostics": [{"message": message, "severity": 2, "range": span}]})
 
 while True:
     header = sys.stdin.buffer.readline()
@@ -19,8 +25,22 @@ while True:
     with Path("language-session.log").open("a") as log:
         print(method, file=log)
     if method == "initialize":
-        reply(message["id"], {"capabilities": {"hoverProvider": True}})
+        send(id=message["id"], result={"capabilities": {"hoverProvider": True, "textDocumentSync": 2}})
+    elif method == "textDocument/didOpen":
+        doc = message["params"]["textDocument"]
+        assert doc["text"] == "/* 🦊 */ int number;\r\n"
+        diagnostic(doc, "Check number", 13, 19)
+    elif method == "textDocument/didChange":
+        params = message["params"]
+        change, = params["contentChanges"]
+        assert change["range"] == {"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}}
+        assert change["text"] == "/* 🦊 */ int replacement;\r\n"
+        diagnostic(params["textDocument"], "Check replacement", 13, 24)
+        diagnostic(doc, "Stale message", 13, 19)
+    elif method == "textDocument/hover":
+        assert message["params"]["position"] == {"line": 0, "character": 13}
+        send(id=message["id"], result={"contents": {"kind": "plaintext", "value": "int number"}})
     elif method == "shutdown":
-        reply(message["id"], None)
+        send(id=message["id"], result=None)
     elif method == "exit":
         break

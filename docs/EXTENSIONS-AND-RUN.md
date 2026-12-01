@@ -43,3 +43,5 @@ The build window shows output while the program runs. **Stop Build** cancels it.
 ## Local language servers
 
 In Workspace Browser, open a saved folder’s context menu and choose **Language Server…**. Choose a locally installed executable and enter each argument on its own line. **Save** remembers the tool for that folder. **Start** saves the configuration and launches it with the folder as its working directory. Opening a file or restarting TextTank leaves the tool stopped. The panel shows its status and offers **Stop**. Removing the folder or quitting TextTank stops its process group. Clear the executable field and save to forget the tool.
+
+After Start, open the path bar’s file menu and choose the current filename. **Hover Information** asks about the symbol at the caret. **Language Diagnostics** lists the server’s messages. Choose a message to select its location. Diagnostics also appear as underlines in the editor. Invoking a language action sends the selected file and its subsequent unsaved edits to the local process. Closing the file or stopping the server ends that subscription. Files over 2 MiB and files in large-file mode stay outside it.

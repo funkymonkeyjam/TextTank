@@ -17,6 +17,7 @@ import UniformTypeIdentifiers
         return structure.historyName(at: byte)
     }
     var bulkReceipt: BulkChangeReceipt?
+    weak var languageDocument: LanguageServerDocument?
     private(set) var loadEpoch: UInt = 0
     private(set) var isClosed = false
     private var projectStyleRead: Task<Void, Never>?
@@ -542,6 +543,7 @@ import UniformTypeIdentifiers
     /// Never applies a profile again: menu/style callbacks use this path.
     private(set) var deferredLargeFileLanguage: String?
     func noteAppliedLanguage(_ identifier: String) {
+        if languageIdentifier != identifier { languageDocument?.close() }
         languageIdentifier = identifier
         deferredLargeFileLanguage = nil
         detectsStructureByFilename = false
@@ -618,6 +620,7 @@ import UniformTypeIdentifiers
             let movedTo = diskLocation.get()
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
+                    self.languageDocument?.close()
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
                     readProjectStyle()
                     if newValue != nil { dropQuitHoldForSavedFile() }
@@ -632,6 +635,7 @@ import UniformTypeIdentifiers
                 }
             } else {
                 DispatchQueue.main.async { [weak self] in
+                    self?.languageDocument?.close()
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
                     self?.readProjectStyle()
                     self?.recoveryBase += 1
@@ -815,6 +819,7 @@ import UniformTypeIdentifiers
         }
         editor.onChange = { [weak self] in
             guard let self, !self.loading else { return }
+            self.languageDocument?.changed()
             self.updateChangeCount(self.hasUnsavedState ? .changeDone : .changeCleared)
             self.showSaveState(recoveryCopyKept: false)
             self.rescheduleRecovery()
@@ -1048,6 +1053,7 @@ import UniformTypeIdentifiers
         // Text typed after the copy was verified: write it again, or keep the earlier copy.
         if let quitHold, quitHold != recoveryRevision { holdForQuit() }
         presentation?.host.tabCommands.willClose(self)
+        languageDocument?.close()
         gitChanges.invalidate()
         isClosed = true
         editor.onTextEdit = nil
@@ -1425,6 +1431,7 @@ import UniformTypeIdentifiers
     /// the engine's save point is this text, which is not a disk state.
     func loadUnsavedSnapshot(text: String, format snapshotFormat: FileFormat) {
         bulkReceipt = nil
+        languageDocument?.close()
         loadEpoch &+= 1
         loading = true
         format = snapshotFormat
@@ -1560,6 +1567,7 @@ import UniformTypeIdentifiers
             }
         }
         bulkReceipt = nil
+        languageDocument?.close()
         loadEpoch &+= 1
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was reloaded.")
         editor.readOnly = false

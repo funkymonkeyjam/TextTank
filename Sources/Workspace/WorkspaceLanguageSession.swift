@@ -9,8 +9,13 @@ import TextTankCore
     private(set) var status = "Stopped"
     private(set) var capabilities: [String: Any] = [:]
     var changed: (() -> Void)?
-    var notification: ((String, [String: Any]) -> Void)?
+    var documents: [String: LanguageServerDocument] = [:]
     private var pipe: LanguageServerPipe?
+    private var documentVersion = 0
+    func nextDocumentVersion() -> Int {
+        documentVersion += 1
+        return documentVersion
+    }
     private var serial = 0
     private struct Pending {
         let reply: Reply
@@ -35,7 +40,13 @@ import TextTankCore
                 [
                     "processId": ProcessInfo.processInfo.processIdentifier, "rootUri": root,
                     "workspaceFolders": [["uri": root, "name": folder.lastPathComponent]],
-                    "capabilities": ["general": ["positionEncodings": ["utf-16"]]]
+                    "capabilities": [
+                        "general": ["positionEncodings": ["utf-16"]],
+                        "textDocument": [
+                            "publishDiagnostics": ["versionSupport": true],
+                            "hover": ["contentFormat": ["plaintext"]]
+                        ]
+                    ]
                 ]
             ) { [weak self] response in
                 guard let self, self.phase == .starting else { return }
@@ -91,8 +102,11 @@ import TextTankCore
                 try? pipe?.send([
                     "jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not supported"]
                 ])
-            } else if phase == .running {
-                notification?(method, message["params"] as? [String: Any] ?? [:])
+            } else if phase == .running, method == "textDocument/publishDiagnostics",
+                let params = message["params"] as? [String: Any], let uri = params["uri"] as? String,
+                let url = URL(string: uri), url.isFileURL
+            {
+                documents[url.standardizedFileURL.absoluteString]?.receive(params)
             }
             return
         }
@@ -140,6 +154,9 @@ import TextTankCore
         set(.stopped, intentional ? "Stopped" : (detail ?? "The language server exited."))
     }
     private func set(_ next: Phase, _ text: String) {
+        if next == .stopped || next == .stopping {
+            for binding in Array(documents.values) { binding.close() }
+        }
         phase = next
         status = text
         changed?()
