@@ -886,6 +886,8 @@ import EditorBridge
             let selector = try requireValue(row.action, "action for " + title)
             check(NSApp.sendAction(selector, to: row.target, from: row), title)
         }
+        check(actions.item(withTitle: "Language Completions…") != nil, "the running tool offers completions")
+        check(actions.item(withTitle: "Go to Definition…") != nil, "the running tool offers definition navigation")
         check(events() == ["initialize", "initialized"], "opening a document leaves its text private")
         let editor = source.editor
         check(editor.languageByte(line: 0, character: 4) == NSNotFound, "rejects the middle of a surrogate pair")
@@ -915,7 +917,45 @@ import EditorBridge
             } as? NSButton, "diagnostic navigation button")
         go.performClick(nil)
         check(editor.selectionAnchor == 15 && editor.selectionCaret == 21, "choosing a message selects its source")
-        check(editor.replaceSelection("replacement"), "ordinary typing updates the subscribed document")
+        let definition = folder.appendingPathComponent("definition.c")
+        try Data("int number;\n".utf8).write(to: definition)
+        defer { try? FileManager.default.removeItem(at: definition) }
+        func chooseResult(_ id: String, title: String) throws {
+            let panel = try requireValue(FormPanel.visible.first { $0.window.identifier?.rawValue == id }, id)
+            let views = descendants(panel.window.contentView!)
+            let table = try requireValue(
+                views.first { $0.identifier?.rawValue == id + ".list" } as? NSTableView, "results table")
+            expect("the server presents only the usable result " + title) {
+                guard table.numberOfRows == 1, let cell = table.view(atColumn: 0, row: 0, makeIfNecessary: true) else {
+                    return false
+                }
+                return descendants(cell).contains { ($0 as? NSTextField)?.stringValue.contains(title) == true }
+            }
+            try requireValue(views.first { $0.identifier?.rawValue == id + ".choose" } as? NSButton, "choose result")
+                .performClick(nil)
+        }
+        try invoke("Go to Definition…")
+        try chooseResult("language.definitions", title: "definition.c")
+        expect("go to definition opens a file inside the folder at the selected range") {
+            guard let target = NSDocumentController.shared.document(for: definition) as? TextDocument else {
+                return false
+            }
+            return target.editor.selectionAnchor == 4 && target.editor.selectionCaret == 10
+        }
+        if let remaining = FormPanel.visible.first(where: { $0.window.identifier?.rawValue == "language.definitions" })
+        {
+            print("Definition chooser after navigation:", remaining.validation.stringValue)
+            remaining.close()
+        }
+        if let target = NSDocumentController.shared.document(for: definition) as? TextDocument {
+            print("Definition destination:", target.editor.selectionAnchor, target.editor.selectionCaret)
+            target.close()
+        }
+        source.showWindows()
+        editor.setSelectionAnchor(15, caret: 15)
+        try invoke("Language Completions…")
+        try chooseResult("language.completions", title: "replacement")
+        check(editor.text.contains("replacement"), "choosing a completion applies the language server's exact edit")
         expect("an incremental edit updates diagnostics and discards an older version") {
             binding.diagnostics.first?.title == "Check replacement"
                 && binding.diagnostics.first?.span == NSRange(location: 15, length: 11)
@@ -924,7 +964,8 @@ import EditorBridge
         expect("Stop completes shutdown and exit on the same child") {
             session.phase == .stopped && source.languageDocument == nil && binding.diagnostics.isEmpty
                 && events() == [
-                    "initialize", "initialized", "textDocument/didOpen", "textDocument/hover", "textDocument/didChange",
+                    "initialize", "initialized", "textDocument/didOpen", "textDocument/hover",
+                    "textDocument/definition", "textDocument/completion", "textDocument/didChange",
                     "textDocument/didClose", "shutdown", "exit"
                 ]
         }
