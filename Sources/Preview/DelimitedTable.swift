@@ -121,6 +121,42 @@ package enum DelimitedParsing: Sendable, Equatable {
 }
 
 extension DelimitedTable {
+    /// Source cell starts and header indexes, without retaining a second copy of the CSV.
+    package struct HistoryColumns: Sendable {
+        fileprivate var names: [String]
+        fileprivate var cells: [(byte: UInt32, column: UInt32)] = []
+        package func name(at byte: Int) -> String? {
+            var low = 0, high = cells.count
+            while low < high {
+                let middle = low + (high - low) / 2
+                if cells[middle].byte <= byte { low = middle + 1 } else { high = middle }
+            }
+            guard low > 0 else { return nil }
+            let column = Int(cells[low - 1].column)
+            return column < names.count ? names[column] : nil
+        }
+    }
+
+    package static func historyColumns(in bytes: Data, progress: Progress) -> HistoryColumns? {
+        guard !bytes.isEmpty, bytes.count <= SizePolicy.standard.functionNavigation else { return nil }
+        var reader = DelimitedReader(
+            bytes: Array(bytes), delimiter: 44, limits: .standard,
+            poll: CancellationPoll { progress.isCancelled })
+        return try? reader.historyColumns()
+    }
+
+    /// Names are decoded as CSV. Each navigation range includes its original quoting.
+    package static func columnHeadings(in text: String) throws -> [LanguageSymbol] {
+        guard text.utf8.count <= SizePolicy.standard.functionNavigation else {
+            throw LanguageError.invalid("This file is too large for Function List.")
+        }
+        try Task.checkCancellation()
+        var reader = DelimitedReader(
+            bytes: Array(text.utf8), delimiter: 44, limits: .standard,
+            poll: CancellationPoll { Task.isCancelled })
+        return try reader.readHeadings()
+    }
+
     /// Parses UTF-8 text. `delimiter` is a comma or a tab; any other ASCII character also works.
     /// A delimiter that is not ASCII is a programming error and stops the program: it could only
     /// be read as some other character, which would show a table the document does not contain.
@@ -176,6 +212,66 @@ private struct DelimitedReader {
         self.poll = poll
         let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
         if bytes.starts(with: byteOrderMark) { position = byteOrderMark.count }
+    }
+
+    mutating func historyColumns() throws -> DelimitedTable.HistoryColumns {
+        var headers = self
+        let names = try headers.readHeadings().map { String($0.name.prefix(96)) }
+        var result = DelimitedTable.HistoryColumns(names: names)
+        var column: UInt32 = 0
+        while true {
+            result.cells.append((UInt32(position), column))
+            var value: [UInt8] = []
+            switch try readField(into: &value) {
+            case .delimiter: column += 1
+            case .lineBreak:
+                column = 0
+                if position == bytes.count {
+                    result.cells.append((UInt32(position), UInt32.max))
+                    return result
+                }
+            case .endOfInput: return result
+            }
+        }
+    }
+
+    mutating func readHeadings() throws -> [LanguageSymbol] {
+        guard position < bytes.count else { return [] }
+        var offset = String(decoding: bytes[..<position], as: UTF8.self).utf16.count
+        var symbols: [LanguageSymbol] = []
+        table.beginRow(line: line)
+        while true {
+            let start = position, firstLine = line
+            var field: [UInt8] = []
+            let end = try readField(into: &field)
+            guard table.diagnosticCount == 0 else {
+                throw LanguageError.invalid(
+                    "Check the quotation marks in the first CSV row, then reopen Function List.")
+            }
+            var stop = position
+            switch end {
+            case .delimiter: stop -= 1
+            case .lineBreak:
+                stop -= 1
+                if bytes[stop] == 10 && stop > start && bytes[stop - 1] == 13 { stop -= 1 }
+            case .endOfInput: break
+            }
+            let value = String(decoding: field, as: UTF8.self)
+            let title =
+                value.isEmpty
+                ? "Column \(symbols.count + 1)"
+                : value
+                    .replacingOccurrences(of: "\r\n", with: " ")
+                    .replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
+            let length = String(decoding: bytes[start..<stop], as: UTF8.self).utf16.count
+            symbols.append(
+                LanguageSymbol(name: title, range: NSRange(location: offset, length: length), line: firstLine))
+            guard end == .delimiter else { return symbols }
+            guard symbols.count < 10_000 else {
+                throw LanguageError.invalid("The first CSV row exceeds 10,000 columns.")
+            }
+            offset += length + 1
+        }
     }
 
     mutating func readAll() throws {

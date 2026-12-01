@@ -126,6 +126,7 @@ import EditorBridge
 @MainActor enum CompareInput {
     case snapshot(TextSnapshot)
     case automationResult(TextSnapshot)
+    case formatterResult(TextSnapshot)
     case document(CompareDocumentInput)
     case file(URL, encoding: FileEncoding? = nil)
     case savedFile(CompareSavedFileInput)
@@ -159,7 +160,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
     var canRefresh: Bool {
         switch input {
-        case .snapshot, .automationResult: return false
+        case .snapshot, .automationResult, .formatterResult: return false
         case .document(let d): return d.canRefresh
         case .file, .clipboard: return true
         case .savedFile(let source): return (try? source.parent.capture.resolve()) != nil
@@ -175,12 +176,14 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             return source.selection == nil
                 ? "The source document closed. Choose its source again."
                 : "The selection's original view closed. Choose its source again."
+        case .formatterResult: return "Run Format Document again to compare with a new document revision."
         case .automationResult: return "Run the automation again to compare with a new document revision."
         case .snapshot: return "This is captured text without a live source."
         default: return nil
         }
     }
     func refreshInput() throws -> CompareInput {
+        if case .formatterResult = input { throw ReviewRejection.revisionChanged }
         if case .automationResult = input { throw ReviewRejection.revisionChanged }
         if case .document(let source) = input { return try source.refreshInput() }
         if case .savedFile(let source) = input { return try source.refreshInput() }
@@ -282,6 +285,9 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     var fileSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
         try await ReviewSnapshotCapture.file(url, as: encoding)
     }
+    var lastCommitSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
+        try await GitComparison.read(url, encoding: encoding)
+    }
     var showWindows = true
     init(engine: any ReviewDiffing = FirstPartyReviewDiff()) {
         self.engine = engine
@@ -343,7 +349,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         try Task.checkCancellation()
         let snapshot: TextSnapshot, change: Int?
         switch input {
-        case .snapshot(let value), .automationResult(let value):
+        case .snapshot(let value), .automationResult(let value), .formatterResult(let value):
             guard value.label.utf8.count <= 1024 else { throw CompareFailure.invalid }
             snapshot = try TextSnapshot(
                 bytes: value.bytes, source: value.source, label: value.label, document: value.document,
@@ -494,6 +500,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         value.onClose = { [weak self] in self?.picker = nil }
         value.showWindow(nil)
         value.window?.makeKeyAndOrderFront(nil)
+        value.window?.makeFirstResponder(value.kind)
     }
     func cancelPendingSavedComparisons() {
         Array(savedPickers.values).forEach { $0.window?.close() }
@@ -584,6 +591,17 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
                     original: .snapshot(earlier), modified: .document(current), destination: .modified)
             } catch { self.report(error) }
         }
+    }
+
+    /// Capture the committed bytes once. Refresh keeps this historical version fixed.
+    func compareLastCommit(_ source: CompareSavedFileInput, encoding: FileEncoding?) async throws {
+        guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
+        try Task.checkCancellation()
+        try source.validate()
+        let snapshot = try await lastCommitSnapshot(source.url, encoding)
+        try Task.checkCancellation()
+        try source.validate()
+        _ = try await open(original: .snapshot(snapshot), modified: .document(source.parent))
     }
 
     @objc func markCurrent(_ sender: Any?) {

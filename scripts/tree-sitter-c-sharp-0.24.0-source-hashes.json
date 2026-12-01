@@ -1,0 +1,21 @@
+{
+  ".cargo_vcs_info.json": "cd21229df1ed3b6657114f05e9043410184300b8fefad049c50cdc1f8059a140",
+  "Cargo.lock": "1ad2380717fd4c0ae5ee099931ba173ea69af9eea069c79fb3864bd30c38e098",
+  "Cargo.toml": "c1a862f8eac2470fb17b00a91845f2e4891bf86e9745d2d3f59f3b8ba60394fd",
+  "Cargo.toml.orig": "e8846d0d3bf22bf58238bbbbbdb159fd734341a1b1cbf192aeb207b6f56ff4d4",
+  "LICENSE": "778fb7d63b8c1844da315648c02f325c4713a6f4a5d19644fd413421422776d3",
+  "README.md": "2f72d78f9bf723738e36a5489b943c8325b4e4fe58695750488912a2890fcb10",
+  "bindings/rust/build.rs": "a79cda4849518b66f82fb41a83e304421cd24f0738c73e025cb18864eca8a1fd",
+  "bindings/rust/lib.rs": "e02b1302656d8b0e87e0b25ff5a6dadfdb748069feaab6ad784f80337114709f",
+  "grammar.js": "a56a42a496a5e07dcd60374872795dff8e0da922bb4196214c1b0a26321c63dc",
+  "queries/highlights.scm": "e144841a76537c2aa4520ecc90ca95daebfc586d400913f706bd56aa542ba313",
+  "queries/tags.scm": "4ed08da0162ecd48206ac34bebe7ea9757a8c7b617f6ad8f70c168d685d514fe",
+  "src/grammar.json": "627ff583b439f6bafabef0c1e9ba1dc8543f835df31fdb1dbd8cbc5c312a85f4",
+  "src/node-types.json": "751122d8f09a8fbff4cf0c69b18c78e7b8055b9b8ef336ea3f09a9fffa97b9fc",
+  "src/parser.c": "96ed4b0b304899bf8f9135d789ba4064451d3adb114fa3e6ff50f9398e689c45",
+  "src/scanner.c": "73fa56cec9d323a51636f02b6672848f6a301a1523d9e8b91a965792273abf33",
+  "src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+  "src/tree_sitter/array.h": "20e6ba85abb9d5b7e2e6dedf675c9424a057a06feee03aa3e2dd48a1cb4bf8a2",
+  "src/tree_sitter/parser.h": "180b893c8734778fd32f372dfbc27bd6ad1cd2221f26150b31256ff6716320d2",
+  "tree-sitter.json": "69b0d0aa8648f7d6caa63506a5796dabeb1d1ed470b668a3988483343287706e"
+}

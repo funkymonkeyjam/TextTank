@@ -275,6 +275,10 @@ final class EditorGroupSurface: NSView {
             controls = tabControls
         } else if inPlaceholder {
             controls = Self.controls(in: placeholder)
+        } else if let tab = host.model.groups.first(where: { $0.slot == slot })?.activeTab,
+            let path = host.presentation(for: tab)?.pathBar, responder.isDescendant(of: path)
+        {
+            controls = path.keyboardControls
         } else if let row = statusRow, responder.isDescendant(of: row) {
             controls = statusControls
         } else {
@@ -489,8 +493,11 @@ final class EditorGroupSurface: NSView {
         heading.isHidden = host?.model.layout == .single
         let h = heading.isHidden ? 0 : min(20, bounds.height)
         heading.frame = NSRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
-        strip.frame = NSRect(x: 0, y: max(0, bounds.height - h - 36), width: bounds.width, height: 36)
-        content.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - h - 36))
+        strip.isHidden = host?.isInFocusMode == true
+        let stripHeight: CGFloat = strip.isHidden ? 0 : 36
+        let contentHeight = max(0, bounds.height - h - stripHeight)
+        strip.frame = NSRect(x: 0, y: contentHeight, width: bounds.width, height: stripHeight)
+        content.frame = NSRect(x: 0, y: 0, width: bounds.width, height: contentHeight)
         mounted?.frame = content.bounds
         layoutPlaceholder()
     }
@@ -724,7 +731,7 @@ final class EditorGroupContainer: NSView, NSSplitViewDelegate {
 /// it is clicked, so commands act where the focus ring is. Each move is announced by the name of
 /// the area it reached (DS-72); the standard focus ring shows it.
 @MainActor final class WindowAreaFocusController: NSObject, NSMenuItemValidation {
-    enum Kind: String { case sidebar, tabs, findBar, goToLine, text, preview, status, emptyGroup }
+    enum Kind: String { case sidebar, tabs, pathBar, findBar, goToLine, text, preview, status, emptyGroup }
     struct Area {
         let kind: Kind
         /// The group the area belongs to; nil for the sidebar.
@@ -806,6 +813,9 @@ final class EditorGroupContainer: NSView, NSSplitViewDelegate {
             }
             let name = (presentation.document as? TextDocument)?.displayName ?? "Untitled"
             if let title = surface.tabTitle(tab) { add(.tabs, surface.strip, title) }
+            if !presentation.pathBar.isHidden, let target = presentation.pathBar.focusTarget {
+                add(.pathBar, presentation.pathBar, target)
+            }
             // The find bar and Go to Line share one slot; only one of them is shown at a time.
             if presentation.findBarVisible, let bar = presentation.findBar {
                 add(.findBar, bar, presentation.findField)
@@ -833,6 +843,8 @@ final class EditorGroupContainer: NSView, NSSplitViewDelegate {
         case (.sidebar, _): return Strings.text("areas.sidebar", "Workspace Browser.")
         case (.tabs, nil): return Strings.text("areas.tabs", "Tabs.")
         case (.tabs, let group?): return String(format: Strings.text("areas.tabs.group", "Tabs in %@."), group)
+        case (.pathBar, nil): return "Path bar."
+        case (.pathBar, let group?): return "Path bar in \(group)."
         case (.findBar, nil): return Strings.text("areas.find", "Find bar.")
         case (.findBar, let group?): return String(format: Strings.text("areas.find.group", "Find bar in %@."), group)
         case (.goToLine, nil): return Strings.text("areas.goToLine", "Go to Line.")

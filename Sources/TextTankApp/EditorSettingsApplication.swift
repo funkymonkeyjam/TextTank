@@ -15,23 +15,29 @@ import AppKit
             if previous?.diskChangeBehavior != value.diskChangeBehavior {
                 doc.externalFile.setPolicy(value.diskChangeBehavior)
             }
+            if previous?.pathBar != value.pathBar { doc.presentations.forEach { $0.updatePathBarVisibility() } }
+            let focusMode = doc.presentations.first?.host.isInFocusMode == true
             let views = doc.presentations.flatMap(\.views)
             for editor in views.isEmpty ? [doc.editor] : views {
                 if let font { editor.setBaseFontName(font.fontName, size: font.pointSize) }
                 if previous?.initialZoom != value.initialZoom { editor.applyDefaultZoomLevel(value.initialZoom) }
                 editor.autoIndentEnabled = value.autoIndentEnabled
                 editor.autoPairEnabled = value.autoPairEnabled
+                editor.automaticWordSuggestions = value.wordSuggestions == true
                 editor.braceHighlightEnabled = value.braceHighlightEnabled
+                editor.focusLineInGutter = focusMode
                 editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
                 editor.indentGuidesEnabled = value.indentGuidesEnabled
                 editor.lineNumbersVisible = value.lineNumbersEnabled
                 editor.whitespaceVisible = value.showWhitespaceEnabled
                 editor.lineEndingsVisible = value.showLineEndingsEnabled
                 applyChangeBars(value.changeBarsEnabled, to: editor, of: doc)
-                editor.centeredColumnCharacters = value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
+                editor.centeredColumnCharacters =
+                    focusMode || value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
                 if let previous {
                     let info = editor.statusInfo
-                    if previous.tabWidth != value.tabWidth || previous.useTabs != value.useTabs,
+                    if !doc.usesProjectIndentation,
+                        previous.tabWidth != value.tabWidth || previous.useTabs != value.useTabs,
                         info.tabWidth == previous.tabWidth, info.useTabs == previous.useTabs
                     {
                         editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
@@ -40,9 +46,12 @@ import AppKit
                         editor.wrap = value.wrap
                     }
                 } else {
-                    editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
+                    if !doc.usesProjectIndentation { editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs) }
                     if doc.deferredLargeFileLanguage == nil { editor.wrap = value.wrap }
                 }
+            }
+            if previous?.tabWidth != value.tabWidth || previous?.useTabs != value.useTabs {
+                doc.applyProjectIndentationDefaults(value)
             }
         }
         if let previous, !previous.changeBarsEnabled, value.changeBarsEnabled { explainMissingChangeBars() }

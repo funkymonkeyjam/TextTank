@@ -100,6 +100,57 @@ enum EditorToolbarCommand: String, CaseIterable {
     }
 }
 
+/// Workspace build controls share the command library and execution state with Tools (DS-30, DS-73).
+@MainActor enum BuildToolbar {
+    static let picker = NSToolbarItem.Identifier("TextTank.BuildPicker")
+    static let run = NSToolbarItem.Identifier("TextTank.RunBuild")
+    static let stop = NSToolbarItem.Identifier("TextTank.StopBuild")
+    static let identifiers = [picker, run, stop]
+
+    static func update(_ picker: NSMenuToolbarItem, runner: RunController) {
+        let menu = NSMenu()
+        let selected = runner.selectedBuild?.id
+        for command in runner.builds {
+            let choice = menu.addItem(
+                withTitle: command.name, action: #selector(RunController.selectWorkspaceBuild(_:)), keyEquivalent: "")
+            choice.target = runner
+            choice.representedObject = command.id
+            choice.toolTip = command.summary()
+            choice.state = command.id == selected ? .on : .off
+        }
+        picker.menu = menu
+        picker.label = runner.selectedBuild?.name ?? "Build Command"
+        picker.toolTip = "Choose a workspace build. Selected: " + picker.label
+    }
+
+    static func make(_ id: NSToolbarItem.Identifier, runner: RunController) -> NSToolbarItem? {
+        guard !runner.builds.isEmpty, identifiers.contains(id) else { return nil }
+        if id == picker {
+            let item = NSMenuToolbarItem(itemIdentifier: id)
+            item.paletteLabel = "Build Command"
+            item.image = NSImage(systemSymbolName: "hammer", accessibilityDescription: "Choose a workspace build")
+            item.showsIndicator = true
+            update(item, runner: runner)
+            return item
+        }
+        let isRun = id == run
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = isRun ? "Run Build" : "Stop Build"
+        item.paletteLabel = item.label
+        item.toolTip = isRun ? "Run the selected workspace build." : "Stop the running workspace build."
+        item.image = NSImage(
+            systemSymbolName: isRun ? "play.fill" : "stop.fill", accessibilityDescription: item.toolTip)
+        item.action =
+            isRun ? #selector(RunController.runSelectedBuild(_:)) : #selector(RunController.stopWorkspaceBuild(_:))
+        item.target = runner
+        item.autovalidates = false
+        let overflow = NSMenuItem(title: item.label, action: item.action, keyEquivalent: "")
+        overflow.target = runner
+        item.menuFormRepresentation = overflow
+        return item
+    }
+}
+
 /// AppKit autosave is production-only: it writes standard defaults directly. An explicit owned
 /// defaults domain can exercise the same arrangement round trip without reading the owner's domain.
 @MainActor enum EditorToolbarPreferences {

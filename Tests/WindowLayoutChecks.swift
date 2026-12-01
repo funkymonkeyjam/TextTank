@@ -226,8 +226,97 @@ import EditorBridge
         document.showWindows()
         return (document, try requireValue(document.presentation, "fixture: tab adapter for \(name)"))
     }
+    static func stickyHeading(root: URL) throws {
+        let lines = String(repeating: "        price += 1\n", count: 160)
+        let source =
+            "def invoice():\n    def total(price):\n" + lines + "        return price\n"
+            + String(repeating: "    return total(3)\n", count: 160) + String(repeating: "report = 3\n", count: 160)
+        let (doc, pane) = try open("invoice.py", source, in: root.appendingPathComponent("sticky"))
+        defer { doc.close() }
+        let editor = pane.primaryEditor
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while doc.declarationLocations.isEmpty && Date() < deadline { settle(0.03) }
+        try require(doc.declarationLocations.count == 2, "fixture: the nested Python functions are mapped")
+        let original = editor.selectionSnapshot
+        func heading(_ line: Int) -> String? {
+            editor.scrollTo(documentLine: line, subline: 0)
+            pane.refreshStatusDetails()
+            pane.presentationRoot.layoutSubtreeIfNeeded()
+            return descendants(editor).compactMap { $0 as? NSTextField }.first {
+                $0.identifier?.rawValue == "editor.stickyHeading" && !$0.isHiddenOrHasHiddenAncestor
+            }?.stringValue
+        }
+        check(heading(40) == "def total(price):", "sticky scroll pins the innermost function’s declaration")
+        check(
+            heading(230) == "def invoice():", "sticky scroll reveals the outer function after the inner function ends")
+        check(heading(350) == nil && heading(0) == nil, "the heading clears at file scope and at the declaration")
+        check(
+            editor.selectionSnapshot == original && !doc.isDocumentEdited,
+            "scrolling through functions preserves the selection and document")
+    }
+
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
+
+    private static func namedHistory(in folder: URL, host: WorkspaceWindowController, app: AppDelegate) throws {
+        let source = "# October\nold\n\n## November\n\n```\n# A sample heading\n```\nInvoice due\n"
+        let (notes, tab) = try open("Months.md", source, in: folder)
+        let byte = Array(source.utf8).count - 5
+        let editor = tab.primaryEditor
+        _ = editor.setSelectionAnchor(byte, caret: byte)
+        _ = spinUntil(timeout: 4, "the Markdown history fixture is parsed") { notes.structureMap != nil }
+        let csv = "Customer,\"Tax rate\",Total\r\n\"Adams, Inc.\r\nHQ\",12%,100\r\n"
+        let (table, sheet) = try open("Invoices.csv", csv, in: folder)
+        _ = spinUntil(timeout: 4, "the CSV history fixture is parsed") { table.structureMap != nil }
+        sheet.activeEditor.show(line: 3, column: 6)
+        let cell = try requireValue(VisitedPlace(sheet), "CSV visit")
+        check(cell.label.contains("Invoices.csv › Tax rate"), "a quoted multiline record uses its real CSV column name")
+        let savedSettings = app.settings.value
+        var disabled = savedSettings
+        disabled.csvFirstRowAsHeadings = false
+        try app.settings.save(disabled)
+        check(
+            !cell.label.contains("Tax rate") && cell.label.contains("Invoices.csv"),
+            "turning CSV headings off also hides previously captured column names")
+        try app.settings.save(savedSettings)
+        let note = try requireValue(host.visitHistory.back.last(where: { $0.tab == tab.tabID }), "Markdown departure")
+        check(
+            note.label.contains("Months.md › November"), "a history entry uses the section heading outside a code fence"
+        )
+        let inserted = "Résumé\r\nSecond line\n"
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        try require(
+            editor.replaceSelections([inserted], expectedRevision: editor.revision), "insert lines above a visit")
+        host.visitHistory.visit(note, backwards: true, from: sheet)
+        check(
+            host.active === tab && editor.selectionCaret == byte + inserted.utf8.count,
+            "Back follows the original text when multibyte lines are inserted above it")
+        let next = try requireValue(host.visitHistory.forward.last, "CSV return")
+        let pos = sheet.activeEditor.selectionCaret
+        _ = sheet.activeEditor.setSelectionAnchor(0, caret: 0)
+        try require(
+            sheet.activeEditor.replaceSelections(["\r\n"], expectedRevision: sheet.activeEditor.revision),
+            "insert above the Forward destination")
+        host.visitHistory.visit(next, backwards: false, from: tab)
+        check(
+            host.active === sheet && sheet.activeEditor.selectionCaret == pos + 2,
+            "Forward follows the same destination through a CRLF insertion")
+        _ = sheet.activeEditor.executeCommand(.init(rawValue: "undo"))
+        _ = editor.executeCommand(.init(rawValue: "undo"))
+        check(editor.text == source && sheet.activeEditor.text == csv, "Back and Forward preserve document Undo")
+        notes.close()
+        let (reopened, reopenedTab) = try open("Months.md", inserted + source, in: folder)
+        check(
+            note.position.resolve(in: reopened) == byte + inserted.utf8.count,
+            "a reopened history entry locates its unique source line after an external insertion")
+        let duplicate = (inserted + source) + "Invoice due\n"
+        reopenedTab.primaryEditor.text = duplicate
+        check(
+            note.position.resolve(in: reopened) == nil, "reopened history never guesses between identical source lines")
+        _ = reopenedTab.primaryEditor.executeCommand(.init(rawValue: "undo"))
+        reopened.close()
+        table.close()
+    }
 
     static func focusAreas(root: URL, app: AppDelegate, host: WorkspaceWindowController) throws {
         typealias Kind = WindowAreaFocusController.Kind
@@ -244,12 +333,42 @@ import EditorBridge
             window.setContentSize(originalSize)
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
+        try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
         let (_, plainTab) = try open("plain.txt", lines, in: folder)
         let (_, notesTab) = try open("notes.md", "# Notes\n\nSome text.\n", in: folder)
         let plainID = try requireValue(plainTab.tabID, "fixture: plain tab")
         let notesID = try requireValue(notesTab.tabID, "fixture: notes tab")
         host.activate(plainTab)
+        let toggle = try item(["View", "Editor Groups", "Path Bar"])
+        let previousVisibility = app.settings.value.pathBar ?? true
+        if !previousVisibility { app.settings.toggle(.pathBar) }
+        plainTab.updatePathBarVisibility()
+        let pathArea = try requireValue(
+            host.areaFocus.areas().first { $0.kind == .pathBar }, "the visible file path is a keyboard area")
+        check(
+            pathArea.target.isDescendant(of: plainTab.pathBar) && !plainTab.pathBar.isHidden,
+            "the path bar exposes the active file")
+        let beforeJump = VisitedPlace(plainTab)
+        host.activate(notesTab)
+        host.activate(plainTab)
+        check(host.visitHistory.back.contains(where: { $0.tab == notesID }), "switching tabs records their locations")
+        if let place = host.visitHistory.back.last {
+            host.visitHistory.visit(place, backwards: true, from: plainTab)
+            check(
+                host.active === notesTab && host.visitHistory.forward.last?.tab == beforeJump?.tab,
+                "Back activates the prior tab and preserves the return location")
+            if let returning = host.visitHistory.forward.last {
+                host.visitHistory.visit(returning, backwards: false, from: notesTab)
+            }
+            check(host.active === plainTab, "Forward restores the departed tab")
+        }
+        check(choose(toggle), "View toggles the path bar")
+        plainTab.updatePathBarVisibility()
+        check(
+            plainTab.pathBar.isHidden && !host.areaFocus.areas().contains(where: { $0.kind == .pathBar }),
+            "hiding Path Bar removes its row from the keyboard route")
+        defer { if previousVisibility { app.settings.toggle(.pathBar) } }
         let editor = plainTab.primaryEditor
         _ = editor.setSelectionAnchor(40, caret: 55)
         editor.restoreClosedTabView(anchor: 40, caret: 55, firstVisibleLine: 120)

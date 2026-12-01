@@ -21,8 +21,10 @@ import AppKit
         controller.activeDocument = { [weak self] in self?.currentDocument }
         return controller
     }()
+    @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
+        controller.languageTools.searchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.currentDocument = { [weak self] in self?.currentDocument }
         return controller
     }()
@@ -85,6 +87,7 @@ import AppKit
             return true
         }
     }
+    lazy var snippets = SnippetController(editor: { [weak self] in self?.currentEditor })
     @MainActor lazy var languages: LanguageController = {
         let controller = LanguageController(
             editorProvider: { [weak self] in self?.currentEditor },
@@ -92,6 +95,9 @@ import AppKit
                 self?.currentDocument?.languageIdentifier ?? LanguageProfile.plainTextID
             },
             setLanguage: { [weak self] id in self?.currentDocument?.noteAppliedLanguage(id) })
+        controller.functionGrammar = { [weak self] in self?.currentDocument?.structureGrammar }
+        controller.functionStructure = { [weak self] in self?.currentDocument?.structureMap }
+        controller.functionSettings = settings
         controller.siblingViews = { editor in
             for case let document as TextDocument in NSDocumentController.shared.documents {
                 let views = document.presentations.flatMap(\.views)
@@ -122,6 +128,23 @@ import AppKit
     // an action is committed, through each controller's hook, never by asking for the editor.
     @MainActor lazy var runner: RunController = {
         let controller = RunController()
+        controller.buildLibraryChanged = { [weak self] in self?.knownWorkspace?.refreshBuildToolbar() }
+        controller.buildAvailabilityChanged = { [weak self] in self?.knownWorkspace?.validateToolbar() }
+        controller.openBuildLocation = { [weak self] url, line, column in
+            guard let self,
+                workspaceBrowser.store.state.folders.contains(where: { WorkspaceBuildPreparation.contains(url, in: $0) }
+                )
+            else { throw FormFailure.changed }
+            let origin = workspaceWindow.active.flatMap { VisitedPlace($0) }
+            guard let doc = try workspaceBrowser.openOfferingEncoding(url) else { return false }
+            doc.editor.show(line: line, column: column)
+            if let origin, origin.tab == workspaceWindow.active?.tabID { workspaceWindow.visitHistory.depart(origin) }
+            macros.invalidateRecording(reason: "Opening a build problem is not recorded in macros.")
+            return true
+        }
+        controller.workspaceFolders = { [weak self] in self?.workspaceBrowser.store.state.folders ?? [] }
+        controller.comparisonService = { [weak self] in self?.compare }
+        controller.toolSearchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.editor = { [weak self] in self?.currentEditor }
         controller.onUnrecordableAction = { [weak self] in
             self?.macros.invalidateRecording(reason: "External execution is never recorded in macros.")
@@ -487,7 +510,10 @@ import AppKit
             }
         }
         review(originals)
-        if createUntitledIfEmpty, NSDocumentController.shared.documents.isEmpty {
+        let controller = NSDocumentController.shared
+        if createUntitledIfEmpty, controller.documents.isEmpty,
+            (controller as? TextDocumentController)?.largeOpens.isEmpty != false
+        {
             if welcomeIfEmpty {
                 do { try openHelpDocument(welcome: true) } catch {
                     newDocument(nil)
@@ -591,6 +617,7 @@ import AppKit
         services.settingsProvider = { [weak self] in self?.settings }
         services.languagesProvider = { [weak self] in self?.languages }
         services.macrosProvider = { [weak self] in self?.macros }
+        services.runnerProvider = { [weak self] in self?.runner }
         services.automationsProvider = { [weak self] in self?.automations }
         services.reviewingTermination = { [weak self] in
             self?.reviewingTermination == true
@@ -753,7 +780,10 @@ import AppKit
     /// Runs once the quit is committed, never while the unsaved-documents review can still be
     /// cancelled. A running Run command is a scoped job: its process group is stopped here, with
     /// a bounded wait, instead of being left to run on after TextTank has gone.
-    func applicationWillTerminate(_ notification: Notification) { _ = runner.cancelAndWait(timeout: 1.0) }
+    func applicationWillTerminate(_ notification: Notification) {
+        workspaceBrowser.languageTools.stopAll()
+        _ = runner.cancelAndWait(timeout: 1.0)
+    }
     /// The two AppKit calls of the dirty-quit path. They are properties only so that a check
     /// can observe the request and the reply without presenting the review or ending the process.
     var requestUnsavedReview: @MainActor (AppDelegate) -> Void = { delegate in

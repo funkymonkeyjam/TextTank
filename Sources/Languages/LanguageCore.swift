@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-package struct LanguageProfile: Codable, Equatable, Identifiable {
+package struct LanguageProfile: Codable, Equatable, Identifiable, Sendable {
     package init(
         id: String, title: String, lexer: String, extensions: [String], keywordLists: [String: String],
         referenceKeywordClasses: [String: String], properties: [String: String], styles: [Style],
@@ -20,7 +20,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
         self.comments = comments
     }
 
-    package struct Style: Codable, Equatable {
+    package struct Style: Codable, Equatable, Sendable {
         package init(
             id: Int, name: String, foreground: String, fontStyle: Int, useCustomColor: Bool? = nil,
             fontName: String? = nil, fontSize: Double? = nil
@@ -39,7 +39,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
         package var fontName: String?
         package var fontSize: Double?
     }
-    package struct Comments: Codable, Equatable {
+    package struct Comments: Codable, Equatable, Sendable {
         package init(line: String? = nil, blockOpen: String? = nil, blockClose: String? = nil) {
             self.line = line
             self.blockOpen = blockOpen
@@ -214,7 +214,7 @@ package struct LanguageProfile: Codable, Equatable, Identifiable {
 }
 /// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
-package struct LanguageCatalog: VersionedLibrary, Equatable {
+package struct LanguageCatalog: VersionedLibrary, Equatable, Sendable {
     package init(
         version: Int = 1, sourceCommit: String, sourceHashes: [String: String], limitations: [String],
         profiles: [LanguageProfile]
@@ -254,6 +254,9 @@ package struct LanguageCatalog: VersionedLibrary, Equatable {
     /// user's changes (`LanguageOverrides`); a file written before that is a full copy of the
     /// catalog, and is read as the changes it makes to today's bundled catalog.
     static package func load(stored data: Data, over bundled: LanguageCatalog) throws -> Self {
+        try storedChanges(data, over: bundled).applied(to: bundled)
+    }
+    package static func storedChanges(_ data: Data, over bundled: LanguageCatalog) throws -> LanguageOverrides {
         guard data.count <= maximumBytes else {
             throw LanguageError.invalid(
                 "Language catalog exceeds \(SizePolicy.describe(SizePolicy.standard.languageCatalog)). Reduce the number or size of language profiles."
@@ -263,9 +266,8 @@ package struct LanguageCatalog: VersionedLibrary, Equatable {
         struct Probe: Decodable { var overridesVersion: Int? }
         if try JSONInputFailure.decode(Probe.self, from: data, context: "Language profiles").overridesVersion != nil {
             return try JSONInputFailure.decode(LanguageOverrides.self, from: data, context: "Language profile changes")
-                .applied(to: bundled)
         }
-        return try LanguageOverrides(changing: bundled, to: decode(data), fullCopy: true).applied(to: bundled)
+        return try LanguageOverrides(changing: bundled, to: decode(data), fullCopy: true)
     }
     /// Profiles are kept in an array for order; lookups by identifier go through this.
     package func indexByID() -> [String: Int] {
@@ -388,6 +390,14 @@ package struct LanguageOverrides: Codable, Equatable {
     package var overridesVersion: Int
     /// The bundled catalog the changes were last written against.
     package var basedOnSourceCommit: String
+    package var customizedFunctionLists: Set<String> {
+        Set(
+            added.map(\.id)
+                + changed.compactMap { change in
+                    change.functionPattern != nil || change.cleared?.contains("functionPattern") == true
+                        ? change.id : nil
+                })
+    }
     package var changed: [Profile]
     /// Profiles with identifiers the bundled catalog does not have: imported UDLs and custom profiles.
     package var added: [LanguageProfile]
@@ -468,7 +478,7 @@ package enum LanguageError: LocalizedError {
         }
     }
 }
-package struct LanguageSymbol: Equatable {
+package struct LanguageSymbol: Equatable, Sendable {
     package init(name: String, range: NSRange, line: Int) {
         self.name = name
         self.range = range
@@ -477,6 +487,37 @@ package struct LanguageSymbol: Equatable {
     package let name: String, range: NSRange, line: Int
 }
 package enum LanguageFunctions {
+    /// Convert sorted native UTF-8 ranges to the panel's UTF-16 ranges in a single forward pass.
+    package static func symbols(in text: String, byteRanges: [NSRange]) throws -> [LanguageSymbol] {
+        let bytes = Array(text.utf8)
+        var last = 0, units = 0, line = 1
+        // Nested collection keys can overlap. Keep total label storage within the existing document budget.
+        var remainingNameBytes = SizePolicy.standard.functionNavigation
+        var result: [LanguageSymbol] = []
+        func advance(to end: Int) {
+            for i in last..<end where bytes[i] == 13 || (bytes[i] == 10 && (i == 0 || bytes[i - 1] != 13)) { line += 1 }
+            units += String(decoding: bytes[last..<end], as: UTF8.self).utf16.count
+            last = end
+        }
+        for range in byteRanges {
+            try Task.checkCancellation()
+            guard range.location >= last, range.location <= bytes.count, range.length > 0,
+                range.length <= bytes.count - range.location
+            else {
+                throw LanguageError.invalid("The document changed. Refresh Function List.")
+            }
+            guard range.length <= remainingNameBytes else {
+                throw LanguageError.invalid("The symbol names exceed the Function List size limit.")
+            }
+            remainingNameBytes -= range.length
+            advance(to: range.location)
+            let name = String(decoding: bytes[last..<NSMaxRange(range)], as: UTF8.self)
+            result.append(
+                LanguageSymbol(name: name, range: NSRange(location: units, length: name.utf16.count), line: line))
+        }
+        return result
+    }
+
     static package func symbols(text: String, profile: LanguageProfile, timeLimit: TimeInterval = 0.1) throws
         -> [LanguageSymbol]
     {
@@ -538,7 +579,10 @@ extension LanguageOverrides {
     /// The changes that turn `bundled` into `catalog`. A `fullCopy` is a catalog file written
     /// before overrides existed: an identifier it lacks was added to the bundled catalog later
     /// rather than deleted, and a profile without `comments` predates that field.
-    package init(changing bundled: LanguageCatalog, to catalog: LanguageCatalog, fullCopy: Bool = false) {
+    package init(
+        changing bundled: LanguageCatalog, to catalog: LanguageCatalog, fullCopy: Bool = false,
+        preservingFunctionRules: Set<String> = []
+    ) {
         let base = bundled.indexByID()
         var changed: [Profile] = [], added: [LanguageProfile] = []
         for profile in catalog.profiles {
@@ -547,7 +591,8 @@ extension LanguageOverrides {
                 continue
             }
             let original = bundled.profiles[index]
-            if PersistedValue.equal(profile, original) { continue }
+            let preserveRule = preservingFunctionRules.contains(profile.id)
+            if !preserveRule && PersistedValue.equal(profile, original) { continue }
             var change = Profile(id: profile.id), cleared: [String] = []
             if !PersistedValue.equal(profile.title, original.title) { change.title = profile.title }
             if !PersistedValue.equal(profile.lexer, original.lexer) { change.lexer = profile.lexer }
@@ -560,7 +605,9 @@ extension LanguageOverrides {
             }
             if !PersistedValue.equal(profile.properties, original.properties) { change.properties = profile.properties }
             if !PersistedValue.equal(profile.styles, original.styles) { change.styles = profile.styles }
-            if !PersistedValue.equal(profile.functionPattern, original.functionPattern) {
+            if preserveRule
+                || !PersistedValue.equal(profile.functionPattern, original.functionPattern)
+            {
                 change.functionPattern = profile.functionPattern
                 if profile.functionPattern == nil { cleared.append("functionPattern") }
             }
@@ -582,5 +629,28 @@ extension LanguageOverrides {
         self.init(
             basedOnSourceCommit: bundled.sourceCommit, changed: changed, added: added, removed: removed,
             order: PersistedValue.equal(stored, natural) ? nil : stored)
+    }
+}
+
+/// A bounded list of identifiers derived from a disposable UTF-8 snapshot.
+package enum DocumentWords {
+    private static let identifiers = try! NSRegularExpression(pattern: #"[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*"#)
+    package static func matching(_ prefix: String, in bytes: Data) -> [String] {
+        guard bytes.count <= SizePolicy.standard.functionNavigation,
+            let text = String(data: bytes, encoding: .utf8)
+        else { return [] }
+        let source = text as NSString
+        var matches: Set<String> = []
+        identifiers.enumerateMatches(in: text, range: NSRange(location: 0, length: source.length)) { match, _, stop in
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
+            guard let range = match?.range, range.length <= 128 else { return }
+            let word = source.substring(with: range)
+            if word != prefix && word.hasPrefix(prefix) { matches.insert(word) }
+            if matches.count >= 256 { stop.pointee = true }
+        }
+        return matches.sorted()
     }
 }

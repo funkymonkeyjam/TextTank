@@ -85,6 +85,7 @@ package struct JSONInputFailure: LocalizedError {
 package enum DocumentActionError: LocalizedError, CustomNSError {
     case diskChanged(UUID), notSaved, unsavedChanges, unsafeDiskPath(URL, underlying: Error)
     case multipleSelections, selectionTooLarge, changeRejected, replacementRejected, lineEndingsRejected
+    case changedDuringSavePreparation
     package static let saveConflictAttemptKey = "TextTankSaveConflictAttempt"
     static package var errorDomain: String { "TextTank" }
     package var errorCode: Int {
@@ -97,6 +98,7 @@ package enum DocumentActionError: LocalizedError, CustomNSError {
         case .changeRejected: return 6
         case .replacementRejected: return 7
         case .lineEndingsRejected: return 8
+        case .changedDuringSavePreparation: return 9
         }
     }
     package var errorDescription: String? {
@@ -114,6 +116,8 @@ package enum DocumentActionError: LocalizedError, CustomNSError {
         case .selectionTooLarge:
             return "Select at most \(SizePolicy.describe(SizePolicy.standard.editorTransform)) for this command."
         case .changeRejected: return "The document could not be changed."
+        case .changedDuringSavePreparation:
+            return "The document changed while preparing to save. Save again to include the latest edits."
         case .replacementRejected: return "The replacement text could not be written. Nothing was changed."
         case .lineEndingsRejected: return "Line endings could not be converted. Nothing was changed."
         }

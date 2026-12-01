@@ -83,8 +83,18 @@ import EditorBridge
                 && store.data(forPath: key(url), version: versions[1].id) == first
                 && store.data(forPath: key(url), version: versions[0].id) == Data("uno\nshared\n".utf8),
             "V10 the first save over content history has not seen keeps what it replaced, then what it wrote")
+        // Queue a reply for the current bytes, then clear history before the main thread receives it.
+        let currentBytes = Data("uno\nshared\n".utf8)
+        let digest = WorkspaceStore.fingerprint(currentBytes)
+        let pending = try requireValue(LocalHistory.pendingSave(to: url, knownDigest: digest), "history enabled")
+        LocalHistory.recordSave(pending, bytes: currentBytes, format: doc.format, replacedFormat: doc.format, in: doc)
+        store.waitUntilIdle()
         try store.clear(path: key(url))
         LocalHistory.forgetNewest()
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        check(
+            LocalHistory.pendingSave(to: url, knownDigest: digest)?.replaced == currentBytes,
+            "a reply from before Clear cannot hide the on-disk version from the next save")
 
         // Three saves, three versions.
         var written = [Data]()
@@ -119,6 +129,8 @@ import EditorBridge
         check(
             doc.validateUserInterfaceItem(command) && command.toolTip == nil,
             "V10 the command is available for a saved file")
+        // The failure above already identifies missing versions. Do not index an incomplete fixture.
+        guard saved.count == 3, versions.count == 4 else { return }
         check(
             LocalHistory.title(saved[0]).hasPrefix("Saved ") && LocalHistory.title(saved[0]).contains(" · ")
                 && LocalHistory.title(versions[3]).hasPrefix("On disk before the save of "),

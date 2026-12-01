@@ -17,8 +17,124 @@ import zlib
         (view as? NSButton).map { [$0] } ?? [] + view.subviews.flatMap(buttons)
     }
     @MainActor static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    @MainActor static func checkXMLFormatting() throws {
+        let doc = TextDocument()
+        doc.makeWindowControllers()
+        defer { doc.close() }
+        let tab = try requireValue(doc.presentation, "native XML document tab")
+        tab.host.activate(tab, focus: false)
+        let target = doc.editor
+        let controller = UtilityController(activeEditor: { target })
+        let before = "before <root><a/><b/></root> after"
+        target.text = before
+        target.resetUndoHistory()
+        _ = target.setSelectionAnchor(7, caret: 7 + "<root><a/><b/></root>".utf8.count)
+        func settle() {
+            let until = Date().addingTimeInterval(5)
+            while controller.isProcessingSelection && Date() < until {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            check(!controller.isProcessingSelection, "XML worker finished")
+        }
+        try controller.apply(.formatXML)
+        controller.cancelSelectionWork()
+        settle()
+        check(target.text == before, "cancelling XML formatting preserves the selection and document")
+        try controller.apply(.formatXML)
+        settle()
+        check(target.text == "before <root>\n  <a/>\n  <b/>\n</root> after", "only the chosen XML range is formatted")
+        _ = target.executeCommand(.init(rawValue: "undo"))
+        check(target.text == before, "one Undo restores the original XML selection")
+        let yaml = "root:\n    key: '001' # spelling\n"
+        target.text = "before\n" + yaml + "after"
+        _ = target.setSelectionAnchor(7, caret: 7 + yaml.utf8.count)
+        target.readOnly = true
+        rejects("YAML formatting refuses a read-only selection") { try controller.apply(.formatYAML) }
+        target.readOnly = false
+        try controller.apply(.formatYAML)
+        settle()
+        check(target.text == "before\nroot:\n  key: '001' # spelling\nafter", "only the selected YAML is formatted")
+        _ = target.executeCommand(.init(rawValue: "undo"))
+        check(target.text == "before\n" + yaml + "after", "one Undo restores the original YAML selection")
+    }
+
     @MainActor static func main() {
         Checks.run("UtilityChecks") {
+            if let validate = TextUtility(rawValue: "validateXML"), let format = TextUtility(rawValue: "formatXML") {
+                check(
+                    try validate.apply("<note><body>one</body></note>") == "Valid XML.",
+                    "validate a well-formed XML selection")
+                let mixed = "<p>One <em>important</em> word.</p>"
+                check(try format.apply(mixed) == mixed, "formatting preserves mixed XML text exactly")
+                let legacy = #"<?xml version="1.0" encoding="UTF-16"?><note>café 雪</note>"#
+                check(
+                    try format.apply(legacy) == legacy,
+                    "XML validation reads editor characters and preserves the encoding declaration")
+                let protected = #"<message xml:space="preserve"><b/>  <i/></message>"#
+                check(try format.apply(protected) == protected, "XML formatting preserves explicit whitespace")
+                let compact =
+                    #"<root xmlns:x="urn:example"><!--note--><x:one a='1'/><x:two><![CDATA[a < b]]></x:two></root>"#
+                let pretty = try format.apply(compact)
+                let repeated = try format.apply(pretty)
+                check(
+                    pretty.contains("\n") && pretty.contains("<!--note-->") && pretty.contains("<![CDATA[a < b]]>")
+                        && pretty.contains("<x:one a='1'/>") && repeated == pretty,
+                    "element XML formatting adds stable indentation and preserves lexical content")
+                rejects("XML utilities decline DTD declarations") { _ = try validate.apply("<!DOCTYPE note><note/>") }
+                do {
+                    _ = try validate.apply("<note>\n</other>")
+                    check(false, "unbalanced XML must fail validation")
+                } catch {
+                    check(
+                        error.localizedDescription.hasPrefix("Invalid XML at line 2, column ")
+                            && error.localizedDescription.range(
+                                of: #"column [1-9][0-9]*\."#, options: .regularExpression) != nil,
+                        "XML parser errors include the line and a numeric column")
+                }
+                do {
+                    _ = try validate.apply("<note>\r\n雪 <!--")
+                    check(false, "unfinished XML comments must fail validation")
+                } catch {
+                    check(
+                        error.localizedDescription.hasPrefix("Invalid XML at line 2, column 3."),
+                        "XML scanner counts CRLF once and a Unicode scalar as one column")
+                }
+            } else {
+                check(false, "XML validation and formatting are available as text utilities")
+            }
+            if let validate = TextUtility(rawValue: "validateYAML"), let format = TextUtility(rawValue: "formatYAML") {
+                let source = "# notes\nroot:\n    message: '001' # keep spelling\n    items: [one,two]\n# end\n"
+                check(try validate.apply(source) == "Valid YAML.", "validate YAML with nested blocks and comments")
+                let output = try format.apply(source)
+                check(
+                    output != source && output.contains("  message: '001' # keep spelling\n"),
+                    "format YAML indentation and retain scalar style and inline comments")
+                check(
+                    output.hasPrefix("# notes\n") && output.hasSuffix("# end\n"),
+                    "format YAML without dropping leading and trailing comments")
+                check(try format.apply(output) == output, "formatting YAML twice is stable")
+                let scalar = "root:\r\n    text: |-\r\n      first\r\n        second\r\n"
+                check(
+                    try format.apply(scalar) == "root:\r\n  text: |-\r\n    first\r\n      second\r\n",
+                    "formatting preserves the relative indentation of a literal scalar and its CRLF breaks")
+                let alias = "---\nsource: &base ['001',two]\ncopy: *base # keep\n"
+                check(
+                    try format.apply(alias) == "---\nsource: &base ['001', two]\ncopy: *base # keep\n",
+                    "YAML flow separators change without expanding aliases or rewriting quoted scalars")
+                rejects("an alias cannot refer to another YAML document") {
+                    _ = try validate.apply("---\na: &a value\n---\nb: *a")
+                }
+                do {
+                    _ = try validate.apply("first: [one, two\nsecond: missing bracket\n")
+                    check(false, "malformed YAML must fail validation")
+                } catch {
+                    check(
+                        error.localizedDescription.contains("line") && error.localizedDescription.contains("column"),
+                        "YAML syntax errors identify the line and column")
+                }
+            } else {
+                check(false, "YAML validation and formatting are available as text utilities")
+            }
             func rejectsMalformed(_ op: TextUtility, _ value: String, line: UInt = #line) {
                 rejects("\(op) rejects malformed \(value.debugDescription)", line: line) { _ = try op.apply(value) }
             }
@@ -241,6 +357,7 @@ import zlib
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            try checkXMLFormatting()
             let editor = TTEditor(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
             let window = NSWindow(contentRect: editor.bounds, styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = editor
@@ -258,7 +375,10 @@ import zlib
             let menuItems =
                 encodings.items.flatMap { $0.submenu?.items ?? [$0] }
                 + UtilityController.inspections.map(controller.menuItem)
-                + [controller.menuItem(.formatJSON), controller.numberConversionMenuItem()]
+                + [
+                    controller.menuItem(.formatJSON), controller.menuItem(.formatXML), controller.menuItem(.formatYAML),
+                    controller.numberConversionMenuItem()
+                ]
                 + controller.styledTextMenu().items
             check(
                 Set(menuItems.compactMap { $0.representedObject as? String })

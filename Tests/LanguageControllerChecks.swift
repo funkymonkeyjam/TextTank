@@ -602,6 +602,42 @@ final class QuietListWindow: NSWindow { override func makeKeyAndOrderFront(_ sen
                 && controller.recentsStore.ids.first == "json",
             "SR-2 a language chosen from the menu is remembered as recent too")
     }
+    @MainActor static func snippetLibraryChecks() throws {
+        let storage = AppStorage.url(.snippets)
+        let controller = SnippetController(editor: { nil }, storage: storage)
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func control<T: NSView>(_ id: String, _ window: NSWindow, _ type: T.Type) throws -> T {
+            let root = try requireValue(window.contentView, "snippet window is loaded")
+            return try requireValue(views(root).first { $0.identifier?.rawValue == id } as? T, "snippet control " + id)
+        }
+        for save in [false, true] {
+            controller.manageSnippets(nil)
+            let manager = try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "snippet.manager" }, "Manage Snippets")
+            try control("snippet.manager.add", manager.window, NSButton.self).performClick(nil)
+            let sheet = try requireValue(manager.window.attachedSheet, "Add Snippet sheet")
+            try control("snippet.edit.name", sheet, NSTextField.self).stringValue = "Invoice entry"
+            try control("snippet.edit.body", sheet, NSTextView.self).string = "Hello ${1:recipient}"
+            try control("snippet.edit.done", sheet, NSButton.self).performClick(nil)
+            let deadline = Date().addingTimeInterval(2)
+            while manager.window.attachedSheet != nil && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            }
+            check(
+                !FileManager.default.fileExists(atPath: storage.path),
+                "Done keeps the new snippet in the manager’s working copy")
+            try control("snippet.manager." + (save ? "save" : "cancel"), manager.window, NSButton.self).performClick(
+                nil)
+            check(
+                FileManager.default.fileExists(atPath: storage.path) == save,
+                "the outer Save or Cancel controls snippet persistence")
+        }
+        let saved = try SnippetLibrary.decode(Data(contentsOf: storage))
+        check(
+            saved.snippets.count == 1 && saved.snippets.first?.body == "Hello ${1:recipient}",
+            "the saved snippet can be decoded on a fresh launch")
+    }
+
     @MainActor static func main() {
         Checks.run("LanguageControllerChecks") {
             let isolatedSupport = try IsolatedSupportDirectory("LanguageChecks")
@@ -621,7 +657,38 @@ final class QuietListWindow: NSWindow { override func makeKeyAndOrderFront(_ sen
                 editorProvider: { editor }, languageProvider: { selected }, setLanguage: { selected = $0 },
                 bundledCatalog: bundledURL)
             let catalog = try requireValue(controller.catalog, "fixture: language catalog loaded")
+            try checkLegacyLanguageFolds(controller, catalog: catalog)
             try syntaxAppearanceChecks(controller)
+            try snippetLibraryChecks()
+            let snippetEditor = TTEditor(frame: NSRect(x: 0, y: 0, width: 480, height: 180))
+            snippetEditor.text = "Invoice: "
+            snippetEditor.resetUndoHistory()
+            snippetEditor.setSavePoint()
+            _ = snippetEditor.setSelectionAnchor(9, caret: 9)
+            try SnippetSession.insert("${1:who} owes $1 ${2:amount}$0", in: snippetEditor)
+            check(
+                snippetEditor.text == "Invoice: who owes who amount" && snippetEditor.selectionCount == 2,
+                "inserting a snippet selects both occurrences of its first field")
+            try require(
+                snippetEditor.replaceSelections(["Éva", "Éva"], expectedRevision: snippetEditor.revision),
+                "fixture: replace the two linked selections")
+            check(
+                snippetEditor.onSnippetKey?(1) == true && snippetEditor.selectedText == "amount",
+                "Tab selects the moved field after a multibyte replacement")
+            check(
+                snippetEditor.onSnippetKey?(-1) == true && snippetEditor.selectionCount == 2,
+                "Shift-Tab selects both earlier occurrences")
+            _ = snippetEditor.onSnippetKey?(1)
+            check(
+                snippetEditor.onSnippetKey?(1) == true && snippetEditor.onSnippetKey == nil
+                    && snippetEditor.selectionCaret == snippetEditor.byteLength,
+                "the final stop restores the ordinary Tab key")
+            _ = snippetEditor.executeCommand(.init(rawValue: "undo"))
+            _ = snippetEditor.executeCommand(.init(rawValue: "undo"))
+            check(
+                snippetEditor.text == "Invoice: " && !snippetEditor.modified,
+                "Undo restores the original document after replacing a field and inserting the snippet")
+
             let text = "# café\nclass Example:\n    def work(self):\n        return 1\n"
             editor.text = text
             editor.resetUndoHistory()

@@ -158,6 +158,11 @@ extension AppDelegate {
             .rectangularSelection, .streamSelection, .addNextOccurrence, .selectAllOccurrences,
             .clearAdditionalSelections, .duplicateSelection
         ] { selection.addCommand(value) }
+        for command in StructureSelectionCommand.allCases {
+            selection.addItem(
+                title: command.title, action: #selector(EditorWindowController.changeStructureSelection(_:)),
+                keyEquivalent: "", representedObject: command.rawValue)
+        }
         selection.addItem(.separator())
         selection.addItem(title: "Column Insert / Number…", action: #selector(EditorWindowController.columnInsert(_:)))
         let deletion = edit.addSubmenu(titled: "Delete")
@@ -172,7 +177,11 @@ extension AppDelegate {
         }
         edit.addItem(.separator())
         edit.addSubmenu(utilities.encodeAndDecodeMenu())
-        edit.addItem(utilities.menuItem(.formatJSON))
+        let format = edit.addSubmenu(titled: "Format Selection")
+        format.addItem(utilities.menuItem(.formatJSON))
+        format.addItem(utilities.menuItem(.formatXML))
+        format.addItem(utilities.menuItem(.formatYAML))
+        edit.addItem(title: "Format Document", action: #selector(RunController.formatDocument(_:)), target: runner)
         edit.addItem(.separator())
         edit.addItem(languages.completeWordMenuItem())
         let typing = edit.addSubmenu(titled: "Typing")
@@ -183,6 +192,10 @@ extension AppDelegate {
         typing.addItem(
             title: "Auto-Pair Brackets and Quotes", action: #selector(SettingsController.toggleAutoPair(_:)),
             target: settings)
+        typing.addItem(
+            title: "Insert Snippet…", action: #selector(SnippetController.insertSnippet(_:)), target: snippets)
+        typing.addItem(
+            title: "Manage Snippets…", action: #selector(SnippetController.manageSnippets(_:)), target: snippets)
         // Every transform has a place above; a new case must be given one.
         assert(
             Set(EditorTransform.allCases).isSubset(of: [
@@ -225,6 +238,8 @@ extension AppDelegate {
         ] { bookmarks.addCommand(value) }
         find.addItem(.separator())
         find.addItem(languages.functionListMenuItem())
+        find.addItem(
+            title: "Workspace Symbols…", action: #selector(showWorkspaceSymbols(_:)), keyEquivalent: "", target: self)
         return find
     }
 

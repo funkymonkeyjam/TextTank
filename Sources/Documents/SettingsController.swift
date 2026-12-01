@@ -98,6 +98,7 @@ extension EditorSettings {
         editor.configureTabWidth(value.tabWidth, useTabs: value.useTabs)
         editor.autoIndentEnabled = value.autoIndentEnabled
         editor.autoPairEnabled = value.autoPairEnabled
+        editor.automaticWordSuggestions = value.wordSuggestions == true
         editor.braceHighlightEnabled = value.braceHighlightEnabled
         editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
         editor.indentGuidesEnabled = value.indentGuidesEnabled
@@ -347,6 +348,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     /// format the first one names.
     private let previewFormat = NSPopUpButton()
     private let previewOpenMode = NSPopUpButton()
+    private let toolPath = NSTextField()
     private let face = NSTextField(labelWithString: "")
     private let fontButton = NSButton(title: "Font…", target: nil, action: nil)
     private var shortcuts: ShortcutsPane!
@@ -529,7 +531,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         NumericInput.configure(zoom)
         NumericInput.configure(column)
         column.stringValue = String(displayed.centeredColumnCharacters)
-        for field in [width, size, zoom, column] {
+        for field in [width, size, zoom, column, toolPath] {
             field.target = self
             field.action = #selector(commitField(_:))
             field.delegate = self
@@ -565,6 +567,9 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         toggleRow(
             "settings.autoPair", .editing, "Auto-pair brackets and quotes",
             keywords: ["braces", "parentheses", "closing", "match"], \.autoPair, default: standard.autoPairEnabled)
+        toggleRow(
+            "settings.wordSuggestions", .editing, "Suggest words as I type", keywords: ["completion", "suggestions"],
+            \.wordSuggestions, default: false)
         addRow(
             "settings.wrap", .editing, "Wrap lines", keywords: ["word wrap", "soft wrap", "long lines"],
             views: [wrap], differs: { $0.wrap != standard.wrap },
@@ -709,6 +714,21 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
                 #selector(AppDelegate.clearLocalHistory(_:)), to: NSApp.delegate,
                 from: self.form.window)
         }
+        let pathLabel = "Tool search path"
+        toolPath.stringValue = displayed.toolSearchPath ?? ""
+        toolPath.placeholderString = "/opt/homebrew/bin:/usr/local/bin"
+        toolPath.toolTip = "Separate absolute folder paths with colons. Run commands search these folders first."
+        toolPath.setAccessibilityHelp(toolPath.toolTip)
+        toolPath.widthAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
+        addRow(
+            "settings.toolSearchPath", .files, pathLabel,
+            keywords: ["run", "commands", "path", "tools", "Homebrew", "formatter", "version manager"],
+            views: [caption(pathLabel, for: toolPath, identifier: "settings.toolSearchPath"), toolPath],
+            differs: { $0.toolSearchPath != nil },
+            reset: { [unowned self] in
+                try self.write { $0.toolSearchPath = nil }
+                self.adoptField(self.toolPath)
+            })
         actionRow(
             "settings.reveal", .files, "Settings file", button: "Reveal Settings File in Finder",
             keywords: ["json", "location", "folder", "path", "backup", "show"]
@@ -935,7 +955,10 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     /// A field takes the saved value after its row's Use Default, whatever was typed in it.
     private func adoptField(_ field: NSTextField) {
         field.abortEditing()
-        if field === width {
+        if field === toolPath {
+            displayed.toolSearchPath = owner.value.toolSearchPath
+            toolPath.stringValue = displayed.toolSearchPath ?? ""
+        } else if field === width {
             displayed.tabWidth = owner.value.tabWidth
             width.stringValue = String(displayed.tabWidth)
         } else if field === size {
@@ -977,6 +1000,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             field.stringValue = string(latest)
             displayed[keyPath: path] = latest[keyPath: path]
         }
+        sync(toolPath, \.toolSearchPath) { $0.toolSearchPath ?? "" }
         sync(width, \.tabWidth) { String($0.tabWidth) }
         sync(size, \.fontSize) { NumericInput.editable($0.basePointSize) }
         sync(zoom, \.defaultZoom) { String($0.initialZoom) }
@@ -1036,7 +1060,11 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         guard form.acceptsActions else { return }
         do {
             try write { latest in
-                if field === width {
+                if field === toolPath {
+                    let value = field.stringValue.isEmpty ? nil : field.stringValue
+                    try EditorSettings.validateToolSearchPath(value)
+                    try merge(value, key: \.toolSearchPath, baseline: displayed.toolSearchPath, into: &latest)
+                } else if field === width {
                     guard let n = NumericInput.integer(width), (1...32).contains(n) else {
                         throw SettingsError.tabWidth
                     }
@@ -1062,6 +1090,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
                         value, key: \.centeredColumnWidth, baseline: displayed.centeredColumnWidth, into: &latest)
                 }
             }
+            if field === toolPath { displayed.toolSearchPath = owner.value.toolSearchPath }
             if field === column {
                 displayed.centeredColumnWidth = owner.value.centeredColumnWidth
                 column.stringValue = String(displayed.centeredColumnCharacters)

@@ -25,17 +25,28 @@ package struct EditorSettings: Codable, Equatable {
     package var version: Int
     package var tabWidth: Int
     package var useTabs: Bool
+    /// Folders searched by a launched tool before the inherited PATH. Missing in earlier settings.
+    package var toolSearchPath: String?
+    package static func validateToolSearchPath(_ path: String?) throws {
+        guard let path else { return }
+        guard path.utf8.count <= 8192, path.rangeOfCharacter(from: .controlCharacters) == nil,
+            path.components(separatedBy: ":").allSatisfy({ $0.hasPrefix("/") })
+        else { throw SettingsError.toolSearchPath }
+    }
     package var fontName: String?
     package var fontSize: Double?
     package var defaultZoom: Int?
     package var basePointSize: Double { fontSize ?? 14 }
     package var initialZoom: Int { defaultZoom ?? 0 }
+    /// Missing in older settings. A CSV file uses its first record as column names by default.
+    package var csvFirstRowAsHeadings: Bool?
     package var currentLineHighlight: Bool?
     package var currentLineHighlightEnabled: Bool { currentLineHighlight ?? true }
     package var indentGuides: Bool?
     package var indentGuidesEnabled: Bool { indentGuides ?? true }
     package var braceHighlight: Bool?
     package var braceHighlightEnabled: Bool { braceHighlight ?? true }
+    package var wordSuggestions: Bool?
     package var autoPair: Bool?
     package var autoPairEnabled: Bool { autoPair ?? false }
     package var autoIndent: Bool?
@@ -55,6 +66,7 @@ package struct EditorSettings: Codable, Equatable {
     /// View > Centered Text Column (DS-D13), for every editor view, and the column's width in
     /// characters of the editor font. Off unless `centeredColumn` is `true`; a missing width is
     /// 90. A stored width outside 40...240 is read as the nearest bound and is not rewritten.
+    package var pathBar: Bool?
     package var centeredColumn: Bool?
     package var centeredColumnEnabled: Bool { centeredColumn ?? false }
     package var centeredColumnWidth: Int?
@@ -201,6 +213,7 @@ package struct ShortcutLoadIssue: Equatable {
     }
 }
 package enum SettingsError: Error, LocalizedError, Equatable {
+    case toolSearchPath
     case invalid, invalidFont, conflict, unreadable, tabWidth, unknownShortcut, invalidShortcut, changedOnDisk,
         ambiguousViewPreference, centeredColumnWidth
     case duplicateShortcut(first: String, second: String, key: String)
@@ -220,6 +233,9 @@ package enum SettingsError: Error, LocalizedError, Equatable {
         case .centeredColumnWidth:
             return
                 "Column width must be a whole number of characters from \(EditorSettings.centeredColumnWidths.lowerBound) to \(EditorSettings.centeredColumnWidths.upperBound). The settings were not changed."
+        case .toolSearchPath:
+            return
+                "Enter absolute folder paths separated by colons, up to 8 KiB in total. Leave the field blank to use the inherited search path."
         case .invalidFont: return "Choose a font name, a size from 6 to 72 points and a default zoom from −10 to 60."
         case .invalid: return "Unsupported settings version or value. Existing settings have not been replaced."
         case .conflict:
@@ -272,7 +288,7 @@ package enum EditorViewPreference: String {
     case syncPreviewScrolling
     case lineNumbers, showWhitespace, showLineEndings
     /// View > Show > Change Bars and View > Centered Text Column (DS-D13).
-    case changeBars, centeredColumn
+    case changeBars, centeredColumn, pathBar
     package func enabled(in settings: EditorSettings) -> Bool {
         switch self {
         case .autoIndent: return settings.autoIndentEnabled
@@ -285,6 +301,7 @@ package enum EditorViewPreference: String {
         case .showWhitespace: return settings.showWhitespaceEnabled
         case .showLineEndings: return settings.showLineEndingsEnabled
         case .changeBars: return settings.changeBarsEnabled
+        case .pathBar: return settings.pathBar ?? true
         case .centeredColumn: return settings.centeredColumnEnabled
         }
     }

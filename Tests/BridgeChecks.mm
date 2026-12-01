@@ -6,6 +6,40 @@
 #import <objc/runtime.h>
 #include <array>
 #import "Checks.h"
+#include <tree_sitter/api.h>
+#import "TreeSitterGrammarChecks.h"
+#import "BundledHighlightChecks.h"
+#import "DocumentStructureChecks.h"
+#import "StructureFoldChecks.h"
+#import "StructureSelectionChecks.h"
+#import "StructureSymbolChecks.h"
+
+extern "C" const TSLanguage *tree_sitter_json(void);
+
+static void jsonGrammarChecks() {
+    NSData *fixture = [NSData dataWithContentsOfFile:@"Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json"];
+    check(fixture.length > 0, "the shipped cleanup recipe is available to the JSON grammar");
+    if (!fixture.length) return;
+    TSParser *parser = ts_parser_new();
+    bool compatible = parser && ts_parser_set_language(parser, tree_sitter_json());
+    check(compatible, "the bundled JSON grammar is compatible with the bundled parser");
+    if (compatible) {
+        auto parse = [&](NSData *input, const char *rootType, bool expectError) {
+            TSTree *tree = ts_parser_parse_string(parser, nullptr, (const char *)input.bytes, (uint32_t)input.length);
+            check(tree != nullptr, "the parser returns a tree");
+            if (!tree) return;
+            TSNode root = ts_tree_root_node(tree);
+            check(strcmp(ts_node_type(root), rootType) == 0 && ts_node_start_byte(root) == 0 && ts_node_end_byte(root) == input.length,
+                  "the JSON root covers the complete fixture");
+            check(ts_node_has_error(root) == expectError, "the JSON tree reports the expected syntax status");
+            ts_tree_delete(tree);
+        };
+        parse(fixture, "document", false);
+        parse([@"{\"title\": \"Draft\", \"steps\": [" dataUsingEncoding:NSUTF8StringEncoding], "ERROR", true);
+        parse([@"{\"title\":\"draft\", \"values\":[1, 2}\n" dataUsingEncoding:NSUTF8StringEncoding], "document", true);
+    }
+    if (parser) ts_parser_delete(parser);
+}
 #import "EditorWordSelectionChecks.h"
 #import "BidiSelectionChecks.inc"
 // Count conversions on this string only; all encoded bytes come from Foundation.
@@ -1190,7 +1224,7 @@ int main(int argc, char **argv) {
         check(NSEqualRects(accessible,visibleScreen) && accessible.size.width < 900, "Accessibility frame describes visible editor rather than 2000px canvas");
         right.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         [right viewDidChangeEffectiveAppearance];
-        check([rightNative message:SCI_STYLEGETBACK wParam:STYLE_DEFAULT] == 0x171810 && [right.text isEqual:left.text], "Dark palette updates native editor without changing text");
+        check([rightNative message:SCI_STYLEGETBACK wParam:STYLE_DEFAULT] == 0x232322 && [rightNative message:SCI_STYLEGETFORE wParam:STYLE_DEFAULT] == 0xDFE5E5 && [right.text isEqual:left.text], "Dark palette updates native editor without changing text");
         // Design review N3: search marks and the bookmark dot are at least 3:1 against the surface
         // they are drawn on, in both appearances. Colours are 0xBBGGRR.
 
@@ -1203,12 +1237,31 @@ int main(int argc, char **argv) {
         check([right setSearchHighlights:@[]] && marksAreVisible(rightNative, right), "Dark palette: applying search marks keeps the visible mark style");
         right.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         [right viewDidChangeEffectiveAppearance];
-        check([rightNative message:SCI_STYLEGETBACK wParam:STYLE_DEFAULT] == 0xF0F6F4, "Light palette restores paper background");
+        check([rightNative message:SCI_STYLEGETBACK wParam:STYLE_DEFAULT] == 0xF5F8F9 && [rightNative message:SCI_STYLEGETFORE wParam:STYLE_DEFAULT] == 0x232727, "Light palette restores warm paper and its text color");
         check(marksAreVisible(rightNative, right), "Light palette: search mark outline and bookmark dot are at least 3:1");
         check([rightNative.content.accessibilityLabel isEqual:@"Document"] && [rightNative.content.accessibilityRoleDescription isEqual:@"text editor"], "The text area is not named after the engine");
         check([rightNative.scrollView.verticalRulerView.accessibilityLabel isEqual:@"Line numbers and bookmarks"], "The gutter is not named after the engine");
         check([rightNative message:SCI_INDICGETALPHA wParam:20] == 70 && [rightNative message:SCI_INDICGETALPHA wParam:25] == 70,
               "Search mark fill keeps the opacity at which the text inside it was measured, whatever the contrast setting");
+        right.focusLineInGutter = YES;
+        check(![rightNative message:SCI_GETELEMENTISSET wParam:SC_ELEMENT_CARET_LINE_BACK],
+              "Focus replaces the full current-line frame");
+        right.focusLineInGutter = NO;
+        check([rightNative message:SCI_GETELEMENTISSET wParam:SC_ELEMENT_CARET_LINE_BACK],
+              "leaving Focus restores the user's current-line frame");
+        right.text = @"match match"; [right resetUndoHistory];
+        auto hasCurrent = [&](NSUInteger index) { return [rightNative message:SCI_INDICATORVALUEAT wParam:26 lParam:index] != 0; };
+        NSUInteger findRevision = right.revision;
+        [right setSearchHighlights:@[[[TTByteRange alloc] initWithLocation:0 length:5]]];
+        check([right selectFindResultFrom:0 to:5] && hasCurrent(1) && !hasCurrent(6),
+              "only the current Find hit has the dedicated outline");
+        check([right selectFindResultFrom:6 to:11] && !hasCurrent(1) && hasCurrent(6) &&
+              [rightNative message:SCI_INDICATORVALUEAT wParam:20 lParam:1] && right.revision == findRevision,
+              "moving Find preserves Mark All and document revision");
+        [right setSelectionAnchor:7 caret:7];
+        check(!hasCurrent(6), "a manual selection clears the old Find outline");
+        check([right selectFindResultFrom:3 to:3] && !hasCurrent(3), "a zero-length Find hit keeps its caret");
+        [right clearSearchHighlights];
         right.accessibilityDocumentName = @"notes.txt, second pane";
         check([rightNative.content.accessibilityLabel isEqual:@"notes.txt, second pane"], "The text area takes the document name it is given");
         right.text = @""; [right resetUndoHistory];
@@ -2470,6 +2523,24 @@ int main(int argc, char **argv) {
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         });
         ttchecks::section("Mac word selection", [&] { checkWordSelections(); });
+        ttchecks::section("document structure", [&] {
+            documentStructureChecks();
+            structureSelectionChecks();
+            structureSymbolChecks();
+            structureFoldChecks((Class<TTStructureCheckFactory>)NSClassFromString(@"TTStructureSnapshot"));
+        });
+        ttchecks::section("bundled highlight queries", [&] {
+            const char *path = getenv("TEXTTANK_ARTIFACT_MANIFEST");
+            NSData *data = path ? [NSData dataWithContentsOfFile:@(path)] : nil;
+            NSDictionary *manifest = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr] : nil;
+            NSURL *app = manifest[@"app"] ? [NSURL fileURLWithPath:manifest[@"app"]] : nil;
+            NSString *resources = app ? [NSBundle bundleWithURL:app].resourcePath : nil;
+            check(resources != nil, "the built application resources can be located");
+            if (resources) bundledHighlightChecks(resources.fileSystemRepresentation);
+        });
+        ttchecks::section("second language group", [&] { secondGroupGrammarChecks(); });
+        ttchecks::section("first language group", [&] { firstGroupGrammarChecks(); });
+        ttchecks::section("bundled JSON grammar", [&] { jsonGrammarChecks(); });
         ttchecks::section("shared bulk-loader styles", [&] { bulkLoaderStyleChecks(); });
         ttchecks::section("loadDocumentText", [&] {
         TTEditor *ed=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,600,400)];

@@ -2,6 +2,18 @@
 import Foundation
 import Darwin
 
+package struct WorkspaceLanguageTool: Codable, Equatable, Sendable {
+    package let executable: String
+    package let arguments: [String]
+    package init(executable: String, arguments: [String]) {
+        self.executable = executable
+        self.arguments = arguments
+    }
+    package func validate() throws {
+        try ConfiguredRun(name: "Language server", executable: executable, arguments: arguments).validate()
+    }
+}
+
 /// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
 package struct WorkspaceBrowserState: Codable, Equatable {
@@ -13,12 +25,35 @@ package struct WorkspaceBrowserState: Codable, Equatable {
 
     package var version: Int
     package var folders: [URL]
+    package var languageTools: [String: WorkspaceLanguageTool]?
+    package var gitFolders: [URL]?
     package var recent: [URL]
+    package func workspaceFolder(for file: URL) -> URL? {
+        let path = Self.identity(file)
+        return folders.filter {
+            let folder = Self.identity($0)
+            return path.hasPrefix(folder == "/" ? folder : folder + "/")
+        }.max { Self.identity($0).count < Self.identity($1).count }
+    }
+    package func gitFolder(for file: URL) -> URL? {
+        guard let enabled = gitFolders, !enabled.isEmpty, let root = workspaceFolder(for: file) else { return nil }
+        return enabled.contains { Self.identity($0) == Self.identity(root) } ? root : nil
+    }
     package func validate() throws {
         guard version == 1, folders.count <= 100, recent.count <= 100 else {
             throw WorkspaceError.invalid("Unsupported workspace browser data.")
         }
-        for urls in [folders, recent] {
+        for (path, tool) in languageTools ?? [:] {
+            guard folders.contains(where: { Self.identity($0) == path }) else {
+                throw WorkspaceError.invalid("Language tools belong to a saved workspace folder.")
+            }
+            try tool.validate()
+        }
+        let enabled = gitFolders ?? []
+        guard Set(enabled.map(Self.identity)).isSubset(of: Set(folders.map(Self.identity))) else {
+            throw WorkspaceError.invalid("Git change marks require an added workspace folder.")
+        }
+        for urls in [folders, recent, enabled] {
             for url in urls { try WorkspaceStore.validateLocalURL(url) }
             guard Set(urls.map(Self.identity)).count == urls.count else {
                 throw WorkspaceError.invalid("Duplicate workspace paths.")
@@ -101,8 +136,29 @@ final package class WorkspaceBrowserStore {
     package func contains(_ folder: URL) -> Bool {
         state.folders.contains { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
     }
+    package func setGitMarks(_ enabled: Bool, for folder: URL) throws {
+        guard contains(folder) else { throw WorkspaceError.invalid("Choose an added workspace folder.") }
+        var next = state
+        var roots = (next.gitFolders ?? []).filter {
+            WorkspaceBrowserState.identity($0) != WorkspaceBrowserState.identity(folder)
+        }
+        if enabled { roots.append(folder.standardizedFileURL) }
+        next.gitFolders = roots.isEmpty ? nil : roots
+        try save(next)
+    }
+    package func setLanguageTool(_ tool: WorkspaceLanguageTool?, for folder: URL) throws {
+        guard contains(folder) else { throw WorkspaceError.invalid("Choose an added workspace folder.") }
+        try tool?.validate()
+        var next = state
+        var tools = next.languageTools ?? [:]
+        tools[WorkspaceBrowserState.identity(folder)] = tool
+        next.languageTools = tools.isEmpty ? nil : tools
+        try save(next)
+    }
     package func removeFolder(_ folder: URL) throws {
         var next = state
+        next.languageTools?.removeValue(forKey: WorkspaceBrowserState.identity(folder))
+        next.gitFolders?.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
         next.folders.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
         try save(next)
     }

@@ -204,6 +204,393 @@ import Darwin
             "empty transformed output leaves the selected range and clipboard intact")
     }
 
+    private static func focusModeRecovery(_ draft: TextDocument, tab: EditorWindowController) throws {
+        // This process owns the recovery directory. Block only this draft's metadata file.
+        draft.flushRecovery()
+        let store = TextDocument.recovery
+        let file = store.fileURL(for: draft.recoveryID)
+        let backup = file.deletingPathExtension().appendingPathExtension("fixture-backup")
+        let manager = FileManager.default
+        try manager.moveItem(at: file, to: backup)
+        defer { if manager.fileExists(atPath: backup.path) { try? manager.moveItem(at: backup, to: file) } }
+        try manager.createDirectory(at: file, withIntermediateDirectories: false)
+        draft.flushRecovery()
+        try manager.removeItem(at: file)
+        try manager.moveItem(at: backup, to: file)
+        tab.showTransientStatus("Temporary search result", announce: false)
+        tab.presentationRoot.layoutSubtreeIfNeeded()
+        let warning = DocumentChecks.descendants(tab.presentationRoot).compactMap { $0 as? NSTextField }.first {
+            $0.identifier?.rawValue == "focus.recoveryWarning"
+        }
+        check(
+            tab.host.isInFocusMode && warning?.isHiddenOrHasHiddenAncestor == false
+                && warning?.stringValue.contains("Recovery copy") == true
+                && warning?.stringValue.contains("Save") == true && draft.lastRecoveryError != nil,
+            "a failed recovery write stays visible above the text through transient messages in Focus Mode")
+        if let warning {
+            let frame = warning.convert(warning.bounds, to: tab.presentationRoot)
+            let text = tab.viewContainer.convert(tab.viewContainer.bounds, to: tab.presentationRoot)
+            check(
+                frame.minY >= text.maxY && frame.height > 0,
+                "the recovery warning occupies its own row above the editor")
+        }
+        let host = tab.host
+        let source = try requireValue(tab.tabID, "fixture: draft tab")
+        check(host.setEditorLayout(.twoColumns), "open a second group while recovery has failed")
+        let copy = try requireValue(host.openView(source, in: .second), "fixture: second view of the same draft")
+        let second = try requireValue(host.presentation(for: copy), "fixture: second draft presentation")
+        let secondWarning = DocumentChecks.descendants(second.presentationRoot).first {
+            $0.identifier?.rawValue == "focus.recoveryWarning"
+        }
+        check(secondWarning?.isHidden == false, "opening another view carries the existing recovery warning")
+        draft.flushRecovery()
+        check(secondWarning?.isHidden == true, "successful recovery clears the warning in both views")
+        // Collapsing groups keeps the focused copy. Restore the original view before changing layout.
+        host.activate(tab, focus: true)
+        check(
+            host.setEditorLayout(.single) && host.active === tab,
+            "restore the original draft view after the split check")
+        let recovered = try store.load(id: draft.recoveryID)
+        check(
+            recovered.text == draft.editor.text && draft.lastRecoveryError == nil && warning?.isHidden == true
+                && tab.host.isInFocusMode, "a successful recovery write clears the warning and keeps Focus Mode active")
+    }
+
+    private static func focusModeSave(_ draft: TextDocument, destination: URL) throws {
+        let original = Data("Saved version".utf8)
+        try original.write(to: destination, options: .withoutOverwriting)
+        let bytes = draft.editor.checkedUTF8Data
+        var finished = false
+        var outcome: Error?
+        draft.save(to: destination, ofType: TextDocument.plainTextType, for: .saveAsOperation) { error in
+            outcome = error
+            finished = true
+        }
+        let buttons = NSApp.windows.filter(\.isVisible).compactMap(\.contentView)
+            .flatMap(DocumentChecks.descendants).compactMap { $0 as? NSButton }
+        let cancel = buttons.first {
+            !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel() == "Cancel saving the document"
+        }
+        check(cancel?.isEnabled == true, "Focus Mode still offers a visible Cancel while preparing a save")
+        let panel = cancel?.window as? NSPanel
+        let escape = panel.flatMap {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: $0.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
+            )
+        }
+        let escaped = escape.flatMap { panel?.performKeyEquivalent(with: $0) } == true
+        check(
+            panel?.title.contains(destination.lastPathComponent) == true && NSApp.modalWindow == nil && escaped,
+            "the modeless Focus Mode save window names the destination and handles Escape")
+        if !escaped, let operation = StatusOperationCenter.shared.operation(for: [draft.editor]) {
+            // Keep the private destination intact while reproducing a missing visible control.
+            StatusOperationCenter.shared.cancel(operation.id)
+        }
+        guard spinUntil("the cancelled save returns", { finished }) else { return }
+        let disk = try Data(contentsOf: destination)
+        check(
+            (outcome as? CocoaError)?.code == .userCancelled && disk == original
+                && draft.editor.checkedUTF8Data == bytes
+                && draft.isDocumentEdited && draft.presentation?.host.isInFocusMode == true
+                && panel?.isVisible == false,
+            "cancelling save preparation preserves both the previous file and the edited draft in Focus Mode")
+    }
+
+    private static func focusModeOpen(_ url: URL, beside neighbor: TextDocument) throws {
+        let tab = try requireValue(neighbor.presentation, "fixture: edited tab for Focus Mode")
+        let host = tab.host
+        let menu = host.groupCommands.menu()
+        guard let toggle = menu.items.first(where: { $0.title == "Focus Mode" }), let action = toggle.action else {
+            check(false, "View offers Focus Mode in Editor Groups")
+            return
+        }
+        let toolbar = try requireValue(host.window?.toolbar, "fixture: workspace toolbar")
+        let toolbarWasVisible = toolbar.isVisible
+        let column = neighbor.editor.centeredColumnCharacters
+        let text = neighbor.editor.checkedUTF8Data
+        let status = try requireValue(
+            DocumentChecks.descendants(tab.presentationRoot).first { $0 is StatusBadgeRow }, "fixture: status row")
+        check(NSApp.sendAction(action, to: toggle.target, from: toggle), "enter Focus Mode through its command")
+        host.window?.contentView?.layoutSubtreeIfNeeded()
+        check(
+            host.tabStrips.allSatisfy { $0.isHidden && $0.frame.height == 0 }
+                && status.isHidden && host.window?.toolbar?.isVisible != true
+                && neighbor.editor.centeredColumnCharacters > 0,
+            "Focus Mode reclaims the tab strip, hides status and toolbar, and centers the existing editor")
+        try focusModeRecovery(neighbor, tab: tab)
+        let controller = NSDocumentController.shared
+        var delivered = false
+        var outcome: Error?
+        controller.openDocument(withContentsOf: url, display: true) { _, _, error in
+            outcome = error
+            delivered = true
+        }
+        let panel = NSApp.windows.compactMap { $0 as? NSPanel }.first {
+            $0.isVisible && $0.title.contains(url.lastPathComponent)
+        }
+        let controls = panel?.contentView.map(DocumentChecks.descendants) ?? []
+        let cancel = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\u{1b}" }
+        check(
+            panel != nil && NSApp.modalWindow == nil && status.isHidden
+                && controls.contains { $0 is NSProgressIndicator }
+                && cancel?.accessibilityLabel() == "Cancel opening the document",
+            "large Open in Focus Mode leaves the bottom hidden and offers modeless progress with Cancel")
+        cancel?.performClick(nil)
+        _ = spinUntil("Focus Mode open completes", { delivered })
+        check(
+            (outcome as? CocoaError)?.code == .userCancelled && controller.document(for: url) == nil
+                && panel?.isVisible == false && host.active === tab && neighbor.editor.checkedUTF8Data == text
+                && neighbor.isDocumentEdited,
+            "Cancel in Focus Mode preserves the selected draft and dismisses progress")
+        controller.document(for: url)?.close()
+        try focusModeSave(
+            neighbor, destination: url.deletingLastPathComponent().appendingPathComponent("focus-save.txt"))
+        _ = NSApp.sendAction(action, to: toggle.target, from: toggle)
+        host.window?.contentView?.layoutSubtreeIfNeeded()
+        check(
+            host.tabStrips.allSatisfy { !$0.isHidden && $0.frame.height == 36 } && !status.isHidden
+                && host.window?.toolbar === toolbar && toolbar.isVisible == toolbarWasVisible
+                && neighbor.editor.centeredColumnCharacters == column,
+            "leaving Focus Mode restores tab, status, toolbar and column preferences")
+    }
+
+    /// File > Open must leave the workspace available to cancel before it publishes a large file.
+    private static func cancelLargeOpen(root: URL) throws {
+        let controller = NSDocumentController.shared
+        let center = StatusOperationCenter.shared
+        let previousDelay = center.revealDelay
+        center.revealDelay = 0
+        defer { center.revealDelay = previousDelay }
+        let url = root.appendingPathComponent("large-open-progress.txt")
+        var block = Data(repeating: 65, count: 1024 * 1024)
+        for index in stride(from: 79, to: block.count, by: 80) { block[index] = 10 }
+        try block.write(to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        do {
+            try handle.seekToEnd()
+            for _ in 1..<64 { try handle.write(contentsOf: block) }
+            try handle.close()
+        } catch {
+            try? handle.close()
+            throw error
+        }
+        var requested = false
+        var delivered = false
+        var outcome: Error?
+        var opened: NSDocument?
+        let observer = NotificationCenter.default.addObserver(
+            forName: StatusOperationCenter.didChange, object: center, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard !requested, !delivered, let operation = center.operation(for: []) else { return }
+                requested = true
+                // The user's next input must be able to run between showing progress and finishing the open.
+                DispatchQueue.main.async { center.cancel(operation.id) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        controller.openDocument(withContentsOf: url, display: true) { document, _, error in
+            opened = document
+            outcome = error
+            delivered = true
+        }
+        let panel = NSApp.windows.compactMap { $0 as? NSPanel }.first {
+            $0.isVisible && $0.title.contains(url.lastPathComponent)
+        }
+        let controls = panel?.contentView.map(DocumentChecks.descendants) ?? []
+        let cancel = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\u{1b}" }
+        check(
+            panel != nil && NSApp.modalWindow == nil && cancel?.accessibilityLabel() == "Cancel opening the document"
+                && controls.contains { $0 is NSProgressIndicator },
+            "Finder open without an editor presents modeless named progress and keyboard Cancel")
+        guard spinUntil("large open completes or reports cancellation", { delivered }) else { return }
+        check(requested, "a displayed large open exposes a cancellable workspace status operation")
+        check(
+            (outcome as? CocoaError)?.code == .userCancelled && opened == nil && controller.document(for: url) == nil,
+            "cancelling a large open completes as cancelled without publishing a document")
+        check(center.operations.isEmpty, "a completed large open releases its progress")
+        opened?.close()
+        check(panel?.isVisible == false, "cancelling dismisses the first-window progress panel")
+        NotificationCenter.default.removeObserver(observer)
+
+        let neighbor = DocumentFactory.makeUntitled()
+        neighbor.editor.replaceSelection("kept draft")
+        defer { neighbor.close() }
+        try focusModeOpen(url, beside: neighbor)
+        var replies: [(NSDocument?, Bool, Error?)] = []
+        for _ in 0..<2 {
+            controller.openDocument(withContentsOf: url, display: true) { replies.append(($0, $1, $2)) }
+        }
+        check(
+            center.operation(for: [neighbor.editor]) != nil
+                && !NSApp.windows.contains {
+                    $0 is NSPanel && $0.isVisible && $0.title.contains(url.lastPathComponent)
+                },
+            "an existing editor uses the status row for overlapping large opens")
+        guard spinUntil(timeout: 30, "both displayed opens complete", { replies.count == 2 }),
+            let doc = replies[0].0 as? TextDocument
+        else {
+            check(false, "large file was published")
+            return
+        }
+        defer { doc.close() }
+        check(
+            replies[0].2 == nil && replies[1].2 == nil && !replies[0].1 && replies[1].1
+                && replies[1].0 === doc && controller.document(for: url) === doc,
+            "two concurrent opens publish one native document and report which request already had it")
+        let expected = try WorkspaceStore.fingerprint(ofRegularFileAt: url, maximumBytes: Int.max)
+        check(
+            doc.originalDiskFingerprint == expected
+                && doc.editor.checkedUTF8Data.map { WorkspaceStore.fingerprint($0) } == expected
+                && !doc.isDocumentEdited && doc.fileModificationDate != nil
+                && NSFileCoordinator.filePresenters.contains { ($0 as AnyObject) === doc },
+            "the fully read bytes, modification date and native file presenter survive opening")
+        check(
+            neighbor.editor.text == "kept draft" && neighbor.isDocumentEdited && center.operations.isEmpty,
+            "opening a large file preserves an unrelated unsaved document and clears progress")
+
+        // The large-file path also preserves the ordinary strict UTF-16 codec and its disk format.
+        let utf16URL = root.appendingPathComponent("large-open-utf16.txt")
+        var encoded = Data([0xFF, 0xFE])
+        var words = Data(repeating: 0, count: 1024 * 1024)
+        for position in stride(from: 0, to: words.count, by: 2) {
+            words[position] = position % 256 == 254 ? 10 : 65
+        }
+        for _ in 0..<32 { encoded.append(words) }
+        try encoded.write(to: utf16URL)
+        var encodedReply: (NSDocument?, Error?)?
+        controller.openDocument(withContentsOf: utf16URL, display: true) { document, _, error in
+            encodedReply = (document, error)
+        }
+        guard spinUntil(timeout: 45, "large UTF-16 open completes", { encodedReply != nil }),
+            let decoded = encodedReply?.0 as? TextDocument
+        else {
+            check(false, "the normal UTF-16 opening path publishes its document")
+            return
+        }
+        defer { decoded.close() }
+        check(
+            encodedReply?.1 == nil && decoded.format == FileFormat(encoding: .utf16LE, bom: true)
+                && decoded.editor.byteLength == 16 * 1024 * 1024 && !decoded.isDocumentEdited
+                && decoded.originalDiskFingerprint == WorkspaceStore.fingerprint(encoded),
+            "large UTF-16 opening retains the BOM, encoding, decoded length and original-byte fingerprint")
+    }
+
+    private static func structureFoldingChecks(root: URL) throws {
+        let url = root.appendingPathComponent("Folding.cpp")
+        let source = "int total()\n{\n    if (true)\n    {\n        return 3;\n    }\n    return 0;\n}\n"
+        try Data(source.utf8).write(to: url)
+        let doc = TextDocument()
+        doc.fileURL = url
+        try doc.read(from: url, ofType: "public.plain-text")
+        defer { doc.close() }
+        guard spinUntil("opened C++ has structure for folding", { doc.structureMap != nil }) else { return }
+        let editor = doc.editor
+        let split = TTEditor(frame: .zero)
+        split.shareDocument(with: editor)
+        let revision = editor.revision
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        _ = editor.executeCommand(.init(rawValue: "foldCurrent"))
+        check(
+            editor.lineIsVisible(1) && !editor.lineIsVisible(2) && !editor.lineIsVisible(8)
+                && editor.lineIsVisible(9) && split.lineIsVisible(2),
+            "folding at the C++ function name hides the separate brace and keeps the other view open")
+        _ = split.executeCommand(.init(rawValue: "foldLevel2"))
+        check(
+            split.lineIsVisible(3) && !split.lineIsVisible(4) && !split.lineIsVisible(6) && split.lineIsVisible(7),
+            "the nested if is the second-level header in a split view")
+        _ = editor.executeCommand(.init(rawValue: "unfoldAll"))
+        check((1...9).allSatisfy { editor.lineIsVisible($0) }, "Unfold All restores the full document")
+        check(
+            editor.revision == revision && !editor.modified && editor.text == source,
+            "folding preserves the text and Undo"
+        )
+        doc.usePlainTextLanguage()
+        _ = editor.executeCommand(.init(rawValue: "foldAll"))
+        check(
+            (1...9).allSatisfy { editor.lineIsVisible($0) && split.lineIsVisible($0) },
+            "switching to Plain Text expands both views and removes structure arrows")
+    }
+
+    static func structureMapChecks(root: URL) throws {
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: true) == "vue",
+            "an automatically recognized Vue file uses its native component grammar")
+        check(
+            DocumentStructure.grammar(profile: "javascript.js", filename: "Part.vue", detectByName: false)
+                == "javascript",
+            "a manually chosen JavaScript profile keeps its grammar")
+        let url = root.appendingPathComponent("Structure.json")
+        try Data("{\"key\":12}".utf8).write(to: url)
+        let document = TextDocument()
+        document.fileURL = url
+        try document.read(from: url, ofType: "public.plain-text")
+        defer { document.close() }
+        guard
+            spinUntil(
+                "opened JSON has a document structure map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
+        let editor = document.editor
+        _ = editor.setSelectionAnchor(7, caret: 9)
+        check(editor.replaceSelection("true"), "ordinary editor input replaces the captured number")
+        check(document.structureMap == nil, "the previous syntax map is hidden immediately on edit")
+        guard
+            spinUntil(
+                "the edited revision has a boolean node",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "true"
+                })
+        else { return }
+        editor.executeCommand(.init(rawValue: "undo"))
+        guard
+            spinUntil(
+                "one native Undo restores the number and its structure",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "number"
+                })
+        else { return }
+        check(editor.text == "{\"key\":12}", "structure updates preserve the authoritative text")
+        let secondView = TTEditor(frame: .zero)
+        secondView.shareDocument(with: editor)
+        _ = secondView.setSelectionAnchor(7, caret: 9)
+        _ = secondView.replaceSelection("null")
+        guard
+            spinUntil(
+                "an edit from a second view updates the one document map",
+                {
+                    document.structureMap?.nodeKind(atByte: 7) == "null"
+                })
+        else { return }
+        document.usePlainTextLanguage()
+        check(document.structureMap == nil, "explicit Plain Text releases the tree")
+        let largeURL = root.appendingPathComponent("large-structure.json")
+        try Data(String(repeating: " ", count: SizePolicy.standard.largeLineThreshold + 4).utf8).write(to: largeURL)
+        let large = TextDocument()
+        large.fileURL = largeURL
+        try large.read(from: largeURL, ofType: "public.plain-text")
+        defer { large.close() }
+        let kotlinURL = root.appendingPathComponent("structure.kt")
+        try Data("val amount = 12\n".utf8).write(to: kotlinURL)
+        let kotlin = TextDocument()
+        kotlin.fileURL = kotlinURL
+        try kotlin.read(from: kotlinURL, ofType: "public.plain-text")
+        guard spinUntil("a newly opened Kotlin source gets a structure map", { kotlin.structureMap != nil }) else {
+            kotlin.close()
+            return
+        }
+        check(
+            large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing"
+        )
+        _ = kotlin.editor.replaceSelection("x")
+        kotlin.close()
+        check(kotlin.structureMap == nil, "closing a document releases its tree and pending parse")
+        check((try? Data(contentsOf: url)) == Data("{\"key\":12}".utf8), "background parsing preserves the source file")
+    }
+
     static func run(root: URL) throws {
         try pasteThroughChecks()
         let priorDelegate = NSApp.delegate, priorServices = EditorServices.current,
@@ -222,6 +609,9 @@ import Darwin
             NSApp.delegate = priorDelegate
             front?.activate(options: [.activateAllWindows])
         }
+        try structureMapChecks(root: root)
+        try structureFoldingChecks(root: root)
+        try cancelLargeOpen(root: root)
         func reset() {
             commands.isTerminating = true
             NSDocumentController.shared.documents.forEach { $0.close() }

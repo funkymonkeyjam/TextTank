@@ -122,6 +122,9 @@ visible; exactly one focused group supplies global commands. A known empty focus
 group returns nil, never the last occupied group's document. New/Open stay available.
 Native Focus Group menus (View > Editor Groups > Focus Group) and AX actions provide a keyboard route without unverified keys.
 
+View → Editor Groups → Focus Mode toggles the workspace presentation. The same tabs, editor views, selections and Undo histories stay active. The workspace temporarily detaches its toolbar, collapses each tab strip and status row, and applies the saved column width to the text. Exiting restores the toolbar and uses the current centered-column preference. A large Open and a slow Save each show a small modeless progress window while the bottom row is hidden. Escape cancels the displayed operation. Cancelling Save preparation keeps the edits in the editor and preserves the previous file (DS-44, DS-51, DS-70, DS-100). If writing a recovery copy fails, each view of that document shows the warning above its text until a later recovery write succeeds.
+
+
 Runtime document registration is by DocumentID, presentation ownership by TabID.
 Every tab owns a distinct primary TTEditor, optional in-tab Clone, Find/status tree
 and independent view state. Scintilla document references share authoritative bytes,
@@ -315,10 +318,12 @@ restored layout, Add Folder, Monitor Current File) never moves the keyboard. Non
 document, its selection, scroll position, Undo history or the active tab. In the list the arrow keys
 move, typing selects by name, and Return opens the selected file or selects its tab, expands a folder,
 or shows an open document. The sidebar is an accessibility group named "Workspace Browser" holding an
-outline labelled "Workspace files". Tab and Shift-Tab move through its controls; past the last, or
-before the first, the keyboard goes to the text of the tab that is active when the key is pressed.
-That target is never stored, so it follows a tab switch, a change between Source, Preview and Both, a
-closed tab and a layout restored before any document was open. With no document open the controls wrap. The three views are chosen from a pop-up, because three segment titles do not fit 260 points.
+outline labelled "Workspace files". Open Files appears above Folders. Both groups have disclosure
+triangles and can be collapsed independently. A context click on a row opens its menu. Control-Return
+or the accessibility Show Menu action opens the same menu for the selected row. It offers Open,
+Refresh, Add Folder and Remove Folder. Only saved roots can be removed. File → Reopen Recent File
+and Quick Open provide access to recent files. Tab and Shift-Tab return to the active editor or
+preview. With no document open the outline keeps keyboard focus.
 
 `WorkspaceLayoutState` version 1 gains optional keys: `sidebarAwaitsRoom`, above, and `sidebarShown` and `sidebarWidth` (points,
 greater than 0 and at most 10,000; clamped to the bounds when applied). A workspace whose sidebar was
@@ -499,3 +504,13 @@ tab menu, from a secondary click, a Control-click or the accessibility Show Menu
 through one of the strip's two presenters, which checks replace so that no menu is tracked on the
 desktop. A check likewise injects the close decision (`TabCommandController.decisionHandler`), which
 a single edited tab's close now honours in place of its review sheet, as a bulk close already did.
+
+### Path bar
+
+Each tab has a path bar below its tab strip. View > Editor Groups > Path Bar toggles it across tabs. Focus Mode temporarily hides it. Back and Forward share the window’s bounded history of deliberate jumps. The file menu offers enclosing folders. The definition menu follows the current syntax tree and rechecks its revision before selecting text. History keeps a live UTF-8 position through edits and Undo. On reopening or reloading a file it can recover a unique short source line. Ambiguous lines use the saved coordinates. Menu labels use the function, Markdown section or CSV heading, with source text or coordinates as a fallback. The CSV headings preference applies here too.
+
+When you scroll past a function’s declaration, its heading stays above the source until you leave the function. Each split follows its own position. Focus Mode hides the heading.
+
+Edit > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
+
+Choose Edit > Typing > Manage Snippets to save a reusable piece of text. In the snippet, write ${1:name} to make “name” the first field, $2 for the second field, and $0 for the final position. A repeated number selects all its copies together. Insert Snippet lets you choose by name. Tab moves forward, Shift-Tab moves back, and Escape ends field navigation. Inserting a snippet is one Undo. Text in a snippet is always inserted literally apart from its numbered fields and backslash escapes.

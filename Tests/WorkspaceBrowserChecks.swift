@@ -12,6 +12,66 @@ import os
     @MainActor static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
+    @MainActor static func workspaceSymbolChecks(in directory: URL) throws {
+        let root = directory.appendingPathComponent("Symbols", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let first = root.appendingPathComponent("First.py")
+        let second = root.appendingPathComponent("Second.py")
+        let csv = root.appendingPathComponent("Ledger.csv")
+        let fresh = "def live_name():\n    return 1\n"
+        try Data("def old_name():\n    pass\n".utf8).write(to: first)
+        try Data("def live_name():\n    pass\nlive_name()\n".utf8).write(to: second)
+        try Data("Name,Amount\nNotes,12\n".utf8).write(to: csv)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Alias.py"), withDestinationURL: first)
+        let catalog = try LanguageCatalog.decode(
+            Data(contentsOf: TestPaths.resources.appendingPathComponent("LanguageProfiles.json")))
+        let source = WorkspaceSymbolBuffer(text: fresh, profileID: "python", grammar: "python")
+        func scan(csvHeadings: Bool, excluded: Set<String> = [], progress: Progress = Progress(totalUnitCount: 1))
+            throws -> WorkspaceSymbolIndex
+        {
+            try WorkspaceSymbolIndex.scan(
+                roots: [root], open: [first.path: source], excluded: excluded, catalog: catalog, customized: [],
+                csvHeadings: csvHeadings, progress: progress, cancellation: FolderSearchCancellation())
+        }
+        let index = try scan(csvHeadings: true)
+        let hits = index.hits.filter { $0.symbol.name == "live_name" }
+        check(
+            Set(hits.map(\.path)) == Set(["First.py", "Second.py"]) && hits.count == 2,
+            "Workspace Symbols separates identically named definitions by file and excludes calls and symlink aliases")
+        check(
+            !index.hits.contains { $0.symbol.name == "old_name" }
+                && hits.first(where: { $0.path == "First.py" })?.digest == WorkspaceSymbolIndex.digest(fresh),
+            "Workspace Symbols searches the unsaved open buffer and records its content identity")
+        check(
+            index.hits.filter { $0.url == csv }.map { $0.symbol.name } == ["Name", "Amount"],
+            "Workspace Symbols includes first-record CSV headings")
+        let live = try requireValue(hits.first(where: { $0.path == "First.py" }), "open file symbol")
+        check(
+            live.selection(in: fresh) == NSRange(location: 4, length: 9)
+                && live.selection(in: "# changed\n" + fresh) == nil,
+            "Workspace navigation checks the complete current text before selecting its stored range")
+        var customized = catalog
+        let indexOfPython = try requireValue(
+            customized.profiles.firstIndex(where: { $0.id == "python" }), "Python profile")
+        customized.profiles[indexOfPython].functionPattern = #"(?m)^def (test_\w+)"#
+        let testsOnly = try WorkspaceSymbolIndex.scan(
+            roots: [root], open: [first.path: source], excluded: [], catalog: customized, customized: ["python"],
+            csvHeadings: false, progress: Progress(totalUnitCount: 1), cancellation: FolderSearchCancellation())
+        check(
+            testsOnly.hits.isEmpty, "Workspace Symbols keeps a saved rule that deliberately excludes ordinary functions"
+        )
+        let limited = try scan(csvHeadings: false, excluded: [second.path])
+        check(
+            limited.hits.map { $0.symbol.name } == ["live_name"] && limited.skipped == 1,
+            "Workspace Symbols respects the saved CSV setting and skips excluded open buffers")
+        let progress = Progress(totalUnitCount: 1)
+        progress.cancel()
+        rejects("A cancelled workspace scan has no published results") {
+            _ = try scan(csvHeadings: true, progress: progress)
+        }
+    }
+
     /// Quick Open over open documents, recent files and workspace files.
     @MainActor static func quickOpenChecks(in root: URL) throws {
         let manager = FileManager.default
@@ -613,8 +673,18 @@ import os
                     && controller.sidebarView.window === sidebarHost.window
                     && !NSApp.windows.contains { $0 is NSPanel && $0.title == "Workspace" },
                 "the browser is docked in the workspace window; there is no browser panel")
+            let sectionTitles = (0..<controller.outlineView(controller.outline, numberOfChildrenOfItem: nil)).map {
+                let section = controller.outlineView(controller.outline, child: $0, ofItem: nil)
+                return controller.outlineView(controller.outline, objectValueFor: nil, byItem: section) as? String
+            }
+            check(sectionTitles == ["Open Files", "Folders"], "one sidebar shows Open Files above Folders")
             // F91: the Open Documents list follows the documents without Refresh and without the status line.
-            @MainActor func listed() -> Int { controller.outlineView(controller.outline, numberOfChildrenOfItem: nil) }
+            try require(sectionTitles.count == 2, "fixture: both sidebar sections are available")
+            let openFiles = controller.outlineView(controller.outline, child: 0, ofItem: nil)
+            let folders = controller.outlineView(controller.outline, child: 1, ofItem: nil)
+            @MainActor func listed() -> Int {
+                controller.outlineView(controller.outline, numberOfChildrenOfItem: openFiles)
+            }
             func pump() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
             check(
                 listed() == NSDocumentController.shared.documents.count && listed() > 0,
@@ -631,7 +701,8 @@ import os
                 pump()
                 check(
                     listed() == listedBefore + 1
-                        && controller.outlineView(controller.outline, child: listedBefore, ofItem: nil) as? TextDocument
+                        && controller.outlineView(controller.outline, child: listedBefore, ofItem: openFiles)
+                            as? TextDocument
                             === opened,
                     "a newly opened document appears without Refresh")
                 check(controller.statusText == statusBeforeOpen, "the quiet reload leaves the status line alone")
@@ -657,7 +728,7 @@ import os
                 let managed = NSDocumentController.shared.documents.contains { $0 === held }
                 let registered = NSFileCoordinator.filePresenters.contains { $0 as AnyObject === held }
                 let dataSourceRow = (0..<listed()).contains {
-                    controller.outlineView(controller.outline, child: $0, ofItem: nil) as? TextDocument === held
+                    controller.outlineView(controller.outline, child: $0, ofItem: openFiles) as? TextDocument === held
                 }
                 let outlineRow = (0..<controller.outline.numberOfRows).contains {
                     controller.outline.item(atRow: $0) as? TextDocument === held
@@ -673,10 +744,13 @@ import os
             check(rowRemoved, "a closed document leaves the list without Refresh")
             check(closedDocument == nil, "the list does not keep a closed document alive")
             // Refresh rebuilds the folder nodes, which is what re-reads the disk; expansion survives it.
-            controller.select(mode: 1)
             @MainActor func rootNode() throws -> WorkspaceBrowserNode {
-                try requireValue(
-                    controller.outline.item(atRow: 0) as? WorkspaceBrowserNode, "fixture: the saved folder is listed")
+                try require(
+                    controller.outlineView(controller.outline, numberOfChildrenOfItem: folders) > 0,
+                    "fixture: a saved root exists")
+                return try requireValue(
+                    controller.outlineView(controller.outline, child: 0, ofItem: folders) as? WorkspaceBrowserNode,
+                    "fixture: the saved folder is listed")
             }
             @MainActor func names(_ node: WorkspaceBrowserNode) -> [String] {
                 (0..<controller.outlineView(controller.outline, numberOfChildrenOfItem: node)).compactMap {
@@ -700,16 +774,20 @@ import os
             check(
                 controller.statusText.contains("Open documents:") && controller.statusText.contains("Saved folders:"),
                 "Refresh still ends with the counts summary")
-            controller.select(mode: 0)
-            controller.select(mode: 1)
+            controller.outline.collapseItem(folders)
+            controller.outline.expandItem(folders)
             check(
                 controller.outline.isItemExpanded(try rootNode()),
-                "an expanded folder stays expanded across a change of view")
+                "an expanded folder stays expanded when the Folders group is reopened")
             controller.outline.collapseItem(try rootNode())
             controller.refresh(nil)
             check(
                 !controller.outline.isItemExpanded(try rootNode()), "a collapsed folder stays collapsed across Refresh")
-            controller.select(mode: 0)
+            controller.outline.collapseItem(folders)
+            controller.refresh(nil)
+            check(
+                !controller.outline.isItemExpanded(folders) && controller.outline.isItemExpanded(openFiles),
+                "refresh preserves independently collapsed and expanded groups")
             let recentFiles = try requireValue(controller.recentFilesMenuItem().submenu, "fixture: recent files menu")
             controller.menuNeedsUpdate(recentFiles)
             check(
@@ -999,12 +1077,42 @@ import os
                 "unknown session language safely falls back to plain text")
             // F96: one plain-text identifier. Sessions written before it existed say "null" or nothing.
             var legacy = snapshot
-            for stored in ["null", nil] as [String?] {
+            for automatic in [true, false] {
+                var saved = snapshot
+                saved.language = LanguageProfile.plainTextID
+                saved.originalURL = folder.appendingPathComponent("example.kt")
+                saved.text = "val count = 12"
+                saved.structureChoice = .init(usesFilename: automatic, filename: nil)
+                let workspace = WorkspaceController()
+                let reopened = try workspace.restore(
+                    WorkspaceSession(id: UUID(), name: "Structure choice", documents: [saved], activeDocumentID: nil))[
+                        0]
+                if automatic {
+                    _ = spinUntil(
+                        "a saved automatic choice recognizes Kotlin in the restored snapshot",
+                        { reopened.structureMap != nil })
+                } else {
+                    check(reopened.structureMap == nil, "a saved explicit Plain Text choice suppresses structure")
+                }
+                let again = try workspace.capture(name: "Restored structure choice")
+                let recaptured = again.documents.first(where: { $0.id == reopened.recoveryID })
+                check(
+                    recaptured?.structureChoice == .init(usesFilename: automatic, filename: "example.kt"),
+                    "resaving the untitled snapshot preserves its filename and automatic choice")
+                check(
+                    reopened.fileURL == nil && reopened.editor.text == saved.text,
+                    "structure restoration keeps the snapshot unsaved and intact")
+                reopened.close()
+            }
+            legacy.originalURL = folder.appendingPathComponent("older.kt")
+            legacy.structureChoice = nil
+            for stored in [LanguageProfile.plainTextID, "null", nil] as [String?] {
                 legacy.language = stored
                 let plain = try WorkspaceController().restore(
                     WorkspaceSession(id: UUID(), name: "Legacy plain", documents: [legacy], activeDocumentID: nil))[0]
                 check(
-                    plain.languageIdentifier == LanguageProfile.plainTextID
+                    plain.languageIdentifier == LanguageProfile.plainTextID && plain.structureMap == nil
+                        && !plain.savedStructureChoice.usesFilename
                         && app.languages.profile(identifier: plain.languageIdentifier)?.lexer == "null"
                         && (plain.windowControllers.first as? EditorWindowController)?.status.stringValue.contains(
                             "unavailable") == false
@@ -1100,6 +1208,7 @@ import os
             controller.show(nil)
             check(!controller.isShown && sidebarHost.sidebarSplit.sidebar == nil, "the same command hides the sidebar")
             check(listed() == 0, "a hidden sidebar holds no documents")
+            try workspaceSymbolChecks(in: root)
             try quickOpenChecks(in: root)
             try ExternalFileObservationChecks.run(in: root)
             try ExternalFilePolicyChecks.run(in: root)

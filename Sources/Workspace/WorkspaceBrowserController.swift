@@ -13,18 +13,7 @@ import AppKit
 /// The docked sidebar's root: a group named "Workspace Browser" (DS-70).
 final class WorkspaceSidebarView: NSView {
     var onEscape: (() -> Void)?
-    /// Tab (true) or Shift-Tab (false) pressed in `view`. Returns false to let AppKit handle it.
-    var onTab: ((NSView, Bool) -> Bool)?
     override func cancelOperation(_ sender: Any?) { onEscape?() }
-    /// Tab pressed in one of the sidebar's buttons arrives here on its way to the window.
-    override func keyDown(with event: NSEvent) {
-        if let forward = WorkspaceBrowserOutline.tabDirection(event), let view = window?.firstResponder as? NSView,
-            view.isDescendant(of: self), onTab?(view, forward) == true
-        {
-            return
-        }
-        super.keyDown(with: event)
-    }
 }
 
 /// Return opens the selected row and Escape gives the keyboard back to the text (DS-73).
@@ -32,17 +21,24 @@ final class WorkspaceSidebarView: NSView {
 final class WorkspaceBrowserOutline: NSOutlineView {
     var onReturn: (() -> Void)?
     var onEscape: (() -> Void)?
-    var onTab: ((NSView, Bool) -> Bool)?
-    /// True for Tab, false for Shift-Tab, nil for any other key.
-    static func tabDirection(_ event: NSEvent) -> Bool? {
-        guard event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
-            return nil
-        }
-        return !event.modifierFlags.contains(.shift)
+    var onTab: (() -> Bool)?
+    var menuForRow: ((Int) -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        if clicked >= 0 { selectRowIndexes([clicked], byExtendingSelection: false) }
+        return menuForRow?(clicked)
+    }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = menuForRow?(selectedRow) else { return false }
+        let rect = selectedRow >= 0 ? rect(ofRow: selectedRow) : visibleRect
+        return menu.popUp(positioning: nil, at: NSPoint(x: visibleRect.minX + 8, y: rect.minY), in: self)
     }
     override func keyDown(with event: NSEvent) {
-        let plain = event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
-        if let forward = Self.tabDirection(event), onTab?(self, forward) == true {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let plain = flags.isEmpty
+        if flags == .control && event.keyCode == 36 {
+            _ = accessibilityPerformShowMenu()
+        } else if event.keyCode == 48 && (plain || flags == .shift), onTab?() == true {
             return
         } else if plain, [36, 76].contains(event.keyCode), let onReturn {
             onReturn()
@@ -60,6 +56,14 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     NSMenuItemValidation
 {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard !CompareCommandScope.blocksWorkspace else { return false }
+        if item.action == #selector(openSelected(_:)) { return actionRow(item) != nil }
+        if item.action == #selector(toggleGitMarks(_:)) {
+            guard let root = removableRoot(for: item) else { return false }
+            item.state = gitEnabled(for: root.entry.url) ? .on : .off
+            return true
+        }
+        if item.action == #selector(removeFolder(_:)) { return removableRoot(for: item) != nil }
         if item.action == #selector(toggleMonitor(_:)) { item.state = monitor.document == nil ? .off : .on }
         // DS-22: the View menu item is a toggle and carries the sidebar's state.
         if item.action == #selector(show(_:)) {
@@ -68,10 +72,11 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             item.state = isShown ? .on : (waiting ? .mixed : .off)
             item.toolTip = waiting ? Self.awaitingRoomHelp : nil
         }
-        return !CompareCommandScope.blocksWorkspace
+        return true
     }
     static let awaitingRoomHelp =
         "The Workspace Browser will appear when this window has room for it. Choose this command to cancel."
+    let languageTools = WorkspaceLanguageTools()
     let store: WorkspaceBrowserStore
     let monitor = DocumentMonitor()
     var chooseEncoding: @MainActor (URL, Error) -> FileEncoding? = EncodingChoice.present
@@ -93,25 +98,6 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return host.isSidebarShown && host.sidebarSplit.sidebar === builtSidebar
     }
     let outline = WorkspaceBrowserOutline()
-    private var keyControls: [NSView] = []
-    var firstKeyView: NSView { keyControls.first ?? outline }
-    var lastKeyView: NSView { keyControls.last ?? outline }
-    /// Tab or Shift-Tab in the sidebar. The next control inside the sidebar takes the keyboard;
-    /// past the last one, or before the first, it goes to the text of the tab that is active at
-    /// this moment. The target is never stored, so a tab switch, a change between Source,
-    /// Preview and Both, a closed tab or a restored layout cannot leave it pointing at a view
-    /// that is no longer on screen (DS-73). With no document open the sidebar's controls wrap.
-    func moveKeyboard(from view: NSView, forward: Bool) -> Bool {
-        let valid = keyControls.filter { $0.canBecomeKeyView && !$0.isHiddenOrHasHiddenAncestor }
-        guard let window = view.window, !valid.isEmpty else { return false }
-        let index = valid.firstIndex { view === $0 || view.isDescendant(of: $0) }
-        let next = index.map { forward ? $0 + 1 : $0 - 1 } ?? (forward ? 0 : valid.count - 1)
-        if valid.indices.contains(next) { return window.makeFirstResponder(valid[next]) }
-        if let text = host().active?.keyboardFocusView, text.window === window {
-            return window.makeFirstResponder(text)
-        }
-        return window.makeFirstResponder(valid[forward ? 0 : valid.count - 1])
-    }
     let fileChooser = WorkspaceQuickOpen()
     /// Shift-Command-O: free in the menu bar, in Scintilla's key map and in the reserved set.
     /// It is a default that gives way to a shortcut the person assigned to the same key in
@@ -161,14 +147,18 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         tab.host.show(tab, sender: nil)
         return true
     }
-    private enum Mode: Int { case openDocuments, folders, recentFiles }
-    private var selectedMode: Mode { Mode(rawValue: mode.indexOfSelectedItem) ?? .openDocuments }
-    /// A pop-up rather than three segments: the titles do not fit a sidebar at its minimum width (DS-67).
-    private let mode: NSPopUpButton = {
-        let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.addItems(withTitles: ["Open Documents", "Folders", "Recent Files"])
-        return button
-    }()
+    private final class Section: NSObject {
+        let title: String
+        var expanded = true
+        init(_ title: String) { self.title = title }
+    }
+    private let openFiles = Section("Open Files")
+    private let folders = Section("Folders")
+    /// A tracked menu acts on its original row even if another document opens or closes.
+    private final class MenuRow: NSObject {
+        weak var item: AnyObject?
+        init(_ item: AnyObject?) { self.item = item }
+    }
     private let status = AnnouncingLabel(labelWithString: "")
     /// The monitor reports here, so it never replaces a listing, error or refresh message.
     private let monitorStatus = NSTextField(labelWithString: "")
@@ -182,7 +172,6 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// disk, can expand them again.
     private var expanded = Set<String>()
     private var reloading = false
-    private var recent: [URL] = []
     private let recordsSystemRecent: Bool
     init(storeURL: URL? = nil, recordsSystemRecent: Bool = true) {
         self.recordsSystemRecent = recordsSystemRecent
@@ -205,25 +194,22 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     @objc private func windowDidBecomeMain(_ notification: Notification) {
         DispatchQueue.main.async { [weak self] in self?.reloadDocuments() }
     }
-    /// Brings the Open Documents list up to date without touching the status line or the
-    /// other two views.
+    /// Refresh the open files independently of the folder tree and both status labels.
     private func reloadDocuments() {
         guard isShown else { return }
         let current = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
         guard current.count != documents.count || !zip(current, documents).allSatisfy({ $0 === $1 }) else { return }
-        let selected = selectedMode == .openDocuments ? outline.item(atRow: outline.selectedRow) as? TextDocument : nil
+        let selected = outline.item(atRow: outline.selectedRow)
         documents = current
-        guard selectedMode == .openDocuments else { return }
-        outline.reloadData()
-        if let selected, let row = documents.firstIndex(where: { $0 === selected }) {
-            outline.selectRowIndexes([row], byExtendingSelection: false)
+        outline.reloadItem(openFiles, reloadChildren: true)
+        if let selected {
+            let row = outline.row(forItem: selected)
+            if row >= 0 {
+                outline.selectRowIndexes([row], byExtendingSelection: false)
+            } else {
+                outline.deselectAll(nil)
+            }
         }
-    }
-    /// Shows one of the three views: 0 Open Documents, 1 Folders, 2 Recent Files.
-    func select(mode segment: Int) {
-        guard (0..<mode.numberOfItems).contains(segment) else { return }
-        mode.selectItem(at: segment)
-        refresh(nil)
     }
     /// An error that carries its own recovery, such as the explicit UTF-16 LE open, needs
     /// AppKit's presentation: that is what calls the recovery attempter.
@@ -358,7 +344,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// Do not keep documents alive behind a hidden sidebar.
     func sidebarDidHide() {
         documents = []
-        if selectedMode == .openDocuments { outline.reloadData() }
+        outline.reloadItem(openFiles, reloadChildren: true)
     }
     private func buildSidebar() -> WorkspaceSidebarView {
         let sidebar = WorkspaceSidebarView()
@@ -389,27 +375,15 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
-        mode.setAccessibilityLabel("Workspace browser view")
-        mode.selectItem(at: Mode.openDocuments.rawValue)
-        mode.target = self
-        mode.action = #selector(refresh(_:))
-        let refresh = NSButton(title: "Refresh", target: self, action: #selector(refresh(_:)))
-        let add = NSButton(title: "Add Folder…", target: self, action: #selector(addFolder(_:)))
-        let remove = NSButton(title: "Remove Folder", target: self, action: #selector(removeFolder(_:)))
-        let open = NSButton(title: "Open", target: self, action: #selector(openSelected(_:)))
-        refresh.setAccessibilityLabel("Refresh workspace browser")
-        open.setAccessibilityLabel("Open selected workspace item")
-        let opening = NSStackView(views: [open, refresh])
-        opening.orientation = .horizontal
-        let folders = NSStackView(views: [add, remove])
-        folders.orientation = .horizontal
+        outline.menuForRow = { [weak self] row in self?.contextMenu(forRow: row) }
+        outline.setAccessibilityHelp("Press Control-Return for workspace actions.")
         status.setAccessibilityIdentifier("workspace.status")
         monitorStatus.setAccessibilityIdentifier("workspace.monitorStatus")
         for label in [status, monitorStatus] {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         }
-        let stack = NSStackView(views: [mode, scroll, opening, folders, status, monitorStatus])
+        let stack = NSStackView(views: [scroll, status, monitorStatus])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -426,39 +400,37 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             trailing,
             stack.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 8),
             bottom,
-            mode.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             status.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             monitorStatus.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor)
         ])
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
         scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-        keyControls = [mode, outline, open, refresh, add, remove]
-        // A closed loop: AppKit's own key-view walk can never leave the sidebar for a stale view.
-        // Leaving is `moveKeyboard`, which resolves the text at the key press.
-        for (view, next) in zip(keyControls, Array(keyControls.dropFirst()) + [mode as NSView]) {
-            view.nextKeyView = next
+        outline.onTab = { [weak self] in
+            guard let self, let window = outline.window else { return false }
+            if let text = host().active?.keyboardFocusView, text.window === window {
+                return window.makeFirstResponder(text)
+            }
+            return window.makeFirstResponder(outline)
         }
-        let tab: (NSView, Bool) -> Bool = { [weak self] view, forward in
-            self?.moveKeyboard(from: view, forward: forward) ?? false
-        }
-        sidebar.onTab = tab
-        outline.onTab = tab
         return sidebar
     }
     @objc func refresh(_ sender: Any?) {
+        refreshGitMarks()
         reloading = true
         documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
-        recent = recentURLs()
         // Fresh nodes every time: a node caches its listing, so this is what re-reads the disk.
         nodes = store.state.folders.map { WorkspaceBrowserNode(WorkspaceBrowserEntry(url: $0, directory: true)) }
         outline.reloadData()
-        if selectedMode == .folders { restoreExpansion() }
+        for section in [openFiles, folders] {
+            if section.expanded { outline.expandItem(section) } else { outline.collapseItem(section) }
+        }
+        if folders.expanded { restoreExpansion() }
         reloading = false
         status.stringValue =
             String(
                 format: Strings.text("workspace.counts", "Open documents: %@. Saved folders: %@. Recent files: %@."),
-                Strings.number(documents.count), Strings.number(nodes.count), Strings.number(recent.count))
+                Strings.number(documents.count), Strings.number(nodes.count), Strings.number(recentURLs().count))
     }
     /// Expands again the folders that were expanded before the nodes were rebuilt, parents
     /// before children. A folder that is gone, or sits under one that is, is forgotten.
@@ -475,11 +447,26 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         expanded = live
     }
     func outlineViewItemDidExpand(_ notification: Notification) {
-        guard !reloading, let node = notification.userInfo?["NSObject"] as? WorkspaceBrowserNode else { return }
+        guard !reloading, let item = notification.userInfo?["NSObject"] else { return }
+        if let section = item as? Section {
+            section.expanded = true
+            if section === folders {
+                reloading = true
+                restoreExpansion()
+                reloading = false
+            }
+            return
+        }
+        guard let node = item as? WorkspaceBrowserNode else { return }
         expanded.insert(WorkspaceBrowserState.identity(node.entry.url))
     }
     func outlineViewItemDidCollapse(_ notification: Notification) {
-        guard !reloading, let node = notification.userInfo?["NSObject"] as? WorkspaceBrowserNode else { return }
+        guard !reloading, let item = notification.userInfo?["NSObject"] else { return }
+        if let section = item as? Section {
+            section.expanded = false
+            return
+        }
+        guard let node = item as? WorkspaceBrowserNode else { return }
         expanded.remove(WorkspaceBrowserState.identity(node.entry.url))
     }
     @objc func addFolder(_ sender: Any?) {
@@ -499,19 +486,18 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// the docked sidebar shows it under Folders. The keyboard stays where it was.
     func addChosenFolder(_ url: URL) throws {
         try store.addFolder(url)
-        mode.selectItem(at: Mode.folders.rawValue)
+        folders.expanded = true
         if isShown { refresh(nil) } else { reveal() }
     }
     @objc func removeFolder(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace else { return }
-        guard selectedMode == .folders, let node = outline.item(atRow: outline.selectedRow) as? WorkspaceBrowserNode,
-            store.contains(node.entry.url)
-        else {
+        guard let node = removableRoot(for: sender) else {
             status.stringValue = "Select a saved root folder to remove it from this workspace. Files on disk are kept."
             return
         }
         do {
             try store.removeFolder(node.entry.url)
+            languageTools.remove(node.entry.url)
             refresh(nil)
         } catch { TTAlert.present(error) }
     }
@@ -523,31 +509,81 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     @objc func openSelected(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace else { return }
-        let index = outline.selectedRow
-        guard index >= 0 else { return }
-        if selectedMode == .openDocuments {
-            guard let document = outline.item(atRow: index) as? TextDocument else { return }
-            // A row for a document that has since closed is removed, not shown again.
-            guard NSDocumentController.shared.documents.contains(where: { $0 === document }) else {
-                reloadDocuments()
-                return
-            }
-            document.showWindows()
-            return
-        }
-        let url: URL
-        if selectedMode == .recentFiles {
-            guard index < recent.count else { return }
-            url = recent[index]
-        } else {
-            guard let node = outline.item(atRow: index) as? WorkspaceBrowserNode else { return }
+        guard let item = actionRow(sender) else { return }
+        if item is Section {
+            if outline.isItemExpanded(item) { outline.collapseItem(item) } else { outline.expandItem(item) }
+        } else if let document = item as? TextDocument {
+            if document.isOpen { document.showWindows() }
+        } else if let node = item as? WorkspaceBrowserNode {
             if node.entry.directory {
                 outline.expandItem(node)
-                return
+            } else {
+                do { _ = try openOfferingEncoding(node.entry.url) } catch { present(error) }
             }
-            url = node.entry.url
         }
-        do { _ = try openOfferingEncoding(url) } catch { present(error) }
+    }
+    private func actionRow(_ sender: Any?) -> Any? {
+        if let menuRow = (sender as? NSMenuItem)?.representedObject as? MenuRow {
+            guard let item = menuRow.item, outline.row(forItem: item) >= 0 else { return nil }
+            return item
+        }
+        return outline.item(atRow: outline.selectedRow)
+    }
+    private func removableRoot(for sender: Any?) -> WorkspaceBrowserNode? {
+        guard let node = actionRow(sender) as? WorkspaceBrowserNode,
+            nodes.contains(where: { $0 === node }), store.contains(node.entry.url)
+        else { return nil }
+        return node
+    }
+    private func gitEnabled(for folder: URL) -> Bool {
+        store.state.gitFolders?.contains {
+            WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder)
+        } == true
+    }
+    @objc func showLanguageServer(_ sender: NSMenuItem) {
+        guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
+        languageTools.show(folder: root, store: store)
+    }
+    @objc func toggleGitMarks(_ sender: NSMenuItem) {
+        guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
+        do {
+            try store.setGitMarks(!gitEnabled(for: root), for: root)
+            refreshGitMarks()
+        } catch { TTAlert.present(error) }
+    }
+    private func refreshGitMarks() {
+        for case let document as TextDocument in NSDocumentController.shared.documents {
+            document.gitChanges.invalidate()
+            document.refreshGitChanges()
+        }
+    }
+    func contextMenu(forRow row: Int) -> NSMenu {
+        let menu = NSMenu(title: "Workspace actions")
+        let targetRow = MenuRow(outline.item(atRow: row) as AnyObject?)
+        for (title, action) in [
+            ("Open", #selector(openSelected(_:))), ("Refresh", #selector(refresh(_:))),
+            ("Add Folder…", #selector(addFolder(_:))), ("Remove Folder", #selector(removeFolder(_:)))
+        ] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = targetRow
+        }
+        if let node = outline.item(atRow: row) as? WorkspaceBrowserNode, nodes.contains(where: { $0 === node }) {
+            let item = menu.addItem(
+                withTitle: "Git Change Marks", action: #selector(toggleGitMarks(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = targetRow
+            item.toolTip = "Compare open files in this folder with the last local Git commit."
+            item.state = gitEnabled(for: node.entry.url) ? .on : .off
+            let tool = menu.addItem(
+                withTitle: "Language Server…", action: #selector(showLanguageServer(_:)), keyEquivalent: "")
+            tool.target = self
+            tool.representedObject = targetRow
+            tool.toolTip =
+                languageTools.session(for: node.entry.url)?.status
+                ?? "Choose and start a local language tool for this folder."
+        }
+        return menu
     }
     /// Row activation and Reopen Recent: a file that cannot be decoded automatically is answered
     /// with the encoding chooser. Returns nil when the person cancels or the file was a session
@@ -598,26 +634,31 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return node.children ?? []
     }
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        if selectedMode == .openDocuments { return item == nil ? documents.count : 0 }
-        if selectedMode == .recentFiles { return item == nil ? recent.count : 0 }
-        guard let node = item as? WorkspaceBrowserNode else { return nodes.count }
-        return node.entry.directory ? children(node).count : 0
+        guard let item else { return 2 }
+        if let section = item as? Section { return section === openFiles ? documents.count : nodes.count }
+        guard let node = item as? WorkspaceBrowserNode, node.entry.directory else { return 0 }
+        return children(node).count
     }
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        if selectedMode == .openDocuments { return documents[index] }
-        if selectedMode == .recentFiles { return recent[index] as NSURL }
-        return (item as? WorkspaceBrowserNode).map { children($0)[index] } ?? nodes[index]
+        guard let item else { return index == 0 ? openFiles : folders }
+        if let section = item as? Section {
+            if section === openFiles { return documents[index] }
+            return nodes[index]
+        }
+        guard let node = item as? WorkspaceBrowserNode else { preconditionFailure("A document has no children") }
+        return children(node)[index]
     }
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? WorkspaceBrowserNode)?.entry.directory ?? false
+        item is Section || (item as? WorkspaceBrowserNode)?.entry.directory == true
     }
     func outlineView(_ outlineView: NSOutlineView, objectValueFor tableColumn: NSTableColumn?, byItem item: Any?)
         -> Any?
     {
+        if let section = item as? Section { return section.title }
         if let document = item as? TextDocument {
             return (document.isDocumentEdited ? "● " : "") + document.displayName
         }
         if let node = item as? WorkspaceBrowserNode { return node.entry.url.lastPathComponent }
-        return (item as? NSURL)?.lastPathComponent
+        return nil
     }
 }

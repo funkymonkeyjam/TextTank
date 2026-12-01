@@ -3,6 +3,16 @@ import EditorBridge
 import NativeSearch
 import AppKit
 
+private final class PresentationRoot: NSView {
+    var compactHeightChanged: (() -> Void)?
+    static let compactHeight: CGFloat = 200
+    override func setFrameSize(_ newSize: NSSize) {
+        let wasCompact = bounds.height <= Self.compactHeight
+        super.setFrameSize(newSize)
+        if wasCompact != (bounds.height <= Self.compactHeight) { compactHeightChanged?() }
+    }
+}
+
 final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToolbarItemValidation,
     NSMenuItemValidation, NSSearchFieldDelegate, NSSplitViewDelegate
 {
@@ -76,7 +86,79 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusLabel.toolTip = fullStatusText == compact ? nil : fullStatusText
         }
     }
+    lazy var pathBar = EditorPathBar(self)
+    private weak var stickyMap: TTStructureSnapshot?
+    private var stickyPositions: [ObjectIdentifier: Int] = [:]
+
+    private func updateStickyHeadings(_ doc: TextDocument) {
+        let map = host.isInFocusMode || viewMode == .preview ? nil : doc.structureMap
+        if stickyMap !== map {
+            stickyPositions.removeAll()
+            stickyMap = map
+        }
+        // Each split has its own viewport even though both share the document and its tree.
+        let views = self.views
+        stickyPositions = stickyPositions.filter { key, _ in views.contains { ObjectIdentifier($0) == key } }
+        for editor in views {
+            let id = ObjectIdentifier(editor)
+            let top = map == nil ? -1 : editor.firstVisibleDocumentByte
+            guard stickyPositions[id] != top else { continue }
+            stickyPositions[id] = top
+            let location = top > 0 ? DeclarationLocation.enclosing(top, in: doc.declarationLocations) : nil
+            editor.pinDeclaration(atByte: location?.name.location ?? NSNotFound)
+        }
+    }
+
+    private lazy var pathHeight = pathBar.heightAnchor.constraint(equalToConstant: 25)
+    func updatePathBarVisibility() {
+        let needsRoom =
+            (findBarVisible || goToLineBarVisible) && presentationRoot.bounds.height <= PresentationRoot.compactHeight
+        let hidden = needsRoom || host.isInFocusMode || EditorServices.current?.settings?.value.pathBar == false
+        pathBar.isHidden = hidden
+        pathHeight.constant = hidden ? 0 : 25
+        if let doc = document as? TextDocument { pathBar.refresh(doc) }
+    }
+
+    private let focusRecoveryWarning = NSTextField(wrappingLabelWithString: "")
+    private lazy var collapsedWarning = focusRecoveryWarning.heightAnchor.constraint(equalToConstant: 0)
+
+    private func updateFocusRecoveryWarning() {
+        let visible = host.isInFocusMode && recoveryStatusFailed
+        focusRecoveryWarning.isHidden = !visible
+        collapsedWarning.isActive = !visible
+        guard visible else { return }
+        focusRecoveryWarning.stringValue = compactStatusText + ". Save the document to keep your work."
+        focusRecoveryWarning.toolTip = fullStatusText
+        focusRecoveryWarning.setAccessibilityHelp(fullStatusText)
+    }
+
     private let statusDetails = StatusBadgeRow()
+    private lazy var bottomAboveStatus = viewContainer.bottomAnchor.constraint(
+        equalTo: statusDetails.topAnchor, constant: -2)
+    private lazy var bottomWithoutStatus = viewContainer.bottomAnchor.constraint(equalTo: presentationRoot.bottomAnchor)
+
+    func applyFocusMode() {
+        let focus = host.isInFocusMode
+        updatePathBarVisibility()
+        if let doc = document as? TextDocument { updateStickyHeadings(doc) }
+        statusDetails.isHidden = focus
+        (document as? TextDocument)?.refreshSaveProgressPanel()
+        updateFocusRecoveryWarning()
+        if focus {
+            bottomAboveStatus.isActive = false
+            bottomWithoutStatus.isActive = true
+        } else {
+            bottomWithoutStatus.isActive = false
+            bottomAboveStatus.isActive = true
+        }
+        let settings = EditorServices.current?.settings?.value ?? EditorSettings()
+        for view in views {
+            view.focusLineInGutter = focus
+            view.centeredColumnCharacters =
+                focus || settings.centeredColumnEnabled ? settings.centeredColumnCharacters : 0
+        }
+    }
+
     func configureExternalReload() {
         guard let doc = document as? TextDocument else { return }
         statusDetails.setExternalAction(for: doc.externalFile)
@@ -156,6 +238,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     /// Per-view wiring shared by the primary view and a clone.
     private func wire(_ editor: TTEditor) {
+        editor.onWordTyped = { [weak editor] in
+            guard let editor, EditorServices.current?.settings?.value.wordSuggestions == true else { return }
+            EditorServices.current?.languages?.suggestWords(in: editor)
+        }
         editor.onFocus = { [weak self, weak editor] in
             // App activation can deliver late focus notifications from hidden or sibling
             // views. Only the mounted editor owning the actual native responder may route.
@@ -210,7 +296,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     init(document: TextDocument, editor: TTEditor? = nil) {
         primaryEditor = editor ?? document.editor
         host = WorkspaceWindowController.current
-        presentationRoot = NSView()
+        presentationRoot = PresentationRoot()
         super.init(window: nil)
         let hostWindow = host.window!
         lastEditor = primaryEditor
@@ -309,29 +395,42 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         lineBar.onCancel = { [weak self] in self?.cancelGoToLine(nil) }
         // The source split sits inside the container that can place a preview beside it.
         let content = viewContainer
-        [search, lineBar, content, statusDetails].forEach {
+        focusRecoveryWarning.identifier = .init("focus.recoveryWarning")
+        focusRecoveryWarning.textColor = .labelColor
+        focusRecoveryWarning.isHidden = true
+        [focusRecoveryWarning, pathBar, search, lineBar, content, statusDetails].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview($0)
         }
         NSLayoutConstraint.activate([
             content.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
-            search.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            focusRecoveryWarning.topAnchor.constraint(equalTo: root.topAnchor),
+            focusRecoveryWarning.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
+            focusRecoveryWarning.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+            collapsedWarning,
+            pathBar.topAnchor.constraint(equalTo: focusRecoveryWarning.bottomAnchor),
+            pathBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            pathBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            pathHeight,
+            search.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 4),
             search.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             search.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
-            lineBar.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            lineBar.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 4),
             lineBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             lineBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: statusDetails.topAnchor, constant: -2),
+            bottomAboveStatus,
             statusDetails.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             statusDetails.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             statusDetails.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -2)
         ])
         splitBelowFindBar = content.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 4)
         splitBelowGoToLineBar = content.topAnchor.constraint(equalTo: lineBar.bottomAnchor, constant: 4)
-        splitBelowTabs = content.topAnchor.constraint(equalTo: root.topAnchor)
+        splitBelowTabs = content.topAnchor.constraint(equalTo: pathBar.bottomAnchor)
         splitBelowTabs?.isActive = true
+        (root as? PresentationRoot)?.compactHeightChanged = { [weak self] in self?.updatePathBarVisibility() }
+        updatePathBarVisibility()
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         // DS-61: small text in the secondary colour measured about 3.8:1; the primary label
         // colour is well above 4.5:1 in both appearances.
@@ -411,6 +510,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         refreshStatusOperation()
         visibilityChanged()
         refreshStatusDetails(for: document)
+        if let error = document.lastRecoveryError { document.showRecoveryFailure(error, in: self) }
+        if host.isInFocusMode { applyFocusMode() }
         updateInlineFindValidation()
         // The first document hostWindow opens where the last one was left. A later tab takes the
         // frame of the visible tab when it is shown, which replaces whatever is applied here.
@@ -454,6 +555,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             visibilityChanged()
             return
         }
+        host.refreshTitleContext()
+        (document as? TextDocument)?.refreshGitChanges()
         refreshStatusDetails(source: .pollingTick)
         statusTickRevision = (document as? TextDocument)?.editor.revision
     }
@@ -502,6 +605,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             doc?.compactPausedRecoveryStatus
             ?? (doc?.recoveredOrigin == nil ? message : "Recovered copy — Save As to keep")
         applyStatusMessage(message, compactMessage: failed ? failureSummary : compact)
+        updateFocusRecoveryWarning()
         // The failure is carried by the words, the symbol and the heavier weight; the label
         // colour is the primary one in every state (DS-61, DS-62).
         statusLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: failed ? .semibold : .regular)
@@ -521,6 +625,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             statusDetails.setProgress(nil)
             return
         }
+        (document as? TextDocument)?.refreshSaveProgressPanel()
         let operation = StatusOperationCenter.shared.operation(for: views)
         statusDetails.setProgress(
             operation.map {
@@ -563,6 +668,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Explicit action refreshes keep their immediate metrics capture.
     func refreshStatusDetails(for suppliedDocument: TextDocument? = nil, source: StatusRefreshSource = .explicit) {
         guard let doc = suppliedDocument ?? document as? TextDocument else { return }
+        pathBar.refresh(doc)
+        updateStickyHeadings(doc)
         statusDetails.showsLargeFileAction = doc.deferredLargeFileLanguage != nil
         if let offered = statusFollowUp, !offered.isCurrent() { offerStatusFollowUp(nil) }
         statusRefreshCount += 1
@@ -788,10 +895,13 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard let id = sender.representedObject as? String else { return }
         let editor = activeEditor, info = editor.statusInfo
         switch id {
-        case "tabs", "spaces": editor.configureTabWidth(info.tabWidth, useTabs: id == "tabs")
+        case "tabs", "spaces":
+            (document as? TextDocument)?.choseDocumentIndentation()
+            editor.configureTabWidth(info.tabWidth, useTabs: id == "tabs")
         case "clearSelection": Self.clearSelection(in: editor, macros: EditorServices.current?.macros)
         default:
             if id.hasPrefix("width."), let width = Int(id.dropFirst(6)) {
+                (document as? TextDocument)?.choseDocumentIndentation()
                 editor.configureTabWidth(width, useTabs: info.useTabs)
             }
         }
@@ -908,6 +1018,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         // The preview goes back first, so the jump is made from where the person was: one move,
         // and the one that unfolds the line if it was hidden.
         jump.restoreSelection()
+        let departure = VisitedPlace(self, editor: editor)
         // This is the jump: the one a macro recording has to know about (F277).
         guard
             Self.goTo(line: target.line, column: target.column, in: editor, macros: EditorServices.current?.macros)
@@ -916,6 +1027,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
                 "There is no line \(target.line). \(GoToLineEntry.range(editor.statusInfo.lines))", rejected: true)
             return
         }
+        host.visitHistory.depart(departure)
         closeGoToLineBar(restoring: false, returningKeyboard: true)
         refreshStatusDetails()
     }
@@ -1055,6 +1167,13 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         secondary?.onReadOnlyAttempt = nil
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+    @objc func changeStructureSelection(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let id = sender.representedObject as? String,
+            let action = StructureSelectionCommand(rawValue: id),
+            action.perform(in: activeEditor, map: (document as? TextDocument)?.structureMap)
+        else { return }
+        EditorServices.current?.macros?.invalidateRecording(reason: "A code selection changed while recording.")
+    }
     @objc func command(_ sender: NSMenuItem) {
         guard !CompareCommandScope.blocksWorkspace else { return }
         guard let id = sender.representedObject as? String else { return }
@@ -1150,6 +1269,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         rules.filter { $0.0 != bar }.forEach { $0.1?.isActive = false }
         findBar.isHidden = bar != .find
         goToLineBar.isHidden = bar != .goToLine
+        updatePathBarVisibility()
         rules.first { $0.0 == bar }?.1?.isActive = true
     }
     private func setFindBar(visible: Bool) {
@@ -1425,6 +1545,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         endFindPreview()
         cancelInlineSearch()
         let editor = activeEditor
+        editor.clearCurrentFindResult()
         setFindBar(visible: false)
         if returningKeyboard { hostWindow?.makeFirstResponder(editor) }
     }
@@ -1978,6 +2099,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(setDocumentViewMode(_:)): return validateDocumentViewMode(item)
         case #selector(toggleDocumentPreview(_:)): return validateToggleDocumentPreview(item)
         case #selector(toggleSyncPreviewScrolling(_:)): return validateSyncPreviewScrolling(item)
+        case #selector(changeStructureSelection(_:)):
+            guard !((NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView),
+                let id = item.representedObject as? String, let action = StructureSelectionCommand(rawValue: id)
+            else { return false }
+            return action.isAvailable(in: activeEditor, map: (document as? TextDocument)?.structureMap)
         case #selector(command(_:)):
             if (NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView { return false }
             guard let id = item.representedObject as? String else { return false }
@@ -2113,5 +2239,6 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard editor.convertLineEndings(mode) else {
             throw DocumentActionError.lineEndingsRejected
         }
+        (document as? TextDocument)?.choseLineEnding = true
     }
 }

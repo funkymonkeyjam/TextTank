@@ -163,6 +163,7 @@ enum StatusMessageSummary {
     }
     /// The Cancel button of a row: asks the owner to cancel. The owner ends the operation.
     func cancel(_ id: UUID) { operations.first { $0.id == id }?.cancel() }
+    func isRevealed(_ id: UUID) -> Bool { operations.contains { $0.id == id && $0.revealed } }
     /// The newest revealed operation a tab with these views shows.
     func operation(for views: [TTEditor]) -> Operation? {
         operations.last { operation in

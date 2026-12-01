@@ -3,6 +3,49 @@ import Foundation
 @main struct RunChecks {
     static func main() {
         Checks.run("RunChecks") {
+            let buildDefinition = Data(
+                #"[{"version":1,"id":"129176CF-123B-487C-AD60-000000000015","name":"Project check","executable":"/usr/bin/true","arguments":[],"shellMode":false,"extensionMode":false,"buildTimeoutSeconds":180}]"#
+                    .utf8)
+            let builds = try ConfiguredRun.decodeLibrary(buildDefinition)
+            let savedBuilds =
+                try JSONSerialization.jsonObject(with: ConfiguredRun.encodeLibrary(builds)) as? [[String: Any]]
+            check(
+                savedBuilds?.first?["buildTimeoutSeconds"] as? Int == 180,
+                "a saved build keeps its explicit workspace build mode and time limit")
+
+            var build = builds[0]
+            let firstRoot = URL(fileURLWithPath: "/first", isDirectory: true)
+            let secondRoot = URL(fileURLWithPath: "/second", isDirectory: true)
+            let firstApproval = try build.approvalDigest(workspace: firstRoot)
+            let secondApproval = try build.approvalDigest(workspace: secondRoot)
+            check(firstApproval != secondApproval, "a build needs separate approval for each workspace")
+            build.extensionMode = true
+            check((try? build.validate()) == nil, "a build cannot also be an extension")
+            build.extensionMode = false
+            build.buildTimeoutSeconds = 301
+            check((try? build.validate()) == nil, "a build keeps the execution time limit bounded")
+            let problemOutput = RunResult(
+                stdout: Data("Sources/Two Words.swift:10:3: first\r\nno issue\n".utf8),
+                stderr: Data("notes.txt:4: second\nother:0: invalid\n".utf8), status: 1, reason: .finished)
+            let parsed = WorkspaceBuildProblem.read(problemOutput)
+            check(
+                parsed.map(\.path) == ["Sources/Two Words.swift", "notes.txt"] && parsed.map(\.line) == [10, 4]
+                    && parsed.map(\.column) == [3, 1],
+                "build problems read line and optional column from either stream")
+            let readyFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: readyFile) }
+            let live = ConfiguredRun(
+                name: "Wait for the output reader", executable: "/bin/sh",
+                arguments: [
+                    "-c", "printf ready; until test -f \"$1\"; do /bin/sleep 0.02; done; printf done >&2", "build",
+                    readyFile.path
+                ])
+            let streamed = try RunExecution().execute(live, timeout: 3) { out, _ in
+                if out == Data("ready".utf8) { try? Data().write(to: readyFile) }
+            }
+            check(
+                streamed.status == 0 && streamed.reason == .finished && streamed.stderr == Data("done".utf8),
+                "live output reaches its consumer while the child is still running")
             for (command, field) in [
                 (ConfiguredRun(name: "", executable: "/bin/echo", arguments: []), "name"),
                 (
@@ -28,6 +71,34 @@ import Foundation
                     }
                 }
             }
+            let settingsData = Data(
+                #"{"version":1,"tabWidth":4,"useTabs":true,"wrap":false,"appearance":"system","shortcuts":{},"toolSearchPath":"/opt/homebrew/bin:/Library/Local Tools/bin"}"#
+                    .utf8)
+            let saved = try JSONEncoder().encode(EditorSettings.decode(settingsData))
+            let fields = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+            check(
+                fields?["toolSearchPath"] as? String == "/opt/homebrew/bin:/Library/Local Tools/bin",
+                "configured tool folders survive a settings save and restart")
+            let formatterJSON = Data(
+                #"[{"version":1,"id":"129176CF-123B-487C-AD60-000000000001","name":"Format Swift","executable":"/usr/bin/cat","arguments":[],"shellMode":false,"extensionMode":true,"formatterLanguages":["javascript","typescript"]}]"#
+                    .utf8)
+            let formatter = try ConfiguredRun.decodeLibrary(formatterJSON)
+            let roundTrip =
+                try JSONSerialization.jsonObject(with: ConfiguredRun.encodeLibrary(formatter)) as? [[String: Any]]
+            check(
+                roundTrip?.first?["formatterLanguages"] as? [String] == ["javascript", "typescript"],
+                "a saved formatter keeps both language bindings")
+            var duplicateFormatter = formatter[0]
+            duplicateFormatter.id = UUID()
+            do {
+                try ConfiguredRun.validateLibrary(formatter + [duplicateFormatter])
+                check(false, "a language has only one formatter")
+            } catch { check(true, "two extensions cannot both claim a language") }
+            duplicateFormatter.extensionMode = false
+            do {
+                try duplicateFormatter.validate()
+                check(false, "a regular Run command cannot format a document")
+            } catch { check(true, "a language binding requires text extension mode") }
             let dangerous = "space ; $(printf wrong) `touch /no` ' \""
             let c = ConfiguredRun(name: "Arguments", executable: "/usr/bin/printf", arguments: ["%s", "{selection}"])
             let resolved = try c.resolved(file: nil, selection: dangerous)
@@ -227,6 +298,36 @@ import Foundation
         check(
             environment.contains("TEXTTANK_RUN_CHECK_MARKER=1") && environment.contains { $0.hasPrefix("PATH=") }
                 && environment.contains { $0.hasPrefix("HOME=") }, "F142 the environment is inherited unfiltered")
+
+        let tools = folder.appendingPathComponent("Local Tools", isDirectory: true)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: tools.appendingPathComponent("texttank-test-tool"),
+            withDestinationURL: URL(fileURLWithPath: "/bin/echo"))
+        let lookup = ConfiguredRun(name: "Lookup", executable: "/usr/bin/env", arguments: ["texttank-test-tool", "ok"])
+        let found = try RunExecution().execute(lookup, toolSearchPath: tools.path)
+        check(found.status == 0 && found.stdout == Data("ok\n".utf8), "a child resolves a tool in a folder with spaces")
+        let envCommand = ConfiguredRun(name: "Environment", executable: "/usr/bin/env", arguments: [])
+        let inheritedPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        let expectedPath = tools.path + (inheritedPath.isEmpty ? "" : ":" + inheritedPath)
+        let child = try RunExecution().execute(envCommand, toolSearchPath: tools.path)
+        let entries = String(decoding: child.stdout, as: UTF8.self).components(separatedBy: "\n")
+        check(
+            entries.contains("PATH=" + expectedPath) && entries.contains("TEXTTANK_RUN_CHECK_MARKER=1"),
+            "folder precedence preserves the inherited search path and other variables")
+        check(
+            ProcessInfo.processInfo.environment["PATH"] ?? "" == inheritedPath,
+            "the configured path is scoped to the child process")
+        for bad in [
+            "relative", "/a::/b", ":/bin", "/bin:", "~/bin", "/a\nb", "/a\0b", "/" + String(repeating: "b", count: 8192)
+        ] {
+            var settings = EditorSettings()
+            settings.toolSearchPath = bad
+            rejects("invalid tool search path is rejected on settings validation") { try settings.validate() }
+            rejects("invalid tool search path is refused before a child launches") {
+                _ = try RunExecution().execute(lookup, toolSearchPath: bad)
+            }
+        }
 
         // F143: a selection that cannot be an argument has its own error.
         let megabyte = 1024 * 1024

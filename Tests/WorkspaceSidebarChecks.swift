@@ -118,10 +118,108 @@ import EditorBridge
 
     // MARK: The sidebar in the workspace window
 
+    private static func gitMarks(in folder: URL, browser: WorkspaceBrowserController) throws {
+        let original = "first\nmiddle\nlast\n"
+        let (doc, tab) = try open("marks.txt", original, in: folder)
+        defer { doc.close() }
+        func git(_ arguments: [String]) throws {
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            tool.arguments =
+                [
+                    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c",
+                    "core.hooksPath=/dev/null"
+                ] + arguments
+            tool.currentDirectoryURL = folder
+            tool.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"]
+            try tool.run()
+            tool.waitUntilExit()
+            guard tool.terminationStatus == 0 else { throw FormFailure.changed }
+        }
+        func expect(_ message: String, _ condition: () -> Bool) {
+            let end = Date(timeIntervalSinceNow: 10)
+            repeat {
+                doc.refreshGitChanges()
+                if condition() { break }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+            } while Date() < end
+            check(condition(), message)
+        }
+        try git(["init", "-q", "-b", "release-review"])
+        let fileMenu = try requireValue(tab.pathBar.file.menu, "File path menu")
+        tab.pathBar.menuNeedsUpdate(fileMenu)
+        let actions = fileMenu.items.first { $0.submenu?.title == "marks.txt" }?.submenu
+        check(
+            actions?.item(withTitle: "Git Blame for Current Line…") != nil
+                && actions?.item(withTitle: "Git Blame for File…") != nil,
+            "The current file offers explicit line and file blame actions")
+        try browser.store.addFolder(folder)
+        defer { try? browser.store.removeFolder(folder) }
+        doc.refreshGitChanges()
+        check(!doc.editor.gitMarginVisible, "Adding a workspace folder leaves Git off")
+        tab.host.metadataChanged()
+        let window = try requireValue(tab.host.window, "Git fixture window")
+        check(window.subtitle == folder.lastPathComponent, "The native title shows the containing workspace folder")
+        try browser.store.setGitMarks(true, for: folder)
+        tab.host.metadataChanged()
+        expect("The current file keeps its document title and the subtitle names its branch") {
+            window.title == doc.displayName && window.subtitle == folder.lastPathComponent + " · release-review"
+        }
+        let saved = WorkspaceBrowserStore(url: browser.store.url)
+        check(saved.state.gitFolder(for: doc.fileURL!) != nil, "The explicit Git choice survives reopening the store")
+        expect("Before the first commit the untracked lines appear as additions") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 1
+        }
+        // Let the initial HEAD subscription deliver its first notification before committing.
+        // A repository may also have local reflogs disabled.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
+        try git(["-c", "core.logAllRefUpdates=false", "add", "--", "marks.txt"])
+        try git(["-c", "core.logAllRefUpdates=false", "commit", "-qm", "Fixture"])
+        expect("An unchanged tracked file has an empty Git margin") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 0) == 0
+        }
+        try git(["switch", "-qc", "second-branch"])
+        expect("An external branch switch updates the native subtitle") {
+            window.subtitle == folder.lastPathComponent + " · second-branch"
+        }
+        try git(["switch", "--detach", "-q", "HEAD"])
+        expect("A detached checkout names the commit in the subtitle") {
+            let prefix = folder.lastPathComponent + " · Detached at "
+            guard window.subtitle.hasPrefix(prefix) else { return false }
+            let hash = window.subtitle.dropFirst(prefix.count)
+            return hash.count >= 4 && hash.allSatisfy(\.isHexDigit)
+        }
+        try git(["switch", "-q", "second-branch"])
+        doc.editor.text = "first\nchanged\nlast\nextra\n"
+        expect("Unsaved replacements and additions have distinct Git marks") {
+            doc.editor.gitMark(atLine: 1) == 2 && doc.editor.gitMark(atLine: 3) == 1
+        }
+        let file = try requireValue(doc.fileURL, "Git fixture file")
+        let savedBytes = try Data(contentsOf: file)
+        check(savedBytes == Data(original.utf8), "Reading Git marks preserves the saved file")
+        try Data(doc.editor.text.utf8).write(to: file)
+        try git(["add", "--", "marks.txt"])
+        browser.refresh(nil)
+        expect("Staged changes remain marked") { doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 2 }
+        try git(["commit", "-qm", "Apply fixture"])
+        expect("A new local commit clears the marks without a document edit") {
+            doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 0 && doc.editor.gitMark(atLine: 3) == 0
+        }
+        doc.editor.text = "first\nlast\nextra\n"
+        expect("Removing a line marks the surviving neighbour") { doc.editor.gitMark(atLine: 1) == 4 }
+        try browser.store.removeFolder(folder)
+        doc.refreshGitChanges()
+        tab.host.metadataChanged()
+        check(window.subtitle.isEmpty, "Removing the folder clears the subtitle")
+        check(
+            !doc.editor.gitMarginVisible && doc.editor.gitMark(atLine: 1) == 0,
+            "Removing the workspace root clears Git marks and permission")
+    }
     static func run(root: URL, app: AppDelegate, host: WorkspaceWindowController) throws {
         try core()
         let window = try requireValue(host.window, "fixture: workspace window")
         let browser = app.workspaceBrowser
+        try gitMarks(in: root.appendingPathComponent("git-marks"), browser: browser)
         let folder = root.appendingPathComponent("sidebar")
         let originalSize = window.contentView?.bounds.size ?? NSSize(width: 1080, height: 720)
         // Room that does not depend on the display; the too-small cases below inject their own.
@@ -231,10 +329,8 @@ import EditorBridge
             return !host.sidebarHasKeyboard
         }
         check(
-            sequence(first: browser.firstKeyView, next: { $0.nextKeyView }).prefix(8).contains {
-                $0 === browser.outline
-            } && browser.lastKeyView.nextKeyView === browser.firstKeyView,
-            "the sidebar's controls are in key-view order, in a loop that stores no view outside the sidebar")
+            browser.outline.canBecomeKeyView && window.firstResponder === browser.outline,
+            "the outline is ready for keyboard navigation")
         check(
             try tabOut(forward: true) && keyboard(in: plainTab.keyboardFocusView, of: host),
             "Tab past the sidebar's last control reaches the text")
@@ -328,27 +424,54 @@ import EditorBridge
         window.makeFirstResponder(plainTab.keyboardFocusView)
         try browser.addChosenFolder(folder)
         let outline = browser.outline
-        check(
-            browser.store.contains(folder) && host.isSidebarShown && browser.isShown && outline.numberOfRows == 1
-                && (outline.item(atRow: 0) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent == "sidebar",
-            "a folder added by Add Folder is saved and the docked sidebar shows it under Folders")
-        check(
-            keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
-                && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
-            "without a floating panel and without taking the keyboard")
-        outline.selectRowIndexes([0], byExtendingSelection: false)
-        window.makeFirstResponder(outline)
-        outline.keyDown(with: try key(36, "\r", in: window))
-        check(outline.numberOfRows == 4, "Return on a folder opens it in place")
         func row(_ name: String) throws -> Int {
             try requireValue(
                 (0..<outline.numberOfRows).first {
                     (outline.item(atRow: $0) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent == name
                 }, "fixture: row for \(name)")
         }
+        let folderRow = try row("sidebar")
+        let initialRows = outline.numberOfRows
+        let section = try requireValue(
+            outline.parent(forItem: outline.item(atRow: folderRow)), "the root has a section")
+        check(
+            browser.store.contains(folder) && host.isSidebarShown && browser.isShown
+                && browser.outlineView(outline, objectValueFor: nil, byItem: section) as? String == "Folders"
+                && outline.row(forItem: plain) >= 0,
+            "a saved folder appears under Folders while open files remain visible")
+        let rootMenu = browser.contextMenu(forRow: folderRow)
+        check(
+            rootMenu.item(withTitle: "Language Server…") != nil,
+            "The saved folder offers its local language server controls")
+        check(
+            rootMenu.items.map(\.title) == [
+                "Open", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks", "Language Server…"
+            ]
+                && rootMenu.items.allSatisfy(browser.validateMenuItem),
+            "the saved root offers folder actions and the opt-in Git Change Marks command")
+        let blankMenu = browser.contextMenu(forRow: -1)
+        check(
+            blankMenu.items.filter(browser.validateMenuItem).map(\.title) == ["Refresh", "Add Folder…"],
+            "a context click in empty space offers only applicable actions")
+        check(
+            keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
+                && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
+            "without a floating panel and without taking the keyboard")
+        outline.selectRowIndexes([folderRow], byExtendingSelection: false)
+        window.makeFirstResponder(outline)
+        outline.keyDown(with: try key(36, "\r", in: window))
+        check(outline.numberOfRows == initialRows + 3, "Return on a folder opens it in place")
         outline.keyDown(with: try key(125, String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!), in: window))
-        check(outline.selectedRow == 1, "the Down Arrow key moves the selection")
+        check(outline.selectedRow == folderRow + 1, "the Down Arrow key moves the selection")
         outline.selectRowIndexes([try row("other.txt")], byExtendingSelection: false)
+        let childMenu = browser.contextMenu(forRow: try row("other.txt"))
+        let childRemove = try requireValue(
+            childMenu.item(withTitle: "Remove Folder"), "fixture: nested row remove action")
+        let rootRemove = try requireValue(
+            rootMenu.item(withTitle: "Remove Folder"), "fixture: saved root remove action")
+        check(
+            !browser.validateMenuItem(childRemove) && browser.validateMenuItem(rootRemove),
+            "Remove applies to the original root even when a child is selected")
         let documentsBefore = NSDocumentController.shared.documents.count
         outline.keyDown(with: try key(36, "\r", in: window))
         let other = try requireValue(
@@ -367,8 +490,20 @@ import EditorBridge
             NSDocumentController.shared.documents.count == documentsBefore + 1
                 && (host.active?.document as? TextDocument) === other,
             "Return on a file that is already open selects its tab")
+        check(
+            (outline.item(atRow: outline.selectedRow) as? WorkspaceBrowserNode)?.entry.url.lastPathComponent
+                == "other.txt",
+            "opening a document preserves selection in the folder tree")
         other.close()
         host.activate(plainTab)
+        browser.removeFolder(childRemove)
+        check(browser.store.contains(folder), "a nested row cannot remove the saved root")
+        browser.removeFolder(rootRemove)
+        check(
+            !browser.store.contains(folder)
+                && FileManager.default.fileExists(atPath: folder.appendingPathComponent("other.txt").path)
+                && !browser.validateMenuItem(rootRemove),
+            "the context action removes only the saved root and expires with it")
 
         // The divider: minimum, maximum, and a width that is remembered.
         let split = host.sidebarSplit
@@ -380,18 +515,28 @@ import EditorBridge
             abs(sidebar.frame.width - CGFloat(WorkspaceSidebarGeometry.minimumWidth)) < 0.5,
             "the divider stops at the sidebar's minimum width")
         window.contentView?.layoutSubtreeIfNeeded()
-        let buttons = descendants(sidebar).filter { $0 is NSButton }
+        let controls = descendants(sidebar).filter {
+            $0 is NSScrollView || ["workspace.status", "workspace.monitorStatus"].contains($0.accessibilityIdentifier())
+        }
+        let controlFrames = controls.map { view in
+            "\(type(of: view)) \(NSStringFromRect(view.convert(view.bounds, to: sidebar)))"
+        }.joined(separator: ", ")
         check(
-            buttons.count == 5
-                && buttons.allSatisfy {
-                    sidebar.bounds.insetBy(dx: 7.5, dy: 7.5).contains($0.convert($0.bounds, to: sidebar))
+            controls.count == 3
+                && controls.allSatisfy {
+                    guard let parent = $0.superview else { return false }
+                    let aligned = parent.convert($0.alignmentRect(forFrame: $0.frame), to: sidebar)
+                    return sidebar.bounds.contains($0.convert($0.bounds, to: sidebar))
+                        && sidebar.bounds.insetBy(dx: 7.5, dy: 7.5).contains(aligned)
                 }
-                && !buttons.indices.contains { a in
-                    buttons.indices.contains { b in a < b && frame(buttons[a]).intersects(frame(buttons[b])) }
+                && !controls.indices.contains { a in
+                    controls.indices.contains { b in a < b && frame(controls[a]).intersects(frame(controls[b])) }
                 },
-            "at that width every control is inside the sidebar and none overlap: "
-                + buttons.map { "\(type(of: $0)) \(NSStringFromRect($0.convert($0.bounds, to: sidebar)))" }.joined(
-                    separator: "; "))
+            "the list and both status labels fit at minimum width without overlap: \(controlFrames), bounds \(sidebar.bounds)"
+        )
+        check(
+            !descendants(sidebar).contains { $0 is NSPopUpButton || ($0 as? NSButton)?.title == "Refresh" },
+            "navigation and workspace actions no longer require permanent button rows")
         split.setPosition(900, ofDividerAt: 0)
         check(
             abs(sidebar.frame.width - CGFloat(WorkspaceSidebarGeometry.maximumWidth)) < 0.5
@@ -669,6 +814,8 @@ import EditorBridge
         }
         check(host.setEditorLayout(.single), "fixture: one group again")
         host.activate(plainTab)
+        try browser.addChosenFolder(folder)
+        try checkLanguageServer(in: folder, browser: browser, menu: browser.contextMenu(forRow: try row("sidebar")))
         try browser.store.removeFolder(folder)
         check(
             snapshot().revision == before.revision
@@ -676,5 +823,253 @@ import EditorBridge
             "after all of it the document is unedited and Undo still steps back the one edit made before")
         _ = notes
     }
+    private static func checkLanguageServer(in folder: URL, browser: WorkspaceBrowserController, menu: NSMenu) throws {
+        let item = try requireValue(menu.item(withTitle: "Language Server…"), "saved folder language action")
+        check(choose(item), "keyboard-accessible folder action opens the modeless language server controls")
+        let form = try requireValue(
+            FormPanel.visible.first { $0.window.identifier?.rawValue == "workspace.languageServer" },
+            "language server controls")
+        defer {
+            form.close()
+            browser.languageTools.remove(folder)
+        }
+        let views = descendants(form.window.contentView!)
+        func control<T: NSView>(_ id: String, _: T.Type) throws -> T {
+            try requireValue(
+                views.first { $0.identifier?.rawValue == "languageServer." + id } as? T, "language server control " + id
+            )
+        }
+        let path = try control("path", NSTextField.self)
+        let arguments = try control("arguments", NSTextView.self)
+        let script = TestPaths.fixtures.appendingPathComponent("language-server-fixture.py")
+        let log = folder.appendingPathComponent("language-session.log")
+        func events() -> [Substring] { (try? String(contentsOf: log, encoding: .utf8).split(separator: "\n")) ?? [] }
+        func expect(_ description: String, _ ready: () -> Bool) {
+            let deadline = Date().addingTimeInterval(8)
+            while !ready() && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            if !ready() {
+                print(
+                    "Language session status:", browser.languageTools.session(for: folder)?.status ?? "none", "events:",
+                    events())
+            }
+            check(ready(), description)
+        }
+        path.stringValue = "/usr/bin/python3"
+        arguments.string = "-I\n" + script.path
+        try control("save", NSButton.self).performClick(nil)
+        let restored = WorkspaceBrowserController(storeURL: browser.store.url, recordsSystemRecent: false)
+        let saved = restored.store.state.languageTools?[WorkspaceBrowserState.identity(folder)]
+        check(
+            saved?.arguments == ["-I", script.path] && restored.languageTools.session(for: folder) == nil
+                && events().isEmpty,
+            "saving and reopening a workspace remembers literal arguments without launching its language tool")
+        try control("start", NSButton.self).performClick(nil)
+        let session = try requireValue(browser.languageTools.session(for: folder), "explicitly started session")
+        expect("explicit Start completes the stdio handshake in the saved folder") {
+            session.phase == .running && session.capabilities["hoverProvider"] as? Bool == true
+                && events() == ["initialize", "initialized"]
+        }
+        let (source, pane) = try open("LanguageSample.c", "/* 🦊 */ int number;\r\n", in: folder)
+        defer { source.close() }
+        let fileMenu = try requireValue(pane.pathBar.file.menu, "source path menu")
+        pane.pathBar.menuNeedsUpdate(fileMenu)
+        let actions = try requireValue(
+            fileMenu.items.first { $0.title == "LanguageSample.c" }?.submenu, "source actions")
+        check(
+            actions.item(withTitle: "Hover Information…") != nil,
+            "running language tool offers hover on the current file")
+        check(
+            actions.item(withTitle: "Language Diagnostics…") != nil,
+            "running language tool offers diagnostics on the current file")
+        func invoke(_ title: String) throws {
+            let row = try requireValue(actions.item(withTitle: title), title)
+            let selector = try requireValue(row.action, "action for " + title)
+            check(NSApp.sendAction(selector, to: row.target, from: row), title)
+        }
+        check(actions.item(withTitle: "Language Completions…") != nil, "the running tool offers completions")
+        check(actions.item(withTitle: "Go to Definition…") != nil, "the running tool offers definition navigation")
+        check(actions.item(withTitle: "Rename Symbol…") != nil, "the running tool offers reviewed symbol rename")
+        check(events() == ["initialize", "initialized"], "opening a document leaves its text private")
+        let editor = source.editor
+        check(editor.languageByte(line: 0, character: 4) == NSNotFound, "rejects the middle of a surrogate pair")
+        check(editor.languagePosition(at: 4).location == NSNotFound, "rejects the middle of a UTF-8 scalar")
+        check(editor.languagePosition(at: editor.byteLength - 1).location == NSNotFound, "rejects the middle of CRLF")
+        editor.setSelectionAnchor(15, caret: 15)
+        try invoke("Hover Information…")
+        expect("the language server receives UTF-16 coordinates and returns its hover text") {
+            FormPanel.visible.contains {
+                $0.window.identifier?.rawValue == "language.hover"
+                    && descendants($0.window.contentView!).compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue == "int number"
+                    }
+            }
+        }
+        FormPanel.visible.first { $0.window.identifier?.rawValue == "language.hover" }?.close()
+        try invoke("Language Diagnostics…")
+        let binding = try requireValue(source.languageDocument, "subscribed document")
+        expect("published diagnostics map the character after an emoji to its byte range") {
+            binding.diagnostics.first?.span == NSRange(location: 15, length: 6)
+                && binding.diagnosticsPanel?.displayedRows.first?.title == "Check number"
+        }
+        let picker = try requireValue(binding.diagnosticsPanel, "diagnostic chooser")
+        let go = try requireValue(
+            descendants(picker.form.window.contentView!).first {
+                $0.identifier?.rawValue == "language.diagnostics.choose"
+            } as? NSButton, "diagnostic navigation button")
+        go.performClick(nil)
+        check(editor.selectionAnchor == 15 && editor.selectionCaret == 21, "choosing a message selects its source")
+        let definition = folder.appendingPathComponent("definition.c")
+        try Data("int number;\n".utf8).write(to: definition)
+        defer { try? FileManager.default.removeItem(at: definition) }
+        func chooseResult(_ id: String, title: String) throws {
+            let panel = try requireValue(FormPanel.visible.first { $0.window.identifier?.rawValue == id }, id)
+            let views = descendants(panel.window.contentView!)
+            let table = try requireValue(
+                views.first { $0.identifier?.rawValue == id + ".list" } as? NSTableView, "results table")
+            expect("the server presents only the usable result " + title) {
+                guard table.numberOfRows == 1, let cell = table.view(atColumn: 0, row: 0, makeIfNecessary: true) else {
+                    return false
+                }
+                return descendants(cell).contains { ($0 as? NSTextField)?.stringValue.contains(title) == true }
+            }
+            try requireValue(views.first { $0.identifier?.rawValue == id + ".choose" } as? NSButton, "choose result")
+                .performClick(nil)
+        }
+        try invoke("Go to Definition…")
+        try chooseResult("language.definitions", title: "definition.c")
+        expect("go to definition opens a file inside the folder at the selected range") {
+            guard let target = NSDocumentController.shared.document(for: definition) as? TextDocument else {
+                return false
+            }
+            return target.editor.selectionAnchor == 4 && target.editor.selectionCaret == 10
+        }
+        if let remaining = FormPanel.visible.first(where: { $0.window.identifier?.rawValue == "language.definitions" })
+        {
+            print("Definition chooser after navigation:", remaining.validation.stringValue)
+            remaining.close()
+        }
+        if let target = NSDocumentController.shared.document(for: definition) as? TextDocument {
+            print("Definition destination:", target.editor.selectionAnchor, target.editor.selectionCaret)
+            target.close()
+        }
+        source.showWindows()
+        editor.setSelectionAnchor(15, caret: 15)
+        try invoke("Language Completions…")
+        try chooseResult("language.completions", title: "replacement")
+        check(editor.text.contains("replacement"), "choosing a completion applies the language server's exact edit")
+        expect("an incremental edit updates diagnostics and discards an older version") {
+            binding.diagnostics.first?.title == "Check replacement"
+                && binding.diagnostics.first?.span == NSRange(location: 15, length: 11)
+        }
+        try control("stop", NSButton.self).performClick(nil)
+        expect("Stop completes shutdown and exit on the same child") {
+            session.phase == .stopped && source.languageDocument == nil && binding.diagnostics.isEmpty
+                && events() == [
+                    "initialize", "initialized", "textDocument/didOpen", "textDocument/hover",
+                    "textDocument/definition", "textDocument/completion", "textDocument/didChange",
+                    "textDocument/didClose", "shutdown", "exit"
+                ]
+        }
+        check(
+            editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && editor.text == "/* 🦊 */ int number;\r\n", "one Undo restores the exact previous source")
+        let (uses, _) = try open("Uses.c", "int number;\n", in: folder)
+        defer { uses.close() }
+        let closedFile = folder.appendingPathComponent("Closed.c")
+        let originalClosed = try FileCodec.encode("int number;\r\n", format: FileFormat(encoding: .utf16LE, bom: true))
+        try originalClosed.write(to: closedFile)
+        defer { (NSDocumentController.shared.document(for: closedFile) as? TextDocument)?.close() }
+        source.showWindows()
+        editor.setSelectionAnchor(15, caret: 15)
+        try control("start", NSButton.self).performClick(nil)
+        expect("restart for reviewed rename") { session.phase == .running }
+        func renameReview() throws -> FormPanel {
+            try invoke("Rename Symbol…")
+            let entry = try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "language.rename" }, "name entry")
+            let views = descendants(entry.window.contentView!)
+            let field = try requireValue(
+                views.first { $0.identifier?.rawValue == "language.rename.name" } as? NSTextField, "new name")
+            field.stringValue = "quantity"
+            try requireValue(
+                views.first { $0.identifier?.rawValue == "language.rename.review" } as? NSButton, "review changes"
+            ).performClick(nil)
+            expect("rename opens a review showing both exact replacements") {
+                FormPanel.visible.contains { form in
+                    guard form.window.identifier?.rawValue == "language.renameReview" else { return false }
+                    return descendants(form.window.contentView!).compactMap { $0 as? NSTextView }
+                        .contains {
+                            $0.string.contains("Uses.c") && $0.string.contains("LanguageSample.c")
+                                && $0.string.contains("quantity")
+                        }
+                }
+            }
+            return try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "language.renameReview" }, "rename proposal"
+            )
+        }
+        func apply(_ panel: FormPanel) throws {
+            try requireValue(
+                descendants(panel.window.contentView!).first {
+                    $0.identifier?.rawValue == "language.renameReview.apply"
+                } as? NSButton, "apply reviewed edits"
+            ).performClick(nil)
+        }
+        let first = try renameReview()
+        first.close()
+        check(
+            editor.text.contains("int number") && uses.editor.text == "int number;\n",
+            "Cancel preserves both open files")
+        check(NSDocumentController.shared.document(for: closedFile) == nil, "Cancel leaves a closed file closed")
+        let stale = try renameReview()
+        uses.editor.setSelectionAnchor(0, caret: 0)
+        check(uses.editor.replaceSelection("//"), "create a concurrent edit after review")
+        try apply(stale)
+        expect("a stale target blocks every rename edit") {
+            !stale.validation.isHidden && editor.text.contains("int number") && uses.editor.text == "//int number;\n"
+        }
+        stale.close()
+        check(uses.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo")), "restore the second source")
+        let staleDisk = try renameReview()
+        try Data("changed on disk".utf8).write(to: closedFile, options: .atomic)
+        try apply(staleDisk)
+        expect("a changed closed file cancels the entire batch without opening a tab") {
+            !staleDisk.validation.isHidden && NSDocumentController.shared.document(for: closedFile) == nil
+                && editor.text.contains("int number") && uses.editor.text == "int number;\n"
+        }
+        staleDisk.close()
+        try originalClosed.write(to: closedFile, options: .atomic)
+        let approved = try renameReview()
+        try apply(approved)
+        expect("reviewed rename changes both open buffers atomically") {
+            !approved.window.isVisible && editor.text.contains("int quantity") && uses.editor.text == "int quantity;\n"
+        }
+        let opened = try requireValue(
+            NSDocumentController.shared.document(for: closedFile) as? TextDocument, "Apply opened the third file")
+        let diskAfterRename = try Data(contentsOf: closedFile)
+        check(
+            opened.isDocumentEdited && opened.editor.text == "int quantity;\r\n" && diskAfterRename == originalClosed,
+            "Apply leaves a previously closed UTF-16 file edited in memory with original disk bytes")
+        check(
+            opened.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && opened.editor.text == "int number;\r\n",
+            "one Undo restores the newly opened document")
+        try control("stop", NSButton.self).performClick(nil)
+        expect("stop the rename fixture") { session.phase == .stopped }
+        check(
+            editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && uses.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && editor.text == "/* 🦊 */ int number;\r\n" && uses.editor.text == "int number;\n",
+            "one Undo per file restores every reviewed occurrence")
+        let isolatedURL = folder.deletingLastPathComponent().appendingPathComponent("language-store-copy.json")
+        try FileManager.default.copyItem(at: browser.store.url, to: isolatedURL)
+        let copy = WorkspaceBrowserStore(url: isolatedURL)
+        try copy.removeFolder(folder)
+        check(copy.state.languageTools?.isEmpty != false, "removing a folder forgets its tool")
+        // Leave the shared sidebar fixture ready for its following navigation checks.
+        try browser.store.setLanguageTool(nil, for: folder)
+        try? FileManager.default.removeItem(at: log)
+    }
+
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 }

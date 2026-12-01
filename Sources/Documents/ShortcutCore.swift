@@ -401,6 +401,7 @@ extension EditorSettings {
     package func validate(context: ShortcutContext) throws {
         guard (1...2).contains(version), (1...32).contains(tabWidth), ["system", "light", "dark"].contains(appearance)
         else { throw SettingsError.invalid }
+        try Self.validateToolSearchPath(toolSearchPath)
         if let fontName {
             guard !fontName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, fontName.utf8.count <= 200,
                 fontName.rangeOfCharacter(from: .controlCharacters) == nil

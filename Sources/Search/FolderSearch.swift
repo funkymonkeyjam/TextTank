@@ -761,7 +761,7 @@ package enum FolderSearch {
     }
     /// Open each relative directory component with O_NOFOLLOW, anchored to the chosen
     /// root descriptor. A renamed/symlink-swapped descendant cannot escape the scope.
-    private static func readFile(
+    package static func readFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
         cancellation: FolderSearchCancellation,
         onBytes: (Int) -> Void

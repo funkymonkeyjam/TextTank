@@ -150,6 +150,74 @@ final class ProgressTicks: @unchecked Sendable {
         @MainActor func finished() async { await waitUntil("the search to finish") { !controller.isSearching } }
         let panel = try requireValue(controller.window, "fixture: the Find and Replace window")
         func inWindow(_ view: NSView) -> Bool { view.window === panel && !view.isHiddenOrHasHiddenAncestor }
+        func visibleButtons(in view: NSView) -> [NSButton] {
+            if view.isHiddenOrHasHiddenAncestor { return [] }
+            return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { visibleButtons(in: $0) }
+        }
+        let panelContent = try requireValue(panel.contentView, "fixture: the search controls")
+        let initialTitles = visibleButtons(in: panelContent).map(\.title)
+        check(
+            initialTitles.contains("More") && !initialTitles.contains("Bookmark Matches"),
+            "Find and Replace starts with its secondary actions behind More")
+        let primary = ["Previous", "Next", "Replace", "Replace All", "Cancel Search", "Reset Saved Settings…"]
+        let secondary = ["Find All / Count", "Bookmark Matches", "Mark Matches", "Clear Marks"]
+        let more = try requireValue(
+            visibleButtons(in: panelContent).first { $0.title == "More" }, "fixture: More disclosure")
+        check(
+            primary.allSatisfy(initialTitles.contains) && secondary.allSatisfy { !initialTitles.contains($0) }
+                && inWindow(controller.scope) && inWindow(controller.mode) && !more.isAccessibilityExpanded(),
+            "primary actions, scope and mode remain visible with More collapsed")
+        let findPanel = try requireValue(panel as? ToolPanel, "fixture: Find and Replace tool panel")
+        try require(panel.makeFirstResponder(more), "fixture: More can receive focus")
+        let backTab = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .shift,
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\u{19}",
+                charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "fixture: Shift-Tab")
+        check(
+            findPanel.localKeyDown?(backTab) == true && (panel.firstResponder as? NSButton)?.title == "Cancel Search",
+            "Shift-Tab from More reaches the previous visible control without system keyboard navigation")
+        let tab = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\t",
+                charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "fixture: Tab")
+        check(
+            findPanel.localKeyDown?(tab) == true && panel.firstResponder === more
+                && findPanel.localKeyDown?(tab) == true && panel.firstResponder === controller.resetPreferencesButton,
+            "Tab reaches More and skips its collapsed controls")
+        panel.makeFirstResponder(controller.queryField)
+        check(
+            findPanel.localKeyDown?(tab) == true && panel.firstResponder === controller.replacementField.currentEditor()
+                && findPanel.localKeyDown?(backTab) == true
+                && panel.firstResponder === controller.queryField.currentEditor(),
+            "both directions resolve the native field editor and skip a hidden error")
+        let collapsedIcon = more.image?.tiffRepresentation
+        let initialText = editor.text, initialHistory = controller.findHistory
+        more.performClick(nil)
+        let expandedTitles = visibleButtons(in: panelContent).map(\.title)
+        check(
+            (primary + secondary).allSatisfy(expandedTitles.contains) && more.isAccessibilityExpanded()
+                && more.accessibilityLabel() == "More search actions" && collapsedIcon != nil
+                && more.image?.tiffRepresentation != collapsedIcon,
+            "More exposes all secondary actions and announces its state")
+        panel.makeFirstResponder(more)
+        check(
+            findPanel.localKeyDown?(tab) == true && (panel.firstResponder as? NSButton)?.title == "Find All / Count",
+            "Tab enters the expanded secondary controls")
+        let count = try requireValue(panel.firstResponder as? NSButton, "fixture: enabled count action")
+        count.isEnabled = false
+        panel.makeFirstResponder(more)
+        check(
+            findPanel.localKeyDown?(tab) == true && (panel.firstResponder as? NSButton)?.title == "Bookmark Matches"
+                && findPanel.localKeyDown?(backTab) == true && panel.firstResponder === more,
+            "Tab and Shift-Tab pass a disabled action in both directions")
+        count.isEnabled = true
+        more.performClick(nil)
+        check(
+            Set(visibleButtons(in: panelContent).map(\.title)) == Set(initialTitles)
+                && controller.findHistory == initialHistory && editor.text == initialText && !controller.isSearching,
+            "closing More restores the primary controls without starting a search or editing text")
         check(
             controller.queryCaption.stringValue == "Find" && controller.replacementCaption.stringValue == "Replace with"
                 && inWindow(controller.queryCaption) && inWindow(controller.replacementCaption)

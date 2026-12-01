@@ -5,6 +5,8 @@ The menu bar has nine menus. File opens, saves and re-encodes documents. Edit ch
 
 Drop a file from Finder onto the workspace, choose File → Open…, or create a blank tab with File → New. When no files are open, you can also choose a recent file from the start screen. Use File → Save to choose a destination for a new document. A document with unsaved edits remains open when you cancel a close review. Help → Welcome to TextTank opens an editable tutorial.
 
+When a large text file takes time to open, the editor’s status row shows progress and offers Cancel. If you open a file from Finder before an editor window is visible, progress appears in a temporary window. Cancel leaves your other documents open.
+
 Finding a command or file
 Press Shift-Command-P, or choose Help → Command Palette…, to search commands. Type the words of a command in any order, or the menu you remember it in. The best match for the name comes first. Each row shows the menu that holds the command and its keyboard shortcut, if it has one. Before you type, the five commands you ran from the palette most recently are listed first. Unavailable actions depend on the current document or comparison. Use File → Quick Open… (Shift-Command-O) to find a document by name: open documents are listed first, then recent files, then the files under the folders you selected for your workspace. Choosing an open document shows its tab; it is never opened a second time.
 
@@ -60,3 +62,25 @@ Keeping your work
 Save changes you intend to keep in their file. When you quit, TextTank asks about each file that has unsaved edits: Save, Don’t Save or Cancel. It does not ask about untitled documents. Their unsaved text is kept, and at the next launch those tabs come back in the same order, group and pin state, with the same text, caret, language, encoding and line endings, still untitled and still marked edited. A status message says how many were restored. Undo history is not kept across a quit. Closing a single untitled tab still asks whether to save it. If TextTank cannot confirm that an untitled document’s text was stored, or the document is larger than 256 MiB, it asks about that document at quit as before; one quit keeps at most 256 untitled documents and 512 MiB of text, and asks about any beyond that.
 
 After a crash or power loss the same happens for untitled documents: they reopen with the last text TextTank stored, which can be up to a few seconds old. For a file with unsaved edits TextTank offers a recovery copy instead. A recovery copy opens separately so you can decide where to save it. Compare the recovery copy with the file before replacing either version.
+
+In Focus Mode, Highlight Current Line places a short mark in the gutter. Outside Focus Mode the same preference outlines the line. Find outlines its current nonempty match separately from the other highlighted matches.
+
+CSV column navigation
+Open a CSV file and choose Function List. Select a column and press Return to jump to its heading. Clear “Use first row as column names” for headerless CSV files. TextTank remembers this choice for CSV files.
+
+Code and document navigation
+Function List recognizes declarations in code files. In structured documents it shows useful places such as Markdown headings, JSON keys, INI sections, XML tags and HTML IDs. Select an entry and press Return to jump to it. Saved Function List rules take precedence.
+
+Choose Find > Workspace Symbols to search names in your workspace folders. Type part of a name, use the arrow keys to select a result, and press Return to jump to it. The list uses current edits in open files. Close the window to cancel a scan.
+
+Path Bar
+The path bar above the text shows the file and its current definition. Use its menus to return to a place you visited, show a folder in Finder, open a nearby file, or jump to a definition. Window > Move Focus reaches the bar. View > Editor Groups > Path Bar remembers its visibility. Focus Mode hides it. Back and Forward remember deliberate jumps. A menu entry names the function, Markdown heading or CSV column when available. It follows the text when you add lines above it. Turning off CSV column names also hides them here.
+
+When you scroll past a function’s declaration, its heading stays above the source until you leave the function. Each split follows its own position. Focus Mode hides the heading.
+
+Edit > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
+
+Choose Edit > Typing > Manage Snippets to save a reusable piece of text. In the snippet, write ${1:name} to make “name” the first field, $2 for the second field, and $0 for the final position. A repeated number selects all its copies together. Insert Snippet lets you choose by name. Tab moves forward, Shift-Tab moves back, and Escape ends field navigation. Inserting a snippet is one Undo. Text in a snippet is always inserted literally apart from its numbered fields and backslash escapes.
+
+Workspace builds
+To run a tool in your project folder, choose Tools > Run Commands > Configure Command and give it a workspace build time limit in seconds. Save it, then choose the command from Run Commands. You can save your edited project files or build the last saved versions. Watch the output as it arrives, use Stop Build to cancel, or choose Show Problems after the build to jump to a file and line.

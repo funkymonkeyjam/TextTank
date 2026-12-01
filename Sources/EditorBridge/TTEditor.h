@@ -6,6 +6,31 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSNotificationName const TTEditorWillRetireNotification;
 extern NSString *const TTEditorSuccessorKey;
 
+/// Immutable syntax tree. Parsing may run on a worker. No editor view or document bytes are retained.
+NS_SWIFT_SENDABLE __attribute__((objc_subclassing_restricted))
+@interface TTStructureSnapshot : NSObject
+@property(nonatomic, readonly) NSUInteger byteLength;
+/// Zero-based physical line ranges, each including the visible header and all its folded lines.
+@property(nonatomic, readonly, copy) NSArray<NSValue *> *foldLineRanges;
++ (BOOL)supportsGrammar:(NSString *)grammar;
++ (BOOL)supportsDefinitionNamesForGrammar:(NSString *)grammar NS_SWIFT_NAME(supportsDefinitionNames(grammar:));
+/// Ordered UTF-8 declaration-name ranges; nil means cancelled, unavailable, or too many results.
+- (nullable NSArray<NSValue *> *)definitionNameRangesWithProgress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionNameRanges(progress:));
+/// Document bytes supply the text for query predicates. They must match this snapshot.
+- (nullable NSArray<NSValue *> *)definitionNameRangesInBytes:(nullable NSData *)bytes progress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionNameRanges(in:progress:));
+/// Alternating declaration-name and enclosing syntax-node byte ranges in source order.
+- (nullable NSArray<NSValue *> *)definitionLocationsInBytes:(NSData *)bytes progress:(NSProgress *)progress
+    NS_SWIFT_NAME(definitionLocations(in:progress:));
++ (nullable instancetype)parseGrammar:(NSString *)grammar bytes:(NSData *)bytes
+                             previous:(nullable TTStructureSnapshot *)previous prefix:(NSUInteger)prefix
+                               suffix:(NSUInteger)suffix progress:(NSProgress *)progress
+    NS_SWIFT_NAME(parse(grammar:bytes:previous:prefix:suffix:progress:));
+- (nullable NSString *)nodeKindAtByte:(NSUInteger)position NS_SWIFT_NAME(nodeKind(atByte:));
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 extern NSErrorDomain const TTEditorErrorDomain;
 typedef NS_ERROR_ENUM(TTEditorErrorDomain, TTEditorError) {
     /// The document is read-only; see -requireWritable:.
@@ -112,6 +137,11 @@ __attribute__((objc_subclassing_restricted))
 /// Reading makes one copy, decoded straight from the engine's buffer. Do not read it only for
 /// its size (byteLength) or for a background scan of the bytes (utf8Data).
 @property(nonatomic, copy) NSString *text;
+/// Reads the source coordinates of a navigation anchor without moving the caret.
+- (NSInteger)historyLineAtByte:(NSInteger)position NS_SWIFT_NAME(historyLine(at:));
+- (NSInteger)historyColumnAtByte:(NSInteger)position NS_SWIFT_NAME(historyColumn(at:));
+- (NSRange)physicalLineRangeAtByte:(NSInteger)position NS_SWIFT_NAME(physicalLineRange(at:));
+- (nullable NSData *)historyLineSampleAtByte:(NSInteger)position NS_SWIFT_NAME(historyLineSample(at:));
 /// Tests physical line content in bytes, excluding CR and LF, without copying the text.
 - (BOOL)hasLineLongerThan:(NSUInteger)limit;
 /// Length of the document in UTF-8 bytes, without copying it.
@@ -179,6 +209,8 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)setLineEndingMode:(TTLineEndingMode)mode;
 /// NO for an unsupported width; a valid request keeps the existing document-scope policy.
 - (BOOL)configureTabWidth:(NSInteger)width useTabs:(BOOL)useTabs;
+/// Indentation columns may differ from a displayed tab's width. Zero follows tab width.
+- (void)setIndentationColumns:(NSInteger)columns;
 
 @property(nonatomic, readonly) NSInteger selectionStart;
 @property(nonatomic, readonly) NSInteger selectionEnd;
@@ -205,6 +237,11 @@ __attribute__((objc_subclassing_restricted))
 - (NSInteger)previewLine:(NSInteger)line column:(NSInteger)column NS_SWIFT_NAME(preview(line:column:));
 /// NO for a one-based line that is hidden in a fold or does not exist.
 - (BOOL)lineIsVisible:(NSInteger)line NS_SWIFT_NAME(lineIsVisible(_:));
+/// Structural selections are view-local. Shrink retraces only successful expansions.
+- (BOOL)canExpandSelectionUsingStructure:(TTStructureSnapshot *)structure NS_SWIFT_NAME(canExpandSelection(using:));
+- (BOOL)expandSelectionUsingStructure:(TTStructureSnapshot *)structure NS_SWIFT_NAME(expandSelection(using:));
+@property(nonatomic, readonly) BOOL canShrinkStructureSelection;
+- (BOOL)shrinkStructureSelection;
 /// Every selection of this view exactly as it is: each range with its virtual space, which one
 /// is the main selection, and stream, line or rectangular mode. Opaque; only
 /// restoreSelectionSnapshot: reads it.
@@ -233,6 +270,9 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) NSInteger firstVisibleLine;
 /// Native logical line and its wrapped display-row offset at the top of this view.
 @property(nonatomic, readonly) NSInteger firstVisibleDocumentLine;
+@property(nonatomic, readonly) NSInteger firstVisibleDocumentByte;
+/// Pins one declaration line above this pane. Pass NSNotFound to clear it.
+- (void)pinDeclarationAtByte:(NSInteger)position NS_SWIFT_NAME(pinDeclaration(atByte:));
 @property(nonatomic, readonly) NSInteger firstVisibleSubline;
 /// Session anchors also cover a mounted view awaiting its first native wrap paint.
 @property(nonatomic, readonly) NSInteger sessionTopDocumentLine;
@@ -243,6 +283,9 @@ __attribute__((objc_subclassing_restricted))
 /// Byte position of the displayed character under a window point, or NSNotFound for blank space or another control.
 - (NSInteger)characterByteAtWindowPoint:(NSPoint)point inTextView:(NSView *)view
     NS_SWIFT_NAME(characterByte(atWindowPoint:inTextView:));
+/// Complete only the phases of a verified stationary frame click that the text view still needs.
+- (void)completeFrameClickWithDown:(NSEvent *)down up:(NSEvent *)up inTextView:(NSView *)view
+    NS_SWIFT_NAME(completeFrameClick(down:up:in:));
 /// Restores view metadata only, clamping offsets to UTF-8 boundaries and visible lines.
 - (void)restoreClosedTabViewWithAnchor:(NSInteger)anchor caret:(NSInteger)caret firstVisibleLine:(NSInteger)firstVisibleLine NS_SWIFT_NAME(restoreClosedTabView(anchor:caret:firstVisibleLine:));
 @property(nonatomic, readonly) NSArray<NSNumber *> *bookmarkLines;
@@ -256,6 +299,8 @@ __attribute__((objc_subclassing_restricted))
 /// grouped bridge operation, on any view of the document) and once per multi-step Undo or Redo.
 /// Outside a group it is called before the edit returns.
 @property(nonatomic, copy, nullable) void (^onChange)(void);
+/// One actual Scintilla byte edit, after revision advances, also inside grouped edits or Undo.
+@property(nonatomic, copy, nullable) void (^onTextEdit)(NSInteger position, NSInteger removed, NSInteger inserted);
 @property(nonatomic, copy, nullable) void (^onFocus)(void);
 + (NSArray<NSString *> *)availableLanguages;
 /// Called while recording with one typed action per recordable insertion or command.
@@ -285,7 +330,9 @@ __attribute__((objc_subclassing_restricted))
 /// Show native brace feedback at the primary caret of this view. Defaults to YES.
 @property(nonatomic) BOOL braceHighlightEnabled;
 /// Frame the caret line in the focused editing view. Read-only documents can also show the frame.
+@property(class, nonatomic, readonly) NSColor *editorInkColor;
 @property(nonatomic) BOOL currentLineHighlightEnabled;
+@property(nonatomic) BOOL focusLineInGutter;
 /// Show Scintilla's indentation guides, including continuation across a blank line.
 @property(nonatomic) BOOL indentGuidesEnabled;
 @property(nonatomic) BOOL wrap;
@@ -321,6 +368,8 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)replaceSelection:(NSString *)text;
 - (void)setSavePoint;
 - (void)resetUndoHistory;
+/// Adopt the current revision's structure for shared native folding. Nil returns folding to the lexer.
+- (void)applyStructureFolds:(nullable TTStructureSnapshot *)snapshot NS_SWIFT_NAME(applyStructureFolds(_:));
 - (void)setLanguage:(NSString *)language;
 /// Installs the lexer, replaces all 32 keyword lists and sets the properties, then lexes the
 /// document once. Lists outside 0...31 and values containing NUL are skipped.
@@ -330,6 +379,14 @@ __attribute__((objc_subclassing_restricted))
 - (NSAttributedString *)attributedTextForSelection:(BOOL)selection;
 /// Filters invalid words as before. YES when a nonempty filtered list was requested.
 - (BOOL)showCompletions:(NSArray<NSString *> *)words;
+@property(nonatomic, readonly, nullable) NSString *completionPrefix;
+@property(nonatomic, readonly) NSUInteger completionInputGeneration;
+@property(nonatomic, readonly) BOOL completionListOpen;
+@property(nonatomic) BOOL automaticWordSuggestions;
+@property(nonatomic, copy, nullable) void (^onWordTyped)(void);
+/// Active snippet only: +1 Tab, -1 Backtab, 0 Escape. NO keeps ordinary editor routing.
+@property(nonatomic, copy, nullable) BOOL (^onSnippetKey)(NSInteger direction);
+@property(nonatomic, copy, nullable) void (^onSnippetEdit)(NSInteger start, NSInteger removed, NSInteger inserted, BOOL undoOrRedo);
 /// NO for an invalid index/foreign colour; valid non-RGB colours retain the existing fallback.
 - (BOOL)setSyntaxStyle:(NSInteger)index foreground:(NSColor *)foreground background:(nullable NSColor *)background bold:(BOOL)bold italic:(BOOL)italic;
 /// NO for NUL-containing or unencodable text.
@@ -360,6 +417,12 @@ __attribute__((objc_subclassing_restricted))
 /// `changeTrackingActive`. Turning it off hides the margin and keeps recording, so the bars are
 /// complete when it is turned on again. Always off in a comparison pane. Defaults to NO.
 @property(nonatomic) BOOL changeBarsVisible;
+@property(nonatomic) BOOL gitMarginVisible;
+/// Byte spans from the current revision. Empty deletions mark their neighbouring line.
+- (BOOL)showGitAdditions:(NSArray<NSValue *> *)added modifications:(NSArray<NSValue *> *)modified deletions:(NSArray<NSValue *> *)deleted NS_SWIFT_NAME(showGitChanges(added:modified:deleted:));
+/// Complete a pending native ruler repaint after AppKit has laid out its new width.
+- (void)finishGitMarginLayout;
+- (NSInteger)gitMarkAtLine:(NSInteger)line NS_SWIFT_NAME(gitMark(atLine:));
 /// YES while this view's document records its changes. A load, reload or revert through this view
 /// starts the record again from the loaded text.
 @property(nonatomic, readonly) BOOL changeTrackingActive;
@@ -412,11 +475,18 @@ __attribute__((objc_subclassing_restricted))
 
 - (BOOL)setSearchHighlights:(NSArray<TTByteRange *> *)ranges;
 - (void)clearSearchHighlights;
+/// Selects one current Find hit and outlines its bytes without disturbing persistent marks.
+- (BOOL)selectFindResultFrom:(NSInteger)start to:(NSInteger)end NS_SWIFT_NAME(selectFindResult(from:to:));
+- (void)clearCurrentFindResult;
 /// Physical line length, without layout or text copying.
 - (NSUInteger)findPreviewLineLengthAtByte:(NSUInteger)position;
 /// Maximum physical line length currently intersecting this viewport, using line metadata only.
 @property(nonatomic, readonly) NSUInteger findPreviewLongestVisibleLine;
 /// Temporary Find-bar marks are separate from the advanced Find window's persistent highlights.
+/// LSP uses zero-based lines and UTF-16 columns. Invalid boundaries return NSNotFound.
+- (NSRange)languagePositionAtByte:(NSInteger)position NS_SWIFT_NAME(languagePosition(at:));
+- (NSInteger)languageByteAtLine:(NSInteger)line character:(NSInteger)character NS_SWIFT_NAME(languageByte(line:character:));
+- (BOOL)setLanguageDiagnostics:(NSArray<TTByteRange *> *)ranges;
 - (BOOL)setFindPreviewHighlights:(NSArray<TTByteRange *> *)ranges;
 
 /// Native Scintilla primitive retained for native control/performance checks. Product Find uses SearchController.

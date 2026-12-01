@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
 #import "ScintillaView.h"
-#include "ILexer.h"
+#import "TTStructureLexer.h"
 #include "ILoader.h"
 #include "Lexilla.h"
+#include "SciLexer.h"
+#include <algorithm>
 #include <vector>
 #include <string>
 #include <cstring>
 #include <cmath>
 extern "C" Scintilla::ILexer5 *TextTankCreateUserLexer();
+
+@interface TTStructureSnapshot (SelectionRanges)
+- (NSRange)enclosingBytesFrom:(NSUInteger)start to:(NSUInteger)end;
+@end
 
 @implementation TTByteRange
 + (BOOL)accessInstanceVariablesDirectly { return NO; }
@@ -93,6 +99,8 @@ static const int TTBookmarkMarker = 1;
 static const int TTBookmarkMask = 1 << TTBookmarkMarker;
 /// The change-bar margin, beside the text, and its width: a saved bar is Scintilla's 4 px left
 /// rectangle and an unsaved one fills the margin, so the two differ by width as well as colour (DS-62).
+static const int TTGitMargin = 4;
+static const int TTGitFirstMarker = 5;
 static const int TTChangeMargin = 3;
 static const int TTChangeMarginWidth = 8;
 /// Documents, by pointer, whose change record began with an empty Undo history. Scintilla has no
@@ -103,8 +111,16 @@ static NSMutableSet<NSNumber *> *TTTrackedDocuments() {
     dispatch_once(&once, ^{ documents = [NSMutableSet set]; });
     return documents;
 }
-static const int TTSearchIndicator = 20, TTFindPreviewIndicator = 25;
+static const int TTSearchIndicator = 20, TTFindPreviewIndicator = 25, TTCurrentFindIndicator = 26;
+// Scintilla stores colors as 0xBBGGRR.
+static sptr_t TTCanvas(bool dark) { return dark ? 0x232322 : 0xF5F8F9; }
+static sptr_t TTInk(bool dark) { return dark ? 0xDFE5E5 : 0x232727; }
+static sptr_t TTGutter(bool dark) { return dark ? 0x292927 : 0xECF0F1; }
+// A Find command has one current result, even when it navigates across documents.
+// All editor commands and native notifications using this reference run on the main thread.
+static __weak TTEditor *TTCurrentFindOwner;
 // The native brace overlays are per view. They never fill a shared document indicator range.
+static const int TTLanguageDiagnosticIndicator = 27;
 static const int TTMatchedBraceIndicator = 23, TTUnmatchedBraceIndicator = 24;
 struct TTBracePair { sptr_t position, match; };
 static NSColor *TTColorFromScintilla(sptr_t color) {
@@ -206,15 +222,62 @@ static char TTPairCloser(NSString *text) {
         default: return 0;
     }
 }
-@interface TTContentView : SCIContentView
+// The frame recognizer can deliver the original single click to the content view after
+// the workspace completed it, even after a later press. Keep only scalar event identities.
+struct TTMouseEventStamp {
+    NSInteger windowNumber = 0;
+    NSInteger eventNumber = 0;
+    NSTimeInterval timestamp = 0;
+    bool covers(NSEvent *event) const {
+        return windowNumber != 0 && windowNumber == event.windowNumber &&
+            (event.timestamp < timestamp || (event.timestamp == timestamp && event.eventNumber == eventNumber));
+    }
+    void record(NSEvent *event) {
+        if (!covers(event)) *this = {event.windowNumber, event.eventNumber, event.timestamp};
+    }
+};
+
+struct TTFrameMousePhase {
+    TTMouseEventStamp native, completed;
+    bool accept(NSEvent *event, bool fallback) {
+        if (event.clickCount != 1 || event.timestamp <= 0) return true;
+        const bool deliver = !completed.covers(event) && !(fallback && native.covers(event));
+        if (fallback) completed.record(event); else native.record(event);
+        return deliver;
+    }
+};
+
+@interface TTContentView : SCIContentView {
+    TTFrameMousePhase _frameDown, _frameUp;
+}
+- (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
 @property(nonatomic, weak) TTEditor *editor;
+@property(nonatomic) NSUInteger completionInputGeneration;
 @property(nonatomic, copy) NSString *directPairKey;
 @end
 @implementation TTContentView
 - (void)keyDown:(NSEvent *)event {
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeKey:event]; return; }
+    ++_completionInputGeneration;
+    if (editor.onSnippetKey && !self.hasMarkedText && !editor.completionListOpen &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
+        if (event.keyCode == 48 && editor.onSnippetKey((event.modifierFlags & NSEventModifierFlagShift) ? -1 : 1)) return;
+        if (event.keyCode == 53 && editor.onSnippetKey(0)) return;
+    }
+    if (!editor.automaticWordSuggestions || !editor.onWordTyped) {
+        [editor performNativeMacroInput:^{ [self dispatchNativeKey:event]; }];
+        return;
+    }
+    const NSUInteger revision = editor.revision;
+    const BOOL composing = self.hasMarkedText;
+    const BOOL listed = editor.completionListOpen;
     [editor performNativeMacroInput:^{ [self dispatchNativeKey:event]; }];
+    if (!composing && !listed && !self.hasMarkedText && editor.onWordTyped && editor.revision != revision &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) &&
+        event.characters.length && [event.characters rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet].location != NSNotFound) {
+        editor.onWordTyped();
+    }
 }
 - (void)dispatchNativeKey:(NSEvent *)event {
     NSString *input = event.charactersIgnoringModifiers;
@@ -299,16 +362,21 @@ static char TTPairCloser(NSString *text) {
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
     return YES;
 }
-// super always runs, so every Scintilla mouse behaviour is kept; a click that changes nothing
-// (the caret's own position, a window-activating click) leaves a recording alone.
-- (void)mouseDown:(NSEvent *)event {
-    TTAroundUnrecordedInteraction(^{ [super mouseDown:event]; });
+// Deliver each phase through Scintilla's ordinary selection and macro handling.
+- (void)deliverMouseDown:(NSEvent *)event fallback:(BOOL)fallback {
+    if (_frameDown.accept(event, fallback)) TTAroundUnrecordedInteraction(^{ [super mouseDown:event]; });
 }
+- (void)mouseDown:(NSEvent *)event { [self deliverMouseDown:event fallback:NO]; }
 - (void)mouseDragged:(NSEvent *)event {
     TTAroundUnrecordedInteraction(^{ [super mouseDragged:event]; });
 }
-- (void)mouseUp:(NSEvent *)event {
-    TTAroundUnrecordedInteraction(^{ [super mouseUp:event]; });
+- (void)deliverMouseUp:(NSEvent *)event fallback:(BOOL)fallback {
+    if (_frameUp.accept(event, fallback)) TTAroundUnrecordedInteraction(^{ [super mouseUp:event]; });
+}
+- (void)mouseUp:(NSEvent *)event { [self deliverMouseUp:event fallback:NO]; }
+- (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up {
+    [self deliverMouseDown:down fallback:YES];
+    [self deliverMouseUp:up fallback:YES];
 }
 // A file dragged from Finder opens as a document, as it does when dropped on the Dock icon. The
 // engine would accept the drop and then do nothing with it. Dragged text is still the engine's.
@@ -405,6 +473,9 @@ static thread_local bool TTWatchMacroMessages = false;
 // Extend the number gutter through the unused viewport without editing the document.
 @interface TTEmptyLineNumbersView : NSView
 @property(nonatomic,weak) ScintillaView *engine;
+@property(nonatomic,strong) NSColor *focusTickColor;
+@property(nonatomic) NSRect focusTick;
+- (void)updateFocusTick;
 /// Font and colour of the last draw, rebuilt only when the face, size or colour changes.
 @property(nonatomic,copy) NSString *attributesKey;
 @property(nonatomic,strong) NSDictionary *attributes;
@@ -413,7 +484,25 @@ static thread_local bool TTWatchMacroMessages = false;
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isAccessibilityElement { return NO; }
+- (void)updateFocusTick {
+    NSRect next = NSZeroRect;
+    if (self.focusTickColor && self.engine) {
+        sptr_t caret = [self.engine message:SCI_GETCURRENTPOS];
+        sptr_t y = [self.engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:caret];
+        sptr_t height = [self.engine message:SCI_TEXTHEIGHT wParam:0];
+        CGFloat width = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? 3 : 2;
+        next = NSIntersectionRect(self.bounds, NSMakeRect(NSMaxX(self.bounds) - width, y + 1, width, MAX(1, height - 2)));
+    }
+    if (!NSEqualRects(next, _focusTick)) {
+        [self setNeedsDisplayInRect:_focusTick];
+        _focusTick = next;
+        [self setNeedsDisplayInRect:next];
+    }
+}
 - (void)drawRect:(NSRect)dirtyRect {
+    if (self.focusTickColor && NSIntersectsRect(dirtyRect, _focusTick)) {
+        [self.focusTickColor setFill]; NSRectFill(_focusTick);
+    }
     ScintillaView *engine = self.engine;
     if (!engine) return;
     const NSInteger width = [engine message:SCI_GETMARGINWIDTHN wParam:0];
@@ -644,6 +733,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSMutableIndexSet *_insertedPairPositions;
     char _pairBytes[2];
     BOOL _hasSharedDocument;
+    NSMutableArray<NSArray<NSNumber *> *> *_expansionHistory;
+    NSArray<NSNumber *> *_expandedSelection;
+    NSUInteger _expansionRevision;
+    BOOL _selectingStructure;
+    std::shared_ptr<TTStructureFoldState> _structureFolds;
+    NSRange _currentFindBytes;
     NSMutableArray<NSNumber *> *_heldSelection;
     sptr_t _heldTop, _heldDocument;
     BOOL _heldDisplaced;
@@ -653,10 +748,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSUInteger _braceRevision;
     NSString *_recordedReturnIndent;
     BOOL _changeBarsVisible;
+    BOOL _pendingGitRulerPaint;
     NSInteger _unsavedChangeColour, _savedChangeColour;
     NSInteger _centeredColumnCharacters;
     sptr_t _plainMarginLeft, _plainMarginRight;
     sptr_t _naturalScrollWidth, _paddedScrollWidth;
+    NSTextField *_stickyHeading;
     id _textAreaObserver;
 }
 @property(nonatomic, strong) ScintillaView *engine;
@@ -752,6 +849,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         _historyNames = [NSMutableArray array];
         _cachedRedoCursor = -1;
         _syntaxStyles=[NSMutableDictionary dictionary];_syntaxFonts=[NSMutableDictionary dictionary];
+        _structureFolds = std::make_shared<TTStructureFoldState>();
+        [_structureFolds->views addObject:self];
         _engine = [[TTScintillaView alloc] initWithFrame:NSZeroRect];
         ((TTContentView *)_engine.content).editor = self;
         // The engine's own blank margins beside the text, which the ordinary layout keeps.
@@ -813,6 +912,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_MODIFIED lParam:SC_MARK_FULLRECT];
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_SAVED lParam:SC_MARK_LEFTRECT];
         [_engine message:SCI_MARKERDEFINE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:SC_MARK_BAR];
+        [_engine message:SCI_SETMARGINTYPEN wParam:TTGitMargin lParam:SC_MARGIN_BACK];
+        [_engine message:SCI_SETMARGINMASKN wParam:TTGitMargin lParam:7 << TTGitFirstMarker];
+        [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:0];
+        const int gitShapes[] = { SC_MARK_PLUS, SC_MARK_FULLRECT, SC_MARK_MINUS };
+        for (int i = 0; i < 3; ++i)
+            [_engine message:SCI_MARKERDEFINE wParam:TTGitFirstMarker+i lParam:gitShapes[i]];
         [self applyChangeBarColours];
         // The text area's width changes with the window, a split, the sidebar and the gutter.
         NSClipView *textArea = _engine.scrollView.contentView;
@@ -847,7 +952,14 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
 }
 - (void)layout {
     [super layout];
-    _engine.frame = self.bounds;
+    NSRect textRect = self.bounds;
+    if (_stickyHeading && !_stickyHeading.hidden) {
+        NSRect header;
+        NSDivideRect(self.bounds, &header, &textRect, MIN(23, NSHeight(self.bounds) / 3),
+                     self.isFlipped ? NSMinYEdge : NSMaxYEdge);
+        _stickyHeading.frame = NSInsetRect(header, 6, 1);
+    }
+    _engine.frame = textRect;
     _emptyLineNumbers.frame = _engine.scrollView.verticalRulerView.bounds;
     _emptyLineNumbers.needsDisplay = YES;
     // A taller view draws more filler numbers past the end of the document.
@@ -893,6 +1005,12 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
 // the light outline only: a stronger fill would lower the contrast of the text it covers.
 - (void)applySearchIndicatorStyle {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    // A transparent box keeps both the native selection and syntax glyphs visible.
+    [_engine message:SCI_INDICSETSTYLE wParam:TTCurrentFindIndicator lParam:INDIC_STRAIGHTBOX];
+    [_engine message:SCI_INDICSETALPHA wParam:TTCurrentFindIndicator lParam:0];
+    [_engine message:SCI_INDICSETOUTLINEALPHA wParam:TTCurrentFindIndicator lParam:255];
+    [_engine message:SCI_INDICSETSTROKEWIDTH wParam:TTCurrentFindIndicator lParam:highContrast ? 250 : 150];
+    [_engine message:SCI_INDICSETFORE wParam:TTCurrentFindIndicator lParam:dark ? 0x66CCFF : 0x00538A];
     for (int indicator : {TTSearchIndicator, TTFindPreviewIndicator}) {
         [_engine message:SCI_INDICSETSTYLE wParam:indicator lParam:INDIC_ROUNDBOX];
         [_engine message:SCI_INDICSETFORE wParam:indicator lParam:dark ? 0x5BF4C7 : (highContrast ? 0x00402E : 0x006B4D)];
@@ -900,10 +1018,16 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_INDICSETOUTLINEALPHA wParam:indicator lParam:255];
     }
 }
++ (NSColor *)editorInkColor {
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSString *match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        return TTColorFromScintilla(TTInk([match isEqual:NSAppearanceNameDarkAqua]));
+    }];
+}
 - (void)applyPalette {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
-    const sptr_t foreground = dark ? 0xF0F6F4 : 0x1F2015;
-    const sptr_t background = dark ? 0x171810 : 0xF0F6F4;
+    const sptr_t foreground = TTInk(dark);
+    const sptr_t background = TTCanvas(dark);
     [_engine message:SCI_STYLESETFONT wParam:STYLE_DEFAULT lParam:(sptr_t)_baseFontName.UTF8String];
     [_engine message:SCI_STYLESETSIZEFRACTIONAL wParam:STYLE_DEFAULT lParam:lround(_basePointSize * 100)];
     [_engine message:SCI_STYLESETBOLD wParam:STYLE_DEFAULT lParam:0];
@@ -911,8 +1035,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_STYLESETFORE wParam:STYLE_DEFAULT lParam:foreground];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_DEFAULT lParam:background];
     [_engine message:SCI_STYLECLEARALL];
-    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0xAAB8B3 : 0x59645F];
-    [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:dark ? 0x222A25 : 0xE3E9E5];
+    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0x9EA5A3 : 0x616968];
+    [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:TTGutter(dark)];
     [_engine message:SCI_SETFOLDMARGINCOLOUR wParam:1 lParam:background];[_engine message:SCI_SETFOLDMARGINHICOLOUR wParam:1 lParam:background];
     for(int marker=SC_MARKNUM_FOLDEREND;marker<=SC_MARKNUM_FOLDEROPEN;++marker){[_engine message:SCI_MARKERSETFORE wParam:marker lParam:background];[_engine message:SCI_MARKERSETBACK wParam:marker lParam:foreground];}
     [self applySearchIndicatorStyle];
@@ -925,6 +1049,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_INDICSETSTYLE wParam:TTUnmatchedBraceIndicator lParam:INDIC_SQUIGGLE];
     [_engine message:SCI_INDICSETFORE wParam:TTUnmatchedBraceIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEHIGHLIGHTINDICATOR wParam:1 lParam:TTMatchedBraceIndicator];
+    [_engine message:SCI_INDICSETSTYLE wParam:TTLanguageDiagnosticIndicator lParam:INDIC_SQUIGGLE];
+    [_engine message:SCI_INDICSETFORE wParam:TTLanguageDiagnosticIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEBADLIGHTINDICATOR wParam:1 lParam:TTUnmatchedBraceIndicator];
     [self applyCurrentLineFrameWithHighContrast:highContrast];
     [self applyIndentGuides];
@@ -973,6 +1099,11 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     _unsavedChangeColour = dark ? 0x54B4FF : (highContrast ? 0x00337A : 0x0A52B4);
     _savedChangeColour = dark ? 0x8CD06F : (highContrast ? 0x224D0E : 0x3A7A1F);
+    const NSInteger gitColours[] = {_savedChangeColour, _unsavedChangeColour, dark ? 0x98A3FF : 0x272F97};
+    for (int i = 0; i < 3; ++i) {
+        [_engine message:SCI_MARKERSETFORE wParam:TTGitFirstMarker+i lParam:gitColours[i]];
+        [_engine message:SCI_MARKERSETBACK wParam:TTGitFirstMarker+i lParam:gitColours[i]];
+    }
     for (int marker : {SC_MARKNUM_HISTORY_MODIFIED, SC_MARKNUM_HISTORY_REVERTED_TO_MODIFIED}) {
         [_engine message:SCI_MARKERSETFORE wParam:marker lParam:_unsavedChangeColour];
         [_engine message:SCI_MARKERSETBACK wParam:marker lParam:_unsavedChangeColour];
@@ -981,7 +1112,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_SAVED lParam:_savedChangeColour];
     // Undone to the original text after a save: not saved, so the unsaved colour, as an outline.
     [_engine message:SCI_MARKERSETFORE wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:_unsavedChangeColour];
-    [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:dark ? 0x171810 : 0xF0F6F4];
+    [_engine message:SCI_MARKERSETBACK wParam:SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN lParam:TTCanvas(dark)];
 }
 - (NSInteger)unsavedChangeColour { return _unsavedChangeColour; }
 - (NSInteger)savedChangeColour { return _savedChangeColour; }
@@ -1005,12 +1136,82 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_SETCHANGEHISTORY wParam:option];
     }
     [_engine message:SCI_SETMARGINWIDTHN wParam:TTChangeMargin lParam:shown ? TTChangeMarginWidth : 0];
+    [self updateRulerAccessibility];
+}
+- (void)updateRulerAccessibility {
+    const BOOL shown = _changeBarsVisible && !_comparisonPresentation;
     NSRulerView *ruler = _engine.scrollView.verticalRulerView;
     ruler.accessibilityLabel = shown ? @"Line numbers, bookmarks and change bars" : @"Line numbers and bookmarks";
     ruler.accessibilityHelp = shown
         ? @"A wide bar marks a line changed since the document was opened and not saved. A narrow bar marks a changed line that is saved. A hollow bar in the middle marks a line undone to its original text after a save."
         : nil;
+    if (self.gitMarginVisible) {
+        ruler.accessibilityLabel = [ruler.accessibilityLabel stringByAppendingString:@", Git change marks"];
+        NSString *gitHelp = @"Compared with the last Git commit, a plus marks added lines, a solid bar marks changed lines, and a minus marks deleted lines.";
+        ruler.accessibilityHelp = shown ? [NSString stringWithFormat:@"%@ %@", ruler.accessibilityHelp, gitHelp] : gitHelp;
+    }
 }
+- (BOOL)gitMarginVisible { [self assertThread]; return [_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] > 0; }
+- (void)setGitMarginVisible:(BOOL)visible {
+    [self assertThread];
+    const int width = visible && !_comparisonPresentation ? 12 : 0;
+    if ([_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] != width) {
+        [_engine message:SCI_SETMARGINWIDTHN wParam:TTGitMargin lParam:width];
+        [self updateRulerAccessibility];
+        _pendingGitRulerPaint = width > 0;
+        _engine.scrollView.verticalRulerView.needsDisplay = YES;
+    }
+}
+- (void)finishGitMarginLayout {
+    [self assertThread];
+    if (!_pendingGitRulerPaint || !self.window.isVisible) return;
+    NSRulerView *ruler = _engine.scrollView.verticalRulerView;
+    [_engine.scrollView layoutSubtreeIfNeeded];
+    NSInteger width = 0;
+    for (int margin = 0; margin <= TTGitMargin; ++margin)
+        width += [_engine message:SCI_GETMARGINWIDTHN wParam:margin];
+    if (NSWidth(ruler.bounds) < width) return;
+    _pendingGitRulerPaint = NO;
+    [ruler setNeedsDisplay:YES];
+    [ruler displayIfNeeded];
+}
+- (NSInteger)gitMarkAtLine:(NSInteger)line {
+    [self assertThread];
+    if (line < 0 || line >= self.lineCount) return 0;
+    return ([_engine message:SCI_MARKERGET wParam:line] >> TTGitFirstMarker) & 7;
+}
+- (BOOL)showGitAdditions:(NSArray<NSValue *> *)added modifications:(NSArray<NSValue *> *)modified deletions:(NSArray<NSValue *> *)deleted {
+    [self assertThread];
+    for (int i = 0; i < 3; ++i) [_engine message:SCI_MARKERDELETEALL wParam:TTGitFirstMarker+i];
+    const NSUInteger length = self.byteLength;
+    NSMutableArray<NSValue *> *lines[3] = {[NSMutableArray array], [NSMutableArray array], [NSMutableArray array]};
+    NSArray *groups = @[added, modified, deleted];
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < groups.count; ++i) {
+        for (NSValue *value in groups[i]) {
+            NSRange span = value.rangeValue;
+            if (span.location > length || span.length > length-span.location) return NO;
+            NSInteger first = [_engine message:SCI_LINEFROMPOSITION wParam:span.location];
+            NSInteger last = [_engine message:SCI_LINEFROMPOSITION wParam:span.location + (span.length ? span.length-1 : 0)];
+            count += last-first+1;
+            if (count > 4096) return NO;
+            [lines[i] addObject:[NSValue valueWithRange:NSMakeRange(first, last-first+1)]];
+        }
+    }
+    for (int i = 0; i < 3; ++i)
+        for (NSValue *value in lines[i])
+            for (NSUInteger line = value.rangeValue.location; line < NSMaxRange(value.rangeValue); ++line)
+                [_engine message:SCI_MARKERADD wParam:line lParam:TTGitFirstMarker+i];
+    // Cocoa paints native margins in a separate ruler, including in split views.
+    for (TTEditor *view in _structureFolds->views) {
+        if (view.gitMarginVisible) {
+            view->_pendingGitRulerPaint = YES;
+            view.engine.scrollView.verticalRulerView.needsDisplay = YES;
+        }
+    }
+    return YES;
+}
+
 - (BOOL)changeBarsVisible { [self assertThread]; return _changeBarsVisible; }
 - (void)setChangeBarsVisible:(BOOL)visible {
     [self assertThread];
@@ -1222,7 +1423,12 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 }
 /// The selection, or view state shown beside it, may have changed through the bridge. Scintilla
 /// reports selection changes only when it next paints, which a hidden view never does.
-- (void)noteStateChange { _selectionGeneration++; [self scheduleStateNotification]; }
+- (void)noteStateChange {
+    [self clearMovedFindResult];
+    [self forgetChangedStructureSelection];
+    _selectionGeneration++;
+    [self scheduleStateNotification];
+}
 /// Redraws the filler line numbers only when what they show can have changed: the line count,
 /// the rows the document occupies (folding, wrapping), the scroll position, the row height (zoom,
 /// font) or the margin width.
@@ -1314,6 +1520,9 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
         NSLocalizedDescriptionKey:@"This document is read-only. Nothing was changed.",
         NSLocalizedRecoverySuggestionErrorKey:@"Turn off Read Only in the File menu to edit this document."}];
     return NO;
+}
+- (void)setIndentationColumns:(NSInteger)columns {
+    [self assertThread]; if (columns >= 0 && columns <= 32) [_engine message:SCI_SETINDENT wParam:columns];
 }
 - (BOOL)configureTabWidth:(NSInteger)width useTabs:(BOOL)useTabs {
     [self assertThread]; if (width < 1 || width > 32) return NO;
@@ -1534,6 +1743,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     if (!document) return NO;
     const sptr_t width = [_engine message:SCI_GETTABWIDTH];
     const sptr_t tabs = [_engine message:SCI_GETUSETABS];
+    [self clearCurrentFindResult];
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:reinterpret_cast<sptr_t>(document)];
     [load finishTransfer];
     [_engine message:SCI_SETCODEPAGE wParam:SC_CP_UTF8];
@@ -1544,6 +1754,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [TTTrackedDocuments() removeObject:@([_engine message:SCI_GETDOCPOINTER])];
     [self applyChangeTracking];
     ++_revision;
+    _structureFolds->snapshot = nil;
     ++_selectionGeneration;
     _braceCacheValid = NO;
     [self updateLineNumberMargin:NO];
@@ -1562,6 +1773,29 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [_historyNames removeAllObjects];
     _cachedRedoCursor = -1;
     return loaded;
+}
+- (NSRange)physicalLineRangeAtByte:(NSInteger)position {
+    [self assertThread];
+    const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+    return NSMakeRange(start, end - start);
+}
+- (NSData *)historyLineSampleAtByte:(NSInteger)position {
+    const auto line = [self physicalLineRangeAtByte:position];
+    if (!line.length || line.length > 512) return nil;
+    char bytes[513];
+    Sci_TextRangeFull range = {{(Sci_Position)line.location, (Sci_Position)NSMaxRange(line)}, bytes};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != (sptr_t)line.length) return nil;
+    return [NSData dataWithBytes:bytes length:line.length];
+}
+- (NSInteger)historyLineAtByte:(NSInteger)position {
+    [self assertThread];
+    return 1 + [_engine message:SCI_LINEFROMPOSITION wParam:position];
+}
+- (NSInteger)historyColumnAtByte:(NSInteger)position {
+    [self assertThread];
+    return 1 + [_engine message:SCI_GETCOLUMN wParam:position];
 }
 - (BOOL)moveCaretToLine:(NSInteger)line {
     [self assertThread];
@@ -1606,6 +1840,95 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 - (BOOL)lineIsVisible:(NSInteger)line {
     [self assertThread];
     return line >= 1 && line <= [_engine message:SCI_GETLINECOUNT] && [_engine message:SCI_GETLINEVISIBLE wParam:line - 1] != 0;
+}
+- (void)forgetChangedStructureSelection {
+    if (!_selectingStructure && _expandedSelection &&
+        (_expansionRevision != self.revision || ![_expandedSelection isEqual:self.selectionSnapshot])) {
+        _expandedSelection = nil;
+        _expansionHistory = nil;
+    }
+}
+- (BOOL)canShrinkStructureSelection {
+    [self assertThread];
+    [self forgetChangedStructureSelection];
+    return _expansionHistory.count != 0;
+}
+- (BOOL)shrinkStructureSelection {
+    if (!self.canShrinkStructureSelection) return NO;
+    _selectingStructure = YES;
+    BOOL restored = [self restoreSelectionSnapshot:_expansionHistory.lastObject];
+    _selectingStructure = NO;
+    if (restored) {
+        [_expansionHistory removeLastObject];
+        _expandedSelection = _expansionHistory.count ? self.selectionSnapshot : nil;
+    }
+    return restored;
+}
+- (NSRange)nextStructureRange:(TTSelectionRange *)selection in:(TTStructureSnapshot *)structure {
+    const NSUInteger start = MIN(selection.anchor, selection.caret);
+    const NSUInteger end = MAX(selection.anchor, selection.caret);
+    // Scintilla knows this view's word characters and UTF-8 boundaries, including within a string.
+    const sptr_t left = [_engine message:SCI_WORDSTARTPOSITION wParam:start lParam:1];
+    const sptr_t right = [_engine message:SCI_WORDENDPOSITION wParam:start lParam:1];
+    if (left >= 0 && (NSUInteger)left <= start && right > left && (NSUInteger)right >= end &&
+        ((NSUInteger)left < start || (NSUInteger)right > end)) return NSMakeRange(left, right - left);
+    return [structure enclosingBytesFrom:start to:end];
+}
+- (BOOL)canExpandSelectionUsingStructure:(TTStructureSnapshot *)structure {
+    [self assertThread];
+    if (!structure || structure.byteLength != self.byteLength || self.selectionCount > 10000) return NO;
+    for (TTSelectionRange *selection in self.selectionRanges)
+        if ([self nextStructureRange:selection in:structure].location != NSNotFound) return YES;
+    return NO;
+}
+- (BOOL)expandSelectionUsingStructure:(TTStructureSnapshot *)structure {
+    [self assertThread];
+    [self forgetChangedStructureSelection];
+    if (!structure || structure.byteLength != self.byteLength || self.selectionCount > 10000) return NO;
+    struct Part { NSUInteger start, end; bool backward, primary; };
+    const NSUInteger primary = [_engine message:SCI_GETMAINSELECTION];
+    std::vector<Part> parts;
+    bool changed = false;
+    for (TTSelectionRange *selection in self.selectionRanges) {
+        NSRange next = [self nextStructureRange:selection in:structure];
+        const NSUInteger start = MIN(selection.anchor, selection.caret), end = MAX(selection.anchor, selection.caret);
+        if (next.location == NSNotFound) next = NSMakeRange(start, end - start);
+        else changed = true;
+        parts.push_back({next.location, NSMaxRange(next), selection.anchor > selection.caret, parts.size() == primary});
+    }
+    if (!changed) return NO;
+    std::stable_sort(parts.begin(), parts.end(), [](const Part &a, const Part &b) { return a.start < b.start; });
+    // Two words can expand into the same expression. Merge their highlights for this step;
+    // the stored snapshot restores every original caret and the original primary selection.
+    std::vector<Part> groups;
+    for (const Part &part : parts) {
+        if (!groups.empty() && (part.start < groups.back().end || part.start == groups.back().start)) {
+            auto &group = groups.back();
+            group.end = std::max(group.end, part.end);
+            if (part.primary) { group.primary = true; group.backward = part.backward; }
+        } else {
+            groups.push_back(part);
+        }
+    }
+    NSMutableArray *nextSelections = [NSMutableArray arrayWithCapacity:groups.size()];
+    NSUInteger main = 0;
+    for (const Part &group : groups) {
+        if (group.primary) main = nextSelections.count;
+        [nextSelections addObject:[[TTSelectionRange alloc] initWithAnchor:group.backward ? group.end : group.start
+                                                                    caret:group.backward ? group.start : group.end]];
+    }
+    NSArray *previous = self.selectionSnapshot;
+    _selectingStructure = YES;
+    BOOL applied = [self setSelectionRanges:nextSelections];
+    if (applied) [_engine message:SCI_SETMAINSELECTION wParam:main];
+    _selectingStructure = NO;
+    if (applied) {
+        if (!_expansionHistory) _expansionHistory = [NSMutableArray array];
+        [_expansionHistory addObject:previous];
+        _expansionRevision = self.revision;
+        _expandedSelection = self.selectionSnapshot;
+    }
+    return applied;
 }
 // Layout: length, mode, moveExtends, main, rectangular anchor/caret and their virtual space,
 // then anchor, caret and their virtual space for each selection.
@@ -1708,6 +2031,53 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 }
 - (void)scrollCaretIntoView { [self assertThread]; [_engine message:SCI_SCROLLCARET]; }
 - (NSInteger)firstVisibleLine { [self assertThread]; return [_engine message:SCI_GETFIRSTVISIBLELINE]; }
+- (NSInteger)firstVisibleDocumentByte {
+    [self assertThread];
+    return [_engine message:SCI_POSITIONFROMLINE wParam:self.firstVisibleDocumentLine];
+}
+- (void)pinDeclarationAtByte:(NSInteger)position {
+    [self assertThread];
+    NSString *heading = nil;
+    if (position >= 0 && position < self.firstVisibleDocumentByte) {
+        const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+        const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+        const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+        // Copy only one bounded display string, without moving Scintilla’s selection or target.
+        char bytes[1025];
+        auto length = std::min<sptr_t>(sizeof(bytes) - 1, end - start);
+        if (start + length < end) {
+            const auto boundary = [_engine message:SCI_POSITIONBEFORE wParam:start + length];
+            length = boundary - start;
+        }
+        Sci_TextRangeFull range = {{start, start + length}, bytes};
+        if (length > 0 && [_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] == length) {
+            NSString *lineText = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+            heading = [lineText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            if (heading.length && start + length < end) heading = [heading stringByAppendingString:@"…"];
+        }
+    }
+    if (!heading.length) {
+        if (_stickyHeading && !_stickyHeading.hidden) {
+            _stickyHeading.hidden = YES;
+            self.needsLayout = YES;
+        }
+        return;
+    }
+    if (!_stickyHeading) {
+        _stickyHeading = [NSTextField labelWithString:@""];
+        _stickyHeading.identifier = @"editor.stickyHeading";
+        _stickyHeading.accessibilityLabel = @"Enclosing function";
+        _stickyHeading.lineBreakMode = NSLineBreakByTruncatingTail;
+        _stickyHeading.maximumNumberOfLines = 1;
+        _stickyHeading.hidden = YES;
+        [self addSubview:_stickyHeading];
+    }
+    if (![_stickyHeading.stringValue isEqualToString:heading]) _stickyHeading.stringValue = heading;
+    if (_stickyHeading.hidden) {
+        _stickyHeading.hidden = NO;
+        self.needsLayout = YES;
+    }
+}
 - (NSInteger)firstVisibleDocumentLine {
     [self assertThread]; return [_engine message:SCI_DOCLINEFROMVISIBLE wParam:self.firstVisibleLine];
 }
@@ -1768,6 +2138,13 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     if (byte < 0 || byte >= [_engine message:SCI_GETLENGTH]) return NSNotFound;
     const sptr_t ch = [_engine message:SCI_GETCHARAT wParam:byte];
     return ch == '\r' || ch == '\n' ? NSNotFound : byte;
+}
+- (void)completeFrameClickWithDown:(NSEvent *)down up:(NSEvent *)up inTextView:(NSView *)view {
+    [self assertThread];
+    if (view == _engine.content && [view isKindOfClass:TTContentView.class] &&
+        self.window && down.window == self.window && up.window == self.window) {
+        [(TTContentView *)view completeFrameDown:down up:up];
+    }
 }
 - (NSInteger)horizontalScrollOffset { [self assertThread]; return [_engine message:SCI_GETXOFFSET]; }
 - (void)setHorizontalScrollOffset:(NSInteger)offset {
@@ -2078,9 +2455,15 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self assertThread];
     // SCI_SETDOCPOINTER acquires the new document before releasing the old one.
     // Each attached Scintilla view owns a reference, so either view may close first.
+    [self clearCurrentFindResult];
     _hasSharedDocument = YES;
     other->_hasSharedDocument = YES;
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:[other.engine message:SCI_GETDOCPOINTER]];
+    [_structureFolds->views removeObject:self];
+    _structureFolds = other->_structureFolds;
+    [_structureFolds->views addObject:self];
+    _expandedSelection = nil;
+    _expansionHistory = nil;
     self.revision = other.revision;
     _historyNames = other->_historyNames;
     _cachedRedoCursor = -1;
@@ -2114,6 +2497,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     self.autoIndentEnabled = other.autoIndentEnabled;
     self.autoPairEnabled = other.autoPairEnabled;
     self.braceHighlightEnabled = other.braceHighlightEnabled;
+    self.focusLineInGutter = other.focusLineInGutter;
     self.currentLineHighlightEnabled = other.currentLineHighlightEnabled;
     self.indentGuidesEnabled = other.indentGuidesEnabled;
     _defaultZoomLevel = other->_defaultZoomLevel;
@@ -2133,6 +2517,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self updateCenteredColumn];
 }
 - (void)retireInFavorOf:(TTEditor *)successor {
+    [self clearCurrentFindResult];
     [self assertThread];
     if (!successor || successor == self || ![self sharesDocumentWith:successor]) return;
     [NSNotificationCenter.defaultCenter postNotificationName:TTEditorWillRetireNotification object:self userInfo:@{TTEditorSuccessorKey: successor}];
@@ -2261,14 +2646,22 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     else [self scheduleStateNotification];
 }
 - (void)applyCurrentLineFrameWithHighContrast:(BOOL)high {
-    if (!_currentLineHighlightEnabled || _comparisonPresentation) {
+    const BOOL dark = [self usesDarkPalette];
+    BOOL tick = _focusLineInGutter && _currentLineHighlightEnabled && !_comparisonPresentation;
+    _emptyLineNumbers.focusTickColor = tick ? TTColorFromScintilla(high ? TTInk(dark) : (dark ? 0x8B918F : 0x6E7574)) : nil;
+    [_emptyLineNumbers updateFocusTick];
+    if (!_currentLineHighlightEnabled || _comparisonPresentation || _focusLineInGutter) {
         [_engine message:SCI_RESETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK];
         return;
     }
-    const BOOL dark = [self usesDarkPalette];
     const sptr_t colour = dark ? (high ? 0xBCDFC5 : 0xA9C7B1) : (high ? 0x344D39 : 0x576B5C);
     [_engine message:SCI_SETCARETLINEFRAME wParam:high ? 2 : 1];
     [_engine message:SCI_SETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK lParam:0xFF000000 | colour];
+}
+- (void)setFocusLineInGutter:(BOOL)enabled {
+    [self assertThread]; if (_focusLineInGutter == enabled) return;
+    _focusLineInGutter = enabled;
+    [self applyCurrentLineFrameWithHighContrast:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast];
 }
 - (void)setCurrentLineHighlightEnabled:(BOOL)enabled {
     [self assertThread]; if (_currentLineHighlightEnabled == enabled) return;
@@ -2639,6 +3032,22 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     });
     return languages;
 }
+- (void)applyStructureFolds:(TTStructureSnapshot *)snapshot {
+    [self assertThread];
+    if (snapshot && snapshot.byteLength != self.byteLength) return;
+    if (!snapshot && !_structureFolds->enabled) return;
+    if (snapshot && _structureFolds->snapshot == snapshot) return;
+    _structureFolds->enabled = snapshot != nil;
+    _structureFolds->snapshot = snapshot;
+    if (snapshot && [_engine message:SCI_GETLEXER] == SCLEX_CONTAINER) [self installLexer:@"null"];
+    if (!snapshot) {
+        for (TTEditor *view in _structureFolds->views)
+            [view.engine message:SCI_FOLDALL wParam:SC_FOLDACTION_EXPAND];
+        [_engine message:SCI_CLEARDOCUMENTSTYLE];
+    }
+    [_engine message:SCI_SETPROPERTY wParam:(uptr_t)"texttank.refresh.structure.folds" lParam:(sptr_t)"1"];
+    for (TTEditor *view in _structureFolds->views) [view.engine.scrollView.documentView setNeedsDisplay:YES];
+}
 /// Install the lexer and defaults before styling the visible range with its completed configuration.
 - (void)installLexer:(NSString *)language {
     _braceCacheValid = NO;
@@ -2646,10 +3055,10 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [_syntaxStyles removeAllObjects];[_syntaxFonts removeAllObjects];
     auto lexer = [language isEqualToString:@"user"] ? TextTankCreateUserLexer() : CreateLexer(language.UTF8String);
     if (!lexer) lexer = CreateLexer("null");
-    [_engine message:SCI_SETILEXER wParam:0 lParam:(sptr_t)lexer];
+    if (lexer) [_engine message:SCI_SETILEXER wParam:0 lParam:(sptr_t)new TTStructureLexer(lexer, _structureFolds)];
     // The null lexer assumes every style byte is already 0 and only marks the document as styled,
     // so the previous language's styles and fold levels have to be cleared for it.
-    if ([language isEqualToString:@"null"]) [_engine message:SCI_CLEARDOCUMENTSTYLE];
+    if ([language isEqualToString:@"null"] && !_structureFolds->enabled) [_engine message:SCI_CLEARDOCUMENTSTYLE];
     [_engine message:SCI_SETPROPERTY wParam:(uptr_t)"fold" lParam:(sptr_t)"1"];
     // A bare cpp lexer, with no language profile, keeps a small C-like keyword list and palette.
     _cppDefaults = [language isEqualToString:@"cpp"];
@@ -2762,7 +3171,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     for(int i=0;i<3;++i) {
         [_engine message:SCI_MARKERDEFINE wParam:2+i lParam:SC_MARK_CHARACTER+symbols[i]];
         [_engine message:SCI_MARKERSETFORE wParam:2+i lParam:cue];
-        [_engine message:SCI_MARKERSETBACK wParam:2+i lParam:dark ? 0x222A25 : 0xE3E9E5];
+        [_engine message:SCI_MARKERSETBACK wParam:2+i lParam:TTGutter(dark)];
     }
     [_engine message:SCI_SETMARGINMASKN wParam:1 lParam:TTBookmarkMask|(1<<2)|(1<<3)|(1<<4)];
     [_engine message:SCI_SETMARGINWIDTHN wParam:1 lParam:20];
@@ -2895,6 +3304,30 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     });
 }
 
+- (void)clearCurrentFindResult {
+    if (TTCurrentFindOwner != self) return;
+    TTCurrentFindOwner = nil;
+    [_engine message:SCI_SETINDICATORCURRENT wParam:TTCurrentFindIndicator];
+    [_engine message:SCI_INDICATORCLEARRANGE wParam:0 lParam:self.byteLength];
+}
+- (void)clearMovedFindResult {
+    if (TTCurrentFindOwner != self) return;
+    NSRange hit = _currentFindBytes;
+    if (self.selectionCount != 1 || self.selectionAnchor != (NSInteger)hit.location || self.selectionCaret != (NSInteger)NSMaxRange(hit))
+        [self clearCurrentFindResult];
+}
+- (BOOL)selectFindResultFrom:(NSInteger)start to:(NSInteger)end {
+    if (end < start || ![self setSelectionAnchor:start caret:end]) return NO;
+    [TTCurrentFindOwner clearCurrentFindResult];
+    if (end > start) {
+        _currentFindBytes = NSMakeRange(start, end - start);
+        TTCurrentFindOwner = self;
+        [_engine message:SCI_SETINDICATORCURRENT wParam:TTCurrentFindIndicator];
+        [_engine message:SCI_SETINDICATORVALUE wParam:1];
+        [_engine message:SCI_INDICATORFILLRANGE wParam:start lParam:end-start];
+    }
+    return YES;
+}
 - (void)clearSearchHighlights {
     [self assertThread];[_engine message:SCI_SETINDICATORCURRENT wParam:TTSearchIndicator];[_engine message:SCI_INDICATORCLEARRANGE wParam:0 lParam:[_engine message:SCI_GETLENGTH]];
 }
@@ -2916,6 +3349,40 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         longest = MAX(longest, (NSUInteger)[_engine message:SCI_LINELENGTH wParam:line]);
     }
     return longest;
+}
+- (NSRange)languagePositionAtByte:(NSInteger)position {
+    [self assertThread];
+    const auto length = [_engine message:SCI_GETLENGTH];
+    if (position < 0 || position > length ||
+        (position < length && ([_engine message:SCI_GETCHARAT wParam:position] & 0xC0) == 0x80))
+        return NSMakeRange(NSNotFound, 0);
+    const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    if (position > [_engine message:SCI_GETLINEENDPOSITION wParam:line]) return NSMakeRange(NSNotFound, 0);
+    return NSMakeRange(line, [_engine message:SCI_COUNTCODEUNITS wParam:start lParam:position]);
+}
+- (NSInteger)languageByteAtLine:(NSInteger)line character:(NSInteger)character {
+    [self assertThread];
+    if (line < 0 || line >= [_engine message:SCI_GETLINECOUNT] || character < 0) return NSNotFound;
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+    if (character > end - start) return NSNotFound;
+    if (character == 0) return start;
+    // Scan only this line. A requested column in the middle of a surrogate pair is invalid.
+    const auto *bytes = reinterpret_cast<const unsigned char *>([_engine message:SCI_GETRANGEPOINTER wParam:start lParam:end - start]);
+    if (!bytes) return NSNotFound;
+    NSInteger units = 0;
+    for (auto pos = start; pos < end;) {
+        const unsigned char lead = bytes[pos - start];
+        pos += lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        units += lead < 0xF0 ? 1 : 2;
+        if (units == character) return pos;
+        if (units > character) break;
+    }
+    return NSNotFound;
+}
+- (BOOL)setLanguageDiagnostics:(NSArray<TTByteRange *> *)ranges {
+    return [self setHighlightRanges:ranges indicator:TTLanguageDiagnosticIndicator];
 }
 - (BOOL)setFindPreviewHighlights:(NSArray<TTByteRange *> *)ranges {
     return [self setHighlightRanges:ranges indicator:TTFindPreviewIndicator];
@@ -3029,6 +3496,20 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     const char *utf8=text.UTF8String; if(utf8==nullptr)return NO;
     [_engine message:SCI_CALLTIPSHOW wParam:[_engine message:SCI_GETCURRENTPOS] lParam:(sptr_t)utf8];
     return YES;
+}
+- (BOOL)completionListOpen { [self assertThread]; return [_engine message:SCI_AUTOCACTIVE] != 0; }
+- (NSUInteger)completionInputGeneration { return ((TTContentView *)_engine.content).completionInputGeneration; }
+- (NSString *)completionPrefix {
+    [self assertThread];
+    const auto caret = [_engine message:SCI_GETCURRENTPOS];
+    const auto start = [_engine message:SCI_WORDSTARTPOSITION wParam:caret lParam:1];
+    const auto length = caret - start;
+    if (length < 0 || length > 512) return nil;
+    if (!length) return @"";
+    char bytes[513];
+    Sci_TextRangeFull range = {{start, caret}, bytes};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != length) return nil;
+    return [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
 }
 - (BOOL)showCompletions:(NSArray<NSString *> *)words {
     [self assertThread]; if(![words isKindOfClass:NSArray.class] || words.count==0)return NO;
@@ -3272,6 +3753,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     // numbers are compared, not redrawn, and for a modification only when its lines changed.
     if (code == SCN_PAINTED || code == SCN_UPDATEUI || code == SCN_ZOOM ||
         (code == SCN_MODIFIED && (notification->linesAdded != 0 || (type & SC_MOD_CHANGEFOLD)))) [self invalidateLineNumbersIfChanged];
+    if (_focusLineInGutter && (code == SCN_UPDATEUI || code == SCN_PAINTED || code == SCN_ZOOM))
+        [_emptyLineNumbers updateFocusTick];
     if (code == SCN_PAINTED && _paddedScrollWidth) [self updateScrollRangePad];
     // Native responder Undo/Redo bypasses the application command dispatcher and
     // Scintilla does not emit MacroRecord for these operations. Never save a macro
@@ -3310,7 +3793,11 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     else if (code == SCN_MODIFIED && notification->linesAdded != 0 && [self lineNumberDigits] != _marginDigits) [self updateLineNumberMargin:NO];
     if (code == SCN_ZOOM || (code == SCN_UPDATEUI && (notification->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL)))) [self comparisonViewportChanged];
     if (code == SCN_UPDATEUI) {
-        if (notification->updated & SC_UPDATE_SELECTION) _selectionGeneration++;
+        if (notification->updated & SC_UPDATE_SELECTION) {
+            [self clearMovedFindResult];
+            _selectionGeneration++;
+            [self forgetChangedStructureSelection];
+        }
         if (notification->updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) [self scheduleStateNotification];
     }
     if (_heldSelection && code == SCN_MODIFIED && (type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
@@ -3319,8 +3806,21 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     if (code == SCN_MODIFIED && (type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
         // Every stale-result guard compares `revision`, so it advances with each step. The
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
+        [self clearCurrentFindResult];
         _revision++;
+        _expansionHistory = nil;
+        _expandedSelection = nil;
+        _structureFolds->snapshot = nil;
         _selectionGeneration++;
+        if (_onSnippetEdit) {
+            const bool inserted = type & SC_MOD_INSERTTEXT;
+            _onSnippetEdit(notification->position, inserted ? 0 : notification->length, inserted ? notification->length : 0,
+                          (type & (SC_PERFORMED_UNDO | SC_PERFORMED_REDO)) != 0);
+        }
+        if (_onTextEdit) {
+            const BOOL inserted = (type & SC_MOD_INSERTTEXT) != 0;
+            _onTextEdit(notification->position, inserted ? 0 : notification->length, inserted ? notification->length : 0);
+        }
         const BOOL earlierUndoStep = (type & SC_MULTISTEPUNDOREDO) && !(type & SC_LASTSTEPINUNDOREDO);
         if (earlierUndoStep || [self undoGroupOpen]) [self deferChange]; else [self deliverChange];
         [self scheduleStateNotification];

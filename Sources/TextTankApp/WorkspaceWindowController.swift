@@ -43,12 +43,34 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         guard editors.count == 2 else { return nil }
         return (editors[0], editors[1])
     }
+    let visitHistory = VisitHistory()
     var active: EditorWindowController? { model.activeTab.flatMap { presentation(for: $0.id) } }
     private var openIDs: Set<DocumentID> { Set(documents.keys) }
     private(set) var groupSurfaces: [GroupSlot: EditorGroupSurface] = [:]
     let groupContainer = EditorGroupContainer()
     var tabStrip: DocumentTabStrip { groupSurfaces[.first]!.strip }
     var tabStrips: [DocumentTabStrip] { model.groups.compactMap { groupSurfaces[$0.slot]?.strip } }
+    // Detach the toolbar while focusing so AppKit keeps its visibility and customization preferences.
+    private var focusModeToolbar: NSToolbar?
+    var isInFocusMode: Bool { focusModeToolbar != nil }
+
+    func toggleFocusMode() {
+        guard let window else { return }
+        if let saved = focusModeToolbar {
+            window.toolbar = saved
+            focusModeToolbar = nil
+            validateToolbar()
+        } else {
+            guard let toolbar = window.toolbar else { return }
+            focusModeToolbar = toolbar
+            window.toolbar = nil
+        }
+        for surface in groupSurfaces.values { surface.needsLayout = true }
+        for tab in presentations { tab.applyFocusMode() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        if let active { window.makeFirstResponder(active.keyboardFocusView) }
+    }
+
     private let content = NSView()
     /// The root split: the docked Workspace Browser, when shown, beside the editor groups (DS-D11).
     private(set) lazy var sidebarSplit = WorkspaceSidebarSplit(editorArea: content)
@@ -70,6 +92,8 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     /// What had the keyboard when the sidebar took it by command.
     private weak var sidebarReturnResponder: NSResponder?
     private var observations: [NSKeyValueObservation] = []
+    private var buildControlsAvailable: Bool?
+    private var hiddenBuildArrangement: [String]?
     private var automationObserver: NSObjectProtocol?
     private var savingArrangement = false
     private var saveScheduled = false
@@ -126,6 +150,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         EditorToolbarPreferences.offerLayoutItemOnce(in: toolbar, defaults: toolbarDefaults)
         EditorToolbarPreferences.offerWrapItemOnce(in: toolbar, defaults: toolbarDefaults)
         refreshAutomationToolbar()
+        refreshBuildToolbar()
         observations = [
             toolbar.observe(\.displayMode) { [weak self] _, _ in MainActor.assumeIsolated { self?.scheduleSave() } },
             toolbar.observe(\.isVisible) { [weak self] _, _ in MainActor.assumeIsolated { self?.scheduleSave() } }
@@ -190,7 +215,9 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             tabCommands.cancelReopen()
             endBackgroundCloseReturn()
         }
+        let departing = active.flatMap { $0 !== presentation ? VisitedPlace($0) : nil }
         do { try model.activate(id, openDocuments: openIDs) } catch { return }
+        visitHistory.depart(departing)
         if explicit && !preserveSelection { tabSelection.collapse(in: model) }
         recent[document.runtimeID] = [id] + (recent[document.runtimeID] ?? []).filter { $0 != id }
         syncGroups()
@@ -828,6 +855,12 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         try? next.cycle(direction, openDocuments: openIDs)
         if let tab = next.activeTab, let presentation = entries[tab.id] { activate(presentation) }
     }
+    private let titleContext = WorkspaceTitleContext()
+    func refreshTitleContext() {
+        titleContext.update(
+            window, file: (active?.document as? TextDocument)?.fileURL,
+            state: EditorServices.current?.workspaceBrowser?.store.state)
+    }
     func metadataChanged() {
         guard !isMutatingGroups else { return }
         if let doc = active?.document as? TextDocument {
@@ -839,6 +872,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             window?.representedURL = nil
             window?.isDocumentEdited = false
         }
+        refreshTitleContext()
         groupSurfaces.values.forEach { $0.refresh() }
     }
     /// A tab changed between Source, Preview and Both, or its document gained or lost a preview.
@@ -857,7 +891,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         EditorToolbarCommand.allCases.map { NSToolbarItem.Identifier($0.rawValue) } + [
             EditorLayoutToolbarItem.identifier, .flexibleSpace, NSToolbarItem.Identifier("TextTank.Automations")
-        ]
+        ] + ((EditorServices.current?.runnerProvider()?.builds.isEmpty == false) ? BuildToolbar.identifiers : [])
     }
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarAllowedItemIdentifiers(toolbar)
@@ -867,11 +901,20 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     ) -> NSToolbarItem? {
         if let command = EditorToolbarCommand(rawValue: id.rawValue) { return command.makeItem() }
         if id == EditorLayoutToolbarItem.identifier { return EditorLayoutToolbarItem.make(commands: groupCommands) }
+        if let runner = EditorServices.current?.runnerProvider(), let item = BuildToolbar.make(id, runner: runner) {
+            return item
+        }
         return id.rawValue == "TextTank.Automations" ? EditorServices.current?.automations?.makeToolbarItem() : nil
     }
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.action == EditorToolbarCommand.new.action || item.action == EditorToolbarCommand.open.action {
             return true
+        }
+        if BuildToolbar.identifiers.contains(item.itemIdentifier) {
+            guard let runner = EditorServices.current?.runnerProvider(), !runner.builds.isEmpty else { return false }
+            if item.itemIdentifier == BuildToolbar.stop { return runner.canStopBuild && window?.attachedSheet == nil }
+            if item.itemIdentifier == BuildToolbar.run { return runner.canRunBuild && window?.attachedSheet == nil }
+            return window?.attachedSheet == nil
         }
         if item.itemIdentifier.rawValue == "TextTank.Automations" { return true }
         // The layout can be chosen with no document open; its menu items validate themselves.
@@ -926,8 +969,56 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         toolbar.displayMode = NSToolbar.DisplayMode(rawValue: state.displayMode) ?? .iconAndLabel
         toolbar.isVisible = state.visible
     }
+    func refreshBuildToolbar() {
+        guard let toolbar = window?.toolbar ?? focusModeToolbar, let runner = EditorServices.current?.runnerProvider()
+        else { return }
+        let available = !runner.builds.isEmpty
+        let ids = BuildToolbar.identifiers
+        let defaults =
+            EditorToolbarPreferences.isolatedDefaults
+            ?? (EditorToolbarPreferences.nativeAutosaveAllowed ? RuntimeEnvironment.legacyDefaults : nil)
+        let hiddenKey = "TextTank.ToolbarHiddenBuildArrangement.v1"
+        let offeredKey = "TextTank.ToolbarBuildControlsOffered.v1"
+        if !available, buildControlsAvailable == true {
+            let visible = toolbar.items.map { $0.itemIdentifier.rawValue }
+            hiddenBuildArrangement = visible
+            defaults?.set(visible, forKey: hiddenKey)
+            for i in toolbar.items.indices.reversed() where ids.contains(toolbar.items[i].itemIdentifier) {
+                toolbar.removeItem(at: i)
+            }
+        } else if available, buildControlsAvailable != true {
+            let hidden = hiddenBuildArrangement ?? defaults?.stringArray(forKey: hiddenKey)
+            if let hidden {
+                // Place controls beside their former neighbours. Other items may have moved while builds were hidden.
+                for i in toolbar.items.indices.reversed() where ids.contains(toolbar.items[i].itemIdentifier) {
+                    toolbar.removeItem(at: i)
+                }
+                var next: NSToolbarItem.Identifier?
+                for id in hidden.map({ NSToolbarItem.Identifier($0) }).reversed() {
+                    if ids.contains(id) {
+                        let index = toolbar.items.firstIndex { $0.itemIdentifier == next } ?? toolbar.items.count
+                        toolbar.insertItem(withItemIdentifier: id, at: index)
+                    }
+                    if toolbar.items.contains(where: { $0.itemIdentifier == id }) { next = id }
+                }
+            } else if defaults?.bool(forKey: offeredKey) != true {
+                for id in ids where !toolbar.items.contains(where: { $0.itemIdentifier == id }) {
+                    toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
+                }
+            }
+            defaults?.set(true, forKey: offeredKey)
+            defaults?.removeObject(forKey: hiddenKey)
+            hiddenBuildArrangement = nil
+        }
+        buildControlsAvailable = available
+        if let picker = toolbar.items.first(where: { $0.itemIdentifier == BuildToolbar.picker }) as? NSMenuToolbarItem {
+            BuildToolbar.update(picker, runner: runner)
+        }
+        validateToolbar()
+    }
     func refreshAutomationToolbar() {
-        guard let toolbar = window?.toolbar, let automations = EditorServices.current?.automations else { return }
+        guard let toolbar = window?.toolbar ?? focusModeToolbar, let automations = EditorServices.current?.automations
+        else { return }
         for index in toolbar.items.indices.reversed()
         where toolbar.items[index].itemIdentifier.rawValue.hasPrefix("TextTank.Automation.") {
             toolbar.removeItem(at: index)

@@ -161,9 +161,9 @@ implementation in the current release.
 - A path bar above the text provides Back and Forward through visited places and menus for the
   file's path and the function at the caret. A View command hides it. Restyle the existing fold
   markers as chevrons and verify folding quality per language.
-- Git change marks in the margin are enabled explicitly for each workspace folder. The language
-  server client is the final planned enhancement. It uses an already installed server, enabled
-  explicitly for that folder, and shows what is running with a way to stop it. Opening, importing
+- Git change marks in the margin are enabled explicitly for each workspace folder. The branch
+  name uses the same switch. The language server client remembers an installed tool per
+  folder. Each session requires Start and exposes the running state and Stop. Opening, importing
   or restoring a file starts no tool and sends no document text.
 
 ## 3. Rules
@@ -210,6 +210,8 @@ implementation in the current release.
   Layout and Automations. New, Open and Save are available in Customize Toolbar. The toolbar
   remembers the person's arrangement. Automations (DS-D6) and Editor Layout (DS-D12) use
   standard menu toolbar items (`NSMenuToolbarItem`), with the same commands in the menu bar.
+  A saved-build menu appears with Run Build and Stop Build when the workspace has a build
+  command. Tools retains commands to run and cancel builds.
 - DS-31. The toolbar does not repeat a control the tab strip or title bar already provides (DS-D3).
 
 ### Find
@@ -253,7 +255,10 @@ implementation in the current release.
 - DS-60. The tab strip, line-number margin, status row and Markdown preview take their colours
   from the editor palette in light, dark and Increase Contrast. HTML previews keep the system
   page colour. Native controls use semantic system colours. Apply the palette when appearance
-  changes, honour user colours and meet DS-61 to DS-63. No new literal colour in chrome.
+  changes, honour user colours and meet DS-61 to DS-63.
+  The default canvas is warm paper (#F9F8F5) or graphite (#222323). The active tab uses
+  semantic label text and the system accent. The current Find result has its own outline.
+  Plain-text Focus uses a gutter mark for the current line. No new literal colour in chrome.
 - DS-61. Text is at least 4.5:1 against its background; marks, indicators and other non-text cues are at
   least 3:1, in light and in dark. Selection uses the system selection colours.
 - DS-62. State is never carried by colour alone or by sound alone. A beep comes with words in the status
@@ -285,7 +290,8 @@ implementation in the current release.
 ### Writing
 
 - DS-80. One noun per object, everywhere: **document**, **tab**, **window**, **automation**, **rule** (a
-  step of an automation), **favorite** (an automation listed first in the Automations drop-down and editor context menu), **macro**, **Run command**,
+  step of an automation), **favorite** (an automation listed first in the Automations drop-down and editor context menu), **macro**, **snippet** (saved text with optional fields you visit with Tab), **Run command**,
+  **workspace build** (a Run command started in a workspace folder), **build problem** (a reported file and line),
   **workspace**, **session**, **recovery copy**, **earlier version** (a copy local history kept at a
   save, DS-D10). Do not introduce synonyms (workflow, step, snapshot,
   draft, batch, root).

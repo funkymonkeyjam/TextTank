@@ -8,9 +8,89 @@ import UniformTypeIdentifiers
 /// name of the Swift module.
 @objc(TextDocument) final class TextDocument: NSDocument {
     let runtimeID = DocumentID()
+    let historyPositions = NSHashTable<HistoryPosition>.weakObjects()
+    func historyName(at byte: Int) -> String? {
+        guard structureMap != nil else { return nil }
+        if structureGrammar == "csv" && EditorServices.current?.settings?.value.csvFirstRowAsHeadings == false {
+            return nil
+        }
+        return structure.historyName(at: byte)
+    }
     var bulkReceipt: BulkChangeReceipt?
+    weak var languageDocument: LanguageServerDocument?
     private(set) var loadEpoch: UInt = 0
     private(set) var isClosed = false
+    private var projectStyleRead: Task<Void, Never>?
+    private var styleRequest = UUID()
+    private var projectStyle = EditorConfig()
+    private var previousIndentation: (width: Int, useTabs: Bool)?
+    private var previousEnding: TTLineEndingMode?
+    private(set) var choseIndentation = false
+    var choseLineEnding = false
+
+    /// Explicit choices in the status menu belong to this open document and take precedence.
+    func choseDocumentIndentation() {
+        choseIndentation = true
+        editor.setIndentationColumns(0)
+    }
+    var usesProjectIndentation: Bool {
+        choseIndentation || projectStyle.useTabs != nil || projectStyle.tabWidth != nil
+            || projectStyle.indentSize != nil
+    }
+    private func readProjectStyle() {
+        guard isOpen else { return }
+        projectStyleRead?.cancel()
+        let request = UUID(), epoch = loadEpoch
+        styleRequest = request
+        guard let url = fileURL else {
+            applyProjectStyle(EditorConfig())
+            return
+        }
+        projectStyleRead = Task.detached(priority: .utility) { [weak self] in
+            let style = EditorConfig.read(for: url)
+            guard !Task.isCancelled else { return }
+            await self?.receiveProjectStyle(style, request: request, for: url, epoch: epoch)
+        }
+    }
+    @MainActor private func receiveProjectStyle(_ style: EditorConfig, request: UUID, for url: URL, epoch: UInt) {
+        guard isOpen, styleRequest == request, url == fileURL, epoch == loadEpoch else { return }
+        applyProjectStyle(style)
+        projectStyleRead = nil
+    }
+    private func applyProjectStyle(_ style: EditorConfig) {
+        projectStyle = style
+        if !choseIndentation {
+            if style.useTabs != nil || style.tabWidth != nil || style.indentSize != nil {
+                let info = editor.statusInfo
+                let fallback = previousIndentation ?? (width: info.tabWidth, useTabs: info.useTabs)
+                previousIndentation = fallback
+                applyProjectIndentationDefaults(EditorServices.current?.settings?.value)
+            } else if let previousIndentation {
+                let defaults = EditorServices.current?.settings?.value
+                editor.configureTabWidth(
+                    defaults?.tabWidth ?? previousIndentation.width,
+                    useTabs: defaults?.useTabs ?? previousIndentation.useTabs)
+                editor.setIndentationColumns(0)
+                self.previousIndentation = nil
+            }
+        }
+        if !choseLineEnding {
+            if let ending = style.lineEnding {
+                previousEnding = previousEnding ?? editor.statusInfo.eol
+                editor.setLineEndingMode(ending.nativeMode)
+            } else if let previousEnding {
+                editor.setLineEndingMode(previousEnding)
+                self.previousEnding = nil
+            }
+        }
+    }
+    func applyProjectIndentationDefaults(_ defaults: EditorSettings?) {
+        guard !choseIndentation, let previousIndentation else { return }
+        editor.configureTabWidth(
+            projectStyle.tabWidth ?? projectStyle.indentSize ?? defaults?.tabWidth ?? previousIndentation.width,
+            useTabs: projectStyle.useTabs ?? defaults?.useTabs ?? previousIndentation.useTabs)
+        editor.setIndentationColumns(projectStyle.indentSize ?? 0)
+    }
     private var opened = false
     var isOpen: Bool { opened && !isClosed }
     var presentations: [EditorWindowController] {
@@ -267,6 +347,46 @@ import UniformTypeIdentifiers
 
     /// Immutable bytes captured before a coordinated write; only data(ofType:) reads them during that write.
     private var savePayload: Data?
+    private var preparingSave: Task<SaveContents, Error>?
+    private var saveProgress: (id: UUID, filename: String)?
+    private var savePanel: DocumentProgressPanel?
+
+    func refreshSaveProgressPanel() {
+        guard let saveProgress, !isClosed, presentation?.host.isInFocusMode == true,
+            StatusOperationCenter.shared.isRevealed(saveProgress.id)
+        else {
+            savePanel?.orderOut(nil)
+            savePanel = nil
+            return
+        }
+        guard savePanel == nil else { return }
+        let panel = DocumentProgressPanel(
+            title: String(format: Strings.text("save.progress.title", "Saving “%@”"), saveProgress.filename),
+            progressLabel: "Preparing the document to save", cancelLabel: "Cancel saving the document",
+            target: self, cancelAction: #selector(cancelSavePreparation))
+        savePanel = panel
+        panel.indicator.isIndeterminate = true
+        panel.indicator.startAnimation(nil)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func cancelSavePreparation() { preparingSave?.cancel() }
+
+    private var preparedSave: (SaveSource, SaveContents)?
+    private struct SaveSource: Equatable, Sendable {
+        let url: URL
+        let original: URL?
+        let epoch: UInt
+        let revision: UInt
+        let format: FileFormat
+        let ending: LineEnding
+        let manualEnding: Bool
+        let useProject: Bool
+    }
+    private struct SaveContents: Sendable {
+        let diskBytes: Data
+        let edits: ProjectWhitespaceEdits?
+    }
     /// False if edits arrived during a save, so Scintilla's save point no longer identifies the disk bytes.
     private var savepointMatchesDisk = true
     /// Ordinary dirty state shared by editor-change and format-change callbacks.
@@ -379,24 +499,69 @@ import UniformTypeIdentifiers
     private var recoveryRevision: UInt64 { recoveryBase + UInt64(editor.revision) }
     var hasSettledDiskSignature: Bool { diskSignature != nil }
     var originalDiskFingerprint: String? { diskDigest }
+    let gitChanges = DocumentGitChanges()
+    func refreshGitChanges() { gitChanges.refresh(self) }
+    private let structure = DocumentStructure()
+    private var detectsStructureByFilename = true
+    private var restoredStructureFilename: String?
+    var savedStructureChoice: SessionDocument.StructureChoice {
+        .init(usesFilename: detectsStructureByFilename, filename: fileURL == nil ? restoredStructureFilename : nil)
+    }
+    func restoreStructureChoice(_ choice: SessionDocument.StructureChoice?, originalURL: URL?) {
+        // Restored sessions make independent untitled copies. Use only the stored basename.
+        restoredStructureFilename =
+            choice?.filename.map { ($0 as NSString).lastPathComponent } ?? originalURL?.lastPathComponent
+        // Old sessions recorded a language, but did not distinguish fallback from a manual choice.
+        detectsStructureByFilename = choice?.usesFilename ?? false
+        refreshStructure(reset: true)
+    }
+    var structureGrammar: String? { structure.grammar }
+    var declarationLocations: [DeclarationLocation] { structureMap == nil ? [] : structure.locations }
+    var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
+    private func refreshStructure(reset: Bool = false) {
+        guard !isClosed, deferredLargeFileLanguage == nil else {
+            editor.applyStructureFolds(nil)
+            structure.stop()
+            return
+        }
+        let filename = fileURL?.lastPathComponent ?? restoredStructureFilename
+        let languages = EditorServices.current?.languages
+        let profile: String
+        if detectsStructureByFilename, languageIdentifier == LanguageProfile.plainTextID, let filename {
+            profile = languages?.detect(filename: filename, text: "") ?? languageIdentifier
+        } else {
+            profile = languageIdentifier
+        }
+        let grammar =
+            languages?.profile(identifier: profile)?.udl == nil
+            ? DocumentStructure.grammar(profile: profile, filename: filename, detectByName: detectsStructureByFilename)
+            : nil
+        structure.configure(grammar, editor: editor, reset: reset)
+    }
     private(set) var languageIdentifier = LanguageProfile.plainTextID { didSet { languageResolved = true } }
     /// State notification after LanguageController already installed the lexer and view styles.
     /// Never applies a profile again: menu/style callbacks use this path.
     private(set) var deferredLargeFileLanguage: String?
     func noteAppliedLanguage(_ identifier: String) {
+        if languageIdentifier != identifier { languageDocument?.close() }
         languageIdentifier = identifier
         deferredLargeFileLanguage = nil
+        detectsStructureByFilename = false
+        refreshStructure()
         // The language decides whether the document has a preview, and which.
         presentations.forEach { $0.previewKindMayHaveChanged() }
     }
     func enableLargeFileEditing() {
         guard let identifier = deferredLargeFileLanguage else { return }
+        let automatic = detectsStructureByFilename
         if identifier == LanguageProfile.plainTextID {
             usePlainTextLanguage()
         } else if !applyLanguage(identifier, using: EditorServices.current?.languages) {
             presentations.forEach { $0.showUnavailableLanguage() }
             return
         }
+        detectsStructureByFilename = automatic
+        refreshStructure()
         for view in presentations.flatMap(\.views) {
             view.wrap = EditorServices.current?.settings?.value.wrap ?? false
             // Out of large-file mode the document follows View > Show > Change Bars like any other.
@@ -455,21 +620,27 @@ import UniformTypeIdentifiers
             let movedTo = diskLocation.get()
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
+                    self.languageDocument?.close()
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
+                    readProjectStyle()
                     if newValue != nil { dropQuitHoldForSavedFile() }
                     recoveryBase += 1
                     externalFile.invalidate()
                     // Only the existing main-thread setter route clears the recovered label.
                     recoveredOrigin = nil
                     recoveredOriginalURL = nil
+                    refreshStructure()
                     // So does the file's extension, and its folder decides what a page may load.
                     presentations.forEach { $0.previewKindMayHaveChanged() }
                 }
             } else {
                 DispatchQueue.main.async { [weak self] in
+                    self?.languageDocument?.close()
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
+                    self?.readProjectStyle()
                     self?.recoveryBase += 1
                     self?.externalFile.invalidate()
+                    self?.refreshStructure()
                     self?.presentations.forEach { $0.previewKindMayHaveChanged() }
                 }
             }
@@ -639,8 +810,16 @@ import UniformTypeIdentifiers
         installChangeObserver()
     }
     private func installChangeObserver() {
+        editor.onTextEdit = { [weak self] start, removed, inserted in
+            guard let self, !self.loading else { return }
+            for anchor in self.historyPositions.allObjects {
+                anchor.edited(at: start, removed: removed, inserted: inserted)
+            }
+            self.structure.edited(in: self.editor, at: start, removed: removed, inserted: inserted)
+        }
         editor.onChange = { [weak self] in
             guard let self, !self.loading else { return }
+            self.languageDocument?.changed()
             self.updateChangeCount(self.hasUnsavedState ? .changeDone : .changeCleared)
             self.showSaveState(recoveryCopyKept: false)
             self.rescheduleRecovery()
@@ -672,8 +851,10 @@ import UniformTypeIdentifiers
         guard editor === retired.primaryEditor else { return }
         precondition(editor.sharesDocument(with: survivor.primaryEditor))
         editor.onChange = nil
+        editor.onTextEdit = nil
         editor = survivor.primaryEditor
         installChangeObserver()
+        refreshStructure(reset: true)
     }
     /// Common modes include modal panels and event tracking, so the idle and deadline
     /// snapshots still happen while an alert, a menu or interactive macro playback is up.
@@ -764,6 +945,10 @@ import UniformTypeIdentifiers
         }
     }
     private func showRecoveryFailure(_ error: Error) {
+        for view in presentations { showRecoveryFailure(error, in: view) }
+    }
+
+    func showRecoveryFailure(_ error: Error, in view: EditorWindowController) {
         let summary = error is PublishedFileSyncFailure ? "⚠︎ Recovery copy unconfirmed" : "⚠︎ Recovery copy not written"
         let paused = automaticRecoveryPaused
         let message =
@@ -771,9 +956,7 @@ import UniformTypeIdentifiers
                 ? "Automatic recovery paused above \(SizePolicy.describe(SizePolicy.standard.automaticRecovery)). Save to keep changes. "
                 : "")
             + summary + ": " + error.localizedDescription
-        windowControllers.compactMap { $0 as? EditorWindowController }.forEach {
-            $0.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
-        }
+        view.showRecoveryStatus(message, failed: true, failureSummary: paused ? "Recovery paused · Save" : summary)
     }
     private func reportRecovery(_ error: Error?) {
         lastRecoveryError = error
@@ -870,7 +1053,15 @@ import UniformTypeIdentifiers
         // Text typed after the copy was verified: write it again, or keep the earlier copy.
         if let quitHold, quitHold != recoveryRevision { holdForQuit() }
         presentation?.host.tabCommands.willClose(self)
+        languageDocument?.close()
+        gitChanges.invalidate()
         isClosed = true
+        editor.onTextEdit = nil
+        editor.applyStructureFolds(nil)
+        structure.stop()
+        projectStyleRead?.cancel()
+        preparingSave?.cancel()
+        refreshSaveProgressPanel()
         bulkReceipt = nil
         externalFile.invalidate()
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was closed.")
@@ -910,6 +1101,7 @@ import UniformTypeIdentifiers
         let adapter = EditorWindowController(document: self)
         addWindowController(adapter)
         adapter.host.register(adapter, document: self)
+        readProjectStyle()
         // A document read from a file opens in the mode Settings gives its format. A reopened
         // session restores each tab's own mode instead, and an untitled document stays in Source.
         if fileURL != nil, !PreviewOpenDefault.isSuspended { adapter.applyOpenDefault() }
@@ -921,6 +1113,15 @@ import UniformTypeIdentifiers
         try MainActor.assumeIsolated { try readURLOnMain(from: url, ofType: typeName) }
     }
     private func readURLOnMain(from url: URL, ofType typeName: String) throws {
+        if let staged = Self.preparedForNativeOpen,
+            staged.requestURL == url.standardizedFileURL || staged.diskURL == url.standardizedFileURL
+        {
+            guard staged.diskURL == Self.canonicalDiskURL(url), diskURL == nil || diskURL == staged.diskURL
+            else { throw CocoaError(.fileReadUnknown) }
+            Self.preparedForNativeOpen = nil
+            try adoptPreparedOpen(staged.content)
+            return
+        }
         readingURL = url
         defer { readingURL = nil }
         // AppKit reads the file itself. Settled metadata that is the same on both sides of
@@ -973,6 +1174,102 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// The worker owns the unattached Scintilla loader until this completed transfer to the main actor.
+    struct PreparedOpen: @unchecked Sendable {
+        let loader: TTInitialUTF8Load
+        let ending: LineEnding
+        let languageSample: String
+        let format: FileFormat
+        let sample: FileSample
+    }
+
+    /// Only visible during the synchronous native makeDocument call on main. AppKit retains
+    /// responsibility for fileURL, the native file type, modification date and file access.
+    private static var preparedForNativeOpen: (requestURL: URL, diskURL: URL, content: PreparedOpen)?
+    static func withPreparedOpen(
+        _ prepared: PreparedOpen, at url: URL, diskURL: URL,
+        makeDocument: () throws -> NSDocument
+    ) throws -> NSDocument {
+        let prior = preparedForNativeOpen
+        preparedForNativeOpen = (url.standardizedFileURL, diskURL, prepared)
+        defer { preparedForNativeOpen = prior }
+        let document = try makeDocument()
+        guard preparedForNativeOpen == nil, let text = document as? TextDocument,
+            text.diskURL == diskURL, canonicalDiskURL(url) == diskURL
+        else { throw CocoaError(.fileReadUnknown) }
+        return document
+    }
+
+    @MainActor private func adoptPreparedOpen(_ prepared: PreparedOpen) throws {
+        guard !opened, !languageResolved, presentations.isEmpty, editor.byteLength == 0, editor.revision == 0,
+            !editor.readOnly
+        else { throw CocoaError(.userCancelled) }
+        try applyFile(
+            .stream(prepared.loader, prepared.ending, prepared.languageSample),
+            format: prepared.format, baseline: prepared.sample, explicitEncoding: nil)
+    }
+
+    /// Called inside a coordinated read. Only construction of the loader's private NSView needs AppKit.
+    nonisolated static func prepareLargeOpen(
+        _ url: URL, type: String, signature: FileSignature,
+        progress: Progress
+    ) throws -> PreparedOpen {
+        func makeLoader(_ count: UInt) -> TTInitialUTF8Load? {
+            DispatchQueue.main.sync { TTInitialUTF8Load(byteCount: count) }
+        }
+        func read(_ consume: (Data) throws -> Void) throws -> FileSample {
+            var total = 0
+            return try WorkspaceStore.readChunks(
+                of: url, maximumBytes: Int.max, matching: signature,
+                isCancelled: { progress.isCancelled }
+            ) { bytes in
+                try autoreleasepool { try consume(Data(bytes)) }
+                total += bytes.count
+                progress.completedUnitCount = Int64(total)
+            }
+        }
+        let stream = InitialFileStream(capacity: UInt(signature.size), detectsEncoding: true, makeLoader: makeLoader)
+        do {
+            let sample = try read(stream.consume)
+            try stream.finish()
+            guard let loader = stream.loader else { throw CocoaError(.fileReadUnknown) }
+            return PreparedOpen(
+                loader: loader, ending: stream.lineEnding ?? .lf, languageSample: stream.languageSample,
+                format: .init(encoding: .utf8, bom: stream.bom), sample: sample)
+        } catch InitialFileStream.OrdinaryRead.required {
+            // Other encodings use the same strict codec as an ordinary open. Stage its result off main too.
+            var data = Data()
+            let sample = try read { data.append($0) }
+            if progress.isCancelled { throw CancellationError() }
+            let decoded: DecodedFile
+            do {
+                decoded = try FileCodec.decode(data)
+            } catch FileCodecError.unsupportedUTF32 where data.starts(with: [0xFF, 0xFE, 0, 0]) {
+                throw ExplicitEncodingOpener(url: url, typeName: type, encoding: .utf16LE).error()
+            }
+            data = Data()
+            var text = decoded.text
+            let ending = LineEnding.detect(in: text)
+            let language = text.hasPrefix("#!") ? String(text.prefix(513)) : ""
+            let loader = try text.withUTF8 { bytes -> TTInitialUTF8Load in
+                guard let loader = makeLoader(UInt(bytes.count)) else { throw CocoaError(.fileReadUnknown) }
+                var start = 0
+                while start < bytes.count {
+                    if progress.isCancelled { throw CancellationError() }
+                    var end = start + min(bytes.count - start, 1024 * 1024)
+                    while end < bytes.count, bytes[end] & 0xC0 == 0x80 { end -= 1 }
+                    guard let content = TTDocumentUTF8(data: Data(bytes[start..<end])), loader.appendContent(content)
+                    else { throw CocoaError(.fileReadUnknown) }
+                    start = end
+                }
+                return loader
+            }
+            return PreparedOpen(
+                loader: loader, ending: ending, languageSample: language,
+                format: decoded.format, sample: sample)
+        }
+    }
+
     private final class InitialFileStream {
         enum OrdinaryRead: Error { case required }
         private(set) var loader: TTInitialUTF8Load?
@@ -985,7 +1282,12 @@ import UniformTypeIdentifiers
         private(set) var bom = false
         private(set) var lineEnding: LineEnding?
         private(set) var languageSample = ""
-        init(capacity: UInt, detectsEncoding: Bool) {
+        let makeLoader: (UInt) -> TTInitialUTF8Load?
+        init(
+            capacity: UInt, detectsEncoding: Bool,
+            makeLoader: @escaping (UInt) -> TTInitialUTF8Load? = { TTInitialUTF8Load(byteCount: $0) }
+        ) {
+            self.makeLoader = makeLoader
             self.capacity = capacity
             self.detectsEncoding = detectsEncoding
         }
@@ -996,7 +1298,7 @@ import UniformTypeIdentifiers
                 if detectsEncoding, (try? FileCodec.detectedEncoding(pending)) != .utf8 { throw OrdinaryRead.required }
                 bom = pending.starts(with: [0xEF, 0xBB, 0xBF])
                 if bom { pending.removeFirst(3) }
-                loader = TTInitialUTF8Load(byteCount: capacity - (bom ? 3 : 0))
+                loader = makeLoader(capacity - (bom ? 3 : 0))
                 guard loader != nil else { throw CocoaError(.fileReadUnknown) }
                 started = true
             }
@@ -1129,6 +1431,7 @@ import UniformTypeIdentifiers
     /// the engine's save point is this text, which is not a disk state.
     func loadUnsavedSnapshot(text: String, format snapshotFormat: FileFormat) {
         bulkReceipt = nil
+        languageDocument?.close()
         loadEpoch &+= 1
         loading = true
         format = snapshotFormat
@@ -1264,6 +1567,7 @@ import UniformTypeIdentifiers
             }
         }
         bulkReceipt = nil
+        languageDocument?.close()
         loadEpoch &+= 1
         EditorServices.current?.macros?.editorWillReset(editor, reason: "The recording document was reloaded.")
         editor.readOnly = false
@@ -1275,6 +1579,9 @@ import UniformTypeIdentifiers
         case .text(let text): _ = editor.loadDocumentText(text)
         }
         editor.setLineEndingMode(content.lineEnding.nativeMode)
+        previousEnding = nil
+        choseLineEnding = false
+        readProjectStyle()
         editor.resetUndoHistory()
         format = diskFormat
         savedFormat = format
@@ -1286,6 +1593,7 @@ import UniformTypeIdentifiers
         editor.setSavePoint()
         editor.readOnly = locked
         loading = false
+        defer { refreshStructure(reset: true) }
         guard !languageResolved else { return }
         languageResolved = true
         let languages = EditorServices.current?.languages
@@ -1301,6 +1609,7 @@ import UniformTypeIdentifiers
         } else if let detected {
             _ = applyLanguage(detected, using: languages)
         }
+        detectsStructureByFilename = true
     }
     /// The source's own extension; ".txt" only for an untitled document, nothing for a name without one.
     var suggestedCopyName: String {
@@ -1419,6 +1728,83 @@ import UniformTypeIdentifiers
         if let savePayload { return savePayload }
         return try FileCodec.encode(Self.capturedText(from: editor.checkedUTF8Data), format: format)
     }
+    private func saveSource(_ url: URL, for operation: NSDocument.SaveOperationType) -> SaveSource {
+        SaveSource(
+            url: url, original: fileURL, epoch: loadEpoch, revision: editor.revision, format: format,
+            ending: editor.statusInfo.eol.lineEnding, manualEnding: choseLineEnding,
+            useProject: operation == .saveOperation || operation == .saveAsOperation)
+    }
+    private nonisolated static func prepareSave(_ source: SaveSource, bytes: Data?) throws -> SaveContents {
+        guard let bytes else { throw EditorCaptureError.incomplete }
+        let style = source.useProject ? EditorConfig.read(for: source.url) : EditorConfig()
+        try Task.checkCancellation()
+        let ending = source.manualEnding ? source.ending : style.lineEnding ?? source.ending
+        let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: style, ending: ending)
+        let text = try capturedText(from: edits?.applying(to: bytes) ?? bytes)
+        let diskBytes = try FileCodec.encode(text, format: source.format)
+        try Task.checkCancellation()
+        return SaveContents(diskBytes: diskBytes, edits: edits)
+    }
+    override func save(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        guard saveOperation == .saveOperation || saveOperation == .saveAsOperation else {
+            super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+            return
+        }
+        guard preparingSave == nil else {
+            completionHandler(FormFailure.busy)
+            return
+        }
+        let source = saveSource(url, for: saveOperation), bytes = editor.checkedUTF8Data
+        let work = Task.detached(priority: .userInitiated) { try Self.prepareSave(source, bytes: bytes) }
+        preparingSave = work
+        let status = StatusOperationCenter.shared.begin(
+            "Preparing the document to save", in: editor, cancelLabel: "Cancel saving the document"
+        ) { work.cancel() }
+        saveProgress = (status, url.lastPathComponent)
+        refreshSaveProgressPanel()
+        Task { @MainActor in
+            let result = await work.result
+            saveProgress = nil
+            refreshSaveProgressPanel()
+            StatusOperationCenter.shared.end(status)
+            do {
+                guard !work.isCancelled, !isClosed else { throw CocoaError(.userCancelled) }
+                guard saveSource(url, for: saveOperation) == source else {
+                    throw DocumentActionError.changedDuringSavePreparation
+                }
+                preparedSave = (source, try result.get())
+                super.save(to: url, ofType: typeName, for: saveOperation) { error in
+                    self.preparedSave = nil
+                    self.preparingSave = nil
+                    // AppKit updates its change count after writeSafely returns. A newer editor
+                    // revision still needs another Save even when the coordinated write succeeded.
+                    if error == nil, !self.isClosed, self.hasUnsavedState, !self.isDocumentEdited {
+                        self.updateChangeCount(.changeDone)
+                        self.flushRecovery()
+                    }
+                    completionHandler(error)
+                }
+            } catch {
+                preparingSave = nil
+                completionHandler(error)
+            }
+        }
+    }
+
+    private func applySavedWhitespace(_ edits: ProjectWhitespaceEdits?, revision: UInt) -> Bool {
+        guard let edits else { return true }
+        var replacements = edits.removals.map {
+            TTTextEdit(range: TTByteRange(location: $0.lowerBound, length: $0.count), text: "")
+        }
+        if !edits.finalNewline.isEmpty {
+            replacements.append(
+                TTTextEdit(range: TTByteRange(location: edits.originalLength, length: 0), text: edits.finalNewline))
+        }
+        return editor.applyEdits(replacements, expectedRevision: revision, expectedLength: edits.originalLength)
+    }
     override func writeSafely(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType)
         throws
     {
@@ -1437,9 +1823,17 @@ import UniformTypeIdentifiers
         // failure (the path became a link, a folder or unreadable) still stops the save.
         let changedOnDisk = try inPlace && diskDigest != nil && diskState(trustingSettledMetadata: true) == .changed
         if changedOnDisk, saveOperation != .saveAsOperation { throw saveConflict(at: destination) }
-        let submitted = try FileCodec.encode(Self.capturedText(from: editor.checkedUTF8Data), format: format),
-            submittedFormat = format,
-            submittedRevision = editor.revision
+        let source = saveSource(url, for: saveOperation)
+        let contents: SaveContents
+        if let preparedSave {
+            guard preparedSave.0 == source else { throw DocumentActionError.changedDuringSavePreparation }
+            contents = preparedSave.1
+        } else {
+            // NSDocument also exposes a synchronous write entry point. It must produce the same bytes.
+            contents = try Self.prepareSave(source, bytes: editor.checkedUTF8Data)
+        }
+        guard contents.edits == nil || !editor.readOnly else { throw DocumentActionError.changeRejected }
+        let submitted = contents.diskBytes, submittedFormat = source.format, submittedRevision = source.revision
         savePayload = submitted
         defer { savePayload = nil }
         // DS-D10: what this save is about to replace, read before it is gone, when local history
@@ -1460,7 +1854,7 @@ import UniformTypeIdentifiers
             LocalHistory.recordSave(
                 history, bytes: submitted, format: submittedFormat, replacedFormat: replacedFormat, in: self)
         }
-        if saveOperation != .saveToOperation {
+        if saveOperation != .saveToOperation, fileURL == source.original, loadEpoch == source.epoch, !isClosed {
             // The baseline is what was submitted. The file's metadata is not recorded here:
             // another writer may already have replaced it, and only a hash can tell.
             diskDigest = WorkspaceStore.fingerprint(submitted)
@@ -1471,7 +1865,9 @@ import UniformTypeIdentifiers
                 revertEncoding = submittedFormat.encoding
             }
             savedFormat = submittedFormat
-            if editor.revision == submittedRevision && format == submittedFormat {
+            if editor.revision == submittedRevision && format == submittedFormat,
+                applySavedWhitespace(contents.edits, revision: submittedRevision)
+            {
                 savepointMatchesDisk = true
                 editor.setSavePoint()
                 updateChangeCount(.changeCleared)
@@ -1624,9 +2020,10 @@ enum EditorCaptureError: LocalizedError, Equatable {
     /// unreadable settings file stops that.
     static func pruneAtLaunch() {
         guard settingsAreReadable, storeIsOurs else { return }
+        let generation = cacheGeneration
         store.prune { result in
             guard case .success(let change) = result else { return }
-            DispatchQueue.main.async { apply(change) }
+            DispatchQueue.main.async { apply(change, generation: generation) }
         }
     }
     /// What this process knows of each file's newest kept version, learned only from the
@@ -1640,9 +2037,15 @@ enum EditorCaptureError: LocalizedError, Equatable {
     private static var newest: [String: Newest] = [:]
     /// Saves of a path whose record has not been answered yet; its newest version is unknown.
     private static var unanswered: [String: Int] = [:]
-    private static func apply(_ change: LocalHistoryChange) {
+    // Clearing history invalidates replies still waiting on the main queue.
+    private static var cacheGeneration: UInt = 0
+    private static func apply(_ change: LocalHistoryChange, generation: UInt) {
         for (path, digest) in change.newest where unanswered[path] == nil {
-            newest[path] = digest.map(Newest.digest) ?? Newest.none
+            if generation == cacheGeneration {
+                newest[path] = digest.map(Newest.digest) ?? Newest.none
+            } else {
+                newest[path] = nil
+            }
         }
     }
     struct PendingSave {
@@ -1672,6 +2075,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         let id = document.runtimeID, path = save.path
         newest[path] = nil
         unanswered[path, default: 0] += 1
+        let generation = cacheGeneration
         store.record(
             path: path, bytes: bytes, format: format, replaced: save.replaced, replacedFormat: replacedFormat
         ) { result in
@@ -1679,7 +2083,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
                 let left = (unanswered[path] ?? 1) - 1
                 unanswered[path] = left > 0 ? left : nil
                 switch result {
-                case .success(let change): apply(change)
+                case .success(let change): apply(change, generation: generation)
                 case .failure(let error):
                     let reason = error.localizedDescription
                     NSLog("TextTank: an earlier version could not be kept: %@", reason)
@@ -1696,9 +2100,10 @@ enum EditorCaptureError: LocalizedError, Equatable {
         guard isEnabled, let old, let new, old.path != new.path, wasRenamed(old, to: new) else { return }
         newest[old.path] = nil
         newest[new.path] = nil
+        let generation = cacheGeneration
         store.relocate(from: old.path, to: new.path) { result in
             guard case .success(let change) = result else { return }
-            DispatchQueue.main.async { apply(change) }
+            DispatchQueue.main.async { apply(change, generation: generation) }
         }
     }
     /// The earlier path is gone, or names the same file as the new one: a rename that changes
@@ -1709,6 +2114,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         return lstat(new.path, &after) == 0 && before.st_dev == after.st_dev && before.st_ino == after.st_ino
     }
     static func forgetNewest(path: String? = nil) {
+        cacheGeneration &+= 1
         if let path { newest[path] = nil } else { newest = [:] }
     }
     /// Nil when Compare with Earlier Version can run for this document; otherwise why not.

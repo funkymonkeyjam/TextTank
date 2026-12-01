@@ -282,7 +282,10 @@ import NativeSearch
         let expected: [(String, [String])] = [
             (
                 "editing",
-                ["settings.width", "settings.tabs", "settings.autoIndent", "settings.autoPair", "settings.wrap"]
+                [
+                    "settings.width", "settings.tabs", "settings.autoIndent", "settings.autoPair",
+                    "settings.wordSuggestions", "settings.wrap"
+                ]
             ),
             (
                 "appearance",
@@ -297,7 +300,8 @@ import NativeSearch
                 "files",
                 [
                     "settings.atLaunch", "settings.externalChanges", "settings.keepUntitledOnQuit",
-                    "settings.keepLocalHistory", "settings.clearLocalHistory", "settings.reveal"
+                    "settings.keepLocalHistory", "settings.clearLocalHistory", "settings.toolSearchPath",
+                    "settings.reveal"
                 ]
             ),
             ("previews", ["settings.preview.openIn", "settings.syncPreviewScrolling"]),
@@ -515,6 +519,24 @@ import NativeSearch
         var revealed: [URL] = []
         StoreRecovery.reveal = { revealed.append($0) }
         try choosePane("files", in: window)
+        try search("Homebrew", in: window)
+        check(
+            shownSettings(window) == ["settings.toolSearchPath"], "the tool path is discoverable from Settings search")
+        let path = try field("settings.toolSearchPath", window)
+        path.stringValue = "/opt/homebrew/bin:/Library/Local Tools/bin"
+        let commitPath = try requireValue(path.action, "tool path field action")
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(SettingsStore(url: url).value.toolSearchPath == path.stringValue, "the Files pane persists tool folders")
+        path.stringValue = "relative"
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(
+            controller.value.toolSearchPath == "/opt/homebrew/bin:/Library/Local Tools/bin"
+                && path.stringValue == "relative",
+            "invalid input stays available for correction and preserves the saved folders")
+        path.stringValue = ""
+        _ = NSApp.sendAction(commitPath, to: path.target, from: path)
+        check(SettingsStore(url: url).value.toolSearchPath == nil, "clearing the field restores inherited PATH")
+        try search("", in: window)
         let revealButton: NSButton = try control("settings.reveal", window)
         check(
             revealButton.title == "Reveal Settings File in Finder"
@@ -595,6 +617,12 @@ import NativeSearch
         }
         let window = form.window
         try choosePane("shortcuts", in: window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let selectionHint = try field("settings.shortcuts.selection", window)
+        let hintCell = try requireValue(selectionHint.cell, "fixture: shortcut selection label")
+        check(
+            !selectionHint.stringValue.isEmpty && hintCell.cellSize.width <= selectionHint.bounds.width + 1,
+            "the complete Shortcuts instruction fits before a command is selected")
         let pane = try ShortcutPaneDriver(window)
         let table = pane.table, recorder = pane.recorder, message = pane.message, note = pane.note
         func text(_ row: Int, _ column: Int) -> String { pane.text(row, column) }

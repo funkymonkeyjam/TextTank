@@ -41,6 +41,8 @@ Recovery reads now use the shared descriptor-anchored, no-follow regular-file re
 
 This table names ownership rather than asserting full parity. Dated per-capability source/check mappings and unassessed requirements are in [the matrix guide](parity/README.md). Temporary strings for I/O/immutable background work are not a second mutable document model. Generated `TextTank.xcodeproj` is derived by `scripts/generate-project.py`; explicit narrow suite source lists continue to enforce core layering.
 
+A displayed large text open reads a coordinated regular file into an unattached Scintilla loader on a worker. AppKit creates the private loader view, adopts the completed buffer, registers the document and presents its window on the main thread. Concurrent requests for the same path share the read. Cancellation ends the status operation and prevents later publication. The existing workspace status row shows progress. Without a visible editor, a temporary modeless panel offers the same action. Hidden opens retain the stock AppKit path.
+
 ## Editor commands and shortcut repair
 
 `EditorCommand` in `Sources/Documents/EditorCommandCatalog.swift` owns stable Swift identifiers, display names, fixed menu keys, assignable defaults and explicit recordable/view-only/assignable subsets. Menu placement stays literal, in one function per top-level menu in `Sources/TextTankApp/MainMenu.swift`; each controller builds its own items and the menu bar only decides where they are listed (DS-D4). The bridge derives dispatch, replay and canonical recording maps from one numeric table; replay-only `indent`/`unindent` aliases never compete with `tab`/`backTab` in recordings. The frozen pre-refactor contract retains all 84 supported identifiers, 62 replayable names, 60 canonical recording messages and the exact text-changing subset. A routed unknown identifier returns failure before text, selection-generation or notification changes. Custom menu validation disables unavailable/text-changing commands when necessary and reads actual per-view toggle states; status menus use the same command names and current keys.
@@ -170,6 +172,8 @@ The snapshot engine searches one `NSString` of at most 64 Mi UTF-16 units. A lon
 ### Automatic recovery timing
 
 The recovery timer scales with the Scintilla document's UTF-8 byte count. Up to 8 MiB its idle and continuous-typing deadlines are 0.5 and 5 seconds. Above 8, 32 and 128 MiB the respective delays are multiplied by 2, 4 and 8. An uninterrupted burst retains its original start time when it crosses bands. Above 256 MiB automatic recovery pauses and the status line identifies the cutoff. Save remains available, and a previously protected draft stays on disk until save or close. Reducing the text to 256 MiB or less resumes automatic capture.
+
+The optional `toolSearchPath` in editor settings holds additional colon-separated absolute folders for explicit Run invocations. Run captures the setting on the main thread, includes it in the approval identity and revalidates it after review. Only the spawned child receives the modified PATH. The default retains the existing approval digest and environment.
 
 ## Persisted formats
 
@@ -582,6 +586,8 @@ actor-owned result before stopping the nested modal loop in that same turn.
 The workspace uses `.none` document transition animation (DS-D7). New, Open, switching and Close mount retained presentations inside the same window, with no sibling ordering or frame copying. One host frame is tracked. Full screen uses native transitions; physical keyboard, VoiceOver and full-screen interaction require separate observations. Explicit document lifecycle notifications keep the workspace browser independent of native-window creation and closing.
 
 
+A stationary single click over text inside the native resize edge waits for the system double-click interval. A following keyboard command first commits the click. If another single press arrives over the same text view, the workspace commits the earlier click and preserves the horizontal offset at which the new press arrived. Scintilla then handles the new selection at its displayed position. The content view records the window, timestamp and event number for the down and up independently. When AppKit also forwards a frame gesture that the workspace completed, each phase reaches Scintilla once. Native resize drags and double-clicks retain priority (DS-D1, DS-10, DS-11, DS-13).
+
 ### Stage 1 tab commands
 
 `TabCommandCore.swift` computes ordered close plans and final-view document decisions from a value snapshot. A bulk transaction collects every decision before saving, then completes every requested save before removing any view. Structure, dirty state, revision, format and URL are revalidated across asynchronous boundaries. Cancellation or save failure removes no tabs; earlier successful saves remain saved. Final close uses the existing document lifecycle and recovery cleanup.
@@ -704,3 +710,53 @@ first-party solver entry; ordinary F0/D1 CR/CRLF/LF defaults remain unchanged. F
 a bounded0600 temp on a worker, then MainActor revalidates live sources/job/protected URL-inode identity
 and performs a short single-use prepared-ticket rename without await. Legacy PrivateFileStore.write
 is unchanged. No patch execution/import, implicit clipboard read/save, filter, provider or dependency.
+
+
+### Project indentation and line endings
+
+When a file opens, TextTank reads matching sections in local `.editorconfig` files, from parent folders to the document's folder. A preamble with `root = true` stops the search. Later matching sections and nearer files take precedence. An `unset` value restores the underlying preference. The worker reads bounded regular files and discards a result if the document closes, moves or reloads.
+
+`indent_style`, `indent_size`, `tab_width` and `end_of_line` set document preferences. Indentation and tab widths are supported from 1 to 32 columns. A tab can have a different display width from the indentation step. A choice made in the document's status menu takes precedence over the project for that open tab. Line-ending preferences govern new line breaks. Loading preferences preserves the document bytes and Undo history. Project files are limited to 256 KiB each and 1 MiB in total. TextTank reads no executable directives. See the [EditorConfig specification](https://spec.editorconfig.org/).
+
+On Save or Save As, TextTank reads the destination's project rules. With `trim_trailing_whitespace = true`, it removes spaces and tabs at the ends of lines. With `insert_final_newline = true`, it adds one line break to a nonempty file that needs one. Existing line endings and blank lines are preserved. Either edit can be enabled independently. Save Copy preserves the captured text. Project settings never invoke a formatter.
+
+The native Save command prepares the encoded bytes off the main thread and offers Cancel in the existing document status row for longer work (DS-40, DS-70, DS-72). The file write and local history use those exact bytes. After the write succeeds, the editor applies the captured edits in one Undo group if the same document still has the captured version. A newer edit stays in the editor as unsaved work.
+
+The native EditorBridge exposes immutable document structure snapshots for its pinned grammars.
+A worker can parse captured UTF-8 bytes and pass a prior tree with validated unchanged prefix
+and suffix lengths. It edits a copy of that tree. Cancellation yields no snapshot. The result
+retains the tree and line-start byte offsets for point lookup. Scintilla owns the editable bytes
+and Undo. Each snapshot also records multiline ranges from named syntax nodes. The range
+starts on the visible header and includes the last physical line of the body. A function
+and its separate opening brace share one header on the line with the function name. Nested
+statements retain their own ranges. The worker counts CR, LF and CRLF as editor line endings.
+
+TextDocument schedules parsing from its canonical editor after text edits. Multiple views share
+the map. The bridge reports edit lengths even inside Undo groups so a worker can reuse unchanged
+parts of the tree. A short debounce and a deadline coalesce captures. Only a result for the current
+revision, language and open document is published. Unsupported profiles and large-file mode
+release the map. This work changes neither the lexer’s colours nor the document’s Undo history.
+
+The existing folding margin and View commands use the current structure map when a grammar
+recognizes the document (DS-D4). Highlighting still uses the configured Lexilla profile.
+Scintilla requests fold levels as it styles a region and each split keeps its own expanded
+lines. Edits invalidate the old map before the worker publishes a replacement. In a profile
+without a structure grammar, the linked lexer supplies its usual folding. The native language
+checks exercise Fold All and Unfold All for each such built-in profile.
+
+Edit → Selection includes Expand Selection and Shrink Selection (DS-D4). On a document with a
+current syntax tree, Expand grows the highlighted text from a word to its enclosing pieces of
+code. If two selections grow into the same expression, it is highlighted once. Shrink restores
+one previous step, including the original direction and carets. New manual selections and text
+edits end the sequence. These commands use the active split view and preserve document Undo.
+
+CSV Function List uses the document's effective grammar and the shared delimited-text reader.
+Only the first logical record supplies names. Field ranges refer to the original document, including quoting and empty fields. The panel checks the document revision before navigation. A missing `csvFirstRowAsHeadings` setting enables the list. An explicit saved Function List rule or removal takes precedence.
+
+Automatic document symbols use grammar-specific declaration queries on the immutable document tree. Opening Function List before the first tree arrives parses a bounded snapshot on a cancellable worker. Name ranges stay in source order, use UTF-8 byte offsets in the bridge and convert to the existing panel's UTF-16 locations in one forward pass. A changed document rejects navigation.
+
+Query predicates compare literal bytes from the captured document. They distinguish definitions from ordinary calls in Clojure and Elixir and identify HTML anchors. The tree never retains the document text.
+
+WorkspaceBrowser.json may contain an optional gitFolders list of explicitly enabled workspace roots. Older files default to an empty list. Removing a workspace folder removes its permission. The closest configured root governs nested folders. DocumentGitChanges captures bounded editor bytes after edits settle. LocalGit reads the local committed blob with network protocols, lazy fetch, hooks and the filesystem monitor disabled. The review engine compares immutable snapshots off the main thread. Results apply only to the same open file and revision. Ref and HEAD watches and Workspace Refresh invalidate the cached baseline. When the regular Run output limit, large-file mode, diff budget or 4,096 marked-line drawing limit precludes a complete display, the Git margin is hidden.
+
+The optional `languageTools` dictionary in WorkspaceBrowser.json maps a saved folder’s standardized path to an executable and its literal arguments. Missing entries need no migration. Process state exists only in memory. The path bar subscribes an open file after an explicit language action. Its Scintilla buffer remains authoritative, with immutable snapshots for requests. Closing, reloading or moving the file, removing the folder or stopping the server invalidates the subscription.

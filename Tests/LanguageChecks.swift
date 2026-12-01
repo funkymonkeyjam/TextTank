@@ -4,6 +4,28 @@ import Foundation
 @main struct LanguageChecks {
     static func main() {
         Checks.run("LanguageChecks") {
+            let snippet = try SnippetExpansion("Hi ${2:name}, ${1:é} / $1.$0")
+            check(
+                snippet.text == "Hi name, é / é." && snippet.stops.map(\.number) == [2, 1, 1, 0],
+                "snippets expand numbered fields and mirror defaults using UTF-8 offsets")
+            check(
+                snippet.stops[1].range == NSRange(location: 9, length: 2)
+                    && snippet.stops.last?.range.location == snippet.text.utf8.count,
+                "accented text and the final caret use editor byte positions")
+            let literal = try SnippetExpansion(#"echo $(date) \$1"#)
+            check(literal.text == "echo $(date) $1", "shell-like text and escaped dollar signs are literal")
+            let vocabulary = Data("release_notes Release release_notes release2 résumé résume r release.released".utf8)
+            check(
+                Set(DocumentWords.matching("rel", in: vocabulary)) == [
+                    "release_notes", "release2", "release", "released"
+                ],
+                "word suggestions preserve case and underscores, skip duplicates, and stop at punctuation")
+            check(
+                Set(DocumentWords.matching("rés", in: vocabulary)) == ["résumé", "résume"],
+                "word suggestions preserve accents")
+            check(
+                !DocumentWords.matching("release", in: vocabulary).contains("release"),
+                "the already typed prefix is never suggested as a document word")
             let catalog = try LanguageCatalog.decode(
                 Data(contentsOf: TestPaths.resources.appendingPathComponent("LanguageProfiles.json")))
             check(
@@ -66,6 +88,47 @@ import Foundation
                     "F213 language validation names the affected profile, style and color field")
             }
             check(python.completions.contains("def"), "source keywords supply completion")
+            let mappingKey = "? {part: one, code: 42}\n: amount\nsimple: value\n"
+            let nestedKeys = try LanguageFunctions.symbols(
+                in: mappingKey,
+                byteRanges: [
+                    NSRange(location: 2, length: 21), NSRange(location: 3, length: 4),
+                    NSRange(location: 14, length: 4), NSRange(location: 33, length: 6)
+                ])
+            check(
+                nestedKeys.map(\.name) == ["{part: one, code: 42}", "part", "code", "simple"]
+                    && nestedKeys.map(\.line) == [1, 1, 1, 3]
+                    && nestedKeys.allSatisfy { (mappingKey as NSString).substring(with: $0.range) == $0.name },
+                "Function List preserves overlapping mapping keys and subsequent lines")
+            let declarations = "😀\r\nfunc Café() {}\rfunc total() {}"
+            let targets = try LanguageFunctions.symbols(
+                in: declarations,
+                byteRanges: [
+                    NSRange(location: 11, length: 5), NSRange(location: 27, length: 5)
+                ])
+            check(
+                targets.map(\.name) == ["Café", "total"] && targets.map(\.line) == [2, 3]
+                    && targets.allSatisfy { (declarations as NSString).substring(with: $0.range) == $0.name },
+                "native UTF-8 names select the matching UTF-16 source ranges after emoji, CRLF and CR")
+            let explicitRules = LanguageOverrides(
+                changing: catalog, to: catalog, preservingFunctionRules: [python.id, LanguageProfile.plainTextID])
+            let storedRules = try LanguageCatalog.storedChanges(explicitRules.encoded(), over: catalog)
+            check(
+                storedRules.customizedFunctionLists == [python.id, LanguageProfile.plainTextID],
+                "an explicitly kept rule and an explicitly empty list still outrank automatic detection")
+            check(
+                LanguageOverrides(changing: catalog, to: catalog).customizedFunctionLists.isEmpty,
+                "unchanged bundled rules allow automatic symbols")
+            let header = "\u{FEFF}É,\"Unit, price\",,\"first\r\nsecond\",\"say \"\"hi\"\"\"\r\napple,42,,,value"
+            let columns = try DelimitedTable.columnHeadings(in: header)
+            check(
+                columns.map(\.name) == ["É", "Unit, price", "Column 3", "first second", "say \"hi\""],
+                "CSV Function List reads one logical row, including empty and quoted column names")
+            check(
+                columns.map { (header as NSString).substring(with: $0.range) }
+                    == ["É", "\"Unit, price\"", "", "\"first\r\nsecond\"", "\"say \"\"hi\"\"\""]
+                    && columns.map(\.line) == [1, 1, 1, 1, 2], "CSV headings point to the original source fields")
+            check(try DelimitedTable.columnHeadings(in: "").isEmpty, "empty CSV has no column names")
             let symbols = try LanguageFunctions.symbols(
                 text: "# café\r\nclass Example:\r\n    def work(self):\r\n        return 1\r\n", profile: python)
             check(

@@ -1222,9 +1222,44 @@ extension DocumentChecks {
             let chooseLanguageAdded: [[String: String]] = [
                 ["action": "chooseLanguage:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ]
+            let structuredUtilitiesAdded = ["formatXML", "validateXML", "formatYAML", "validateYAML"].map {
+                ["action": "run:", "object": $0, "key": "", "modifiers": "1048576", "target": "explicit"]
+            }
+            // The formatter and its binding command both target the shared Run controller.
+            let formatterAdded = ["formatDocument:", "chooseFormatter:"].map {
+                ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+            }
             var accounted = identities(
                 formerCommands + deliberatelyAdded + togglePreviewAdded + quickOpenWithKey + localHistoryAdded
-                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded)
+                    + viewRegroupAdded + chooseLanguageAdded + moveFocusAdded + formatterAdded)
+            accounted += identities(structuredUtilitiesAdded)
+            accounted += identities(
+                ["insertSnippet:", "manageSnippets:"].map {
+                    ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+                })
+            accounted += identities([
+                [
+                    "action": "showWorkspaceSymbols:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ]
+            ])
+            accounted += identities(
+                ["structure.expandSelection", "structure.shrinkSelection"].map {
+                    [
+                        "action": "changeStructureSelection:", "object": $0, "key": "", "modifiers": "1048576",
+                        "target": "responder"
+                    ]
+                })
+            accounted += identities([
+                [
+                    "action": "invoke:", "object": "workspace.pathBar", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
+                [
+                    "action": "invoke:", "object": "workspace.focusMode", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ]
+            ])
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
@@ -1328,6 +1363,10 @@ extension DocumentChecks {
             check(
                 Set(commands.filter { $0.hasPrefix("transform.") }.map { String($0.dropFirst(10)) })
                     == Set(EditorTransform.allCases.map(\.rawValue)), "every EditorTransform case has a menu item")
+            let selections = represented(#selector(EditorWindowController.changeStructureSelection(_:)))
+            check(
+                selections.sorted() == StructureSelectionCommand.allCases.map(\.rawValue).sorted(),
+                "every structural selection command has exactly one menu item")
             let comments = represented(#selector(EditorWindowController.comment(_:)))
             check(
                 Set(comments) == Set(CommentCommand.allCases.map(\.rawValue))

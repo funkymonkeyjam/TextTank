@@ -90,6 +90,17 @@ import AppKit
         actions.addArrangedSubview(button)
         return button
     }
+    /// Keep explicit actions reachable when system keyboard navigation skips buttons.
+    func cycleTab(through controls: [NSView]) {
+        window.localKeyDown = { [weak window] event in
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard event.keyCode == 48, flags.isEmpty || flags == .shift, let window else { return false }
+            let visible = controls.filter { !$0.isHiddenOrHasHiddenAncestor && ($0 as? NSControl)?.isEnabled != false }
+            guard let index = visible.firstIndex(where: { $0 === window.firstResponder }) else { return false }
+            let step = flags.isEmpty ? 1 : visible.count - 1
+            return window.makeFirstResponder(visible[(index + step) % visible.count])
+        }
+    }
     func setActionEnabled(_ identifier: String, _ enabled: Bool) {
         actions.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == identifier }?
             .isEnabled = enabled

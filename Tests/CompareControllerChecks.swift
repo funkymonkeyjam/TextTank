@@ -609,6 +609,126 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                 pickerClipboardReads += 1
                 return (Data("private chosen text\n".utf8), 42)
             }
+            let commitPicker = CompareSourcePicker(service: pickerService, preferred: pickerDoc.editor)
+            check(
+                commitPicker.kind.itemTitles.contains("Last Commit and Tab"),
+                "the existing source picker offers Last Commit and Tab")
+            check(
+                commitPicker.window?.initialFirstResponder === commitPicker.kind,
+                "the keyboard starts on the comparison source selector")
+            let shortcut = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero,
+                    modifierFlags: [.command, .option], timestamp: 0, windowNumber: 0, context: nil,
+                    characters: "l", charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 37), "picker shortcut"
+            )
+            check(
+                commitPicker.window?.performKeyEquivalent(with: shortcut) == true
+                    && commitPicker.kind.titleOfSelectedItem == "Last Commit and Tab" && pickerClipboardReads == 0,
+                "Option-Command-L selects the last-commit source without reading or opening a comparison")
+            let repo = folder.appendingPathComponent("private-repository")
+            let nested = repo.appendingPathComponent("nested folder")
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            let tracked = nested.appendingPathComponent("-notes: α.txt")
+            let committed = Data("older\r\n".utf8), unstaged = Data("on disk\n".utf8)
+            try committed.write(to: tracked)
+            func fixtureGit(_ arguments: [String]) throws {
+                let git = Process()
+                git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                git.currentDirectoryURL = repo
+                git.environment = [
+                    "HOME": folder.path, "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": "/dev/null"
+                ]
+                git.arguments =
+                    [
+                        "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "-c",
+                        "core.hooksPath=/dev/null"
+                    ] + arguments
+                try git.run()
+                git.waitUntilExit()
+                guard git.terminationStatus == 0 else { throw CompareFailure.invalid }
+            }
+            try fixtureGit(["init", "-q", "--template="])
+            try fixtureGit(["add", "."])
+            try fixtureGit(["commit", "-qm", "Fixture"])
+            try unstaged.write(to: tracked)
+            let blame = try await GitBlame.read(
+                file: tracked, encoding: .utf8, current: Data("new\r\nolder\r\n".utf8), only: nil)
+            check(
+                blame.count == 2 && blame.first?.credit == nil && blame.last?.credit?.author == "Fixture"
+                    && blame.last?.credit?.subject == "Fixture" && blame.last?.offset == 5,
+                "File blame preserves the author of a shifted line and marks inserted text as uncommitted")
+            let one = try await GitBlame.read(file: tracked, encoding: .utf8, current: committed, only: 1)
+            check(
+                one.count == 1 && one.first?.credit?.hash == blame.last?.credit?.hash,
+                "Line blame resolves the same committed identity in the nested file with punctuation")
+
+            pickerDoc.fileURL = tracked
+            commitPicker.kind.selectItem(withTitle: "Last Commit and Tab")
+            _ = NSApp.sendAction(commitPicker.kind.action!, to: commitPicker.kind.target, from: commitPicker.kind)
+            let commitViews = descendants(try requireValue(commitPicker.window?.contentView, "last commit picker"))
+            let compareButton = try requireValue(
+                commitViews.compactMap { $0 as? NSButton }.first { $0.title == "Compare" }, "Compare button")
+            check(
+                compareButton.isEnabled && commitPicker.original.accessibilityLabel() == "Modified tab",
+                "the selected saved tab is labelled as the modified side")
+            check(
+                commitViews.compactMap { $0 as? NSTextField }.contains {
+                    !$0.isHidden && $0.stringValue == "Committed file encoding"
+                } && commitPicker.modifiedEncoding.accessibilityLabel() == "Committed file encoding",
+                "the committed file encoding has both a visible caption and an accessible name")
+            compareButton.performClick(nil)
+            let waitForGit = ProcessInfo.processInfo.systemUptime + 8
+            while pickerService.windows.isEmpty && ProcessInfo.processInfo.systemUptime < waitForGit {
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            let commitWindow = try requireValue(pickerService.windows.first, "committed comparison")
+            try await settled(commitWindow)
+            check(
+                try commitWindow.original?.snapshot.bytes == committed
+                    && commitWindow.modified?.snapshot.bytes == pickerDoc.editor.utf8Data
+                    && Data(contentsOf: tracked) == unstaged,
+                "comparison preserves committed CRLF, the live tab and the separate unstaged disk version")
+            commitWindow.window?.close()
+            commitPicker.window?.close()
+            do {
+                _ = try await GitComparison.read(nested.appendingPathComponent("untracked.txt"), encoding: nil)
+                check(false, "an untracked file has no committed version")
+            } catch {
+                check(
+                    error.localizedDescription.contains("last local commit"),
+                    "an untracked file reports the failed Git read")
+            }
+            let source = try CompareSavedFileInput(CompareDocumentInput(pickerDoc.editor))
+            pickerService.lastCommitSnapshot = { _, _ in
+                await MainActor.run { pickerDoc.editor.text = "edited while reading" }
+                return try TextSnapshot(bytes: committed, source: .checkpoint(UUID()), label: "Committed")
+            }
+            do {
+                try await pickerService.compareLastCommit(source, encoding: nil)
+                check(false, "edit during Git capture is rejected")
+            } catch {
+                check(
+                    pickerService.windows.isEmpty && pickerDoc.editor.text == "edited while reading",
+                    "a stale Git read creates no comparison and preserves newer editor bytes")
+            }
+            let refreshed = try CompareSavedFileInput(CompareDocumentInput(pickerDoc.editor))
+            pickerService.lastCommitSnapshot = { _, _ in
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                return try TextSnapshot(bytes: committed, source: .checkpoint(UUID()), label: "Committed")
+            }
+            let pendingGitRead = Task { try await pickerService.compareLastCommit(refreshed, encoding: nil) }
+            await Task.yield()
+            pendingGitRead.cancel()
+            do {
+                try await pendingGitRead.value
+                check(false, "cancelled Git capture must not publish")
+            } catch is CancellationError {
+                check(pickerService.windows.isEmpty, "cancelling capture leaves no comparison or document changes")
+            }
+            pickerDoc.fileURL = pickerDisk
+            pickerDoc.editor.text = "picker source\n"
             for mode in 0..<5 {
                 _ = pickerDoc.editor.setSelectionAnchor(0, caret: 6)
                 let picker = CompareSourcePicker(service: pickerService, preferred: pickerDoc.editor)
