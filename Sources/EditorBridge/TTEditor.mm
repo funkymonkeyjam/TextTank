@@ -853,8 +853,11 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_structureFolds->views addObject:self];
         _engine = [[TTScintillaView alloc] initWithFrame:NSZeroRect];
         ((TTContentView *)_engine.content).editor = self;
-        // The engine's own blank margins beside the text, which the ordinary layout keeps.
-        _plainMarginLeft = [_engine message:SCI_GETMARGINLEFT];
+        // A little breathing room in the ordinary layout; centered columns can grow the margins.
+        _plainMarginLeft = 6;
+        [_engine message:SCI_SETMARGINLEFT wParam:0 lParam:_plainMarginLeft];
+        [_engine message:SCI_SETEXTRAASCENT wParam:1];
+        [_engine message:SCI_SETEXTRADESCENT wParam:1];
         _plainMarginRight = [_engine message:SCI_GETMARGINRIGHT];
         _autoIndentEnabled = YES;
         _braceHighlightEnabled = YES;
@@ -1038,6 +1041,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [_engine message:SCI_STYLESETFORE wParam:STYLE_DEFAULT lParam:foreground];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_DEFAULT lParam:background];
     [_engine message:SCI_STYLECLEARALL];
+    [self applyFontToStyle:STYLE_LINENUMBER name:nil size:nil];
     [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0x9EA5A3 : 0x616968];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:TTGutter(dark)];
     [_engine message:SCI_SETFOLDMARGINCOLOUR wParam:1 lParam:background];[_engine message:SCI_SETFOLDMARGINHICOLOUR wParam:1 lParam:background];
@@ -2657,9 +2661,12 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         [_engine message:SCI_RESETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK];
         return;
     }
-    const sptr_t colour = dark ? (high ? 0xBCDFC5 : 0xA9C7B1) : (high ? 0x344D39 : 0x576B5C);
-    [_engine message:SCI_SETCARETLINEFRAME wParam:high ? 2 : 1];
-    [_engine message:SCI_SETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK lParam:0xFF000000 | colour];
+    // Under-text compositing keeps syntax, selections and Find marks readable over the tint.
+    const sptr_t colour = high ? (dark ? 0xBCDFC5 : 0x344D39) : TTInk(dark);
+    [_engine message:SCI_SETCARETLINELAYER wParam:high ? SC_LAYER_BASE : SC_LAYER_UNDER_TEXT];
+    [_engine message:SCI_SETCARETLINEFRAME wParam:high ? 2 : 0];
+    [_engine message:SCI_SETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK
+                     lParam:(high ? 0xFF000000 : 0x10000000) | colour];
 }
 - (void)setFocusLineInGutter:(BOOL)enabled {
     [self assertThread]; if (_focusLineInGutter == enabled) return;
@@ -3464,7 +3471,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
 }
 - (void)applyFontToStyle:(NSInteger)index name:(NSString *)name size:(NSNumber *)size {
     NSString *face = name ?: _baseFontName;
-    double points = size ? size.doubleValue : _basePointSize;
+    const double inherited = index == STYLE_LINENUMBER ? MAX(6.0, _basePointSize - 1) : _basePointSize;
+    double points = size ? size.doubleValue : inherited;
     [_engine message:SCI_STYLESETFONT wParam:index lParam:(sptr_t)face.UTF8String];
     [_engine message:SCI_STYLESETSIZEFRACTIONAL wParam:index lParam:lround(points * 100)];
 }
