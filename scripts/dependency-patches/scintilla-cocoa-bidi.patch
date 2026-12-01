@@ -415,7 +415,7 @@
 +				auto layout = screen.Layout(surface);
 +				const auto intervals = layout->FindRangeIntervals(posRange.location-origin, rangeEnd-origin);
 +				if (!intervals.empty()) {
-+					const auto x = vs.fixedColumnWidth - xOffset + (sub ? ll->wrapIndent : 0);
++					const auto x = vs.textStart + vs.ExternalMarginWidth() - xOffset + (sub ? ll->wrapIndent : 0);
 +					return NSMakeRect(x+intervals.front().left,ptStart.y,
 +						intervals.back().right-intervals.front().left,vs.lineHeight);
 +				}
@@ -437,6 +437,13 @@
  	NSRect rect = NSMakeRect(ptStart.x, ptStart.y,
  				 ptEnd.x - ptStart.x,
  				 ptEnd.y - ptStart.y);
+@@ -1817,5 +1848,5 @@
+ 
+ 	// Adjust for margin and scroll
+-	rect.origin.x = rect.origin.x - vs.textStart + vs.fixedColumnWidth;
++	rect.origin.x += vs.ExternalMarginWidth();
+ 
+ 	return rect;
 --- a/cocoa/ScintillaView.mm
 +++ b/cocoa/ScintillaView.mm
 @@ -521,6 +521,13 @@
@@ -1169,3 +1176,12 @@
  	size_t Length() const override;
  	size_t RepresentationCount() const override;
  	XYPOSITION Width() const override;
+--- a/src/Editor.cxx
++++ b/src/Editor.cxx
+@@ -6632,5 +6632,5 @@
+ 			const Point pt = LocationFromPosition(lParam);
+ 			// Convert to view-relative
+-			return static_cast<int>(pt.x) - vs.textStart + vs.fixedColumnWidth;
++			return static_cast<int>(pt.x) + vs.ExternalMarginWidth();
+ 		}
+ 

@@ -732,7 +732,7 @@ import EditorBridge
         func textArea(_ view: TTEditor) -> Int { view.textAreaWidth }
         check(
             state(column, in: host) == (true, .off) && editor.centeredColumnCharacters == 0
-                && (stored(app)["centeredColumn"]) == nil && plain.0 == plain.1 && plain.0 < 8,
+                && (stored(app)["centeredColumn"]) == nil && plain.0 == 6 && plain.1 == 1,
             "Centered Text Column is off by default: the ordinary margins (\(plain)), no stored key")
         check(
             textArea(editor) > 90 * digit + 40,

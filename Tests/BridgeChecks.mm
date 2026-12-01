@@ -520,6 +520,11 @@ static void currentLineAndGuideChecks() {
     auto frame = [](ScintillaView *v) { return [v message:SCI_GETELEMENTISSET wParam:SC_ELEMENT_CARET_LINE_BACK]; };
     check(guide(native)==SC_IV_LOOKBOTH && guide(other)==SC_IV_LOOKBOTH && frame(native) && frame(other)
         && ![native message:SCI_GETCARETLINEVISIBLEALWAYS], "both new panes have native look-both guides and a focus-only current line");
+    check([native message:SCI_GETEXTRAASCENT] == 1 && [native message:SCI_GETEXTRADESCENT] == 1
+          && [native message:SCI_GETMARGINLEFT] == 6
+          && [native message:SCI_STYLEGETSIZEFRACTIONAL wParam:STYLE_DEFAULT] == 1400
+          && [native message:SCI_STYLEGETSIZEFRACTIONAL wParam:STYLE_LINENUMBER] == 1300,
+          "A fresh editor gives Menlo 14 breathing room and draws numbers one point smaller");
     editor.indentGuidesEnabled=NO; clone.currentLineHighlightEnabled=NO;
     check(!guide(native) && guide(other)==SC_IV_LOOKBOTH && frame(native) && !frame(other),
         "guides and current line can differ between two clones without modifying the shared document");
@@ -533,8 +538,18 @@ static void currentLineAndGuideChecks() {
             const sptr_t ink = [native message:SCI_STYLEGETFORE wParam:STYLE_DEFAULT];
             const sptr_t cue = [native message:SCI_GETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK];
             const sptr_t guideInk = [native message:SCI_STYLEGETFORE wParam:STYLE_INDENTGUIDE];
+            const auto alpha = (static_cast<uint32_t>(cue) >> 24);
+            sptr_t surface = 0;
+            for (int shift : {0,8,16}) {
+                const int base = (canvas >> shift) & 255, overlay = (cue >> shift) & 255;
+                surface |= ((base*(255-alpha) + overlay*alpha + 127) / 255) << shift;
+            }
             check(colourContrast(cue,canvas)>=3 && colourContrast(guideInk,canvas)>=3 && colourContrast(ink,canvas)>=4.5
-                && [native message:SCI_GETCARETLINEFRAME]==(high?2:1), "palette supplies legible frame, guide and glyphs plus increased-contrast frame width");
+                && [native message:SCI_GETCARETLINEFRAME]==(high?2:0)
+                && (high ? alpha==255 : (alpha==16 && surface!=canvas && colourContrast(ink,surface)>=4.5
+                    && colourContrast([native message:SCI_GETCARETFORE],surface)>=3
+                    && [native message:SCI_GETCARETLINELAYER]==SC_LAYER_UNDER_TEXT)),
+                "The caret and glyphs remain legible over the soft tint; Increase Contrast uses a 3:1 two-point frame");
         }
     }
     // The observer uses the actual workspace contrast setting even if the editor's appearance
@@ -542,7 +557,7 @@ static void currentLineAndGuideChecks() {
     const BOOL systemHigh = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     [editor applyCurrentLineFrameWithHighContrast:!systemHigh];
     [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
-    check([native message:SCI_GETCARETLINEFRAME] == (systemHigh?2:1), "live display-options notification restores the workspace contrast setting");
+    check([native message:SCI_GETCARETLINEFRAME] == (systemHigh?2:0), "live display-options notification restores the workspace contrast setting");
     [editor setLanguage:@"cpp"];
     check(frame(native) && guide(native)==SC_IV_LOOKBOTH, "lexer and palette rebuild preserve both visual settings");
     check([editor setSyntaxStyle:STYLE_INDENTGUIDE foreground:NSColor.blueColor background:NSColor.whiteColor bold:YES italic:NO],
@@ -597,7 +612,7 @@ static void baseFontMetricsChecks() {
     const sptr_t newWidth = [engine message:SCI_GETMARGINWIDTHN wParam:0];
     const sptr_t figures = [engine message:SCI_TEXTWIDTH wParam:STYLE_LINENUMBER lParam:(sptr_t)"99999"];
     printf("native gutter before=%ld after=%ld figures=%ld\n", (long)originalWidth, (long)newWidth, (long)figures);
-    check(newWidth > originalWidth && newWidth == figures + 5 && metrics(engine, STYLE_LINENUMBER, @"Monaco", 3175),
+    check(newWidth > originalWidth && newWidth == figures + 5 && metrics(engine, STYLE_LINENUMBER, @"Monaco", 3075),
           "five actual gutter figures fit native margin after base change");
     [editor setBaseFontName:@"Georgia" size:39];
     const sptr_t zeros = [engine message:SCI_TEXTWIDTH wParam:STYLE_LINENUMBER lParam:(sptr_t)"00000"];
@@ -618,7 +633,7 @@ static void baseFontMetricsChecks() {
     NSView *filler = [editor valueForKey:@"emptyLineNumbers"];
     [filler cacheDisplayInRect:filler.bounds toBitmapImageRep:[filler bitmapImageRepForCachingDisplayInRect:filler.bounds]];
     NSFont *fillerFont = [[filler valueForKey:@"attributes"] objectForKey:NSFontAttributeName];
-    check([fillerFont.fontName isEqualToString:@"Monaco"] && fillerFont.pointSize == 34.75,
+    check([fillerFont.fontName isEqualToString:@"Monaco"] && fillerFont.pointSize == 33.75,
           "beyond-EOF drawing uses the zoomed native gutter face and fractional size");
     TTEditor *clone = [[TTEditor alloc] initWithFrame:editor.frame];
     [clone shareDocumentWith:editor]; [clone adoptViewStateFrom:editor];
@@ -1248,7 +1263,7 @@ int main(int argc, char **argv) {
               "Focus replaces the full current-line frame");
         right.focusLineInGutter = NO;
         check([rightNative message:SCI_GETELEMENTISSET wParam:SC_ELEMENT_CARET_LINE_BACK],
-              "leaving Focus restores the user's current-line frame");
+              "leaving Focus restores the user's current-line highlight");
         right.text = @"match match"; [right resetUndoHistory];
         auto hasCurrent = [&](NSUInteger index) { return [rightNative message:SCI_INDICATORVALUEAT wParam:26 lParam:index] != 0; };
         NSUInteger findRevision = right.revision;
