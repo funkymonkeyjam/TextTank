@@ -50,6 +50,16 @@ enum DesignStatusChecks {
         check(
             ["status.indent.0", "status.encoding.0", "status.eol.0"].allSatisfy { field($0) is NSPopUpButton },
             "SR-1 indentation, encoding and line endings stay native pull-down menus")
+        check(
+            descendants(row).compactMap { $0 as? NSStackView }.contains {
+                $0.spacing == 10 && $0.orientation == .horizontal
+            },
+            "the compact status fields share one horizontal row with space between actions")
+        check(
+            field("status.language.0")?.font == .systemFont(ofSize: NSFont.smallSystemFontSize)
+                && field("status.position.0")?.font
+                    == .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
+            "language uses ordinary small text and changing position digits keep a stable width")
         check(row.bounds.height == 28, "DS-74 the status row is 28 points tall: \(row.bounds.height)")
         check(controller.status.isDescendant(of: row), "DB-R1 save-state label shares the same status row")
         check(

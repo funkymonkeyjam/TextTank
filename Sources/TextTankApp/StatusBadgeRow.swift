@@ -206,7 +206,12 @@ extension StatusFieldControl {
     /// small system font and the primary control colour (DS-61).
     fileprivate func configureAsStatusField() {
         controlSize = .small
-        font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        switch field {
+        case .position, .characters, .lines, .selectedCharacters, .selections:
+            font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        default:
+            font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        }
         translatesAutoresizingMaskIntoConstraints = false
         setContentCompressionResistancePriority(.required, for: .horizontal)
         heightAnchor.constraint(equalToConstant: StatusBadgeRow.height).isActive = true
@@ -451,7 +456,7 @@ final class StatusBadgeRow: NSView, NSMenuDelegate {
         setAccessibilityLabel(Strings.text("status.group", "Document status"))
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 8
+        stack.spacing = 10
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
