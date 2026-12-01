@@ -1831,6 +1831,36 @@
         }
       }
     },
+    "toolbar.workspace": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Browser"
+          }
+        }
+      }
+    },
+    "toolbar.workspace.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or hide the Workspace Browser."
+          }
+        }
+      }
+    },
+    "toolbar.preview.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or hide the preview of this document."
+          }
+        }
+      }
+    },
     "toolbar.new.help": {
       "localizations": {
         "en": {

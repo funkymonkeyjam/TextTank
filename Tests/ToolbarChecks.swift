@@ -120,8 +120,9 @@ import NativeSearch
         let window = try requireValue(controller.hostWindow, "DT fixture: document window")
         let toolbar = try requireValue(window.toolbar, "DT fixture: native toolbar")
         try checkBuildControls(composition.runner, toolbar: toolbar)
-        let core = [
-            "TextTank.New", "TextTank.Open", "TextTank.Save", "TextTank.Find", "TextTank.Split", "TextTank.Wrap"
+        let defaults = [
+            "TextTank.WorkspaceBrowser", "TextTank.Find", "TextTank.Split", "TextTank.Wrap", "TextTank.TogglePreview",
+            EditorLayoutToolbarItem.identifier.rawValue, "TextTank.Automations"
         ]
         let native = nativeTree(window)
         for item in toolbar.items where item.itemIdentifier != .flexibleSpace {
@@ -132,10 +133,13 @@ import NativeSearch
             check(exposed != nil, "DT-R5 actual native toolbar accessibility element has scoped action: \(item.label)")
         }
         let identifiers = toolbar.items.map { $0.itemIdentifier.rawValue }
-        check(core.allSatisfy(identifiers.contains), "DT-R1 default toolbar contains all standard commands")
         check(
-            toolbar.allowsUserCustomization && toolbar.displayMode == .iconAndLabel,
-            "DT-R4/R5 toolbar is customizable and defaults to icons with labels")
+            toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }.map(\.itemIdentifier.rawValue) == defaults,
+            "DS-30 fresh toolbar shows the seven editing and navigation commands in order")
+        check(
+            toolbar.allowsUserCustomization && toolbar.displayMode == .iconOnly
+                && window.toolbarStyle == .unifiedCompact,
+            "DS-30 the fresh toolbar uses compact icons in the title bar and permits customization")
         check(
             toolbar.items.first { $0.itemIdentifier.rawValue == "TextTank.Automations" } is NSMenuToolbarItem,
             "DT-R2 Automations is a native menu toolbar item")
@@ -162,16 +166,24 @@ import NativeSearch
             toolbar.items.filter { $0.itemIdentifier != .flexibleSpace }.allSatisfy {
                 $0.image != nil && !$0.label.isEmpty && !($0.toolTip ?? "").isEmpty && $0.view == nil
             }, "DT-R1/R5 native action items have symbols, labels and tooltips without custom views")
+        // Exercise File commands through the same items a person can add with Customize Toolbar.
+        for command in [EditorToolbarCommand.new, .open, .save] {
+            check(
+                controller.toolbarAllowedItemIdentifiers(toolbar).contains(command.identifier),
+                "DS-30 Customize Toolbar still offers " + command.title)
+            toolbar.insertItem(withItemIdentifier: command.identifier, at: 0)
+        }
         for command in EditorToolbarCommand.allCases {
             let item = try requireValue(
                 toolbar.items.first { $0.itemIdentifier == command.identifier }, "DT fixture: core item")
             let menu = try requireValue(
                 menuItem(command.action, in: NSApp.mainMenu), "DT fixture: matching menu action")
             check(
-                item.action == menu.action && item.target == nil && menu.target == nil && item.label == menu.title,
+                item.action == menu.action && item.target === menu.target && item.label == menu.title,
                 "DT-R1 standard action, title and responder target match the menu: \(command.rawValue)")
             check(
-                item.menuFormRepresentation?.action == item.action && item.menuFormRepresentation?.target == nil,
+                item.menuFormRepresentation?.action == item.action
+                    && item.menuFormRepresentation?.target === item.target,
                 "DT-R5 core overflow uses the same responder action: \(command.rawValue)")
         }
         let save = try requireValue(

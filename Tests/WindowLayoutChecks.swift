@@ -182,7 +182,8 @@ import EditorBridge
         check(
             offeredAt != nil
                 && offeredAt
-                    == (toolbar.items.lastIndex { $0.itemIdentifier == EditorToolbarCommand.wrap.identifier }).map {
+                    == (toolbar.items.lastIndex { EditorToolbarCommand(rawValue: $0.itemIdentifier.rawValue) != nil })
+                    .map {
                         $0 + 1
                     },
             "a toolbar arranged before DS-D12 gains Editor Layout once, after the standard commands")
