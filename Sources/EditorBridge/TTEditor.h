@@ -331,6 +331,8 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic) BOOL braceHighlightEnabled;
 /// Frame the caret line in the focused editing view. Read-only documents can also show the frame.
 @property(class, nonatomic, readonly) NSColor *editorInkColor;
+@property(class, nonatomic, readonly) NSColor *editorCanvasColor;
+@property(class, nonatomic, readonly) NSColor *editorMarginColor;
 @property(nonatomic) BOOL currentLineHighlightEnabled;
 @property(nonatomic) BOOL focusLineInGutter;
 /// Show Scintilla's indentation guides, including continuation across a blank line.

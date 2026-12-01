@@ -1018,12 +1018,15 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [_engine message:SCI_INDICSETOUTLINEALPHA wParam:indicator lParam:255];
     }
 }
-+ (NSColor *)editorInkColor {
+static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
         NSString *match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-        return TTColorFromScintilla(TTInk([match isEqual:NSAppearanceNameDarkAqua]));
+        return TTColorFromScintilla(colour([match isEqual:NSAppearanceNameDarkAqua]));
     }];
 }
++ (NSColor *)editorInkColor { return TTAppearanceColour(TTInk); }
++ (NSColor *)editorCanvasColor { return TTAppearanceColour(TTCanvas); }
++ (NSColor *)editorMarginColor { return TTAppearanceColour(TTGutter); }
 - (void)applyPalette {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     const sptr_t foreground = TTInk(dark);

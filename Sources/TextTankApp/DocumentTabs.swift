@@ -478,6 +478,11 @@ private final class ObserverBag {
     deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
 }
 final class DocumentTabStrip: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        TTEditor.editorMarginColor.setFill()
+        bounds.intersection(dirtyRect).fill()
+    }
+
     private let scroll = NSScrollView(), row = NSView()
     /// The list of this group's open tabs, shown only while the tabs overflow the strip. It sits
     /// at the trailing end, outside the scrolling area, as a 28 by 28 target four points from the

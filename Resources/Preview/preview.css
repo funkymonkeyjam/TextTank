@@ -1,6 +1,5 @@
 /* TextTank preview stylesheet: rendered Markdown and the single-image page.
-   Colours come from the system through color-scheme and CSS system colours,
-   so the page follows light and dark appearance without naming a colour. */
+   Markdown receives the editor palette. Other pages retain native CSS system colours. */
 :root {
   color-scheme: light dark;
 }
@@ -10,8 +9,8 @@ body {
   padding: 20px 28px 40px;
   max-width: none;
   font: 15px/1.55 system-ui, sans-serif;
-  color: CanvasText;
-  background: Canvas;
+  color: var(--editor-ink, CanvasText);
+  background: var(--editor-canvas, Canvas);
   overflow-wrap: break-word;
 }
 
@@ -27,7 +26,7 @@ h4, h5, h6 { font-size: 1em; }
 
 h1, h2 {
   padding-bottom: 0.25em;
-  border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 body > :first-child { margin-top: 0; }
@@ -51,8 +50,8 @@ a { color: LinkText; }
 
 blockquote {
   padding: 0 0 0 1em;
-  border-left: 3px solid color-mix(in srgb, CanvasText 25%, transparent);
-  color: color-mix(in srgb, CanvasText 75%, transparent);
+  border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent);
+  color: color-mix(in srgb, currentColor 75%, transparent);
 }
 
 code, pre {
@@ -62,14 +61,14 @@ code, pre {
 code {
   padding: 0.1em 0.3em;
   border-radius: 4px;
-  background: color-mix(in srgb, CanvasText 8%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
 pre {
   padding: 12px 14px;
   border-radius: 6px;
   overflow-x: auto;
-  background: color-mix(in srgb, CanvasText 6%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 pre code {
@@ -86,20 +85,20 @@ table {
 
 th, td {
   padding: 6px 12px;
-  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   vertical-align: top;
 }
 
 th {
   font-weight: 600;
-  background: color-mix(in srgb, CanvasText 6%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 hr {
   height: 1px;
   margin: 1.6em 0;
   border: 0;
-  background: color-mix(in srgb, CanvasText 20%, transparent);
+  background: color-mix(in srgb, currentColor 20%, transparent);
 }
 
 img { max-width: 100%; }
@@ -117,4 +116,9 @@ body.image-preview {
 body.image-preview img {
   max-width: 100%;
   max-height: calc(100vh - 40px);
+}
+
+@media (prefers-contrast: more) {
+  blockquote { color: inherit; border-color: currentColor; }
+  h1, h2, th, td { border-color: currentColor; }
 }

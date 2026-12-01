@@ -421,8 +421,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bottomAboveStatus,
-            statusDetails.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            statusDetails.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            statusDetails.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            statusDetails.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             statusDetails.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -2)
         ])
         splitBelowFindBar = content.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 4)
