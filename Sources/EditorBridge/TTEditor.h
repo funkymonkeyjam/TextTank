@@ -483,6 +483,10 @@ __attribute__((objc_subclassing_restricted))
 /// Maximum physical line length currently intersecting this viewport, using line metadata only.
 @property(nonatomic, readonly) NSUInteger findPreviewLongestVisibleLine;
 /// Temporary Find-bar marks are separate from the advanced Find window's persistent highlights.
+/// LSP uses zero-based lines and UTF-16 columns. Invalid boundaries return NSNotFound.
+- (NSRange)languagePositionAtByte:(NSInteger)position NS_SWIFT_NAME(languagePosition(at:));
+- (NSInteger)languageByteAtLine:(NSInteger)line character:(NSInteger)character NS_SWIFT_NAME(languageByte(line:character:));
+- (BOOL)setLanguageDiagnostics:(NSArray<TTByteRange *> *)ranges;
 - (BOOL)setFindPreviewHighlights:(NSArray<TTByteRange *> *)ranges;
 
 /// Native Scintilla primitive retained for native control/performance checks. Product Find uses SearchController.

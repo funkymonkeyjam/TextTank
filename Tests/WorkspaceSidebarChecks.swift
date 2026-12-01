@@ -457,7 +457,6 @@ import EditorBridge
             keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore
                 && !NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.title == "Workspace" },
             "without a floating panel and without taking the keyboard")
-        try checkLanguageServer(in: folder, browser: browser, menu: rootMenu)
         outline.selectRowIndexes([folderRow], byExtendingSelection: false)
         window.makeFirstResponder(outline)
         outline.keyDown(with: try key(36, "\r", in: window))
@@ -815,6 +814,8 @@ import EditorBridge
         }
         check(host.setEditorLayout(.single), "fixture: one group again")
         host.activate(plainTab)
+        try browser.addChosenFolder(folder)
+        try checkLanguageServer(in: folder, browser: browser, menu: browser.contextMenu(forRow: try row("sidebar")))
         try browser.store.removeFolder(folder)
         check(
             snapshot().revision == before.revision
@@ -868,10 +869,68 @@ import EditorBridge
             session.phase == .running && session.capabilities["hoverProvider"] as? Bool == true
                 && events() == ["initialize", "initialized"]
         }
+        let (source, pane) = try open("LanguageSample.c", "/* 🦊 */ int number;\r\n", in: folder)
+        defer { source.close() }
+        let fileMenu = try requireValue(pane.pathBar.file.menu, "source path menu")
+        pane.pathBar.menuNeedsUpdate(fileMenu)
+        let actions = try requireValue(
+            fileMenu.items.first { $0.title == "LanguageSample.c" }?.submenu, "source actions")
+        check(
+            actions.item(withTitle: "Hover Information…") != nil,
+            "running language tool offers hover on the current file")
+        check(
+            actions.item(withTitle: "Language Diagnostics…") != nil,
+            "running language tool offers diagnostics on the current file")
+        func invoke(_ title: String) throws {
+            let row = try requireValue(actions.item(withTitle: title), title)
+            let selector = try requireValue(row.action, "action for " + title)
+            check(NSApp.sendAction(selector, to: row.target, from: row), title)
+        }
+        check(events() == ["initialize", "initialized"], "opening a document leaves its text private")
+        let editor = source.editor
+        check(editor.languageByte(line: 0, character: 4) == NSNotFound, "rejects the middle of a surrogate pair")
+        check(editor.languagePosition(at: 4).location == NSNotFound, "rejects the middle of a UTF-8 scalar")
+        check(editor.languagePosition(at: editor.byteLength - 1).location == NSNotFound, "rejects the middle of CRLF")
+        editor.setSelectionAnchor(15, caret: 15)
+        try invoke("Hover Information…")
+        expect("the language server receives UTF-16 coordinates and returns its hover text") {
+            FormPanel.visible.contains {
+                $0.window.identifier?.rawValue == "language.hover"
+                    && descendants($0.window.contentView!).compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue == "int number"
+                    }
+            }
+        }
+        FormPanel.visible.first { $0.window.identifier?.rawValue == "language.hover" }?.close()
+        try invoke("Language Diagnostics…")
+        let binding = try requireValue(source.languageDocument, "subscribed document")
+        expect("published diagnostics map the character after an emoji to its byte range") {
+            binding.diagnostics.first?.span == NSRange(location: 15, length: 6)
+                && binding.diagnosticsPanel?.displayedRows.first?.title == "Check number"
+        }
+        let picker = try requireValue(binding.diagnosticsPanel, "diagnostic chooser")
+        let go = try requireValue(
+            descendants(picker.form.window.contentView!).first {
+                $0.identifier?.rawValue == "language.diagnostics.choose"
+            } as? NSButton, "diagnostic navigation button")
+        go.performClick(nil)
+        check(editor.selectionAnchor == 15 && editor.selectionCaret == 21, "choosing a message selects its source")
+        check(editor.replaceSelection("replacement"), "ordinary typing updates the subscribed document")
+        expect("an incremental edit updates diagnostics and discards an older version") {
+            binding.diagnostics.first?.title == "Check replacement"
+                && binding.diagnostics.first?.span == NSRange(location: 15, length: 11)
+        }
         try control("stop", NSButton.self).performClick(nil)
         expect("Stop completes shutdown and exit on the same child") {
-            session.phase == .stopped && events() == ["initialize", "initialized", "shutdown", "exit"]
+            session.phase == .stopped && source.languageDocument == nil && binding.diagnostics.isEmpty
+                && events() == [
+                    "initialize", "initialized", "textDocument/didOpen", "textDocument/hover", "textDocument/didChange",
+                    "textDocument/didClose", "shutdown", "exit"
+                ]
         }
+        check(
+            editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && editor.text == "/* 🦊 */ int number;\r\n", "one Undo restores the exact previous source")
         let isolatedURL = folder.deletingLastPathComponent().appendingPathComponent("language-store-copy.json")
         try FileManager.default.copyItem(at: browser.store.url, to: isolatedURL)
         let copy = WorkspaceBrowserStore(url: isolatedURL)

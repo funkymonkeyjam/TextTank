@@ -120,6 +120,7 @@ static sptr_t TTGutter(bool dark) { return dark ? 0x292927 : 0xECF0F1; }
 // All editor commands and native notifications using this reference run on the main thread.
 static __weak TTEditor *TTCurrentFindOwner;
 // The native brace overlays are per view. They never fill a shared document indicator range.
+static const int TTLanguageDiagnosticIndicator = 27;
 static const int TTMatchedBraceIndicator = 23, TTUnmatchedBraceIndicator = 24;
 struct TTBracePair { sptr_t position, match; };
 static NSColor *TTColorFromScintilla(sptr_t color) {
@@ -1048,6 +1049,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_INDICSETSTYLE wParam:TTUnmatchedBraceIndicator lParam:INDIC_SQUIGGLE];
     [_engine message:SCI_INDICSETFORE wParam:TTUnmatchedBraceIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEHIGHLIGHTINDICATOR wParam:1 lParam:TTMatchedBraceIndicator];
+    [_engine message:SCI_INDICSETSTYLE wParam:TTLanguageDiagnosticIndicator lParam:INDIC_SQUIGGLE];
+    [_engine message:SCI_INDICSETFORE wParam:TTLanguageDiagnosticIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEBADLIGHTINDICATOR wParam:1 lParam:TTUnmatchedBraceIndicator];
     [self applyCurrentLineFrameWithHighContrast:highContrast];
     [self applyIndentGuides];
@@ -3346,6 +3349,40 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         longest = MAX(longest, (NSUInteger)[_engine message:SCI_LINELENGTH wParam:line]);
     }
     return longest;
+}
+- (NSRange)languagePositionAtByte:(NSInteger)position {
+    [self assertThread];
+    const auto length = [_engine message:SCI_GETLENGTH];
+    if (position < 0 || position > length ||
+        (position < length && ([_engine message:SCI_GETCHARAT wParam:position] & 0xC0) == 0x80))
+        return NSMakeRange(NSNotFound, 0);
+    const auto line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    if (position > [_engine message:SCI_GETLINEENDPOSITION wParam:line]) return NSMakeRange(NSNotFound, 0);
+    return NSMakeRange(line, [_engine message:SCI_COUNTCODEUNITS wParam:start lParam:position]);
+}
+- (NSInteger)languageByteAtLine:(NSInteger)line character:(NSInteger)character {
+    [self assertThread];
+    if (line < 0 || line >= [_engine message:SCI_GETLINECOUNT] || character < 0) return NSNotFound;
+    const auto start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    const auto end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+    if (character > end - start) return NSNotFound;
+    if (character == 0) return start;
+    // Scan only this line. A requested column in the middle of a surrogate pair is invalid.
+    const auto *bytes = reinterpret_cast<const unsigned char *>([_engine message:SCI_GETRANGEPOINTER wParam:start lParam:end - start]);
+    if (!bytes) return NSNotFound;
+    NSInteger units = 0;
+    for (auto pos = start; pos < end;) {
+        const unsigned char lead = bytes[pos - start];
+        pos += lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        units += lead < 0xF0 ? 1 : 2;
+        if (units == character) return pos;
+        if (units > character) break;
+    }
+    return NSNotFound;
+}
+- (BOOL)setLanguageDiagnostics:(NSArray<TTByteRange *> *)ranges {
+    return [self setHighlightRanges:ranges indicator:TTLanguageDiagnosticIndicator];
 }
 - (BOOL)setFindPreviewHighlights:(NSArray<TTByteRange *> *)ranges {
     return [self setHighlightRanges:ranges indicator:TTFindPreviewIndicator];

@@ -261,6 +261,16 @@ import TextTankCore
                     }
                 }
                 if component == url {
+                    if let actions = LanguageDocumentActions.available(for: url) {
+                        if actions.supports("hoverProvider") {
+                            add("Hover Information…", to: options) { [weak pane] in
+                                if let pane { actions.showHover(in: pane) }
+                            }
+                        }
+                        add("Language Diagnostics…", to: options) { [weak pane] in
+                            if let pane { actions.showDiagnostics(in: pane) }
+                        }
+                    }
                     add("Git Blame for Current Line…", to: options) { [weak pane] in
                         if let pane { GitBlameWindow.show(in: pane, file: url, currentLine: true) }
                     }
