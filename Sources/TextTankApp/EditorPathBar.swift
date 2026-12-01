@@ -262,6 +262,16 @@ import TextTankCore
                 }
                 if component == url {
                     if let actions = LanguageDocumentActions.available(for: url) {
+                        if actions.supports("completionProvider") {
+                            add("Language Completions…", to: options) { [weak pane] in
+                                if let pane { actions.showCompletions(in: pane) }
+                            }
+                        }
+                        if actions.supports("definitionProvider") {
+                            add("Go to Definition…", to: options) { [weak pane] in
+                                if let pane { actions.showDefinitions(in: pane) }
+                            }
+                        }
                         if actions.supports("hoverProvider") {
                             add("Hover Information…", to: options) { [weak pane] in
                                 if let pane { actions.showHover(in: pane) }
