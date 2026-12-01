@@ -262,6 +262,11 @@ import TextTankCore
                 }
                 if component == url {
                     if let actions = LanguageDocumentActions.available(for: url) {
+                        if actions.supports("renameProvider") {
+                            add("Rename Symbol…", to: options) { [weak pane] in
+                                if let pane { actions.rename(in: pane) }
+                            }
+                        }
                         if actions.supports("completionProvider") {
                             add("Language Completions…", to: options) { [weak pane] in
                                 if let pane { actions.showCompletions(in: pane) }

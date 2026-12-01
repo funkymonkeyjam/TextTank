@@ -888,6 +888,7 @@ import EditorBridge
         }
         check(actions.item(withTitle: "Language Completions…") != nil, "the running tool offers completions")
         check(actions.item(withTitle: "Go to Definition…") != nil, "the running tool offers definition navigation")
+        check(actions.item(withTitle: "Rename Symbol…") != nil, "the running tool offers reviewed symbol rename")
         check(events() == ["initialize", "initialized"], "opening a document leaves its text private")
         let editor = source.editor
         check(editor.languageByte(line: 0, character: 4) == NSNotFound, "rejects the middle of a surrogate pair")
@@ -972,6 +973,94 @@ import EditorBridge
         check(
             editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
                 && editor.text == "/* 🦊 */ int number;\r\n", "one Undo restores the exact previous source")
+        let (uses, _) = try open("Uses.c", "int number;\n", in: folder)
+        defer { uses.close() }
+        let closedFile = folder.appendingPathComponent("Closed.c")
+        let originalClosed = try FileCodec.encode("int number;\r\n", format: FileFormat(encoding: .utf16LE, bom: true))
+        try originalClosed.write(to: closedFile)
+        defer { (NSDocumentController.shared.document(for: closedFile) as? TextDocument)?.close() }
+        source.showWindows()
+        editor.setSelectionAnchor(15, caret: 15)
+        try control("start", NSButton.self).performClick(nil)
+        expect("restart for reviewed rename") { session.phase == .running }
+        func renameReview() throws -> FormPanel {
+            try invoke("Rename Symbol…")
+            let entry = try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "language.rename" }, "name entry")
+            let views = descendants(entry.window.contentView!)
+            let field = try requireValue(
+                views.first { $0.identifier?.rawValue == "language.rename.name" } as? NSTextField, "new name")
+            field.stringValue = "quantity"
+            try requireValue(
+                views.first { $0.identifier?.rawValue == "language.rename.review" } as? NSButton, "review changes"
+            ).performClick(nil)
+            expect("rename opens a review showing both exact replacements") {
+                FormPanel.visible.contains { form in
+                    guard form.window.identifier?.rawValue == "language.renameReview" else { return false }
+                    return descendants(form.window.contentView!).compactMap { $0 as? NSTextView }
+                        .contains {
+                            $0.string.contains("Uses.c") && $0.string.contains("LanguageSample.c")
+                                && $0.string.contains("quantity")
+                        }
+                }
+            }
+            return try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "language.renameReview" }, "rename proposal"
+            )
+        }
+        func apply(_ panel: FormPanel) throws {
+            try requireValue(
+                descendants(panel.window.contentView!).first {
+                    $0.identifier?.rawValue == "language.renameReview.apply"
+                } as? NSButton, "apply reviewed edits"
+            ).performClick(nil)
+        }
+        let first = try renameReview()
+        first.close()
+        check(
+            editor.text.contains("int number") && uses.editor.text == "int number;\n",
+            "Cancel preserves both open files")
+        check(NSDocumentController.shared.document(for: closedFile) == nil, "Cancel leaves a closed file closed")
+        let stale = try renameReview()
+        uses.editor.setSelectionAnchor(0, caret: 0)
+        check(uses.editor.replaceSelection("//"), "create a concurrent edit after review")
+        try apply(stale)
+        expect("a stale target blocks every rename edit") {
+            !stale.validation.isHidden && editor.text.contains("int number") && uses.editor.text == "//int number;\n"
+        }
+        stale.close()
+        check(uses.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo")), "restore the second source")
+        let staleDisk = try renameReview()
+        try Data("changed on disk".utf8).write(to: closedFile, options: .atomic)
+        try apply(staleDisk)
+        expect("a changed closed file cancels the entire batch without opening a tab") {
+            !staleDisk.validation.isHidden && NSDocumentController.shared.document(for: closedFile) == nil
+                && editor.text.contains("int number") && uses.editor.text == "int number;\n"
+        }
+        staleDisk.close()
+        try originalClosed.write(to: closedFile, options: .atomic)
+        let approved = try renameReview()
+        try apply(approved)
+        expect("reviewed rename changes both open buffers atomically") {
+            !approved.window.isVisible && editor.text.contains("int quantity") && uses.editor.text == "int quantity;\n"
+        }
+        let opened = try requireValue(
+            NSDocumentController.shared.document(for: closedFile) as? TextDocument, "Apply opened the third file")
+        let diskAfterRename = try Data(contentsOf: closedFile)
+        check(
+            opened.isDocumentEdited && opened.editor.text == "int quantity;\r\n" && diskAfterRename == originalClosed,
+            "Apply leaves a previously closed UTF-16 file edited in memory with original disk bytes")
+        check(
+            opened.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && opened.editor.text == "int number;\r\n",
+            "one Undo restores the newly opened document")
+        try control("stop", NSButton.self).performClick(nil)
+        expect("stop the rename fixture") { session.phase == .stopped }
+        check(
+            editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && uses.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                && editor.text == "/* 🦊 */ int number;\r\n" && uses.editor.text == "int number;\n",
+            "one Undo per file restores every reviewed occurrence")
         let isolatedURL = folder.deletingLastPathComponent().appendingPathComponent("language-store-copy.json")
         try FileManager.default.copyItem(at: browser.store.url, to: isolatedURL)
         let copy = WorkspaceBrowserStore(url: isolatedURL)
