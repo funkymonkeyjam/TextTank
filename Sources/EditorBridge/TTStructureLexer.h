@@ -7,6 +7,7 @@
 #include <string>
 
 @interface TTStructureSnapshot (EditorFolding)
+- (void)applyJSONColorsTo:(Scintilla::IDocument *)document from:(Sci_PositionU)start through:(Sci_PositionU)end;
 - (void)applyFoldLevelsTo:(Scintilla::IDocument *)document from:(Sci_Position)first through:(Sci_Position)last;
 @end
 
@@ -48,6 +49,8 @@ public:
     Sci_Position SCI_METHOD WordListSet(int index, const char *words) override { return lexer->WordListSet(index, words); }
     void SCI_METHOD Lex(Sci_PositionU start, Sci_Position length, int style, Scintilla::IDocument *document) override {
         lexer->Lex(start, length, style, document);
+        if (length > 0 && folds->snapshot && !strcmp(lexer->GetName(), "json"))
+            [folds->snapshot applyJSONColorsTo:document from:start through:start + length];
     }
     void SCI_METHOD Fold(Sci_PositionU start, Sci_Position length, int style, Scintilla::IDocument *document) override {
         if (!folds->enabled) {

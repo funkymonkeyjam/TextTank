@@ -3,6 +3,8 @@
 #include "ILexer.h"
 #include "Scintilla.h"
 #include <algorithm>
+#include <array>
+#include "SciLexer.h"
 #include <cstring>
 #include <string_view>
 #include <tuple>
@@ -108,6 +110,64 @@ bool isCancelled(TSParseState *state) {
 TSPoint pointAt(const std::vector<uint32_t> &lineStarts, uint32_t offset) {
     auto row = std::upper_bound(lineStarts.begin(), lineStarts.end(), offset) - lineStarts.begin() - 1;
     return {static_cast<uint32_t>(row), offset - lineStarts[row]};
+}
+// Captures from tree-sitter-json 0.24.8, queries/highlights.scm (MIT).
+// Each layer contains disjoint syntax nodes. Later, more specific captures win.
+struct HighlightRun { uint32_t start, end; unsigned char style; };
+using JSONHighlights = std::array<std::vector<HighlightRun>, 3>;
+JSONHighlights jsonHighlights(TSTree *tree, InputBytes input, NSProgress *progress) {
+    static constexpr char rules[] = R"query((pair
+  key: (_) @string.special.key)
+
+(string) @string
+
+(number) @number
+
+[
+  (null)
+  (true)
+  (false)
+] @constant.builtin
+
+(escape_sequence) @escape
+
+(comment) @comment
+)query";
+    static const TSQuery *query = [] {
+        uint32_t offset; TSQueryError error;
+        return ts_query_new(tree_sitter_json(), rules, sizeof(rules) - 1, &offset, &error);
+    }();
+    JSONHighlights layers;
+    if (!query || progress.cancelled) return layers;
+    TSQueryCursor *cursor = ts_query_cursor_new();
+    ts_query_cursor_set_match_limit(cursor, 10000);
+    TSQueryCursorOptions options{(__bridge void *)progress, [](TSQueryCursorState *state) {
+        return (bool)[(__bridge NSProgress *)state->payload isCancelled];
+    }};
+    ts_query_cursor_exec_with_options(cursor, query, ts_tree_root_node(tree), &options);
+    TSQueryMatch match; uint32_t captureIndex; size_t count = 0;
+    while (!progress.cancelled && count < 100000 && ts_query_cursor_next_capture(cursor, &match, &captureIndex)) {
+        const auto capture = match.captures[captureIndex];
+        const auto start = ts_node_start_byte(capture.node), end = ts_node_end_byte(capture.node);
+        if (start >= end || end > input.length || ts_node_has_error(capture.node)) continue;
+        uint32_t size;
+        const char *identifier = ts_query_capture_name_for_id(query, capture.index, &size);
+        const std::string_view name(identifier, size);
+        unsigned char style; size_t layer = 0;
+        if (name == "string") style = SCE_JSON_STRING;
+        else if (name == "string.special.key") { style = SCE_JSON_PROPERTYNAME; layer = 1; }
+        else if (name == "escape") { style = SCE_JSON_ESCAPESEQUENCE; layer = 2; }
+        else if (name == "number") style = SCE_JSON_NUMBER;
+        else if (name == "constant.builtin") style = SCE_JSON_KEYWORD;
+        else if (name == "comment") style = end - start > 1 && input.bytes[start+1] == '*' ?
+            SCE_JSON_BLOCKCOMMENT : SCE_JSON_LINECOMMENT;
+        else continue;
+        layers[layer].push_back({start, end, style});
+        ++count;
+    }
+    const bool complete = count < 100000 && !progress.cancelled && !ts_query_cursor_did_exceed_match_limit(cursor);
+    ts_query_cursor_delete(cursor);
+    return complete ? std::move(layers) : JSONHighlights{};
 }
 struct FoldLevelRun { NSUInteger start; int level; };
 struct FoldLines { uint32_t header; uint32_t last; };
@@ -226,6 +286,7 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     std::vector<uint32_t> _lineStarts;
     const TSLanguage *_language;
     std::vector<FoldLevelRun> _foldLevels;
+    JSONHighlights _jsonHighlights;
 }
 
 - (instancetype)initWithTree:(TSTree *)tree language:(const TSLanguage *)language length:(uint32_t)length
@@ -263,6 +324,26 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
         _lineStarts = std::move(lines);
     }
     return self;
+}
+- (void)applyJSONColorsTo:(Scintilla::IDocument *)doc from:(Sci_PositionU)start through:(Sci_PositionU)end {
+    if (self.byteLength != (NSUInteger)doc->Length() || end > self.byteLength || end <= start) return;
+    for (const auto &runs : _jsonHighlights) {
+        auto run = std::lower_bound(runs.begin(), runs.end(), start,
+            [](const auto &item, Sci_PositionU pos) { return item.end <= pos; });
+        for (; run != runs.end() && run->start < end; ++run) {
+            const auto left = std::max<Sci_PositionU>(start,run->start), right = std::min<Sci_PositionU>(end,run->end);
+            // Lexilla recognizes JSON-LD keywords and links within a string. Retain those
+            // narrower categories; their colors and font settings belong to the user.
+            auto first = left;
+            for (auto pos = left; pos < right; ++pos) {
+                const auto style = doc->StyleAt(pos);
+                if (style != SCE_JSON_URI && style != SCE_JSON_COMPACTIRI && style != SCE_JSON_LDKEYWORD) continue;
+                if (first < pos) { doc->StartStyling(first); doc->SetStyleFor(pos-first,run->style); }
+                first = pos+1;
+            }
+            if (first < right) { doc->StartStyling(first); doc->SetStyleFor(right-first,run->style); }
+        }
+    }
 }
 - (void)dealloc { if (_tree) ts_tree_delete(_tree); }
 
@@ -386,7 +467,9 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     if (progress.cancelled) { ts_tree_delete(result); return nil; }
     NSArray *folds = collectFolds(result, input, editorLines.empty() ? lines : editorLines, progress);
     if (!folds || progress.cancelled) { ts_tree_delete(result); return nil; }
-    return [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds progress:progress];
+    TTStructureSnapshot *snapshot = [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds progress:progress];
+    if (snapshot && language == tree_sitter_json()) snapshot->_jsonHighlights = jsonHighlights(result, input, progress);
+    return progress.cancelled ? nil : snapshot;
 }
 
 - (void)applyFoldLevelsTo:(Scintilla::IDocument *)document from:(Sci_Position)first through:(Sci_Position)last {

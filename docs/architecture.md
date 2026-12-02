@@ -743,11 +743,15 @@ TextDocument schedules parsing from its canonical editor after text edits. Multi
 the map. The bridge reports edit lengths even inside Undo groups so a worker can reuse unchanged
 parts of the tree. A short debounce and a deadline coalesce captures. Only a result for the current
 revision, language and open document is published. Unsupported profiles and large-file mode
-release the map. This work changes neither the lexer’s colours nor the document’s Undo history.
+release the map. A JSON snapshot also maps the pinned highlight query onto the configured
+JSON style numbers. A key, escape, number, keyword or comment keeps the user’s font and color
+for that style. Native JSON-LD and URI styles retain their more specific settings. Editing
+invalidates the previous capture ranges, including replacements of the same byte length.
+The structure map has no effect on the document’s Undo history.
 
 The existing folding margin and View commands use the current structure map when a grammar
 recognizes the document (DS-D4). A right-pointing chevron marks a collapsed header and a downward
-chevron marks an expanded header. Body lines have no fold symbol. Highlighting still uses the configured Lexilla profile.
+chevron marks an expanded header. Body lines have no fold symbol. Highlighting uses the configured language profile.
 Scintilla requests fold levels as it styles a region and each split keeps its own expanded
 lines. Edits invalidate the old map before the worker publishes a replacement. In a profile
 without a structure grammar, the linked lexer supplies its usual folding. The native language
