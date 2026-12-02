@@ -214,6 +214,13 @@ actor CompareFileGate {
             service.windows.isEmpty && doc.editor.text == info.0 && doc.isDocumentEdited,
             "Cancel opens no comparison and leaves the edited source untouched")
 
+        // This case exercises native quit review. Named edits are kept by default.
+        let savedSettings = delegate.settings.value
+        var reviewSettings = savedSettings
+        reviewSettings.keepUntitledOnQuit = false
+        _ = try delegate.settings.save(reviewSettings)
+        defer { _ = try? delegate.settings.save(savedSettings) }
+
         let quitGate = CompareFileGate()
         service.fileSnapshot = { url, encoding in
             await quitGate.wait()

@@ -267,7 +267,9 @@ final class SessionCheckCancellation: @unchecked Sendable {
         for doc in documents {
             let id = DocumentID(doc.recoveryID)
             if let url = doc.fileURL {
-                files.append(try .init(id: id, url: url, encoding: doc.revertEncoding))
+                files.append(
+                    try .init(
+                        id: id, url: url, encoding: doc.revertEncoding, kept: keeping(doc) ? doc.keptFileRecord : nil))
             } else if keeping(doc) {
                 let language = doc.languageIdentifier
                 untitled.append(
@@ -371,6 +373,7 @@ final class SessionCheckCancellation: @unchecked Sendable {
     /// review still sees whatever is in the folder.
     func reopen(
         _ state: LastSessionLayout, in host: WorkspaceWindowController,
+        restoreFile: @escaping (LastSessionLayout.File, TextDocument) -> Void = { _, _ in },
         untitled: (LastSessionLayout.Untitled) -> TextDocument? = { _ in nil }
     ) -> (files: [URL: TextDocument], notices: [String]) {
         let previous = host.active
@@ -391,7 +394,7 @@ final class SessionCheckCancellation: @unchecked Sendable {
                     mapping[item.id] = try PreviewOpenDefault.suspended {
                         try DocumentFactory.openCaptured(
                             read, from: url, expectedDiskURL: disk,
-                            as: item.encoding, display: false)
+                            as: item.encoding, display: false, restore: { restoreFile(item, $0) })
                     }
                 }
                 originals[url] = mapping[item.id]

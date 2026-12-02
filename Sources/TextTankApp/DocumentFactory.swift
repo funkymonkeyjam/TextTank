@@ -28,7 +28,8 @@ import AppKit
     }
     @discardableResult static func openCaptured(
         _ read: CapturedFileRead, from url: URL, expectedDiskURL: URL? = nil, as encoding: FileEncoding? = nil,
-        ofType typeName: String = TextDocument.plainTextType, display: Bool = true
+        ofType typeName: String = TextDocument.plainTextType, display: Bool = true,
+        restore: ((TextDocument) throws -> Void)? = nil
     ) throws -> TextDocument {
         let document = TextDocument()
         document.fileURL = url
@@ -41,6 +42,7 @@ import AppKit
         document.fileType = typeName
         try document.read(captured: read.data, sample: read.sample, from: url, ofType: typeName, as: encoding)
         document.fileModificationDate = read.modificationDate
+        try restore?(document)
         NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()
         if display { document.showWindows() }

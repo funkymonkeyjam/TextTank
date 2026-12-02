@@ -1843,6 +1843,33 @@ import NativeSearch
                     try AutomaticSessionChecks.run(app: app, controller: documentController)
                 }
             }
+            section("unsaved file and untitled text survive quit") {
+                try withIsolatedSupportDirectory("named-file-recovery") { _ in
+                    let oldMenu = app.mainMenu
+                    defer { app.mainMenu = oldMenu }
+                    try UnsavedWorkChecks.namedFileSurvivesQuit(app: app, controller: documentController)
+                }
+            }
+            section("a missing held draft cannot silently close") {
+                try withIsolatedSupportDirectory("named-missing-copy") { _ in
+                    try UnsavedWorkChecks.interruptedHold(app: app, controller: documentController)
+                }
+            }
+            section("a named draft needs a confirmed session record") {
+                try withIsolatedSupportDirectory("named-session-conflict") { _ in
+                    try UnsavedWorkChecks.refusesUnrecordedNamedDraft(app: app, controller: documentController)
+                }
+            }
+            section("changed originals stay separate from their drafts") {
+                for change in [UnsavedWorkChecks.ChangedOriginal.edited, .missing, .replaced] {
+                    try withIsolatedSupportDirectory("quit-original-" + String(describing: change)) { _ in
+                        try UnsavedWorkChecks.protectsChangedOriginal(change, app: app, controller: documentController)
+                    }
+                }
+                try withIsolatedSupportDirectory("shared-quit-switch-off") { _ in
+                    try UnsavedWorkChecks.sharedSwitchOff(app: app, controller: documentController)
+                }
+            }
             section("unsaved untitled text survives quit") {
                 try withIsolatedSupportDirectory("unsaved-untitled") { root in
                     let oldMenu = app.mainMenu

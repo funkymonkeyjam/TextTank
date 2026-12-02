@@ -75,9 +75,9 @@ Owner decision, 23 November 2026:
   document over 256 MiB requires review. The existing limits are 256 documents and 512 MiB of kept
   text per quit. Every document outside those limits requires review. Cancel preserves the work.
   After a crash, untitled recovery reopens silently and a file's recovery copy retains its Recover
-  question. The 23 November implementation honours the existing “Keep unsaved untitled documents
-  when quitting” setting (`keepUntitledOnQuit`, on by default). File-backed recovery at quit is
-  planned for item 19 and must pass storage and restoration checks before it ships.
+  question. “Keep unsaved edits when quitting” controls both kinds of document and defaults to on.
+  It honours the existing saved preference. If the original has changed, moved, or been replaced,
+  its draft remains available in Recover. Turning the switch off restores the ordinary quit review.
 
 - DS-D10. **Local history on save.** Each successful Save or Save As of a file keeps a private
   **earlier version**: the bytes just written, and before them the bytes that save replaced when
