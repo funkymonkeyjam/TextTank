@@ -273,10 +273,9 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
             let options = SearchOptions(
                 query: step.find ?? "", replacement: step.replacement ?? "", mode: .regularExpression, matchCase: true)
             let token = control?.cancellation ?? TTSearchCancellation()
-            let started = ProcessInfo.processInfo.systemUptime
-            let found = try SearchCore.search(
-                input, options: options, cancellation: token, timeLimit: regexTimeRemaining)
-            regexTimeRemaining -= ProcessInfo.processInfo.systemUptime - started
+            let search = control?.regexSearch ?? AutomationRunControl.timedRegexSearch
+            let (found, elapsed) = try search(input, options, token, regexTimeRemaining)
+            regexTimeRemaining -= elapsed
             try control?.checkCancellation()
             guard regexTimeRemaining >= 0 else {
                 throw AutomationError.invalid("The workflow exceeded its regex time limit. Nothing was changed.")
@@ -998,7 +997,23 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
 
 /// Shared by the worker and native progress controls; no editor escapes onto the worker queue.
 final package class AutomationRunControl: @unchecked Sendable {
-    package init() {}
+    /// A completed search and the time it charged to the workflow's shared regex budget.
+    package typealias RegexSearch =
+        @Sendable (String, SearchOptions, TTSearchCancellation, TimeInterval) throws
+        -> (SearchReport, TimeInterval)
+    fileprivate let regexSearch: RegexSearch
+
+    package init(regexSearch: RegexSearch? = nil) {
+        self.regexSearch = regexSearch ?? Self.timedRegexSearch
+    }
+
+    fileprivate static func timedRegexSearch(
+        _ text: String, _ options: SearchOptions, _ cancellation: TTSearchCancellation, _ remaining: TimeInterval
+    ) throws -> (SearchReport, TimeInterval) {
+        let started = ProcessInfo.processInfo.systemUptime
+        let report = try SearchCore.search(text, options: options, cancellation: cancellation, timeLimit: remaining)
+        return (report, ProcessInfo.processInfo.systemUptime - started)
+    }
 
     private let lock = NSLock()
     fileprivate let cancellation = TTSearchCancellation()
