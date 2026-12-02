@@ -395,7 +395,7 @@ window's frame has first refusal over its inside edge (`FrameTextClick`): a poin
 never treated as empty strip, so AppKit's own handling of a double-click there is untouched.
 
 The strip has no scroll bar. With the system set to always show scroll bars, or on a Mac with no
-trackpad, a scroll bar is not an overlay and would take its height from the 36-point strip, cutting
+trackpad, a scroll bar is not an overlay and would take its height from the 32-point strip, cutting
 the tabs off. The strip scrolls with the wheel or trackpad, selecting a tab reveals it, and the list
 below reaches every tab.
 
@@ -514,3 +514,5 @@ When you scroll past a function’s declaration, its heading stays above the sou
 Edit > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
 
 Choose Edit > Typing > Manage Snippets to save a reusable piece of text. In the snippet, write ${1:name} to make “name” the first field, $2 for the second field, and $0 for the final position. A repeated number selects all its copies together. Insert Snippet lets you choose by name. Tab moves forward, Shift-Tab moves back, and Escape ends field navigation. Inserting a snippet is one Undo. Text in a snippet is always inserted literally apart from its numbered fields and backslash escapes.
+
+A clean tab shows its close cross when active, under the pointer or when its close button has keyboard focus. An edited tab retains its dot until the pointer or keyboard reaches it. Each Close action still has a 28-point target and a document-specific accessibility name.

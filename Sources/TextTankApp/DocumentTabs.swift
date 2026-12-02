@@ -456,7 +456,9 @@ private final class DocumentTabBackground: NSView {
             outline.stroke()
             return
         }
-        NSColor.controlAccentColor.withAlphaComponent(0.15).setFill()
+        NSColor.controlAccentColor.withAlphaComponent(
+            NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.15 : 0.09
+        ).setFill()
         bounds.fill()
         NSColor.controlAccentColor.setFill()
         NSRect(x: 0, y: isFlipped ? bounds.height - 3 : 0, width: bounds.width, height: 3).fill()
@@ -478,6 +480,8 @@ private final class ObserverBag {
     deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
 }
 final class DocumentTabStrip: NSView {
+    static let height: CGFloat = 32
+
     override func draw(_ dirtyRect: NSRect) {
         TTEditor.editorMarginColor.setFill()
         bounds.intersection(dirtyRect).fill()
@@ -498,6 +502,7 @@ final class DocumentTabStrip: NSView {
     var showsOpenTabList: Bool { !overflow.isHidden }
     var openTabListFrame: NSRect { overflow.frame }
     var openTabListButton: NSPopUpButton { overflow }
+    private enum CloseGlyph { case empty, cross, editedDot }
     @MainActor private final class Controls {
         let background = DocumentTabBackground(), select = DocumentTabButton(), close = DocumentTabButton()
         let mode = DocumentTabModeButton()
@@ -506,7 +511,7 @@ final class DocumentTabStrip: NSView {
         var viewMode: DocumentViewMode?
         var edited = false, changedOutside = false, compared = false
         /// What the close button draws: nil until it is first laid out.
-        var closeShowsEditedDot: Bool?
+        var closeGlyph: CloseGlyph = .empty
         var views: [NSView] { [background, select, outsideChange, comparison, mode, close] }
     }
     /// What a tab draws, for checks: its title, its tooltip, whether the close button shows the
@@ -531,7 +536,7 @@ final class DocumentTabStrip: NSView {
         }
         return TabAppearance(
             title: c.select.title, toolTip: c.select.toolTip, accessibilityLabel: c.select.accessibilityLabel(),
-            closeShowsEditedDot: c.closeShowsEditedDot == true,
+            closeShowsEditedDot: c.closeGlyph == .editedDot,
             outsideChange: mark(c.outsideChange), comparison: mark(c.comparison))
     }
     /// The tab whose close button has the keyboard.
@@ -594,7 +599,7 @@ final class DocumentTabStrip: NSView {
         super.init(frame: frame)
         scroll.drawsBackground = false
         // No scroller. With "Show scroll bars: Always" (and on a Mac with no trackpad) a scroller is
-        // not an overlay: it would take its height from a 36-point strip and cut the tabs off.
+        // not an overlay: it would take its height from a 32-point strip and cut the tabs off.
         // The strip still scrolls with the wheel or trackpad, selecting a tab reveals it, and
         // the list of open tabs reaches every tab.
         scroll.hasHorizontalScroller = false
@@ -701,6 +706,8 @@ final class DocumentTabStrip: NSView {
                 c.select.setAccessibilityRole(.radioButton)
                 c.select.setAccessibilitySubrole(NSAccessibility.Subrole(rawValue: "AXTabButton"))
                 c.close.isBordered = false
+                c.close.title = ""
+                c.close.imagePosition = .imageOnly
                 c.close.target = self
                 c.close.action = #selector(closeTab(_:))
                 c.close.tabID = tab.id
@@ -890,11 +897,11 @@ final class DocumentTabStrip: NSView {
         // do not fit; the scrolling area gives it room. Tabs that fit never show it.
         let listed = overflowing
         overflow.isHidden = !listed
-        overflow.frame = NSRect(x: bounds.width - 32, y: 4, width: 28, height: 28)
+        overflow.frame = NSRect(x: bounds.width - 32, y: (Self.height - 28) / 2, width: 28, height: 28)
         scroll.frame = NSRect(
             x: 0, y: 0, width: max(0, bounds.width - (listed ? Self.overflowReserve : 0)), height: bounds.height)
         guard !order.isEmpty else {
-            row.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36)
+            row.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.height)
             return
         }
         let preferred: CGFloat = 220, minimum = Self.minimumTabWidth
@@ -902,36 +909,49 @@ final class DocumentTabStrip: NSView {
         var x: CGFloat = 0, active = NSRect.zero
         for id in order {
             guard let c = controls[id] else { continue }
-            c.background.frame = NSRect(x: x, y: 0, width: width, height: 36)
+            c.background.frame = NSRect(x: x, y: 0, width: width, height: Self.height)
             // Four points separate the selection and close hit targets (DS-14/70/74). The mark,
             // when shown, is a third 28 by 28 target with the same four points on either side,
             // taken from the title, which truncates at its tail. A state symbol is 16 points wide
             // with the same four points on either side.
             let marks = layoutMarks(c, id: id, width: width)
             c.mode.isHidden = !marks.eye
-            c.select.frame = NSRect(x: x + 8, y: 0, width: marks.title, height: 36)
-            c.mode.frame = NSRect(x: x + width - 68, y: 4, width: 28, height: 28)
-            c.close.frame = NSRect(x: x + width - 36, y: 4, width: 28, height: 28)
+            c.select.frame = NSRect(x: x + 8, y: 0, width: marks.title, height: Self.height)
+            c.mode.frame = NSRect(x: x + width - 68, y: (Self.height - 28) / 2, width: 28, height: 28)
+            c.close.frame = NSRect(x: x + width - 36, y: (Self.height - 28) / 2, width: 28, height: 28)
             var next = x + width - 36 - (marks.eye ? 32 : 0)
             for (mark, shown) in [(c.comparison, marks.comparison), (c.outsideChange, c.changedOutside)] {
                 mark.isHidden = !shown
                 guard shown else { continue }
-                mark.frame = NSRect(x: next - 20, y: 10, width: 16, height: 16)
+                mark.frame = NSRect(x: next - 20, y: (Self.height - 16) / 2, width: 16, height: 16)
                 next -= 20
             }
             // An edited tab shows a filled dot where its close button is. Under the pointer, or
             // while the button has the keyboard, it shows the cross: the same button, so a press
             // on either closes through the same review and an edited tab never looks uncloseable.
-            let dot = c.edited && hoveredTab != id && closeWithKeyboard != id
-            if c.closeShowsEditedDot != dot {
-                c.closeShowsEditedDot = dot
-                c.close.image = NSImage(systemSymbolName: dot ? "circle.fill" : "xmark", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(NSImage.SymbolConfiguration(scale: dot ? .small : .medium))
+            let glyph: CloseGlyph
+            if hoveredTab == id || closeWithKeyboard == id {
+                glyph = .cross
+            } else if c.edited {
+                glyph = .editedDot
+            } else {
+                glyph = group?.activeTab == id ? .cross : .empty
+            }
+            if c.closeGlyph != glyph {
+                c.closeGlyph = glyph
+                switch glyph {
+                case .empty: c.close.image = nil
+                case .cross, .editedDot:
+                    let dot = glyph == .editedDot
+                    c.close.image = NSImage(
+                        systemSymbolName: dot ? "circle.fill" : "xmark", accessibilityDescription: nil)?
+                        .withSymbolConfiguration(NSImage.SymbolConfiguration(scale: dot ? .small : .medium))
+                }
             }
             if group?.activeTab == id { active = c.background.frame }
             x += width
         }
-        row.frame = NSRect(x: 0, y: 0, width: max(x, scroll.frame.width), height: 36)
+        row.frame = NSRect(x: 0, y: 0, width: max(x, scroll.frame.width), height: Self.height)
         if revealingActive { row.scrollToVisible(active) }
     }
     func revealOrganizationChange(_ id: TabID) {
@@ -979,7 +999,7 @@ final class DocumentTabStrip: NSView {
             insertion == order.count
             ? (order.last.flatMap { controls[$0]?.background.frame.maxX } ?? 0)
             : (controls[order[insertion]]?.background.frame.minX ?? 0)
-        dropIndicator.frame = NSRect(x: x - 1, y: 0, width: 2, height: 36)
+        dropIndicator.frame = NSRect(x: x - 1, y: 0, width: 2, height: Self.height)
         row.addSubview(dropIndicator, positioned: .above, relativeTo: nil)
         dropIndicator.isHidden = false
     }

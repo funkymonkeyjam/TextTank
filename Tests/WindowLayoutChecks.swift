@@ -42,7 +42,7 @@ import EditorBridge
         // No row between the toolbar and the tab strips.
         let strip = host.tabStrip
         check(
-            abs(frame(strip).maxY - frame(content).maxY) < 0.5 && abs(frame(strip).height - 36) < 0.5,
+            abs(frame(strip).maxY - frame(content).maxY) < 0.5 && abs(frame(strip).height - 32) < 0.5,
             "DS-D12 the tab strip is the first row of the window's content, directly under the toolbar: strip top \(frame(strip).maxY), content top \(frame(content).maxY)"
         )
         check(

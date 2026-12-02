@@ -494,7 +494,7 @@ final class EditorGroupSurface: NSView {
         let h = heading.isHidden ? 0 : min(20, bounds.height)
         heading.frame = NSRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
         strip.isHidden = host?.isInFocusMode == true
-        let stripHeight: CGFloat = strip.isHidden ? 0 : 36
+        let stripHeight: CGFloat = strip.isHidden ? 0 : DocumentTabStrip.height
         let contentHeight = max(0, bounds.height - h - stripHeight)
         strip.frame = NSRect(x: 0, y: contentHeight, width: bounds.width, height: stripHeight)
         content.frame = NSRect(x: 0, y: 0, width: bounds.width, height: contentHeight)

@@ -110,8 +110,15 @@ private final class Box<Value> {
         check(
             drawn.title == "notes.md" && !drawn.closeShowsEditedDot && drawn.outsideChange == nil
                 && drawn.comparison == nil,
-            "fixture: a saved tab shows its name, the cross and no state symbol")
+            "fixture: a saved tab shows its name and no state symbol")
+        check(
+            close.image == nil && close.title.isEmpty && close.accessibilityLabel() == "Close notes.md",
+            "a clean background tab keeps its accessible Close action without drawing a cross")
+        check(try closeButton(other, in: strip).image != nil, "the active clean tab shows its close button")
+        try hover(notesTab, in: strip)
+        check(close.image != nil, "hovering a clean background tab reveals its close button")
         let cross = close.image
+        try hover(nil, in: strip)
         _ = notesTab.primaryEditor.replaceSelection("edited ")
         spinUntil("the edited dot") { (try? appearance(notesTab, in: strip).closeShowsEditedDot) == true }
         drawn = try appearance(notesTab, in: strip)
@@ -147,7 +154,7 @@ private final class Box<Value> {
         check(
             try !appearance(plainTab, in: strip).closeShowsEditedDot
                 && !appearance(otherTab, in: strip).closeShowsEditedDot,
-            "tabs that are not edited keep the cross")
+            "clean tabs never show the edited dot")
 
         // A file changed outside TextTank: a symbol, not a character in the title.
         _ = plainTab.primaryEditor.replaceSelection("mine ")
@@ -849,7 +856,7 @@ private final class Box<Value> {
         weak var firstBag: AnyObject?
         weak var secondBag: AnyObject?
         autoreleasepool {
-            let strip = DocumentTabStrip(frame: NSRect(x: 0, y: 0, width: 400, height: 36))
+            let strip = DocumentTabStrip(frame: NSRect(x: 0, y: 0, width: 400, height: 32))
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless], backing: .buffered,
                 defer: true)
