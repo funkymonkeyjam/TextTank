@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
+#include <atomic>
 #import "ScintillaView.h"
 #import "TTStructureLexer.h"
 #include "ILoader.h"
@@ -113,9 +114,18 @@ static NSMutableSet<NSNumber *> *TTTrackedDocuments() {
 }
 static const int TTSearchIndicator = 20, TTFindPreviewIndicator = 25, TTCurrentFindIndicator = 26;
 // Scintilla stores colors as 0xBBGGRR.
-static sptr_t TTCanvas(bool dark) { return dark ? 0x232322 : 0xF5F8F9; }
-static sptr_t TTInk(bool dark) { return dark ? 0xDFE5E5 : 0x232727; }
-static sptr_t TTGutter(bool dark) { return dark ? 0x292927 : 0xECF0F1; }
+static std::atomic<bool> TTWhiteCharcoal{false};
+BOOL TTUsesWhiteCharcoalTheme(void) { return TTWhiteCharcoal.load(); }
+static NSNotificationName const TTThemeDidChange = @"TextTank.EditorThemeDidChange";
+static sptr_t TTCanvas(bool dark) {
+    if (TTWhiteCharcoal) return dark ? 0x201C19 : 0xFFFFFF;
+    return dark ? 0x232322 : 0xF5F8F9; }
+static sptr_t TTInk(bool dark) {
+    if (TTWhiteCharcoal) return dark ? 0xF6F5F3 : 0x272117;
+    return dark ? 0xDFE5E5 : 0x232727; }
+static sptr_t TTGutter(bool dark) {
+    if (TTWhiteCharcoal) return dark ? 0x2E2924 : 0xF4F2F0;
+    return dark ? 0x292927 : 0xECF0F1; }
 // A Find command has one current result, even when it navigates across documents.
 // All editor commands and native notifications using this reference run on the main thread.
 static __weak TTEditor *TTCurrentFindOwner;
@@ -742,7 +752,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     NSMutableArray<NSNumber *> *_heldSelection;
     sptr_t _heldTop, _heldDocument;
     BOOL _heldDisplaced;
-    id _accessibilityDisplayObserver;
+    id _accessibilityDisplayObserver, _themeObserver;
     BOOL _braceCacheValid;
     sptr_t _braceCaret, _braceEndStyled;
     NSUInteger _braceRevision;
@@ -872,6 +882,11 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         _accessibilityDisplayObserver = [NSWorkspace.sharedWorkspace.notificationCenter
             addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { [weakEditor applyPalette]; }];
+        _themeObserver = [NSNotificationCenter.defaultCenter addObserverForName:TTThemeDidChange object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                [weakEditor applyPalette];
+                [weakEditor setNeedsDisplay:YES];
+            }];
         _followsDefaultZoom = YES;
         _baseFontName = @"Menlo";
         _basePointSize = 14;
@@ -1015,8 +1030,8 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     [_engine message:SCI_INDICSETSTYLE wParam:TTCurrentFindIndicator lParam:INDIC_STRAIGHTBOX];
     [_engine message:SCI_INDICSETALPHA wParam:TTCurrentFindIndicator lParam:0];
     [_engine message:SCI_INDICSETOUTLINEALPHA wParam:TTCurrentFindIndicator lParam:255];
-    [_engine message:SCI_INDICSETSTROKEWIDTH wParam:TTCurrentFindIndicator lParam:highContrast ? 250 : 150];
-    [_engine message:SCI_INDICSETFORE wParam:TTCurrentFindIndicator lParam:dark ? 0x66CCFF : 0x00538A];
+    [_engine message:SCI_INDICSETSTROKEWIDTH wParam:TTCurrentFindIndicator lParam:highContrast || TTWhiteCharcoal ? 250 : 150];
+    [_engine message:SCI_INDICSETFORE wParam:TTCurrentFindIndicator lParam:TTWhiteCharcoal ? (dark ? 0x80DAFF : 0x004471) : (dark ? 0x66CCFF : 0x00538A)];
     for (int indicator : {TTSearchIndicator, TTFindPreviewIndicator}) {
         [_engine message:SCI_INDICSETSTYLE wParam:indicator lParam:INDIC_ROUNDBOX];
         [_engine message:SCI_INDICSETFORE wParam:indicator lParam:dark ? 0x5BF4C7 : (highContrast ? 0x00402E : 0x006B4D)];
@@ -1029,6 +1044,12 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
         NSString *match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
         return TTColorFromScintilla(colour([match isEqual:NSAppearanceNameDarkAqua]));
     }];
+}
++ (BOOL)whiteCharcoalTheme { return TTWhiteCharcoal.load(); }
++ (void)setWhiteCharcoalTheme:(BOOL)enabled {
+    NSAssert(NSThread.isMainThread, @"Theme changes belong to the main thread");
+    if (TTWhiteCharcoal.exchange(enabled) != enabled)
+        [NSNotificationCenter.defaultCenter postNotificationName:TTThemeDidChange object:nil];
 }
 + (NSColor *)editorInkColor { return TTAppearanceColour(TTInk); }
 + (NSColor *)editorCanvasColor { return TTAppearanceColour(TTCanvas); }
@@ -1045,7 +1066,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [_engine message:SCI_STYLESETBACK wParam:STYLE_DEFAULT lParam:background];
     [_engine message:SCI_STYLECLEARALL];
     [self applyFontToStyle:STYLE_LINENUMBER name:nil size:nil];
-    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:dark ? 0x9EA5A3 : 0x616968];
+    [_engine message:SCI_STYLESETFORE wParam:STYLE_LINENUMBER lParam:TTWhiteCharcoal ? (dark ? 0xCAC5BC : 0x5B5448) : (dark ? 0x9EA5A3 : 0x616968)];
     [_engine message:SCI_STYLESETBACK wParam:STYLE_LINENUMBER lParam:TTGutter(dark)];
     [_engine message:SCI_SETFOLDMARGINCOLOUR wParam:1 lParam:background];[_engine message:SCI_SETFOLDMARGINHICOLOUR wParam:1 lParam:background];
     for (int marker = SC_MARKNUM_FOLDEREND; marker <= SC_MARKNUM_FOLDEROPEN; ++marker) {
@@ -1332,6 +1353,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     if (current != natural + pad) [_engine message:SCI_SETSCROLLWIDTH wParam:(uptr_t)(natural + pad)];
 }
 - (void)dealloc {
+    if (_themeObserver) [NSNotificationCenter.defaultCenter removeObserver:_themeObserver];
     if (_accessibilityDisplayObserver) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_accessibilityDisplayObserver];
     if (_textAreaObserver) [NSNotificationCenter.defaultCenter removeObserver:_textAreaObserver];
     if (_ownGroups > 0) {

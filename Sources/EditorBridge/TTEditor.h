@@ -3,6 +3,8 @@
 NS_ASSUME_NONNULL_BEGIN
 /// Posted by -retireInFavorOf: on the main thread. The object is the view about to leave its
 /// window; userInfo[TTEditorSuccessorKey] is the remaining view of the same document.
+/// Dynamic color providers may resolve off the main thread.
+FOUNDATION_EXPORT BOOL TTUsesWhiteCharcoalTheme(void);
 extern NSNotificationName const TTEditorWillRetireNotification;
 extern NSString *const TTEditorSuccessorKey;
 
@@ -330,6 +332,7 @@ __attribute__((objc_subclassing_restricted))
 /// Show native brace feedback at the primary caret of this view. Defaults to YES.
 @property(nonatomic) BOOL braceHighlightEnabled;
 /// Frame the caret line in the focused editing view. Read-only documents can also show the frame.
+@property(class, nonatomic) BOOL whiteCharcoalTheme;
 @property(class, nonatomic, readonly) NSColor *editorInkColor;
 @property(class, nonatomic, readonly) NSColor *editorCanvasColor;
 @property(class, nonatomic, readonly) NSColor *editorMarginColor;

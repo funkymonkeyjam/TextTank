@@ -6,6 +6,8 @@ import AppKit
 /// Synchronous application effects installed by the composition root, outside the value/store layer.
 @MainActor enum EditorSettingsApplication {
     static func apply(_ value: EditorSettings, replacing previous: EditorSettings?) {
+        let themeChanged = TTEditor.whiteCharcoalTheme != (value.whiteCharcoalTheme == true)
+        TTEditor.whiteCharcoalTheme = value.whiteCharcoalTheme == true
         NSApp.appearance =
             value.appearance == "system" ? nil : NSAppearance(named: value.appearance == "dark" ? .darkAqua : .aqua)
         let font =
@@ -15,6 +17,7 @@ import AppKit
             if previous?.diskChangeBehavior != value.diskChangeBehavior {
                 doc.externalFile.setPolicy(value.diskChangeBehavior)
             }
+            if themeChanged { doc.presentations.forEach { $0.editorThemeChanged() } }
             if previous?.pathBar != value.pathBar { doc.presentations.forEach { $0.updatePathBarVisibility() } }
             let focusMode = doc.presentations.first?.host.isInFocusMode == true
             let views = doc.presentations.flatMap(\.views)

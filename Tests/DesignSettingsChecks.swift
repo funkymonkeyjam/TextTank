@@ -290,7 +290,8 @@ import NativeSearch
             (
                 "appearance",
                 [
-                    "settings.appearance", "settings.font.choose", "settings.font.size", "settings.font.zoom",
+                    "settings.appearance", "settings.editorTheme", "settings.font.choose", "settings.font.size",
+                    "settings.font.zoom",
                     "settings.indentGuides", "settings.currentLineHighlight", "settings.braceHighlight",
                     "settings.lineNumbers", "settings.showWhitespace", "settings.showLineEndings",
                     "settings.changeBars", "settings.centeredColumn", "settings.centeredColumn.width"
@@ -307,6 +308,22 @@ import NativeSearch
             ("previews", ["settings.preview.openIn", "settings.syncPreviewScrolling"]),
             ("shortcuts", ["settings.shortcuts"])
         ]
+        try choosePane("appearance", in: window)
+        let theme = try control("settings.editorTheme", window, as: NSPopUpButton.self)
+        check(
+            theme.itemTitles == ["Warm paper / graphite", "White / charcoal"] && theme.indexOfSelectedItem == 0,
+            "existing and fresh settings start with Warm paper / graphite and offer White / charcoal")
+        let applyTheme = try requireValue(theme.action, "Editor theme picker action")
+        theme.selectItem(at: 1)
+        _ = NSApp.sendAction(applyTheme, to: theme.target, from: theme)
+        check(
+            SettingsStore(url: url).value.whiteCharcoalTheme == true && theme.indexOfSelectedItem == 1,
+            "White / charcoal is saved for the next launch")
+        theme.selectItem(at: 0)
+        _ = NSApp.sendAction(applyTheme, to: theme.target, from: theme)
+        check(
+            SettingsStore(url: url).value.whiteCharcoalTheme == nil && theme.indexOfSelectedItem == 0,
+            "Returning to Warm paper / graphite restores the default theme preference")
         var heights: [String: CGFloat] = [:]
         for (pane, settings) in expected {
             try choosePane(pane, in: window)
@@ -369,7 +386,7 @@ import NativeSearch
             "V6 the window is as tall as the search results")
         try search("THEME", in: window)
         check(
-            shownSettings(window) == ["settings.appearance"],
+            shownSettings(window) == ["settings.appearance", "settings.editorTheme"],
             "V6 a synonym finds a setting in another pane, in any case")
         try search("startup", in: window)
         check(shownSettings(window) == ["settings.atLaunch"], "V6 “startup” finds At launch")

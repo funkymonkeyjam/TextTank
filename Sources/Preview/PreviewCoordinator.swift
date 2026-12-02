@@ -168,6 +168,13 @@ import TextTankCore
         if !isCurrent, isIdle { refresh(after: 0) }
     }
 
+    func editorThemeChanged() {
+        guard tab.kind() == .markdown else { return }
+        shown = nil
+        cancelWork()
+        if tab.isLive() { refresh(after: 0) }
+    }
+
     /// Stops everything and releases the pane's presenters. The coordinator is not used again.
     func invalidate() {
         cancelWork()

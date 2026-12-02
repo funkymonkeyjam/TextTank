@@ -343,6 +343,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     private var rowActions: [() -> Void] = []
     private let launchBehavior = NSPopUpButton()
     private let appearance = NSPopUpButton()
+    private let editorTheme = NSPopUpButton()
     private let diskChanges = NSPopUpButton()
     /// One pair of pop-ups for the five preview formats: the second shows the choice of the
     /// format the first one names.
@@ -587,6 +588,17 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             views: [caption("Appearance", for: appearance, identifier: "settings.appearance"), appearance],
             differs: { $0.appearance != standard.appearance },
             reset: { [unowned self] in try self.write { $0.appearance = standard.appearance } })
+        ControlPresentation.populate(
+            editorTheme, choices: [("warm", "Warm paper / graphite"), ("neutral", "White / charcoal")],
+            selected: displayed.whiteCharcoalTheme == true ? "neutral" : "warm")
+        editorTheme.target = self
+        editorTheme.action = #selector(selectEditorTheme(_:))
+        addRow(
+            "settings.editorTheme", .appearance, "Editor theme",
+            keywords: ["colors", "colours", "paper", "charcoal", "graphite"],
+            views: [caption("Editor theme", for: editorTheme, identifier: "settings.editorTheme"), editorTheme],
+            differs: { $0.whiteCharcoalTheme == true },
+            reset: { [unowned self] in try self.write { $0.whiteCharcoalTheme = nil } })
         fontButton.target = self
         fontButton.action = #selector(openFontPanel(_:))
         fontButton.bezelStyle = .rounded
@@ -1014,6 +1026,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         for toggle in memberToggles {
             toggle.button.state = (latest[keyPath: toggle.member] ?? toggle.standard) ? .on : .off
         }
+        editorTheme.selectItem(at: latest.whiteCharcoalTheme == true ? 1 : 0)
         appearance.select(appearance.itemArray.first { ($0.representedObject as? String) == latest.appearance })
         diskChanges.select(
             diskChanges.itemArray.first { ($0.representedObject as? String) == latest.diskChangeBehavior.rawValue })
@@ -1120,6 +1133,16 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         if notification.object as? NSTextField === filter { refreshRows() }
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        if control === filter, !filter.stringValue.isEmpty, command == #selector(NSResponder.insertTab(_:)),
+            let window = filter.window
+        {
+            for row in rows where !row.view.isHiddenOrHasHiddenAncestor {
+                for case let result as NSControl in row.view.arrangedSubviews
+                where result.isEnabled && !result.isHiddenOrHasHiddenAncestor && result.acceptsFirstResponder {
+                    if window.makeFirstResponder(result) { return true }
+                }
+            }
+        }
         if command == #selector(NSResponder.cancelOperation(_:)) {
             // Escape first clears a search, as it does in any search field; then it closes.
             if control === filter, !filter.stringValue.isEmpty {
@@ -1136,6 +1159,13 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         do {
             try write { if sender === tabs { $0.useTabs = sender.state == .on } else { $0.wrap = sender.state == .on } }
         } catch {
+            valuesChanged()
+            showError(error, field: sender)
+        }
+    }
+    @objc private func selectEditorTheme(_ sender: NSPopUpButton) {
+        guard form.acceptsActions, let choice = ControlPresentation.selectedID(sender) else { return }
+        do { try write { $0.whiteCharcoalTheme = choice == "neutral" ? true : nil } } catch {
             valuesChanged()
             showError(error, field: sender)
         }
