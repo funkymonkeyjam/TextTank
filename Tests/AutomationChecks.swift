@@ -926,13 +926,26 @@ import Darwin
             rejects("Regex Replace rejects partial sample results", message: "1 MiB") {
                 _ = try SearchCore.replacing("xx!", with: hits, maximumResultBytes: sampleLimit)
             }
-            // One capture and a short template also check that Test Rules supplies the sample limit.
-            // Repeating this 32 KiB capture 33 times exceeds 1 MiB with a single regex match.
-            let repeatCapture = AutomationDefinition.Step(
-                kind: .replaceRegex, find: "^(.+)$", replacement: String(repeating: "$1", count: 33))
-            rejects("Test Rules uses the sample byte limit for Regex Replace", message: "1 MiB") {
-                _ = try AutomationDefinition.testRules(
-                    [repeatCapture], sample: String(repeating: "x", count: 32 * 1024))
+            // A completed search lets Test Rules exercise the actual 1 MiB policy independently
+            // of how long the native matcher takes to format the replacement on this machine.
+            let completed = SearchReport(hits: hits, truncated: false, purpose: .allMatches)
+            let completedSearch = AutomationRunControl { _, _, _, _ in (completed, 0) }
+            let sampleRule = AutomationDefinition.Step(kind: .replaceRegex, find: "x", replacement: "x")
+            check(sampleLimit == 1_048_576, "Test Rules uses a 1 MiB UTF-8 result limit")
+            check(
+                try AutomationDefinition.testRules([sampleRule], sample: "xx", control: completedSearch) == padded
+                    + tail,
+                "Test Rules accepts a complete Regex Replace result at the byte limit")
+            rejects(
+                "Test Rules uses the sample byte limit for Regex Replace",
+                expecting: SearchFailure.replacementByteLimit(sampleLimit)
+            ) {
+                _ = try AutomationDefinition.testRules([sampleRule], sample: "xx!", control: completedSearch)
+            }
+            // When matching exhausts the budget, the command must return that error before assembly.
+            let lateSearch = AutomationRunControl { _, _, _, remaining in (completed, remaining + 1) }
+            rejects("Test Rules checks the regex deadline before the result size", message: "regex time limit") {
+                _ = try AutomationDefinition.testRules([sampleRule], sample: "xx!", control: lateSearch)
             }
             // F188: Swift names say what a rule does; the stored spellings are pinned.
             check(
