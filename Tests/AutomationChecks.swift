@@ -912,10 +912,27 @@ import Darwin
             let zeroWidth = try AutomationDefinition.testRules(
                 [.init(kind: .replaceRegex, find: "(?=雪)", replacement: "A")], sample: "雪雪")
             check(zeroWidth == "A雪A雪", "Regex Replace advances after zero-width Unicode matches")
+            // Matching has its own timeout. Exercise the preview's byte limit with completed matches.
+            let sampleLimit = SizePolicy.standard.automationSample
+            let padded = String(repeating: "雪", count: sampleLimit / 3)
+            let tail = String(repeating: "a", count: sampleLimit % 3)
+            let hits = [
+                SearchHit(range: NSRange(location: 0, length: 1), replacement: padded),
+                SearchHit(range: NSRange(location: 1, length: 1), replacement: tail)
+            ]
+            check(
+                try SearchCore.replacing("xx", with: hits, maximumResultBytes: sampleLimit) == padded + tail,
+                "Regex Replace accepts a complete sample result of exactly 1 MiB")
             rejects("Regex Replace rejects partial sample results", message: "1 MiB") {
+                _ = try SearchCore.replacing("xx!", with: hits, maximumResultBytes: sampleLimit)
+            }
+            // One capture and a short template also check that Test Rules supplies the sample limit.
+            // Repeating this 32 KiB capture 33 times exceeds 1 MiB with a single regex match.
+            let repeatCapture = AutomationDefinition.Step(
+                kind: .replaceRegex, find: "^(.+)$", replacement: String(repeating: "$1", count: 33))
+            rejects("Test Rules uses the sample byte limit for Regex Replace", message: "1 MiB") {
                 _ = try AutomationDefinition.testRules(
-                    [.init(kind: .replaceRegex, find: "x", replacement: String(repeating: "雪", count: 2000))],
-                    sample: String(repeating: "x", count: 200))
+                    [repeatCapture], sample: String(repeating: "x", count: 32 * 1024))
             }
             // F188: Swift names say what a rule does; the stored spellings are pinned.
             check(
