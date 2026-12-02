@@ -2163,11 +2163,14 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
 - (void)setHorizontalScrollOffset:(NSInteger)offset {
     [self assertThread];
     if (self.wrap || offset <= 0) { [_engine message:SCI_SETXOFFSET wParam:0]; return; }
-    // The range tracks lines as they are painted, and a restored offset can arrive before the
-    // first paint. Measure the lines on screen so the range already covers them; the engine
-    // then limits the offset to what those lines can scroll.
+    // Scintilla limits offsets against its text rectangle, but AppKit constrains the
+    // whole clip, including the text margins. Make the measured line fit in both
+    // coordinate systems before asking for a position near the right edge.
+    const sptr_t clipWidth = (sptr_t)ceil(NSWidth(_engine.scrollView.contentView.bounds));
     sptr_t widest = [_engine message:SCI_GETSCROLLWIDTH];
-    if (!_comparisonPresentation && offset > widest - (sptr_t)_engine.scrollView.contentView.bounds.size.width) {
+    if (!_comparisonPresentation && offset > widest - clipWidth) {
+        const sptr_t left = [_engine message:SCI_GETMARGINLEFT];
+        const sptr_t margins = left + [_engine message:SCI_GETMARGINRIGHT];
         const sptr_t count = [_engine message:SCI_GETLINECOUNT];
         const sptr_t top = [_engine message:SCI_DOCLINEFROMVISIBLE wParam:[_engine message:SCI_GETFIRSTVISIBLELINE]];
         const sptr_t last = MIN(count - 1, top + [_engine message:SCI_LINESONSCREEN]);
@@ -2175,11 +2178,20 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
             if (![_engine message:SCI_GETLINEVISIBLE wParam:line]) continue;
             const sptr_t start = [_engine message:SCI_POSITIONFROMLINE wParam:line];
             const sptr_t end = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
-            widest = MAX(widest, [_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:end] - [_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:start]);
+            const sptr_t width = [_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:end] - [_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:start];
+            widest = MAX(widest, MIN((sptr_t)INT_MAX, width + margins));
         }
-        if (widest > [_engine message:SCI_GETSCROLLWIDTH]) [_engine message:SCI_SETSCROLLWIDTH wParam:(uptr_t)widest];
+        if (widest > [_engine message:SCI_GETSCROLLWIDTH]) {
+            // This width already includes the centered column's extra left margin.
+            // A later paint must not add the same padding again.
+            const sptr_t columnPad = MAX((sptr_t)0, left - _plainMarginLeft);
+            _naturalScrollWidth = widest - columnPad;
+            _paddedScrollWidth = columnPad ? widest : 0;
+            [_engine message:SCI_SETSCROLLWIDTH wParam:(uptr_t)widest];
+        }
     }
-    [_engine message:SCI_SETXOFFSET wParam:(uptr_t)MIN(offset, (NSInteger)INT_MAX)];
+    const sptr_t maximum = MAX((sptr_t)0, widest - clipWidth);
+    [_engine message:SCI_SETXOFFSET wParam:(uptr_t)MIN(offset, maximum)];
 }
 - (void)restoreClosedTabViewWithAnchor:(NSInteger)anchor caret:(NSInteger)caret firstVisibleLine:(NSInteger)line {
     [self assertThread];

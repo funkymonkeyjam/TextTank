@@ -155,6 +155,14 @@ import NativeSearch
             window.frame.width - edge.x > 1 && window.frame.width - edge.x < 3
                 && border.hitTest(border.convert(edge, from: nil)) === border,
             "final glyph right half under native resize frame")
+        // Both AppKit and the editor must be able to hold the displayed right-edge position.
+        let clip = scroll.contentView
+        var requested = clip.bounds
+        requested.origin.x = CGFloat(editor.horizontalScrollOffset)
+        let constrained = clip.constrainBoundsRect(requested)
+        check(
+            abs(constrained.origin.x - requested.origin.x) < 1,
+            "native clip can retain the engine offset at the displayed final glyph")
         try click(edge)
         NativeWindowEvents.wait("the deferred stationary frame click is delivered") {
             editor.selectionCaret == byteAfter
