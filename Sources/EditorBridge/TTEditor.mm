@@ -3100,6 +3100,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
 }
 /// Install the lexer and defaults before styling the visible range with its completed configuration.
 - (void)installLexer:(NSString *)language {
+    _structureFolds->colors = @{};
     _braceCacheValid = NO;
     [self scheduleStateNotification];
     [_syntaxStyles removeAllObjects];[_syntaxFonts removeAllObjects];
@@ -3124,6 +3125,16 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     const sptr_t end = nextLine < 0 || nextLine >= lineCount - 1 ? length
         : [_engine message:SCI_POSITIONFROMLINE wParam:nextLine];
     [_engine message:SCI_COLOURISE wParam:0 lParam:end];
+}
+- (void)setStructureColors:(NSDictionary<NSString *,NSNumber *> *)colors
+          nativeCategories:(NSDictionary<NSNumber *,NSString *> *)categories protectedStyles:(NSIndexSet *)protectedStyles {
+    [self assertThread];
+    _structureFolds->colors = [colors copy];
+    _structureFolds->nativeCategories = [categories copy];
+    _structureFolds->protectedStyles = [protectedStyles copy];
+    // Applying a profile has already styled the visible prefix. Display colors do not change
+    // the lexer's stored bytes or invalidate its current styling position.
+    for (TTEditor *view in _structureFolds->views) [view.engine.scrollView.documentView setNeedsDisplay:YES];
 }
 - (void)setLanguage:(NSString *)language {
     [self assertThread];

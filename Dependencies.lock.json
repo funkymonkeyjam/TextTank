@@ -920,6 +920,15 @@
         "src/PositionCache.cxx": "9501f076f0146f42840d124d7b26453bf3c4d2d0302b792898c1ac59a2066916",
         "src/PositionCache.h": "5714997b6edfb830bfc4fac8836efda76d66bcf722f65f550383d964a4d90f90"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-display-styles.patch",
+      "sha256": "d7ad7ce0097e7cda404c8f0c46b5bb47c89babad38bf2d8e47a9e93bb8a7fc95",
+      "files": {
+        "src/Document.h": "c831b81ec1030b7c9cb9ab2d320b0e7c98802ca3792a6d11a98cae07143f6fbc",
+        "src/Document.cxx": "826008911b878c84d5598fa83b7bc936c0db07e7817c037cb6360eb7be6aaa7c"
+      }
     }
   ],
   "architecture": "arm64",

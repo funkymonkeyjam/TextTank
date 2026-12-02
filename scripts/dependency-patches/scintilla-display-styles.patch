@@ -1,0 +1,38 @@
+--- a/src/Document.h
++++ b/src/Document.h
+@@ -277,6 +277,7 @@
+ 	virtual ~LexInterface() noexcept;
+ 	void SetInstance(ILexer5 *instance_) noexcept;
+ 	void Colourise(Sci::Position start, Sci::Position end);
++	void ApplyDisplayStyles(unsigned char *styles, Sci::Position start, Sci::Position length) const;
+ 	virtual Scintilla::LineEndType LineEndTypesSupported();
+ 	[[nodiscard]] bool UseContainerLexing() const noexcept;
+ };
+@@ -544,6 +545,7 @@
+ 	int StyleIndexAt(Sci_Position position) const noexcept { return static_cast<unsigned char>(cb.StyleAt(position)); }
+ 	void GetStyleRange(unsigned char *buffer, Sci::Position position, Sci::Position lengthRetrieve) const {
+ 		cb.GetStyleRange(buffer, position, lengthRetrieve);
++		if (pli) pli->ApplyDisplayStyles(buffer, position, lengthRetrieve);
+ 	}
+ 	int GetMark(Sci::Line line, bool includeChangeHistory) const;
+ 	Sci::Line MarkerNext(Sci::Line lineStart, int mask) const noexcept;
+--- a/src/Document.cxx
++++ b/src/Document.cxx
+@@ -70,6 +70,17 @@
+ 
+ void LexInterface::SetInstance(ILexer5 *instance_) noexcept {
+ 	instance.reset(instance_);
++}
++
++// A TextTank lexer can refine the styles used by line layout. Lexilla continues to
++// see its own style bytes for incremental parsing, folding and subsequent edits.
++void LexInterface::ApplyDisplayStyles(unsigned char *styles, Sci::Position start, Sci::Position length) const {
++	if (!instance || length <= 0) return;
++	const char *enabled = instance->PropertyGet("texttank.display.styles");
++	if (!enabled || enabled[0] != '1') return;
++	uintptr_t args[] = { static_cast<uintptr_t>(start), static_cast<uintptr_t>(length),
++		reinterpret_cast<uintptr_t>(styles) };
++	instance->PrivateCall(0x5454434C, args);
+ }
+ 
+ void LexInterface::Colourise(Sci::Position start, Sci::Position end) {

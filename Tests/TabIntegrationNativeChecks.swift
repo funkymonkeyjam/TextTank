@@ -585,6 +585,28 @@ import Darwin
         check(
             large.deferredLargeFileLanguage != nil && large.structureMap == nil, "large-file mode stays outside parsing"
         )
+        func firstDisplayStyle() -> UInt8 {
+            let view = kotlin.editor.subviews[0]
+            let selector = NSSelectorFromString("message:wParam:lParam:")
+            typealias Message = @convention(c) (AnyObject, Selector, UInt32, UInt, Int) -> Int
+            let send = unsafeBitCast(view.method(for: selector), to: Message.self)
+            var style: UInt8 = 0
+            withUnsafeMutablePointer(to: &style) { byte in
+                let args = [UInt(0), 1, UInt(bitPattern: byte)]
+                args.withUnsafeBufferPointer { buffer in
+                    _ = send(view, selector, 4013, 0x5454434C, Int(bitPattern: buffer.baseAddress))
+                }
+            }
+            return style
+        }
+        check(
+            firstDisplayStyle() != 0,
+            "a freshly opened Kotlin declaration uses a grammar color without a native profile")
+        kotlin.usePlainTextLanguage()
+        check(
+            firstDisplayStyle() == 0 && kotlin.structureMap == nil,
+            "explicit Plain Text clears filename-only grammar colors and keeps the file text")
+        check(kotlin.editor.text == "val amount = 12\n", "changing syntax colors preserves the Kotlin file")
         _ = kotlin.editor.replaceSelection("x")
         kotlin.close()
         check(kotlin.structureMap == nil, "closing a document releases its tree and pending parse")

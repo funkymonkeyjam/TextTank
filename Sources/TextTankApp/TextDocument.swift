@@ -550,6 +550,13 @@ import UniformTypeIdentifiers
             languages?.profile(identifier: profile)?.udl == nil
             ? DocumentStructure.grammar(profile: profile, filename: filename, detectByName: detectsStructureByFilename)
             : nil
+        if grammar != nil, detectsStructureByFilename, languageIdentifier == LanguageProfile.plainTextID,
+            reset || structure.grammar != grammar
+        {
+            // A filename-only grammar has no native profile to install the document lexer
+            // or its view colors. Use the plain profile as its base without changing the saved choice.
+            _ = languages?.applyToDocument(identifier: LanguageProfile.plainTextID, through: editor)
+        }
         structure.configure(grammar, editor: editor, reset: reset)
     }
     private(set) var languageIdentifier = LanguageProfile.plainTextID { didSet { languageResolved = true } }

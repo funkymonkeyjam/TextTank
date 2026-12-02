@@ -48,6 +48,55 @@ static void jsonCaptureEditsAndFallback() {
           "Item 28 explicit Plain Text clears JSON colors and keeps the source bytes");
 }
 
+static void checkDisplayedGrammar(const GrammarExample &example) {
+    @autoreleasepool {
+        TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,480,240)];
+        editor.text = @(example.source);
+        [editor setLanguage:@"null"];
+        NSArray *categories = @[@"keyword",@"number",@"property",@"type",@"function",@"string",@"variable",
+                                @"comment",@"operator",@"escape",@"directive",@"tag",@"attribute",@"error"];
+        NSMutableDictionary *mapping=[NSMutableDictionary dictionary];
+        for (NSString *category in categories) mapping[category]=@(160+mapping.count);
+        [editor setStructureColors:mapping nativeCategories:@{} protectedStyles:[NSIndexSet indexSet]];
+        NSData *bytes=editor.checkedUTF8Data;
+        TTStructureSnapshot *tree=[TTStructureSnapshot parseGrammar:@(example.name) bytes:bytes previous:nil
+            prefix:0 suffix:0 progress:[NSProgress progressWithTotalUnitCount:1]];
+        [editor applyStructureFolds:tree];
+        ScintillaView *native=(ScintillaView *)editor.subviews.firstObject;
+        std::vector<unsigned char> styles(bytes.length);
+        uintptr_t args[]={0,bytes.length,reinterpret_cast<uintptr_t>(styles.data())};
+        [native message:SCI_PRIVATELEXERCALL wParam:0x5454434C lParam:reinterpret_cast<sptr_t>(args)];
+        const auto message=std::string("Item 28 the display lexer applies known profile categories to ")+example.name;
+        check(tree && std::any_of(styles.begin(),styles.end(),[](unsigned char s){return s>=160 && s<174;}) &&
+              [bytes isEqual:editor.checkedUTF8Data],message.c_str());
+    }
+}
+static bool pythonDisplayColorsPreserveLexillaState() {
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,480,260)];
+    editor.text = @"def café(value):\n    return value + 42\n";
+    [editor setLanguage:@"python"];
+    [editor setStructureColors:@{@"keyword":@5,@"function":@9,@"number":@2}
+              nativeCategories:@{} protectedStyles:[NSIndexSet indexSet]];
+    NSData *bytes = editor.checkedUTF8Data;
+    TTStructureSnapshot *tree = [TTStructureSnapshot parseGrammar:@"python" bytes:bytes previous:nil
+            prefix:0 suffix:0 progress:[NSProgress progressWithTotalUnitCount:1]];
+    [editor applyStructureFolds:tree];
+    ScintillaView *native = (ScintillaView *)editor.subviews.firstObject;
+    [native message:SCI_SETKEYWORDS wParam:0 lParam:(sptr_t)""];
+    [native message:SCI_COLOURISE wParam:0 lParam:-1];
+    std::vector<unsigned char> styles(bytes.length);
+    for (NSUInteger i=0;i<bytes.length;++i) styles[i]=static_cast<unsigned char>([native message:SCI_GETSTYLEAT wParam:i]);
+    auto underlying = styles;
+    uintptr_t args[] = {0,bytes.length,reinterpret_cast<uintptr_t>(styles.data())};
+    [native message:SCI_PRIVATELEXERCALL wParam:0x5454434C lParam:reinterpret_cast<sptr_t>(args)];
+    bool correct = tree && styles[0]==5 && styles[4]==9 && styles[8]==9 && styles[bytes.length-2]==2 &&
+        underlying[0]!=5 && [native message:SCI_GETSTYLEAT wParam:0]==underlying[0];
+    [editor applyStructureFolds:nil];
+    styles=underlying;
+    args[2]=reinterpret_cast<uintptr_t>(styles.data());
+    [native message:SCI_PRIVATELEXERCALL wParam:0x5454434C lParam:reinterpret_cast<sptr_t>(args)];
+    return correct && styles==underlying && [bytes isEqual:editor.checkedUTF8Data];
+}
 static bool jsonCaptureUsesProfileStyle() {
     TTEditor *editor=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,440,240)];
     editor.text=@"{\"café\":true}";
@@ -1039,6 +1088,7 @@ int main(int argc, char **argv) {
         });
         ttchecks::section("language and editing commands", [&] {
         jsonCaptureEditsAndFallback();
+        check(pythonDisplayColorsPreserveLexillaState(), "Item 28 Python colors cover UTF-8 names and keep incremental lexer input intact");
         check(jsonCaptureUsesProfileStyle(), "Item 28 parsed JSON uses the existing keyword and property styles at UTF-8 offsets");
         second.text = @"int value = 42; // comment\n";
         [second setLanguage:@"cpp"];
@@ -2622,8 +2672,8 @@ int main(int argc, char **argv) {
             check(resources != nil, "the built application resources can be located");
             if (resources) bundledHighlightChecks(resources.fileSystemRepresentation);
         });
-        ttchecks::section("second language group", [&] { secondGroupGrammarChecks(); });
-        ttchecks::section("first language group", [&] { firstGroupGrammarChecks(); });
+        ttchecks::section("second language group", [&] { secondGroupGrammarChecks(checkDisplayedGrammar); });
+        ttchecks::section("first language group", [&] { firstGroupGrammarChecks(checkDisplayedGrammar); });
         ttchecks::section("bundled JSON grammar", [&] { jsonGrammarChecks(); });
         ttchecks::section("shared bulk-loader styles", [&] { bulkLoaderStyleChecks(); });
         ttchecks::section("loadDocumentText", [&] {

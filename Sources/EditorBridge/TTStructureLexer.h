@@ -8,6 +8,9 @@
 
 @interface TTStructureSnapshot (EditorFolding)
 - (void)applyJSONColorsTo:(Scintilla::IDocument *)document from:(Sci_PositionU)start through:(Sci_PositionU)end;
+- (void)displayColorsAt:(uintptr_t)start count:(uintptr_t)length into:(unsigned char *)styles
+                 mapped:(NSDictionary<NSString *,NSNumber *> *)mapped categories:(NSDictionary<NSNumber *,NSString *> *)categories
+              protected:(NSIndexSet *)protectedStyles;
 - (void)applyFoldLevelsTo:(Scintilla::IDocument *)document from:(Sci_Position)first through:(Sci_Position)last;
 @end
 
@@ -15,6 +18,9 @@
 // the attached views refer to this state when the canonical view changes.
 struct TTStructureFoldState {
     bool enabled = false;
+    NSDictionary<NSString *,NSNumber *> *colors = @{};
+    NSDictionary<NSNumber *,NSString *> *nativeCategories = @{};
+    NSIndexSet *protectedStyles = [NSIndexSet indexSet];
     TTStructureSnapshot *snapshot = nil;
     NSHashTable<TTEditor *> *views = [NSHashTable weakObjectsHashTable];
 };
@@ -61,7 +67,15 @@ public:
             [folds->snapshot applyFoldLevelsTo:document from:document->LineFromPosition(start)
                                       through:document->LineFromPosition(start + length)];
     }
-    void *SCI_METHOD PrivateCall(int op, void *ptr) override { return lexer->PrivateCall(op, ptr); }
+    void *SCI_METHOD PrivateCall(int op, void *ptr) override {
+        if (op != 0x5454434C) return lexer->PrivateCall(op, ptr);
+        if (ptr && folds->snapshot && folds->colors.count) {
+            const auto *args = static_cast<const uintptr_t *>(ptr);
+            [folds->snapshot displayColorsAt:args[0] count:args[1] into:reinterpret_cast<unsigned char *>(args[2])
+                                      mapped:folds->colors categories:folds->nativeCategories protected:folds->protectedStyles];
+        }
+        return nullptr;
+    }
     int SCI_METHOD LineEndTypesSupported() override { return lexer->LineEndTypesSupported(); }
     int SCI_METHOD AllocateSubStyles(int style, int count) override { return lexer->AllocateSubStyles(style, count); }
     int SCI_METHOD SubStylesStart(int style) override { return lexer->SubStylesStart(style); }
@@ -78,5 +92,8 @@ public:
     const char *SCI_METHOD DescriptionOfStyle(int style) override { return lexer->DescriptionOfStyle(style); }
     const char *SCI_METHOD GetName() override { return lexer->GetName(); }
     int SCI_METHOD GetIdentifier() override { return lexer->GetIdentifier(); }
-    const char *SCI_METHOD PropertyGet(const char *name) override { return lexer->PropertyGet(name); }
+    const char *SCI_METHOD PropertyGet(const char *name) override {
+        if (!strcmp(name,"texttank.display.styles")) return (folds->snapshot && folds->colors.count) ? "1" : "0";
+        return lexer->PropertyGet(name);
+    }
 };

@@ -1,0 +1,174 @@
+{
+  "json": [
+    "Vendor/tree-sitter-json-0.24.8/queries/highlights.scm"
+  ],
+  "python": [
+    "Vendor/tree-sitter-python-0.25.0/queries/highlights.scm"
+  ],
+  "javascript": [
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights.scm",
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights-jsx.scm",
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights-params.scm"
+  ],
+  "typescript": [
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights.scm",
+    "Vendor/tree-sitter-typescript-0.23.2/queries/highlights.scm"
+  ],
+  "tsx": [
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights.scm",
+    "Vendor/tree-sitter-javascript-0.25.0/queries/highlights-jsx.scm",
+    "Vendor/tree-sitter-typescript-0.23.2/queries/highlights.scm"
+  ],
+  "html": [
+    "Vendor/tree-sitter-html-0.23.2/queries/highlights.scm"
+  ],
+  "css": [
+    "Vendor/tree-sitter-css-0.25.0/queries/highlights.scm"
+  ],
+  "c": [
+    "Vendor/tree-sitter-c-0.24.2/queries/highlights.scm"
+  ],
+  "cpp": [
+    "Vendor/tree-sitter-c-0.24.2/queries/highlights.scm",
+    "Vendor/tree-sitter-cpp-0.23.4/queries/highlights.scm"
+  ],
+  "swift": [
+    "Vendor/tree-sitter-swift-0.7.4/queries/highlights.scm"
+  ],
+  "rust": [
+    "Vendor/tree-sitter-rust-77a3747266f4d621d0757825e6b11edcbf991ca5/queries/highlights.scm"
+  ],
+  "go": [
+    "Vendor/tree-sitter-go-0.25.0/queries/highlights.scm"
+  ],
+  "java": [
+    "Vendor/tree-sitter-java-0.23.5/queries/highlights.scm"
+  ],
+  "ruby": [
+    "Vendor/tree-sitter-ruby-0.23.1/queries/highlights.scm"
+  ],
+  "bash": [
+    "Vendor/tree-sitter-bash-0.25.1/queries/highlights.scm"
+  ],
+  "yaml": [
+    "Vendor/tree-sitter-yaml-0.7.2/queries/highlights.scm"
+  ],
+  "markdown": [
+    "Vendor/tree-sitter-md-0.5.4/tree-sitter-markdown/queries/highlights.scm"
+  ],
+  "markdown_inline": [
+    "Vendor/tree-sitter-md-0.5.4/tree-sitter-markdown-inline/queries/highlights.scm"
+  ],
+  "sql": [
+    "Vendor/tree-sitter-sequel-0.3.13/queries/highlights.scm"
+  ],
+  "xml": [
+    "Vendor/tree-sitter-xml-0.7.0/queries/xml/highlights.scm"
+  ],
+  "toml": [
+    "Vendor/tree-sitter-toml-ng-0.7.0/queries/highlights.scm"
+  ],
+  "ini": [
+    "Vendor/tree-sitter-ini-f0285fe577ad298ad79f8633e643ad60646e3027/queries/highlights.scm"
+  ],
+  "csv": [
+    "Vendor/tree-sitter-csv-cda48a5e890b30619da5bc3ff55be1b1d3d08c8d/csv/queries/highlights.scm"
+  ],
+  "diff": [
+    "Vendor/tree-sitter-diff-ada384ac7bfc1307f32de474620120add29998fb/queries/highlights.scm"
+  ],
+  "powershell": [
+    "Vendor/tree-sitter-powershell-0.26.6/queries/highlights.scm",
+    "Resources/TreeSitter/powershell-additions.scm"
+  ],
+  "perl": [
+    "Vendor/ts-parser-perl-2.1.2/queries/highlights.scm"
+  ],
+  "lua": [
+    "Vendor/tree-sitter-lua-0.5.0/queries/highlights.scm"
+  ],
+  "r": [
+    "Vendor/tree-sitter-r-346d3707b8c9301f1051e8f6e32666e67529f7d2/queries/highlights.scm"
+  ],
+  "dockerfile": [
+    "Vendor/tree-sitter-dockerfile-0.2.0/queries/highlights.scm"
+  ],
+  "make": [
+    "Vendor/tree-sitter-make-1.1.1/queries/highlights.scm"
+  ],
+  "terraform": [
+    "Resources/TreeSitter/hcl-highlights.scm"
+  ],
+  "hcl": [
+    "Resources/TreeSitter/hcl-highlights.scm"
+  ],
+  "c_sharp": [
+    "Vendor/tree-sitter-c-sharp-0.24.0/queries/highlights.scm"
+  ],
+  "php": [
+    "Vendor/tree-sitter-php-0.25.2/queries/highlights.scm"
+  ],
+  "kotlin": [
+    "Resources/TreeSitter/kotlin-highlights.scm"
+  ],
+  "dart": [
+    "Vendor/tree-sitter-dart-0038280b774b65c1b89ba7fec50624d8baed9fe1/queries/highlights.scm"
+  ],
+  "scala": [
+    "Vendor/tree-sitter-scala-0.26.14/queries/highlights.scm"
+  ],
+  "objc": [
+    "Vendor/tree-sitter-c-0.24.2/queries/highlights.scm",
+    "Vendor/tree-sitter-objc-3.0.2/queries/highlights.scm"
+  ],
+  "scss": [
+    "Resources/TreeSitter/scss-highlights.scm"
+  ],
+  "vue": [
+    "Vendor/tree-sitter-vue-ce8011a414fdf8091f4e4071752efc376f4afb08/queries/html_tags/highlights.scm",
+    "Vendor/tree-sitter-vue-ce8011a414fdf8091f4e4071752efc376f4afb08/queries/vue/highlights.scm"
+  ],
+  "svelte": [
+    "Vendor/tree-sitter-html-0.23.2/queries/highlights.scm",
+    "Vendor/tree-sitter-svelte-ng-1.0.2/queries/highlights.scm"
+  ],
+  "graphql": [
+    "Vendor/tree-sitter-graphql-5e66e961eee421786bdda8495ed1db045e06b5fe/queries/graphql/highlights.scm"
+  ],
+  "latex": [
+    "Resources/TreeSitter/latex-highlights.scm"
+  ],
+  "rst": [
+    "Resources/TreeSitter/rst-highlights.scm"
+  ],
+  "zig": [
+    "Vendor/tree-sitter-zig-1.1.2/queries/highlights.scm"
+  ],
+  "elixir": [
+    "Vendor/tree-sitter-elixir-0.3.5/queries/highlights.scm"
+  ],
+  "haskell": [
+    "Vendor/tree-sitter-haskell-0.24.1/queries/highlights.scm"
+  ],
+  "ocaml_interface": [
+    "Vendor/tree-sitter-ocaml-0.26.0/queries/highlights.scm"
+  ],
+  "ocaml": [
+    "Vendor/tree-sitter-ocaml-0.26.0/queries/highlights.scm"
+  ],
+  "julia": [
+    "Vendor/tree-sitter-julia-e0f9dcd180fdcfcfa8d79a3531e11d99e79321d3/queries/highlights.scm"
+  ],
+  "nix": [
+    "Vendor/tree-sitter-nix-0.3.0/queries/highlights.scm"
+  ],
+  "clojure": [
+    "Vendor/tree-sitter-clojure-3a1ace906c151dd631cf6f149b5083f2b60e6a9e/queries/highlights.scm"
+  ],
+  "erlang": [
+    "Vendor/tree-sitter-erlang-0.22.0/queries/highlights.scm"
+  ],
+  "batch": [
+    "Vendor/tree-sitter-batch-0.11.1/queries/highlights.scm"
+  ]
+}
