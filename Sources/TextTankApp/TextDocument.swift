@@ -317,6 +317,7 @@ import UniformTypeIdentifiers
     }
     /// SHA-256 of the bytes last read or saved. No copy of the file is kept.
     private var diskDigest: String?
+    private var diskReadIdentity: FileSignature?
     /// Settled metadata of a file known to hold those bytes, when there is one. While the file
     /// still has exactly this metadata it need not be read again; nil means read and hash.
     private var diskSignature: FileSignature?
@@ -427,19 +428,30 @@ import UniformTypeIdentifiers
         defer { deferredQuitCloses = [] }
         return deferredQuitCloses
     }
-    /// An untitled document with unsaved text, whether or not a quit is holding it.
+    /// A document with unsaved text, including while AppKit sees it as held for Quit.
+    var hasEditsForQuit: Bool { isOpen && super.isDocumentEdited }
+    var keptFileRecord: LastSessionLayout.KeptFile? {
+        guard let revision = quitHold, let diskURL, let diskReadIdentity, let diskDigest else { return nil }
+        return .init(
+            revision: revision, originalDigest: diskDigest, canonicalPath: diskURL.path,
+            signature: diskReadIdentity, language: languageIdentifier,
+            lineEnding: editor.statusInfo.eol.lineEnding.rawValue, structureChoice: savedStructureChoice)
+    }
     var isEditedUntitled: Bool { isOpen && fileURL == nil && super.isDocumentEdited }
     override var isDocumentEdited: Bool { !quitHoldFlag.get() && super.isDocumentEdited }
-    /// Writes this edited untitled document's recovery copy now, waits for it to reach storage
+    /// Writes this edited document's recovery copy now, waits for it to reach storage
     /// and reads it back (length, SHA-256 and bytes). True only when all of that succeeded for
     /// the text as it is at this moment; the quit may then go on without asking about it.
     /// False leaves the document edited and unheld, so the ordinary review asks.
-    @discardableResult func holdForQuit() -> Bool {
-        if let quitHold, quitHold == recoveryRevision { return true }
+    @discardableResult func holdForQuit(confirmExisting: Bool = false) -> Bool {
+        let currentHold = quitHold == recoveryRevision
+        if currentHold && !confirmExisting { return true }
         // An earlier hold stays in force until a newer copy is verified: its copy is the only
         // one known to be good, and nothing may remove it while this attempt can still fail.
         let earlier = quitHold
-        guard isOpen, fileURL == nil, super.isDocumentEdited, !recoveryClosed, !automaticRecoveryPaused else {
+        guard (hasEditsForQuit || currentHold), !recoveryClosed, !automaticRecoveryPaused,
+            fileURL == nil || (diskURL != nil && diskReadIdentity != nil && diskDigest != nil)
+        else {
             return false
         }
         cancelRecoveryTimers()
@@ -450,10 +462,12 @@ import UniformTypeIdentifiers
         do {
             let snapshot = try RecoverySnapshot(
                 id: recoveryID, text: Self.capturedText(from: editor.checkedUTF8Data), format: format,
-                originalURL: recoveredOriginalURL, revision: revision)
+                originalURL: fileURL?.absoluteString ?? recoveredOriginalURL, revision: revision)
             try recoveryWriter.finish {
-                try fault?()
-                try store.save(snapshot)
+                if !currentHold {
+                    try fault?()
+                    try store.save(snapshot)
+                }
                 try store.confirm(snapshot)
             }
             lastRecoveryError = nil
@@ -474,7 +488,7 @@ import UniformTypeIdentifiers
             recoveryCopyKept = false
             showRecoveryFailure(error)
             NSLog(
-                "TextTank: untitled document %@ could not be kept for quit: %@", recoveryID.uuidString,
+                "TextTank: document %@ could not be kept for quit: %@", recoveryID.uuidString,
                 error.localizedDescription)
             return false
         }
@@ -1077,7 +1091,7 @@ import UniformTypeIdentifiers
         // quit has verified this untitled document's copy (DS-D9). That copy is the document
         // now: it is never removed here, and the next launch reopens it.
         let store = Self.recovery, id = recoveryID, revision = recoveryRevision,
-            kept = quitHold != nil && fileURL == nil
+            kept = quitHold != nil
         // Never block or prompt here: close runs once per document on the quit path. A snapshot
         // that could not be removed is found by the next launch's scan and offered or listed there.
         do {
@@ -1132,10 +1146,11 @@ import UniformTypeIdentifiers
         // AppKit may autorelease the source data. Release that read's temporaries before
         // document registration and window construction need their own working storage.
         try autoreleasepool { try super.read(from: url, ofType: typeName) }
-        if let before, before.isSettled(at: now),
+        if let before,
             (try? WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: Int.max)) == before
         {
-            diskSignature = before
+            diskReadIdentity = before
+            diskSignature = before.isSettled(at: now) ? before : nil
         }
     }
     /// Only a first open of a regular, large UTF-8 file uses a staged native document. Other
@@ -1429,19 +1444,41 @@ import UniformTypeIdentifiers
     /// Loads recovered or session text as a new unsaved document. Undo cannot cross this
     /// boundary (as for open and revert), and the document stays edited until a real save:
     /// the engine's save point is this text, which is not a disk state.
-    func loadUnsavedSnapshot(text: String, format snapshotFormat: FileFormat) {
+    @discardableResult func loadUnsavedSnapshot(text: String, format snapshotFormat: FileFormat) -> Bool {
         bulkReceipt = nil
         languageDocument?.close()
         loadEpoch &+= 1
         loading = true
+        guard editor.loadDocumentText(text) else {
+            loading = false
+            return false
+        }
         format = snapshotFormat
-        // A new document: writable and empty, so the load cannot be refused.
-        _ = editor.loadDocumentText(text)
         editor.setLineEndingMode(LineEnding.detect(in: text).nativeMode)
         editor.resetUndoHistory()
         savepointMatchesDisk = false
         loading = false
         updateChangeCount(.changeDone)
+        return true
+    }
+    /// The caller has just opened the unchanged original. Restore before publishing the
+    /// document so its first presentation and recovery write use the saved identity.
+    func applyKeptFile(_ snapshot: RecoverySnapshot, record: LastSessionLayout.KeptFile) throws {
+        guard !isDocumentEdited, !editor.readOnly, record.revision == snapshot.revision,
+            let ending = LineEnding(rawValue: record.lineEnding),
+            originalDiskFingerprint == record.originalDigest,
+            diskURL?.path == record.canonicalPath,
+            diskReadIdentity?.device == record.device, diskReadIdentity?.inode == record.inode,
+            snapshot.revision < UInt64(Int64.max) - UInt64(editor.revision) - 2
+        else { throw RecoveryError.invalidSnapshot }
+        guard loadUnsavedSnapshot(text: snapshot.text, format: snapshot.format) else {
+            throw RecoveryError.invalidSnapshot
+        }
+        recoveryID = snapshot.id
+        recoveryBase = snapshot.revision + 1
+        editor.setLineEndingMode(ending.nativeMode)
+        _ = applyLanguage(record.language, using: EditorServices.current?.languages)
+        restoreStructureChoice(record.structureChoice, originalURL: fileURL)
     }
     /// DS-D9: reopens an untitled document that a quit kept, or that a crash left as a recovery
     /// copy, without asking. It keeps the copy's identity, text, encoding and byte-order mark,
@@ -1587,6 +1624,7 @@ import UniformTypeIdentifiers
         savedFormat = format
         revertEncoding = explicitEncoding
         diskDigest = baseline.digest
+        diskReadIdentity = baseline.readIdentity
         diskSignature = baseline.signature
         externalFile.invalidate()
         savepointMatchesDisk = true
@@ -1858,6 +1896,7 @@ import UniformTypeIdentifiers
             // The baseline is what was submitted. The file's metadata is not recorded here:
             // another writer may already have replaced it, and only a hash can tell.
             diskDigest = WorkspaceStore.fingerprint(submitted)
+            diskReadIdentity = try? WorkspaceStore.signature(ofRegularFileAt: destination, maximumBytes: Int.max)
             diskSignature = nil
             externalFile.invalidate()
             // A successful conversion changes the baseline Revert will read from disk.

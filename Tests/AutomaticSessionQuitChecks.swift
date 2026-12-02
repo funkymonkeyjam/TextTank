@@ -228,6 +228,9 @@ import EditorBridge
         first = try open("first")
         second = try open("second")
         if !untitledFirst { untitled = makeUntitled() }
+        // The ordinary review must still protect a held untitled neighbour when
+        // the named file's current recovery copy cannot be written and verified.
+        first.dependencies.beforeQuitHold = { throw POSIXError(.ENOSPC) }
         let host = delegate.workspaceWindow
         require(
             host.setEditorLayout(.twoColumns, availableContent: TabGroupExtent(width: 4000, height: 3000)),

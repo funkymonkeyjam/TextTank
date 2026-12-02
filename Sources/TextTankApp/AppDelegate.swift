@@ -445,11 +445,8 @@ import AppKit
         alert.addButton(withTitle: "OK")
         alert.beginSheetModal(for: window) { _ in }
     }
-    /// `recovery` is the launch scan of the recovery folder. With "Keep unsaved untitled
-    /// documents when quitting" on (DS-D9), the untitled copies in it reopen here without a
-    /// question: those the session names in their saved tab, group and pin position, and any
-    /// others (a crash, or a session file that could not be written) as tabs after them. A copy
-    /// that cannot be opened stays in the folder and reaches `review`, which asks as before.
+    /// Restore verified named drafts and untitled copies in their session positions. Unmatched
+    /// named copies stay available for recovery review.
     func restoreLaunchDocuments(
         createUntitledIfEmpty: Bool = true, welcomeIfEmpty: Bool = false, recovery: RecoveryInventory? = nil,
         review: ([URL: TextDocument]) -> Void, report: ([String]) -> Void
@@ -468,7 +465,7 @@ import AppKit
             let live = Set(NSDocumentController.shared.documents.compactMap { ($0 as? TextDocument)?.recoveryID })
             for header in recovery.headers where !live.contains(header.id) { copies[header.id] = header }
         }
-        var restoredUntitled = 0
+        var restoredUntitled = 0, restoredFiles = 0
         func reopenUntitled(_ id: UUID, language: String? = nil, lineEnding: String? = nil) -> TextDocument? {
             guard let header = copies.removeValue(forKey: id),
                 let snapshot = try? TextDocument.recovery.load(listed: header),
@@ -485,8 +482,20 @@ import AppKit
                 // leaves it hidden.
                 workspaceWindow.applySidebar(from: state.layout)
                 if !settings.value.reopensLastSession { state = try state.untitledOnly() }
-                if settings.value.reopensLastSession || (keeps && state.untitled != nil) {
-                    let result = session.reopen(state, in: workspaceWindow) {
+                if settings.value.reopensLastSession || (keeps && (state.untitled != nil || !state.files.isEmpty)) {
+                    let result = session.reopen(
+                        state, in: workspaceWindow,
+                        restoreFile: { item, doc in
+                            guard keeps, let record = item.kept, let header = copies[item.id.rawValue],
+                                header.revision == record.revision, let original = header.originalURL,
+                                URL(string: original)?.standardizedFileURL == item.url.standardizedFileURL,
+                                let snapshot = try? TextDocument.recovery.load(listed: header),
+                                (try? doc.applyKeptFile(snapshot, record: record)) != nil
+                            else { return }
+                            copies.removeValue(forKey: item.id.rawValue)
+                            restoredFiles += 1
+                        }
+                    ) {
                         reopenUntitled($0.id.rawValue, language: $0.language, lineEnding: $0.lineEnding)
                     }
                     originals = result.files
@@ -523,7 +532,12 @@ import AppKit
                 newDocument(nil)
             }
         }
-        if restoredUntitled > 0 {
+        if restoredFiles > 0 {
+            let count = restoredFiles + restoredUntitled
+            knownWorkspace?.showTabMessage(
+                count == 1
+                    ? "Restored 1 document with unsaved edits." : "Restored \(count) documents with unsaved edits.")
+        } else if restoredUntitled > 0 {
             // DS-40: a quiet status message, announced, never an alert.
             knownWorkspace?.showTabMessage(Self.restoredUntitledNotice(restoredUntitled))
         }
@@ -539,17 +553,33 @@ import AppKit
             self?.knownWorkspace?.showTabMessage("The last session could not be saved. " + error.localizedDescription)
         }
     }
-    private func commitSession() {
+    private func commitSession() -> Bool {
+        let named = quitHeld.filter { $0.fileURL != nil && $0.isHeldForQuit }
         do {
-            if try automaticSession?.commit(knownWorkspace) == false {
-                knownWorkspace?.showTabMessage("The existing last-session file was preserved.")
+            let committed = try automaticSession?.commit(knownWorkspace)
+            if named.isEmpty {
+                if committed == false {
+                    knownWorkspace?.showTabMessage("The existing last-session file was preserved.")
+                }
+                return true
+            }
+            guard committed == true, let url = automaticSession?.url, let recorded = try LastSessionLayout.read(url)
+            else { return false }
+            return named.allSatisfy { doc in
+                guard let kept = doc.keptFileRecord else { return false }
+                return recorded.files.contains {
+                    $0.id.rawValue == doc.recoveryID && $0.kept == kept
+                        && $0.url == doc.fileURL?.standardizedFileURL
+                }
             }
         } catch {
+            if !named.isEmpty { return false }
             let alert = TTAlert()
             alert.messageText = "The last session could not be confirmed"
             alert.informativeText = error.localizedDescription
             alert.addButton(withTitle: "OK")
             _ = alert.runModal()
+            return true
         }
     }
     /// Exercise the production document controller and create the document's real window offscreen.
@@ -599,7 +629,7 @@ import AppKit
             // quitting, so the untitled documents are held here, before that review looks (DS-D9).
             controller.willReviewOpenDocuments = { [weak self] in
                 self?.initializedCompare?.cancelPendingSavedComparisons()
-                self?.holdUntitledForQuit()
+                self?.holdDocumentsForQuit()
                 self?.automaticSession?.beginReview(self?.knownWorkspace)
             }
             controller.didReviewOpenDocuments = { [weak self] accepted in
@@ -674,11 +704,11 @@ import AppKit
         defer { hosts.forEach { $0.tabCommands.isTerminating = false } }
         for document in documents { document.close() }
     }
-    /// DS-D9, owner decision of 23 November 2026: quitting does not ask about an edited untitled
-    /// document. Each one's recovery copy is written, confirmed on storage and read back first;
+    /// DS-D9: the shared Files preference covers edits to both named and untitled documents.
+    /// Each eligible recovery copy is written and read back before the document can be held;
     /// a document whose copy cannot be verified, or that is beyond the documented bounds, is
     /// left edited so the ordinary review asks about it. Tab order decides who fits the bounds.
-    private func holdUntitledForQuit() {
+    private func holdDocumentsForQuit() {
         guard settings.value.keepsUntitledOnQuit else { return }
         let limits = keptUntitledLimits
         var count = 0, bytes = 0
@@ -688,7 +718,7 @@ import AppKit
         var seen = Set<ObjectIdentifier>()
         // A document the review already asked about (its close is only noted) is not offered again.
         for document in documents
-        where seen.insert(ObjectIdentifier(document)).inserted && document.isEditedUntitled
+        where seen.insert(ObjectIdentifier(document)).inserted && document.hasEditsForQuit
             && (document.isHeldForQuit || !document.quitCloseDeferred)
         {
             let size = document.editor.byteLength
@@ -726,7 +756,7 @@ import AppKit
     /// written and verified again now. False means one could not be, and nothing may close.
     private func confirmQuitHolds() -> Bool {
         for document in quitHeld where document.isHeldForQuit {
-            guard document.holdForQuit() else { return false }
+            guard document.holdForQuit(confirmExisting: true) else { return false }
         }
         return true
     }
@@ -734,20 +764,20 @@ import AppKit
     /// holding is no longer held (it grew past a bound) or its newer copy cannot be verified.
     private func renewQuitHolds() -> Bool {
         let before = quitHeld
-        holdUntitledForQuit()
-        if before.contains(where: { !$0.isHeldForQuit && !$0.isClosed && $0.fileURL == nil }) { return false }
+        holdDocumentsForQuit()
+        if before.contains(where: { !$0.isHeldForQuit && !$0.isClosed && $0.hasEditsForQuit }) { return false }
         return confirmQuitHolds()
     }
     /// An edited untitled document that is open and registered, with the setting on, and not held.
-    private var hasUnkeptUntitledDocument: Bool {
+    private var hasUnkeptDocument: Bool {
         guard settings.value.keepsUntitledOnQuit else { return false }
         return NSDocumentController.shared.documents.contains {
             guard let document = $0 as? TextDocument else { return false }
-            return document.isEditedUntitled && !document.isHeldForQuit
+            return document.hasEditsForQuit && !document.isHeldForQuit && !document.quitCloseDeferred
         }
     }
     static let unkeptTextNotice =
-        "TextTank did not quit: an untitled document's unsaved text could not be kept. Save it, then quit again."
+        "TextTank did not quit: a document’s unsaved text could not be kept. Save it, then quit again."
     private func refuseQuitForUnkeptText() {
         automaticSession?.cancelReview()
         releaseQuitHolds()
@@ -766,7 +796,10 @@ import AppKit
             return .terminateCancel
         }
         if NSDocumentController.shared.documents.allSatisfy({ !$0.isDocumentEdited }) {
-            commitSession()
+            guard commitSession() else {
+                refuseQuitForUnkeptText()
+                return .terminateCancel
+            }
             closeAllForTermination()
             return .terminateNow
         }
@@ -797,12 +830,15 @@ import AppKit
         // Defence in depth for a review that says every document was reviewed: the holds are
         // taken again, and an edited untitled document that is still registered (so nobody was
         // asked about it) and is not held is never closed. The quit is refused instead.
-        if didReviewAll, !(renewQuitHolds() && !hasUnkeptUntitledDocument) {
+        if didReviewAll, !(renewQuitHolds() && !hasUnkeptDocument) {
+            didReviewAll = false
+            knownWorkspace?.showTabMessage(Self.unkeptTextNotice)
+        }
+        if didReviewAll && !commitSession() {
             didReviewAll = false
             knownWorkspace?.showTabMessage(Self.unkeptTextNotice)
         }
         if didReviewAll {
-            commitSession()
             closeAllForTermination()
         } else {
             automaticSession?.cancelReview()

@@ -153,6 +153,10 @@ import EditorBridge
             return d
         }
         let first = delegate()
+        // This fixture exercises the native review path. Item 19 covers the default automatic restore path.
+        var reviewSettings = first.settings.value
+        reviewSettings.keepUntitledOnQuit = false
+        _ = try first.settings.save(reviewSettings)
         first.restoreLaunchDocuments(review: { _ in }, report: { _ in check(false, "initial launch notice") })
         check(
             controller.documents.count == 1 && controller.documents[0].fileURL == nil,

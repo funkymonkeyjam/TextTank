@@ -174,8 +174,9 @@ import EditorBridge
                 && !r2.isHeldForQuit && r2.editor.checkedUTF8Data == grown,
             "V9 cancelling that review leaves every document open and edited")
 
-        // A file with unsaved edits keeps its review; the untitled documents are not part of it.
+        // A file whose draft cannot be kept still gets its own review.
         r1.dependencies.beforeQuitHold = nil
+        rf.dependencies.beforeQuitHold = { throw POSIXError(.ENOSPC) }
         _ = rf.editor.replaceSelection("DIRTY ")
         let fileCopy = rf.recoveryID
         check(
@@ -208,7 +209,8 @@ import EditorBridge
         guard spinUntil("quit fix 1: the second review request", { requests == 3 }) else { return }
         r1.close()
         check(r1.isOpen && r1.isHeldForQuit, "quit fix 1: the held document is still open until the quit is certain")
-        // As if the person chose Don't Save for the file.
+        // The native review closes a file after the person chooses Don't Save.
+        rf.close()
         second.reviewed(controller, didReviewAll: true, contextInfo: nil)
         let afterReview = try required(LastSessionLayout.read(metadata))
         check(!r1.isOpen, "quit fix 1: once the quit is certain the noted close is carried out")
@@ -303,7 +305,9 @@ import EditorBridge
         _ = extra.editor.replaceSelection("about to be saved under a name")
         let extraID = extra.recoveryID
         // Text typed while the review is open is written again before anything closes.
-        _ = rfEdit(controller)?.editor.replaceSelection("X")
+        let reviewFile = try required(rfEdit(controller))
+        reviewFile.dependencies.beforeQuitHold = { throw POSIXError(.ENOSPC) }
+        _ = reviewFile.editor.replaceSelection("X")
         check(fourth.applicationShouldTerminate(app) == .terminateLater, "V9 fixture: a review is open")
         guard spinUntil("V9 the review request before a late edit", { requests == 7 }) else { return }
         _ = c2.editor.replaceSelection(" late")
@@ -314,7 +318,16 @@ import EditorBridge
         check(
             named.isHeldForQuit && (try? store.load(id: extraID)) != nil,
             "quit fix 5: fixture: it is held, with a verified copy")
-        named.fileURL = root.appendingPathComponent("became-a-file.txt")
+        let destination = root.appendingPathComponent("became-a-file.txt")
+        var completed = false, saveError: Error?
+        named.save(to: destination, ofType: TextDocument.plainTextType, for: .saveAsOperation) {
+            saveError = $0
+            completed = true
+        }
+        try require(
+            spinUntil("Save As finishes during review", { completed }) && saveError == nil,
+            "The held document was saved under its new name before quitting")
+        reviewFile.close()
         fourth.reviewed(controller, didReviewAll: true, contextInfo: nil)
         let afterNaming = try required(LastSessionLayout.read(metadata))
         check(
@@ -416,6 +429,7 @@ import EditorBridge
         _ = heldLate.editor.replaceSelection("late text")
         let lateID = heldLate.recoveryID
         let dirty = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(fileURL), from: fileURL)
+        dirty.dependencies.beforeQuitHold = { throw POSIXError(.ENOSPC) }
         _ = dirty.editor.replaceSelection("DIRTY ")
         eighth.requestUnsavedReview = { _ in requests += 1 }
         eighth.replyToTerminate = { replies.append($0) }
@@ -467,6 +481,167 @@ import EditorBridge
         try? FileManager.default.removeItem(at: metadata)
         withExtendedLifetime([first, second, third, fourth, fifth, sixth, seventh, eighth]) {}
     }
+    static func namedFileSurvivesQuit(app: NSApplication, controller: TextDocumentController) throws {
+        let url = AppStorage.supportDirectory.appendingPathComponent("saved-notes.txt")
+        let original = Data("on disk\r\n".utf8)
+        try original.write(to: url)
+        let delegate = AppDelegate()
+        delegate.installEditorServices()
+        delegate.restoreLaunchDocuments(createUntitledIfEmpty: false, review: { _ in }, report: { _ in })
+        let document = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(url), from: url)
+        let scratch = DocumentFactory.makeUntitled()
+        _ = scratch.editor.replaceSelection("untitled draft")
+        _ = document.editor.replaceSelection("café 🌺 ")
+        let expected = try required(document.editor.checkedUTF8Data)
+        let ids = [document.recoveryID, scratch.recoveryID]
+        delegate.requestUnsavedReview = { _ in }
+        defer { controller.documents.forEach { $0.close() } }
+        let response = delegate.applicationShouldTerminate(app)
+        try require(
+            response == .terminateNow,
+            "Item 19 one switch keeps verified named and untitled edits together on ordinary Quit")
+        check(controller.documents.isEmpty, "Item 19 both tabs close after their copies are verified")
+        let store = TextDocument.recovery
+        let saved = try store.load(id: ids[0])
+        check(
+            Data(saved.text.utf8) == expected && saved.originalURL != nil,
+            "Item 19 named copy keeps exact text and original path")
+        let reopened = AppDelegate()
+        reopened.installEditorServices()
+        let inventory = try store.scanHeaders()
+        reopened.restoreLaunchDocuments(
+            createUntitledIfEmpty: false, recovery: inventory, review: { _ in }, report: { _ in })
+        let docs = controller.documents.compactMap { $0 as? TextDocument }
+        let named = try requireValue(
+            docs.first { $0.diskURL == TextDocument.canonicalDiskURL(url) }, "Item 19 original file reopened")
+        check(
+            named.isDocumentEdited && named.editor.checkedUTF8Data == expected,
+            "Item 19 restored named tab has its original path, exact edits and unsaved indicator")
+        check(
+            docs.contains { $0.fileURL == nil && $0.editor.text == "untitled draft" && $0.isDocumentEdited },
+            "Item 19 restored untitled tab remains unsaved")
+        check(try Data(contentsOf: url) == original, "Item 19 quit and restore preserve every byte on disk")
+    }
+    static func refusesUnrecordedNamedDraft(app: NSApplication, controller: TextDocumentController) throws {
+        let original = AppStorage.supportDirectory.appendingPathComponent("original.txt")
+        let saved = Data("saved".utf8)
+        try saved.write(to: original)
+        let delegate = AppDelegate()
+        delegate.installEditorServices()
+        delegate.restoreLaunchDocuments(createUntitledIfEmpty: false, review: { _ in }, report: { _ in })
+        let document = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(original), from: original)
+        defer { controller.documents.forEach { $0.close() } }
+        _ = document.editor.replaceSelection("unsaved ")
+        let metadata = AppStorage.url(.lastSession)
+        let otherWriter = Data("a different session".utf8)
+        try otherWriter.write(to: metadata)
+        let response = delegate.applicationShouldTerminate(app)
+        let untouched = try Data(contentsOf: original), session = try Data(contentsOf: metadata)
+        check(
+            response == .terminateCancel && document.isDocumentEdited && !document.isHeldForQuit
+                && document.editor.text == "unsaved saved" && controller.documents.contains(document)
+                && untouched == saved && session == otherWriter,
+            "Item 19 a session conflict refuses Quit, keeps all edits open and preserves both files")
+    }
+
+    static func interruptedHold(app: NSApplication, controller: TextDocumentController) throws {
+        let original = AppStorage.supportDirectory.appendingPathComponent("held.txt")
+        try Data("last saved".utf8).write(to: original)
+        let delegate = AppDelegate()
+        delegate.installEditorServices()
+        delegate.restoreLaunchDocuments(createUntitledIfEmpty: false, review: { _ in }, report: { _ in })
+        let document = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(original), from: original)
+        defer { controller.documents.forEach { $0.close() } }
+        _ = document.editor.replaceSelection("unsaved ")
+        let store = TextDocument.recovery, id = document.recoveryID
+        try require(document.holdForQuit(), "fixture: a named draft was verified before the review")
+        let snapshot = try store.load(id: id)
+        try store.remove(id: id, throughRevision: snapshot.revision)
+        let response = delegate.applicationShouldTerminate(app)
+        let recovered = try? store.load(id: id)
+        let refused =
+            response == .terminateCancel && controller.documents.contains(document)
+            && document.isDocumentEdited && document.editor.text == snapshot.text
+        check(
+            refused || (response == .terminateNow && recovered?.text == snapshot.text && recovered?.id == id),
+            "Item 19 losing a held copy during a review cannot silently close the only remaining text")
+    }
+
+    enum ChangedOriginal { case edited, missing, replaced }
+
+    static func protectsChangedOriginal(
+        _ change: ChangedOriginal, app: NSApplication,
+        controller: TextDocumentController
+    ) throws {
+        let root = AppStorage.supportDirectory, url = root.appendingPathComponent("original.txt")
+        let saved = Data("saved".utf8), external = Data("written by another application".utf8)
+        try saved.write(to: url)
+        let first = AppDelegate()
+        first.installEditorServices()
+        first.restoreLaunchDocuments(createUntitledIfEmpty: false, review: { _ in }, report: { _ in })
+        let doc = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(url), from: url)
+        _ = doc.editor.replaceSelection("私の編集 ")
+        let expected = try required(doc.editor.checkedUTF8Data), id = doc.recoveryID
+        defer { controller.documents.forEach { $0.close() } }
+        try require(
+            first.applicationShouldTerminate(app) == .terminateNow, "Item 19 fixture stored the named edits before Quit"
+        )
+        switch change {
+        case .edited: try external.write(to: url)
+        case .missing: try FileManager.default.removeItem(at: url)
+        case .replaced: try saved.write(to: url, options: .atomic)
+        }
+        let next = AppDelegate()
+        next.installEditorServices()
+        let store = TextDocument.recovery
+        var availableToReview = false
+        next.restoreLaunchDocuments(
+            createUntitledIfEmpty: false, recovery: try store.scanHeaders(),
+            review: { _ in
+                let live = controller.documents.compactMap { ($0 as? TextDocument)?.recoveryID }
+                availableToReview =
+                    !live.contains(id) && (try? store.load(id: id)).map { Data($0.text.utf8) } == expected
+            }, report: { _ in })
+        check(
+            availableToReview && !controller.documents.contains { $0.isDocumentEdited },
+            "Item 19 original changed, replaced or missing: preserve the named draft for Recover")
+        let current = try? Data(contentsOf: url)
+        check(
+            current == (change == .missing ? nil : change == .edited ? external : saved),
+            "Item 19 original changed, replaced or missing: a relaunch never writes the source")
+    }
+
+    static func sharedSwitchOff(app: NSApplication, controller: TextDocumentController) throws {
+        let url = AppStorage.supportDirectory.appendingPathComponent("review-me.txt")
+        try Data("disk".utf8).write(to: url)
+        let delegate = AppDelegate()
+        delegate.installEditorServices()
+        var settings = delegate.settings.value
+        settings.keepUntitledOnQuit = false
+        _ = try delegate.settings.save(settings)
+        delegate.restoreLaunchDocuments(createUntitledIfEmpty: false, review: { _ in }, report: { _ in })
+        let named = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(url), from: url)
+        let scratch = DocumentFactory.makeUntitled()
+        _ = named.editor.replaceSelection("named ")
+        _ = scratch.editor.replaceSelection("untitled ")
+        defer { controller.documents.forEach { $0.close() } }
+        var requested = false
+        delegate.requestUnsavedReview = { _ in requested = true }
+        delegate.replyToTerminate = { _ in }
+        try require(
+            delegate.applicationShouldTerminate(app) == .terminateLater && spinUntil("Item 19 review", { requested }),
+            "Item 19 the one saved off choice requests a review")
+        check(
+            named.isDocumentEdited && scratch.isDocumentEdited && !named.isHeldForQuit && !scratch.isHeldForQuit,
+            "Item 19 turning the one switch off leaves both kinds of document in the review")
+        delegate.reviewed(controller, didReviewAll: false, contextInfo: nil)
+        let diskAfterCancel = try Data(contentsOf: url)
+        check(
+            controller.documents.count == 2 && named.editor.text == "named disk" && scratch.editor.text == "untitled "
+                && diskAfterCancel == Data("disk".utf8),
+            "Item 19 Cancel keeps both edits and the on-disk original")
+    }
+
     private static func rfEdit(_ controller: TextDocumentController) -> TextDocument? {
         controller.documents.compactMap { $0 as? TextDocument }.first { $0.fileURL != nil }
     }

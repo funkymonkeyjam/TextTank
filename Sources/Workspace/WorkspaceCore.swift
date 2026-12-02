@@ -292,13 +292,18 @@ package struct FileSignature: Equatable, Sendable {
 /// A streamed SHA-256 of a file. `signature` is present only when the metadata was the same
 /// before and after the read and was settled, so it can stand in for the digest later.
 package struct FileSample: Equatable, Sendable {
-    package init(digest: String, signature: FileSignature?) {
+    package init(digest: String, signature: FileSignature?, readIdentity: FileSignature? = nil) {
         self.digest = digest
         self.signature = signature
+        self.readIdentity = readIdentity ?? signature
     }
 
     package let digest: String
     package let signature: FileSignature?
+    /// Metadata observed on the same descriptor before and after reading the bytes.
+    /// Its device and inode identify a recovery original, even immediately after a save.
+    /// Only the settled signature above can stand in for a new content hash.
+    package let readIdentity: FileSignature?
 }
 /// Descriptor-derived read metadata. A modification date is presentation metadata, not a
 /// settled signature that allows skipping the next fingerprint check.
@@ -439,7 +444,8 @@ package enum WorkspaceStore {
             else { throw changed() }
         }
         return FileSample(
-            digest: hex(hasher.finalize()), signature: stable && signature.isSettled(at: now) ? signature : nil)
+            digest: hex(hasher.finalize()), signature: stable && signature.isSettled(at: now) ? signature : nil,
+            readIdentity: stable ? signature : nil)
     }
     static package func fingerprint(
         ofRegularFileAt url: URL, maximumBytes: Int = maximumSessionBytes, isCancelled: () -> Bool = { false }
@@ -479,7 +485,8 @@ package enum WorkspaceStore {
             return CapturedFileRead(
                 data: read.data,
                 sample: FileSample(
-                    digest: fingerprint(read.data), signature: stable.flatMap { $0.isSettled(at: now) ? $0 : nil }),
+                    digest: fingerprint(read.data), signature: stable.flatMap { $0.isSettled(at: now) ? $0 : nil },
+                    readIdentity: stable),
                 modificationDate: date)
         } catch { throw mappedFileError(error) }
     }
@@ -517,11 +524,36 @@ package enum WorkspaceStore {
 /// The automatic launch file describes disk originals and their presentations. Recovery
 /// and explicitly saved session snapshots keep their own identity and content formats.
 package struct LastSessionLayout: Codable, Equatable, Sendable {
+    package struct KeptFile: Codable, Equatable, Sendable {
+        package let revision: UInt64
+        package let originalDigest: String
+        package let canonicalPath: String
+        package let device: Int64
+        package let inode: UInt64
+        package let language: String
+        package let lineEnding: String
+        package let structureChoice: SessionDocument.StructureChoice?
+        package init(
+            revision: UInt64, originalDigest: String, canonicalPath: String, signature: FileSignature,
+            language: String, lineEnding: String, structureChoice: SessionDocument.StructureChoice?
+        ) {
+            self.revision = revision
+            self.originalDigest = originalDigest
+            self.canonicalPath = canonicalPath
+            device = signature.device
+            inode = signature.inode
+            self.language = language
+            self.lineEnding = lineEnding
+            self.structureChoice = structureChoice
+        }
+    }
     package struct File: Codable, Equatable, Sendable {
         package let id: DocumentID
         package let path: String
         package let encoding: FileEncoding?
-        package init(id: DocumentID, url: URL, encoding: FileEncoding? = nil) throws {
+        package let kept: KeptFile?
+        package init(id: DocumentID, url: URL, encoding: FileEncoding? = nil, kept: KeptFile? = nil) throws {
+            self.kept = kept
             guard url.isFileURL, ["", "localhost"].contains(url.host?.lowercased() ?? "") else {
                 throw WorkspaceError.invalid("Invalid local path.")
             }
@@ -546,7 +578,7 @@ package struct LastSessionLayout: Codable, Equatable, Sendable {
         }
     }
     package static let maximumBytes = SizePolicy.standard.workspaceLayout
-    /// 1 while only files are listed, so such a file is byte-for-byte what earlier builds wrote.
+    /// File-only layouts use version 1. The optional named recovery record is absent for clean files.
     /// 2 exactly when `untitled` is present; an earlier build refuses that file and leaves it alone.
     package let version: Int
     package let files: [File]
@@ -562,7 +594,9 @@ package struct LastSessionLayout: Codable, Equatable, Sendable {
     }
     /// The same record without its files, for a launch that is set to start with a new document:
     /// kept untitled text is still restored.
-    package func untitledOnly() throws -> Self { try Self(files: [], untitled: untitled ?? [], layout: layout) }
+    package func untitledOnly() throws -> Self {
+        try Self(files: files.filter { $0.kept != nil }, untitled: untitled ?? [], layout: layout)
+    }
     package static func filter(_ original: WorkspaceLayoutState, retaining ids: Set<DocumentID>) -> WorkspaceLayoutState
     {
         var state = original

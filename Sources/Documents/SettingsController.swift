@@ -709,8 +709,9 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             reset: { [unowned self] in try self.write { $0.externalChangePolicy = nil } })
         // SETTINGS-ROW-EXTENSION (Files): unsaved work and local history.
         toggleRow(
-            "settings.keepUntitledOnQuit", .files, "Keep unsaved untitled documents when quitting",
-            keywords: ["quit", "unsaved", "drafts", "scratch", "close"], \.keepUntitledOnQuit,
+            "settings.keepUntitledOnQuit", .files, "Keep unsaved edits when quitting",
+            keywords: ["quit", "unsaved", "untitled", "saved files", "drafts", "scratch", "close"],
+            \.keepUntitledOnQuit,
             default: standard.keepsUntitledOnQuit)
         toggleRow(
             "settings.keepLocalHistory", .files, "Keep earlier versions when saving",

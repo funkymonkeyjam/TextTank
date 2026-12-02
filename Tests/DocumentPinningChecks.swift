@@ -429,6 +429,14 @@ extension DocumentChecks {
                 "closing recovered documents removes their snapshots")
             // Dirty quit: the review request and the reply are observed, never presented or sent.
             let quitting = AppDelegate()
+            var reviewSettings = quitting.settings.value
+            reviewSettings.keepUntitledOnQuit = false
+            _ = try quitting.settings.save(reviewSettings)
+            defer {
+                reviewSettings.keepUntitledOnQuit = nil
+                _ = try? quitting.settings.save(reviewSettings)
+            }
+
             var reviews = 0, replies: [Bool] = []
             quitting.requestUnsavedReview = { delegate in if delegate === quitting { reviews += 1 } }
             quitting.replyToTerminate = { replies.append($0) }
