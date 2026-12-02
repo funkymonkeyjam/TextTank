@@ -42,7 +42,9 @@ struct GrammarExample {
     const char *source;
 };
 
-template <size_t N> static void checkGrammarExamples(const GrammarExample (&examples)[N]) {
+using GrammarVisitor = void (*)(const GrammarExample &);
+
+template <size_t N> static void checkGrammarExamples(const GrammarExample (&examples)[N], GrammarVisitor visit) {
     for (const auto &example : examples) {
         TSParser *parser = ts_parser_new();
         const auto message = std::string(example.name) + " parses the whole example and recognizes " + example.child;
@@ -58,11 +60,12 @@ template <size_t N> static void checkGrammarExamples(const GrammarExample (&exam
             ts_tree_delete(tree);
         }
         check(matches, message.c_str());
+        if (visit) visit(example);
         if (parser) ts_parser_delete(parser);
     }
 }
 
-static void firstGroupGrammarChecks() {
+static void firstGroupGrammarChecks(GrammarVisitor visit = nullptr) {
     const GrammarExample examples[] = {
         {"python", tree_sitter_python, "module", "function_definition",
          "def total(left, right):\n    return left + right\n"},
@@ -103,5 +106,5 @@ static void firstGroupGrammarChecks() {
         {"xml", tree_sitter_xml, "document", "element",
          "<?xml version=\"1.0\"?>\n<note>Title</note>\n"}
     };
-    checkGrammarExamples(examples);
+    checkGrammarExamples(examples,visit);
 }

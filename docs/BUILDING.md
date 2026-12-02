@@ -155,3 +155,6 @@ Choose **TextTank → Install tt Command-Line Tool…** and select a directory y
 - `tt -- -leading-dash.txt` opens a filename beginning with a dash.
 
 The app and tool must run in the same macOS login session. The tool reports open, decode and comparison errors on standard error and exits unsuccessfully. Closing a different document leaves a waiting invocation active.
+
+The embedded syntax color queries can be checked against their pinned inputs with
+`python3 scripts/generate-highlight-queries.py --check` after bootstrapping Vendor.

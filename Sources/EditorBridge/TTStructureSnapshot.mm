@@ -16,6 +16,8 @@
 #include "../Languages/TreeSitter/GrammarList.inc"
 #undef TT_GRAMMAR
 
+#include "TTStructureHighlights.h"
+
 namespace {
 struct Grammar { const char *name; const TSLanguage *(*load)(); };
 constexpr Grammar grammars[] = {
@@ -287,6 +289,7 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     const TSLanguage *_language;
     std::vector<FoldLevelRun> _foldLevels;
     JSONHighlights _jsonHighlights;
+    std::vector<TTHighlight::Span> _colorSpans;
 }
 
 - (instancetype)initWithTree:(TSTree *)tree language:(const TSLanguage *)language length:(uint32_t)length
@@ -342,6 +345,29 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
                 first = pos+1;
             }
             if (first < right) { doc->StartStyling(first); doc->SetStyleFor(right-first,run->style); }
+        }
+    }
+}
+// Only the display copy of the style bytes is changed. A profile's more specific native
+// style (including explicit color and font choices) survives when appropriate.
+- (void)displayColorsAt:(uintptr_t)start count:(uintptr_t)length into:(unsigned char *)styles
+                 mapped:(NSDictionary<NSString *,NSNumber *> *)mapped
+             categories:(NSDictionary<NSNumber *,NSString *> *)categories
+              protected:(NSIndexSet *)protectedStyles {
+    if (!styles || start > self.byteLength || length > self.byteLength - start) return;
+    const auto end = start+length;
+    auto run = std::lower_bound(_colorSpans.begin(),_colorSpans.end(),start,
+        [](const auto &span,uintptr_t pos){ return span.end<=pos; });
+    for (; run!=_colorSpans.end() && run->start<end; ++run) {
+        NSString *category = @(run->category.c_str());
+        NSNumber *style = mapped[category];
+        if (!style) continue;
+        const auto left = std::max<uintptr_t>(run->start,start)-start;
+        const auto right = std::min<uintptr_t>(run->end,end)-start;
+        for (auto i=left; i<right; ++i) {
+            const unsigned char original = styles[i];
+            if (![protectedStyles containsIndex:original] && ![categories[@(original)] isEqual:category])
+                styles[i] = style.unsignedCharValue;
         }
     }
 }
@@ -469,6 +495,9 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
     if (!folds || progress.cancelled) { ts_tree_delete(result); return nil; }
     TTStructureSnapshot *snapshot = [[self alloc] initWithTree:result language:language length:length lines:std::move(lines) folds:folds progress:progress];
     if (snapshot && language == tree_sitter_json()) snapshot->_jsonHighlights = jsonHighlights(result, input, progress);
+    if (snapshot && language != tree_sitter_json()) {
+        snapshot->_colorSpans = TTHighlight::spans(result,{input.bytes ? input.bytes : "",length},progress);
+    }
     return progress.cancelled ? nil : snapshot;
 }
 

@@ -375,6 +375,9 @@ __attribute__((objc_subclassing_restricted))
 - (void)resetUndoHistory;
 /// Adopt the current revision's structure for shared native folding. Nil returns folding to the lexer.
 - (void)applyStructureFolds:(nullable TTStructureSnapshot *)snapshot NS_SWIFT_NAME(applyStructureFolds(_:));
+- (void)setStructureColors:(NSDictionary<NSString *,NSNumber *> *)colors
+          nativeCategories:(NSDictionary<NSNumber *,NSString *> *)categories
+           protectedStyles:(NSIndexSet *)protectedStyles;
 - (void)setLanguage:(NSString *)language;
 /// Installs the lexer, replaces all 32 keyword lists and sets the properties, then lexes the
 /// document once. Lists outside 0...31 and values containing NUL are skipped.

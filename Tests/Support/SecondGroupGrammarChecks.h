@@ -39,7 +39,7 @@ const TSLanguage *tree_sitter_erlang();
 const TSLanguage *tree_sitter_batch();
 }
 
-static void secondGroupGrammarChecks() {
+static void secondGroupGrammarChecks(GrammarVisitor visit = nullptr) {
     const GrammarExample examples[] = {
         {"toml", tree_sitter_toml, "document", "table",
          "[note]\ntitle = \"Notes\"\n"},
@@ -110,5 +110,5 @@ static void secondGroupGrammarChecks() {
         {"batch", tree_sitter_batch, "program", "echo_off",
          "@echo off\necho Notes\n"}
     };
-    checkGrammarExamples(examples);
+    checkGrammarExamples(examples,visit);
 }

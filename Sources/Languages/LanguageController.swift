@@ -416,7 +416,32 @@ private final class LanguageMenu: NSMenu {
                     style.id, faceOverride: face, sizeOverride: style.fontSize.map(NSNumber.init(value:)))
             }
         }
+        applyStructureColors(profile, to: editor)
         return true
+    }
+    private func applyStructureColors(_ profile: LanguageProfile, to editor: TTEditor) {
+        guard profile.udl == nil else { return }
+        var mapped: [String: NSNumber] = [:]
+        var native: [NSNumber: String] = [:]
+        var protect = IndexSet()
+        let used = Set(profile.styles.map(\.id))
+        for style in profile.styles {
+            if style.useCustomColor == true || style.fontName != nil || style.fontSize != nil {
+                protect.insert(style.id)
+            }
+            guard let category = SyntaxColor.category(style), style.id != 0 else { continue }
+            let number = NSNumber(value: style.id)
+            native[number] = category.rawValue
+            if mapped[category.rawValue] == nil { mapped[category.rawValue] = number }
+        }
+        var spare = (160...254).filter { !used.contains($0) }.makeIterator()
+        for category in SyntaxColor.allCases where mapped[category.rawValue] == nil {
+            guard let slot = spare.next() else { break }
+            editor.setSyntaxStyle(
+                slot, foreground: Self.categoryColor(category), background: nil, bold: false, italic: false)
+            mapped[category.rawValue] = NSNumber(value: slot)
+        }
+        editor.setStructureColors(mapped, nativeCategories: native, protectedStyles: protect)
     }
     /// Keep Notepad++'s lexer style IDs and category names; resolve their presentation for
     /// this editor appearance. Fixed user/UDL RGB values remain explicit overrides.
@@ -424,6 +449,9 @@ private final class LanguageMenu: NSMenu {
         if style.useCustomColor == true { return rgb(style.foreground) }
         if imported { return .textColor }
         guard let category = SyntaxColor.category(style) else { return TTEditor.editorInkColor }
+        return categoryColor(category)
+    }
+    private static func categoryColor(_ category: SyntaxColor) -> NSColor {
         let pair = category.colors, alternate = category.whiteCharcoalColors
         let light = rgb(pair.light), dark = rgb(pair.dark)
         let alternateLight = rgb(alternate.light), alternateDark = rgb(alternate.dark)
@@ -433,7 +461,7 @@ private final class LanguageMenu: NSMenu {
             return isDark ? dark : light
         }
     }
-    private enum SyntaxColor {
+    private enum SyntaxColor: String, CaseIterable {
         case comment, string, keyword, type, function, number, property, tag, attribute
         case variable, `operator`, directive, escape, error
 
