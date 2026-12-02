@@ -349,7 +349,7 @@ import Darwin
         _ = NSApp.sendAction(action, to: toggle.target, from: toggle)
         host.window?.contentView?.layoutSubtreeIfNeeded()
         check(
-            host.tabStrips.allSatisfy { !$0.isHidden && $0.frame.height == 36 } && !status.isHidden
+            host.tabStrips.allSatisfy { !$0.isHidden && $0.frame.height == 32 } && !status.isHidden
                 && host.window?.toolbar === toolbar && toolbar.isVisible == toolbarWasVisible
                 && neighbor.editor.centeredColumnCharacters == column,
             "leaving Focus Mode restores tab, status, toolbar and column preferences")
