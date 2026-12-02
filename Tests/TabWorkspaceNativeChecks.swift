@@ -730,6 +730,12 @@ import NativeSearch
         fullWindow.makeKeyAndOrderFront(nil)
         fullWindow.makeMain()
         NativeWindowEvents.wait("owned native full-screen window becomes key") { fullWindow.isKeyWindow }
+        // Exercise the normal, resizable frame while the fixture owns the desktop. AppKit can
+        // restore another app's focus when its full-screen Space closes.
+        try checkFrameTextClicks(returningTo: fullWindow)
+        NativeWindowEvents.wait("full-screen host regains the keyboard after the frame check") {
+            fullWindow.isKeyWindow
+        }
         print("T0 full-screen preflight", NSApp.isActive, fullWindow.isKeyWindow, fullWindow.styleMask.rawValue)
         defer {
             if fullWindow.styleMask.contains(.fullScreen) {
@@ -785,7 +791,6 @@ import NativeSearch
                 exited && !fullWindow.styleMask.contains(.fullScreen),
                 "T0-R16 actual native full-screen exit notification and state")
         }
-        try checkFrameTextClicks(returningTo: fullWindow)
         print(
             "T0 physical keyboard/VoiceOver/full-screen interaction: unverified; native API transitions recorded above")
     }
