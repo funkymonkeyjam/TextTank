@@ -926,6 +926,14 @@ import Darwin
             rejects("Regex Replace rejects partial sample results", message: "1 MiB") {
                 _ = try SearchCore.replacing("xx!", with: hits, maximumResultBytes: sampleLimit)
             }
+            // One capture and a short template also check that Test Rules supplies the sample limit.
+            // Repeating this 32 KiB capture 33 times exceeds 1 MiB with a single regex match.
+            let repeatCapture = AutomationDefinition.Step(
+                kind: .replaceRegex, find: "^(.+)$", replacement: String(repeating: "$1", count: 33))
+            rejects("Test Rules uses the sample byte limit for Regex Replace", message: "1 MiB") {
+                _ = try AutomationDefinition.testRules(
+                    [repeatCapture], sample: String(repeating: "x", count: 32 * 1024))
+            }
             // F188: Swift names say what a rule does; the stored spellings are pinned.
             check(
                 AutomationDefinition.Step.Kind.allCases.map(\.rawValue) == [
