@@ -1007,9 +1007,7 @@ final package class AutomationRunControl: @unchecked Sendable {
         self.regexSearch = regexSearch ?? Self.timedRegexSearch
     }
 
-    fileprivate static func timedRegexSearch(
-        _ text: String, _ options: SearchOptions, _ cancellation: TTSearchCancellation, _ remaining: TimeInterval
-    ) throws -> (SearchReport, TimeInterval) {
+    fileprivate static let timedRegexSearch: RegexSearch = { text, options, cancellation, remaining in
         let started = ProcessInfo.processInfo.systemUptime
         let report = try SearchCore.search(text, options: options, cancellation: cancellation, timeLimit: remaining)
         return (report, ProcessInfo.processInfo.systemUptime - started)
