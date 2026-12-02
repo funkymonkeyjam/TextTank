@@ -424,12 +424,14 @@ private final class LanguageMenu: NSMenu {
         if style.useCustomColor == true { return rgb(style.foreground) }
         if imported { return .textColor }
         guard let category = SyntaxColor.category(style) else { return TTEditor.editorInkColor }
-        let pair = category.colors, light = rgb(pair.light), dark = rgb(pair.dark)
-        return NSColor(
-            name: nil,
-            dynamicProvider: { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            })
+        let pair = category.colors, alternate = category.whiteCharcoalColors
+        let light = rgb(pair.light), dark = rgb(pair.dark)
+        let alternateLight = rgb(alternate.light), alternateDark = rgb(alternate.dark)
+        return NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if TTUsesWhiteCharcoalTheme() { return isDark ? alternateDark : alternateLight }
+            return isDark ? dark : light
+        }
     }
     private enum SyntaxColor {
         case comment, string, keyword, type, function, number, property, tag, attribute
@@ -437,6 +439,14 @@ private final class LanguageMenu: NSMenu {
 
         // All pairs exceed 4.5:1 on the editor's paper/graphite backgrounds (DS-60/61).
         // Category separation is checked against actual Scintilla output in both appearances.
+        var whiteCharcoalColors: (light: String, dark: String) {
+            switch self {
+            case .comment: return ("48545B", "BCC5CA")
+            case .keyword: return ("442C73", "DDC9FF")
+            case .string: return ("235A49", "B2E2C8")
+            default: return colors
+            }
+        }
         var colors: (light: String, dark: String) {
             switch self {
             case .comment: return ("426B38", "89B66B")

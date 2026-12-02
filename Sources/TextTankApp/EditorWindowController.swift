@@ -132,6 +132,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         focusRecoveryWarning.setAccessibilityHelp(fullStatusText)
     }
 
+    func editorThemeChanged() {
+        host.tabStrips.forEach { $0.needsDisplay = true }
+        statusDetails.needsDisplay = true
+        previewCoordinator?.editorThemeChanged()
+    }
     private let statusDetails = StatusBadgeRow()
     private lazy var bottomAboveStatus = viewContainer.bottomAnchor.constraint(
         equalTo: statusDetails.topAnchor, constant: -2)

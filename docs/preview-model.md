@@ -713,3 +713,5 @@ the others are left closed.
 - What a scroll costs on the main thread. It is a binary search by construction; no time was
   measured for it.
 - Release-build timings.
+
+Settings > Appearance > Editor theme offers Warm paper / graphite and White / charcoal. Both follow light or dark appearance. Changing themes redraws open editors and Markdown previews, including split views, and preserves explicit syntax colors. HTML pages keep their own background.

@@ -90,6 +90,8 @@ package struct EditorSettings: Codable, Equatable {
     package var keepLocalHistory: Bool?
     package var keepsLocalHistory: Bool { keepLocalHistory ?? true }
     package var wrap: Bool
+    /// Missing in settings created before the editor theme picker.
+    package var whiteCharcoalTheme: Bool?
     package var appearance: String
     package var externalChangePolicy: ExternalChangePolicy?
     package var diskChangeBehavior: ExternalChangePolicy { externalChangePolicy ?? .ask }
