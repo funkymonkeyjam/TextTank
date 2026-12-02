@@ -1647,6 +1647,12 @@ int main(int argc, char **argv) {
             ed.centeredColumnCharacters=0; paint(ed);
             check(labs((long)([sv message:SCI_GETSCROLLWIDTH]-[plain message:SCI_GETSCROLLWIDTH]))<=2, "and with the column off it is the ordinary range again");
             ed.centeredColumnCharacters=90; paint(ed);
+            ed.horizontalScrollOffset=NSIntegerMax;
+            const sptr_t restoredWidth=[sv message:SCI_GETSCROLLWIDTH];
+            paint(ed);
+            ed.horizontalScrollOffset=NSIntegerMax;
+            check([sv message:SCI_GETSCROLLWIDTH]==restoredWidth && ed.horizontalScrollOffset<=restoredWidth-ed.textAreaWidth,
+                  "Restoring a far horizontal offset twice keeps one centered-column margin and stays inside the clip");
         }
         ed.wrap=YES; paint(ed);
         check(centred(ed,90) && labs((long)(ed.textMarginLeft-ed.textMarginRight))<=1 && ed.textMarginLeft+ed.textMarginRight+[ed textWidthOfColumns:90]==ed.textAreaWidth,
