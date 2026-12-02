@@ -16,6 +16,55 @@
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
+static void jsonCaptureEditsAndFallback() {
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,440,240)];
+    editor.text = @"{\"escaped\\u0041\":true}";
+    [editor setLanguage:@"json"];
+    ScintillaView *native = (ScintillaView *)editor.subviews.firstObject;
+    [native message:SCI_SETKEYWORDS wParam:0 lParam:(sptr_t)""];
+    auto parse = [&] {
+        NSData *source = editor.checkedUTF8Data;
+        TTStructureSnapshot *tree = [TTStructureSnapshot parseGrammar:@"json" bytes:source previous:nil
+                    prefix:0 suffix:0 progress:[NSProgress progressWithTotalUnitCount:1]];
+        [editor applyStructureFolds:tree];
+        [native message:SCI_COLOURISE wParam:0 lParam:-1];
+        return tree != nil;
+    };
+    check(parse() && [native message:SCI_GETSTYLEAT wParam:3]==4 &&
+          [native message:SCI_GETSTYLEAT wParam:9]==5,
+          "Item 28 an escape inside a JSON key retains its more specific style");
+    const NSInteger word = (NSInteger)editor.byteLength - 5;
+    [editor setSelectionAnchor:word caret:word+4];
+    [editor replaceSelection:@"1234"];
+    [native message:SCI_COLOURISE wParam:0 lParam:-1];
+    check([native message:SCI_GETSTYLEAT wParam:word]==1 && parse() &&
+          [native message:SCI_GETSTYLEAT wParam:word]==1,
+          "Item 28 a same-length edit invalidates the old JSON keyword and yields a number");
+    NSData *before = editor.checkedUTF8Data;
+    [editor applyStructureFolds:nil];
+    [editor setLanguage:@"null"];
+    [native message:SCI_COLOURISE wParam:0 lParam:-1];
+    check([native message:SCI_GETSTYLEAT wParam:3]==0 && [before isEqual:editor.checkedUTF8Data],
+          "Item 28 explicit Plain Text clears JSON colors and keeps the source bytes");
+}
+
+static bool jsonCaptureUsesProfileStyle() {
+    TTEditor *editor=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,440,240)];
+    editor.text=@"{\"café\":true}";
+    [editor setLanguage:@"json"];
+    ScintillaView *native=(ScintillaView *)editor.subviews.firstObject;
+    // Removing the Lexilla keyword list makes the independent tree-sitter result observable.
+    [native message:SCI_SETKEYWORDS wParam:0 lParam:(sptr_t)""];
+    NSData *bytes=editor.checkedUTF8Data;
+    TTStructureSnapshot *tree=[TTStructureSnapshot parseGrammar:@"json" bytes:bytes previous:nil prefix:0 suffix:0
+        progress:[NSProgress progressWithTotalUnitCount:1]];
+    [editor applyStructureFolds:tree];
+    [native message:SCI_COLOURISE wParam:0 lParam:-1];
+    NSUInteger start=[bytes rangeOfData:[@"true" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0,bytes.length)].location;
+    long keyword=[native message:SCI_GETSTYLEAT wParam:start];
+    return tree && keyword==11 && [native message:SCI_GETSTYLEAT wParam:2]==4 && [bytes isEqualToData:editor.checkedUTF8Data];
+}
+
 static void jsonGrammarChecks() {
     NSData *fixture = [NSData dataWithContentsOfFile:@"Resources/AutomationTemplates/trim-and-remove-empty-lines.rules.json"];
     check(fixture.length > 0, "the shipped cleanup recipe is available to the JSON grammar");
@@ -989,6 +1038,8 @@ int main(int argc, char **argv) {
         [second clearSearchHighlights];check(second.revision==markedRevision && !second.modified,"Clear marks preserves dirty and Undo state");
         });
         ttchecks::section("language and editing commands", [&] {
+        jsonCaptureEditsAndFallback();
+        check(jsonCaptureUsesProfileStyle(), "Item 28 parsed JSON uses the existing keyword and property styles at UTF-8 offsets");
         second.text = @"int value = 42; // comment\n";
         [second setLanguage:@"cpp"];
         ScintillaView *native = (ScintillaView *)second.subviews.firstObject;
