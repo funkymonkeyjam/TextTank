@@ -7,10 +7,13 @@ import AppKit
 enum EditorToolbarCommand: String, CaseIterable {
     case new = "TextTank.New", open = "TextTank.Open", save = "TextTank.Save"
     case find = "TextTank.Find", split = "TextTank.Split", wrap = "TextTank.Wrap"
+    case workspace = "TextTank.WorkspaceBrowser", preview = "TextTank.TogglePreview"
     var identifier: NSToolbarItem.Identifier { .init(rawValue) }
     var title: String {
         switch self {
         case .new: return Strings.text("toolbar.new", "New")
+        case .workspace: return Strings.text("toolbar.workspace", "Workspace Browser")
+        case .preview: return Strings.text("view.mode.toggle", "Toggle Preview")
         case .open: return Strings.text("toolbar.open", "Open…")
         case .save: return Strings.text("toolbar.save", "Save")
         case .find: return Strings.text("toolbar.find", "Find…")
@@ -21,6 +24,8 @@ enum EditorToolbarCommand: String, CaseIterable {
     var action: Selector {
         switch self {
         case .new: return #selector(AppDelegate.newDocument(_:))
+        case .workspace: return #selector(WorkspaceBrowserController.show(_:))
+        case .preview: return #selector(EditorWindowController.toggleDocumentPreview(_:))
         case .open: return #selector(NSDocumentController.openDocument(_:))
         case .save: return #selector(NSDocument.save(_:))
         case .find: return #selector(EditorWindowController.showFind(_:))
@@ -31,6 +36,8 @@ enum EditorToolbarCommand: String, CaseIterable {
     var symbol: String {
         switch self {
         case .new: return "doc.badge.plus"
+        case .workspace: return "sidebar.left"
+        case .preview: return "eye"
         case .open: return "folder"
         case .save: return "square.and.arrow.down"
         case .find: return "magnifyingglass"
@@ -41,6 +48,8 @@ enum EditorToolbarCommand: String, CaseIterable {
     var scope: String {
         switch self {
         case .new: return Strings.text("toolbar.new.help", "Create a new document.")
+        case .workspace: return Strings.text("toolbar.workspace.help", "Show or hide the Workspace Browser.")
+        case .preview: return Strings.text("toolbar.preview.help", "Show or hide the preview of this document.")
         case .open: return Strings.text("toolbar.open.help", "Choose a document to open.")
         case .save: return Strings.text("toolbar.save.help", "Save the current document.")
         case .find: return Strings.text("toolbar.find.help", "Find text in the current document.")
@@ -69,8 +78,10 @@ enum EditorToolbarCommand: String, CaseIterable {
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: scope)
         item.toolTip = scope
         item.action = action
-        // A nil target preserves the menu's standard responder-chain resolution.
+        if self == .workspace { item.target = EditorServices.current?.workspaceBrowser }
+        // Use the same target as the corresponding menu command.
         let overflow = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        overflow.target = item.target
         item.menuFormRepresentation = overflow
         return item
     }

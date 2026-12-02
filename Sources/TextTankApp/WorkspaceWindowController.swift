@@ -141,7 +141,8 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         let toolbar = NSToolbar(
             identifier: EditorToolbarPreferences.identifier(for: EditorServices.current?.automations))
         toolbar.delegate = self
-        toolbar.displayMode = .iconAndLabel
+        window.toolbarStyle = .unifiedCompact
+        toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = EditorToolbarPreferences.nativeAutosaveAllowed
         window.toolbar = toolbar
@@ -894,7 +895,11 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         ] + ((EditorServices.current?.runnerProvider()?.builds.isEmpty == false) ? BuildToolbar.identifiers : [])
     }
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarAllowedItemIdentifiers(toolbar)
+        let commands: [EditorToolbarCommand] = [.workspace, .find, .split, .wrap, .preview]
+        let builds = EditorServices.current?.runnerProvider()?.builds.isEmpty == false ? BuildToolbar.identifiers : []
+        return commands.map(\.identifier) + [
+            .flexibleSpace, EditorLayoutToolbarItem.identifier, NSToolbarItem.Identifier("TextTank.Automations")
+        ] + builds
     }
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool
@@ -909,6 +914,13 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.action == EditorToolbarCommand.new.action || item.action == EditorToolbarCommand.open.action {
             return true
+        }
+        if item.itemIdentifier == EditorToolbarCommand.workspace.identifier {
+            // Validation also runs during window construction. This window already knows its sidebar state.
+            let waiting = sidebarAwaitsRoom && !isSidebarShown
+            item.menuFormRepresentation?.state = isSidebarShown ? .on : (waiting ? .mixed : .off)
+            item.toolTip = waiting ? WorkspaceBrowserController.awaitingRoomHelp : EditorToolbarCommand.workspace.scope
+            return item.target != nil && !CompareCommandScope.blocksWorkspace && window?.attachedSheet == nil
         }
         if BuildToolbar.identifiers.contains(item.itemIdentifier) {
             guard let runner = EditorServices.current?.runnerProvider(), !runner.builds.isEmpty else { return false }
@@ -966,7 +978,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         }
         while !toolbar.items.isEmpty { toolbar.removeItem(at: 0) }
         for (index, id) in ids.enumerated() { toolbar.insertItem(withItemIdentifier: id, at: index) }
-        toolbar.displayMode = NSToolbar.DisplayMode(rawValue: state.displayMode) ?? .iconAndLabel
+        toolbar.displayMode = NSToolbar.DisplayMode(rawValue: state.displayMode) ?? .iconOnly
         toolbar.isVisible = state.visible
     }
     func refreshBuildToolbar() {
