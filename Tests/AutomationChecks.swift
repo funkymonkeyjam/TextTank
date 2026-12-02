@@ -912,10 +912,19 @@ import Darwin
             let zeroWidth = try AutomationDefinition.testRules(
                 [.init(kind: .replaceRegex, find: "(?=雪)", replacement: "A")], sample: "雪雪")
             check(zeroWidth == "A雪A雪", "Regex Replace advances after zero-width Unicode matches")
+            // Matching has its own timeout. Exercise the preview's byte limit with completed matches.
+            let sampleLimit = SizePolicy.standard.automationSample
+            let padded = String(repeating: "雪", count: sampleLimit / 3)
+            let tail = String(repeating: "a", count: sampleLimit % 3)
+            let hits = [
+                SearchHit(range: NSRange(location: 0, length: 1), replacement: padded),
+                SearchHit(range: NSRange(location: 1, length: 1), replacement: tail)
+            ]
+            check(
+                try SearchCore.replacing("xx", with: hits, maximumResultBytes: sampleLimit) == padded + tail,
+                "Regex Replace accepts a complete sample result of exactly 1 MiB")
             rejects("Regex Replace rejects partial sample results", message: "1 MiB") {
-                _ = try AutomationDefinition.testRules(
-                    [.init(kind: .replaceRegex, find: "x", replacement: String(repeating: "雪", count: 2000))],
-                    sample: String(repeating: "x", count: 200))
+                _ = try SearchCore.replacing("xx!", with: hits, maximumResultBytes: sampleLimit)
             }
             // F188: Swift names say what a rule does; the stored spellings are pinned.
             check(
