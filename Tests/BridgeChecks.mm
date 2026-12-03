@@ -860,6 +860,33 @@ static void cancellationContract() {
     [token cancel];
     check(token.cancelled && [[token valueForKey:@"cancelled"] boolValue], "F316 atomic cancel remains observable through direct and KVC reads");
 }
+static void editorPointerTrackingLifetime() {
+    NSRect frame = NSMakeRect(0, 0, 400, 240);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:frame];
+    ScintillaView *engine = (ScintillaView *)editor.subviews.firstObject;
+    NSView *content = engine.content;
+    auto trackingCount = [&] {
+        NSUInteger count = 0;
+        for (NSTrackingArea *area in content.trackingAreas) {
+            if (area.owner == content && (area.options & NSTrackingMouseEnteredAndExited)) ++count;
+        }
+        return count;
+    };
+    [window.contentView addSubview:editor];
+    [content updateTrackingAreas];
+    check(trackingCount() == 1, "an attached editor tracks pointer entry and exit");
+    [editor removeFromSuperview];
+    check(trackingCount() == 0, "detaching an editor removes its pointer tracking area");
+    [content updateTrackingAreas];
+    check(trackingCount() == 0, "layout keeps detached editor tracking inactive");
+    [window.contentView addSubview:editor];
+    [content updateTrackingAreas];
+    [content updateTrackingAreas];
+    check(trackingCount() == 1, "reattaching an editor installs exactly one pointer tracking area");
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && std::strcmp(argv[1], "--artifact-identity-only") == 0)
@@ -870,6 +897,7 @@ int main(int argc, char **argv) {
         }
         cancellationContract();
         [NSApplication sharedApplication];
+        ttchecks::section("Editor pointer tracking lifetime", editorPointerTrackingLifetime);
         ttchecks::section("direct character pairing", autoPairChecks);
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
