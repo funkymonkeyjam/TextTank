@@ -929,6 +929,14 @@
         "src/Document.h": "c831b81ec1030b7c9cb9ab2d320b0e7c98802ca3792a6d11a98cae07143f6fbc",
         "src/Document.cxx": "826008911b878c84d5598fa83b7bc936c0db07e7817c037cb6360eb7be6aaa7c"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-cocoa-tracking.patch",
+      "sha256": "38bff9e10838aadb1a87bd10feb88a3c66a7ded233b5e94bf1bb1ae24e191f62",
+      "files": {
+        "cocoa/ScintillaView.mm": "bfac7a39bfd94c359e2bf428849e4860218c02f3d74240782dcffa074f9b1409"
+      }
     }
   ],
   "architecture": "arm64",
