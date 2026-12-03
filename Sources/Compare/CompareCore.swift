@@ -79,10 +79,19 @@ package struct CompareProjection: Sendable {
         policy: ComparePolicy = .default, token: ReviewCancellation = ReviewCancellation(),
         hooks: ReviewDiffHooks = .init()
     ) async throws -> CompareProjection {
+        try await build(
+            original: original, modified: modified, diff: .init(changes: changes, lines: nil),
+            policy: policy, token: token, hooks: hooks)
+    }
+    package static func build(
+        original: TextSnapshot, modified: TextSnapshot, diff: ReviewDisplayDiff,
+        policy: ComparePolicy = .default, token: ReviewCancellation = ReviewCancellation(),
+        hooks: ReviewDiffHooks = .init()
+    ) async throws -> CompareProjection {
         try await withTaskCancellationHandler {
             try await Task.detached {
                 try buildWorker(
-                    original: original, modified: modified, changes: changes,
+                    original: original, modified: modified, diff: diff,
                     policy: policy, token: token, hooks: hooks)
             }.value
         } onCancel: {
@@ -90,9 +99,10 @@ package struct CompareProjection: Sendable {
         }
     }
     private static func buildWorker(
-        original a: TextSnapshot, modified b: TextSnapshot, changes: ReviewChangeSet,
+        original a: TextSnapshot, modified b: TextSnapshot, diff: ReviewDisplayDiff,
         policy: ComparePolicy, token: ReviewCancellation, hooks: ReviewDiffHooks
     ) throws -> CompareProjection {
+        let changes = diff.changes
         guard !Thread.isMainThread else { throw CompareFailure.budget(.mainThread) }
         guard changes.original == a.id, changes.modified == b.id else { throw CompareFailure.invalid }
         guard changes.completeness == .complete else { throw CompareFailure.incomplete }
@@ -105,9 +115,19 @@ package struct CompareProjection: Sendable {
         limits.maximumWorkspaceBytes = policy.maximumWorkspaceBytes
         let meter = ReviewMeter(limits, token: token, hooks: hooks)
         do {
-            // Reuse the actual F0 scanner with the caller's shared meter/token, not the
-            // historical ReviewLineTable convenience initializer's correctness profile.
-            let al = try ReviewLines(a, meter: meter), bl = try ReviewLines(b, meter: meter)
+            let al: ReviewLines, bl: ReviewLines
+            if let lines = diff.lines {
+                guard lines.original.snapshot.id == a.id, lines.modified.snapshot.id == b.id else {
+                    throw CompareFailure.invalid
+                }
+                try meter.enter(.lines)
+                try meter.reserve(lines.original.workspaceBytes + lines.modified.workspaceBytes)
+                al = lines.original
+                bl = lines.modified
+            } else {
+                al = try ReviewLines(a, meter: meter)
+                bl = try ReviewLines(b, meter: meter)
+            }
             let total = al.ranges.count + bl.ranges.count
             let rowCap = min(500_000, policy.maximumRows)
             guard total <= rowCap else { throw CompareFailure.budget(.output) }

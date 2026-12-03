@@ -64,7 +64,7 @@ import Foundation
                     for reverse in [false, true] {
                         let a = try snapshot(reverse ? pair.after : pair.before)
                         let b = try snapshot(reverse ? pair.before : pair.after)
-                        let changes = await FirstPartyReviewDiff(strategy: strategy).compare(
+                        let diff = await FirstPartyReviewDiff(strategy: strategy).compareForDisplay(
                             a, b,
                             policy: .correctness, token: ReviewCancellation(), hooks: .init())
                         // Explicit correctness-only projection for the inherited multi-MiB corpus.
@@ -75,7 +75,7 @@ import Foundation
                             projectionPolicy.maximumWork = 256_000_000
                         }
                         let projection = try await CompareProjection.build(
-                            original: a, modified: b, changes: changes, policy: projectionPolicy)
+                            original: a, modified: b, diff: diff, policy: projectionPolicy)
                         for side in [CompareSide.original, .modified] {
                             check(
                                 reconstructed(projection, side, unified: false) == projection.snapshot(side).bytes,
@@ -125,6 +125,16 @@ import Foundation
             let changes = await FirstPartyReviewDiff().compare(
                 a, b, policy: .default, token: ReviewCancellation(), hooks: .init())
             let p = try await CompareProjection.build(original: a, modified: b, changes: changes)
+            let indexed = await FirstPartyReviewDiff().compareForDisplay(
+                a, b, policy: .default, token: ReviewCancellation(), hooks: .init())
+            var indexedPolicy = ComparePolicy.default
+            indexedPolicy.maximumWork = p.work - a.bytes.count - b.bytes.count
+            let reused = try await CompareProjection.build(
+                original: a, modified: b, diff: indexed, policy: indexedPolicy)
+            check(reused.work == indexedPolicy.maximumWork, "D1 projection skips one byte scan per input")
+            check(
+                reused.workspaceEstimate == p.workspaceEstimate,
+                "D1 reused line storage stays within the workspace budget")
             check(p.folds.map(\.rows) == [1..<7, 14..<20], "D1 three context lines at prefix/suffix")
             for limit in [0, 1] {
                 var policy = ComparePolicy.default

@@ -158,7 +158,8 @@ final class ReviewMeter {
 struct ReviewLine {
     let lower: Int, upper: Int, hash: UInt64
 }
-struct ReviewLines {
+struct ReviewLines: Sendable {
+    let workspaceBytes: Int
     let snapshot: TextSnapshot
     let ranges: [ReviewLine]
     let usedCarriageReturnBoundaries: Bool
@@ -172,7 +173,8 @@ struct ReviewLines {
         }
         // Pre-admit capacity including conservative Array capacity overhead, before allocation.
         let capacity = min(snapshot.bytes.count, min(250_000, meter.policy.maximumLines))
-        try meter.reserve(capacity * 64)
+        workspaceBytes = capacity * 64
+        try meter.reserve(workspaceBytes)
         var lines: [ReviewLine] = []
         var sawCR = false
         lines.reserveCapacity(capacity)
