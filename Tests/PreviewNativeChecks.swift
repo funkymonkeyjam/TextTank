@@ -514,8 +514,10 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             abs(PreviewRenderer.debounceInterval(byteCount: 0) - 0.2) < 0.001
                 && abs(PreviewRenderer.debounceInterval(byteCount: 4 * 1024 * 1024) - 0.6) < 0.001
+                && abs(PreviewRenderer.debounceInterval(byteCount: 8 * 1024 * 1024) - 1.0) < 0.001
+                && abs(PreviewRenderer.debounceInterval(byteCount: 12 * 1024 * 1024) - 1.0) < 0.001
                 && abs(PreviewRenderer.debounceInterval(byteCount: 64 * 1024 * 1024) - 1.0) < 0.001,
-            "the debounce is 0.2 s for a small document and grows to 1 s at the source limit")
+            "the debounce grows from 0.2 s to 1 s at 8 MiB and stays there for larger documents")
     }
 
     /// The first dictionary value stored under `key` anywhere in a JSON object that itself has a

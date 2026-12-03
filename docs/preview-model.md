@@ -463,7 +463,7 @@ unchanged behind the usual notice. Only text is read leniently.
   even when its document changes through another view; when it is shown again and is stale it
   renders once.
 - After an edit it waits for typing to pause: 0.2 s for a small document, growing in proportion
-  to the document's size up to 1 s at the 12 MiB limit (`PreviewRenderer.debounceInterval`). Twenty
+  to the document's size up to 1 s at 8 MiB. Larger documents also wait 1 s. Twenty
   edits inside the interval cause one render, of the final text.
 - A render takes one immutable copy of the unsaved text on the main actor and runs the core in a
   detached task, at most one per tab. A newer request cancels the older one through the core's

@@ -133,11 +133,10 @@ enum PreviewRenderer {
         }
     }
 
-    /// The delay between the last edit and the render it causes: 0.2 s for a small document,
-    /// growing in proportion to its size up to 1 s at the source limit, so that a large document
-    /// is not parsed again for every short pause in typing.
-    static func debounceInterval(byteCount: Int, limits: PreviewLimits = .standard) -> TimeInterval {
-        let share = min(1, max(0, Double(byteCount) / Double(max(1, limits.maxSourceBytes))))
+    /// Wait up to one second after the last edit for documents of 8 MiB and larger.
+    static func debounceInterval(byteCount: Int) -> TimeInterval {
+        let fullDelayBytes = 8 * 1024 * 1024
+        let share = min(1, max(0, Double(byteCount) / Double(fullDelayBytes)))
         return 0.2 + 0.8 * share
     }
 
