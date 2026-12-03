@@ -21,8 +21,8 @@ import EditorBridge
     let wasEdited: Bool
     let insertionMode: TTLineEndingMode
     let wasReadOnly: Bool
-    init(_ editor: TTEditor, selection: Bool = false) throws {
-        capture = try ReviewSnapshotCapture.document(editor)
+    init(_ editor: TTEditor, selection: Bool = false, inputScope: ReviewInputScope = .comparison) throws {
+        capture = try ReviewSnapshotCapture.document(editor, inputScope: inputScope)
         origin = editor
         insertionMode = editor.statusInfo.eol
         wasReadOnly = editor.readOnly
@@ -70,9 +70,9 @@ import EditorBridge
             guard let origin, EditorLifetime.document(for: origin) === doc else {
                 throw CompareOpenFailure.originClosed
             }
-            return .document(try CompareDocumentInput(origin, selection: true))
+            return .document(try CompareDocumentInput(origin, selection: true, inputScope: capture.inputScope))
         }
-        return .document(try CompareDocumentInput(editor))
+        return .document(try CompareDocumentInput(editor, inputScope: capture.inputScope))
     }
 }
 /// The disk side of Tab and Saved File remains bound to that exact document's pinned
@@ -279,11 +279,11 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             throw CompareOpenFailure.clipboard
         }
         let bytes = Data(text.utf8)
-        guard bytes.count <= SizePolicy.standard.reviewText else { throw ReviewRejection.budgetExceeded }
+        guard bytes.count <= SizePolicy.standard.comparisonText else { throw ReviewRejection.budgetExceeded }
         return (bytes, board.changeCount)
     }
     var fileSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
-        try await ReviewSnapshotCapture.file(url, as: encoding)
+        try await ReviewSnapshotCapture.file(url, as: encoding, inputScope: .comparison)
     }
     var lastCommitSnapshot: @Sendable (URL, FileEncoding?) async throws -> TextSnapshot = { url, encoding in
         try await GitComparison.read(url, encoding: encoding)
@@ -301,7 +301,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
     static func budgetMessage(_ reason: ReviewBudgetReason) -> String {
         switch reason {
-        case .input: return SizePolicy.standard.reviewTextNotice
+        case .input: return SizePolicy.standard.comparisonTextNotice
         case .lines: return "One source has too many lines."
         case .work: return "The comparison work limit was reached."
         case .time: return "The comparison time limit was reached."
@@ -334,10 +334,10 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         case CompareFailure.invalid:
             return "The selected range does not follow text boundaries. Choose a complete text selection and try again."
         case CompareFailure.budget(let reason): return budgetMessage(reason) + " No document was changed."
-        case PrivateFileError.tooLarge(let limit, _) where limit == SizePolicy.standard.reviewText:
+        case PrivateFileError.tooLarge(let limit, _) where limit == SizePolicy.standard.comparisonText:
             return
                 "The source file exceeds the \(SizePolicy.describe(limit)) file-read limit. Choose a smaller file or compare an excerpt in a new document."
-        case ReviewRejection.budgetExceeded: return SizePolicy.standard.reviewTextNotice
+        case ReviewRejection.budgetExceeded: return SizePolicy.standard.comparisonTextNotice
         case ReviewRejection.closed, ReviewRejection.revisionChanged, ReviewRejection.reloaded,
             ReviewRejection.bytesChanged:
             return "The source changed or closed. Choose it again or refresh explicitly."
@@ -353,7 +353,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             guard value.label.utf8.count <= 1024 else { throw CompareFailure.invalid }
             snapshot = try TextSnapshot(
                 bytes: value.bytes, source: value.source, label: value.label, document: value.document,
-                format: value.format, capturedFileIdentity: value.capturedFileIdentity)
+                format: value.format, capturedFileIdentity: value.capturedFileIdentity, inputScope: .comparison)
             change = nil
         case .document(let doc):
             try doc.capture.validateCurrent()
@@ -363,7 +363,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             } else {
                 snapshot = try TextSnapshot(
                     bytes: original.bytes, source: original.source, label: original.label, document: original.document,
-                    format: original.format)
+                    format: original.format, inputScope: doc.capture.inputScope)
             }
             try doc.capture.validateCurrent()
             change = nil
@@ -380,7 +380,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             change = nil
         case .clipboard:
             let (bytes, count) = try readClipboard()
-            snapshot = try ReviewSnapshotCapture.clipboard { bytes }
+            snapshot = try ReviewSnapshotCapture.clipboard(inputScope: .comparison) { bytes }
             change = count
         }
         try Task.checkCancellation()
@@ -478,8 +478,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         guard let editor, let doc = EditorLifetime.document(for: editor), doc.isOpen else {
             return (false, "There is no open document to compare.")
         }
-        guard editor.byteLength <= SizePolicy.standard.reviewText else {
-            return (false, SizePolicy.standard.reviewTextNotice)
+        guard editor.byteLength <= SizePolicy.standard.comparisonText else {
+            return (false, SizePolicy.standard.comparisonTextNotice)
         }
         guard marked.capture.snapshot.document?.documentID != doc.runtimeID else {
             return (false, "Choose a different document; clone views share the same text.")
@@ -507,7 +507,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
     func hasSavedSource(_ document: TextDocument) -> Bool {
         EditorServices.current?.reviewingTermination() != true && document.isOpen && document.diskURL != nil
-            && document.editor.byteLength <= ReviewDiffPolicy.default.maximumInputBytes
+            && document.editor.byteLength <= SizePolicy.standard.comparisonText
     }
     func canCompareSaved(_ document: TextDocument) -> Bool {
         hasSavedSource(document) && (savedPickers[document.runtimeID] != nil || windows.count + admissions < 2)
@@ -613,7 +613,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             let (first, second) = visibleEditors(),
             let left = EditorLifetime.document(for: first), let right = EditorLifetime.document(for: second),
             left.isOpen, right.isOpen, left !== right,
-            first.byteLength <= SizePolicy.standard.reviewText, second.byteLength <= SizePolicy.standard.reviewText
+            first.byteLength <= SizePolicy.standard.comparisonText,
+            second.byteLength <= SizePolicy.standard.comparisonText
         else { return nil }
         return (first, second)
     }
@@ -670,7 +671,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         if let call = item.representedObject as? CompareTabInvocation {
             if call.mark {
                 return call.editor().map {
-                    EditorLifetime.document(for: $0)?.isOpen == true && $0.byteLength <= SizePolicy.standard.reviewText
+                    EditorLifetime.document(for: $0)?.isOpen == true
+                        && $0.byteLength <= SizePolicy.standard.comparisonText
                 } ?? false
             }
             let state = canCompare(call.editor())
@@ -684,8 +686,9 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         case #selector(markCurrent(_:)):
             let editor = currentEditor()
             item.toolTip =
-                editor?.byteLength ?? 0 > SizePolicy.standard.reviewText ? SizePolicy.standard.reviewTextNotice : nil
-            return editor != nil && editor!.byteLength <= SizePolicy.standard.reviewText
+                editor?.byteLength ?? 0 > SizePolicy.standard.comparisonText
+                ? SizePolicy.standard.comparisonTextNotice : nil
+            return editor != nil && editor!.byteLength <= SizePolicy.standard.comparisonText
         case #selector(compareCurrent(_:)):
             let state = canCompare(currentEditor())
             item.toolTip = state.1

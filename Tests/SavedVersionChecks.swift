@@ -97,7 +97,7 @@ actor CompareFileGate {
             service.windows.isEmpty && doc.editor.text == info.0 && doc.isDocumentEdited,
             "an unreviewed replacement cannot enter the prior notice comparison")
         NSApp.windows.compactMap { $0.windowController as? CompareSourcePicker }.forEach { $0.window?.close() }
-        try Data(repeating: 65, count: ReviewDiffPolicy.default.maximumInputBytes + 1).write(to: url, options: .atomic)
+        try Data(repeating: 65, count: SizePolicy.standard.comparisonText + 1).write(to: url, options: .atomic)
         doc.externalFile.check()
         _ = await waitUntil("same change notice updates when disk exceeds comparison limit") {
             !doc.externalFile.checking && findCompareButton() == nil

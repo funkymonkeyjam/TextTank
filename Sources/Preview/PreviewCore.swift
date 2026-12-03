@@ -80,7 +80,7 @@ package enum PreviewStylesheet {
 /// `PreviewLimit`; it never keeps working on an input of unbounded size.
 package struct PreviewLimits: Sendable, Equatable {
     /// The largest document, in UTF-8 bytes, that any preview accepts.
-    package var maxSourceBytes = 8 * 1024 * 1024
+    package var maxSourceBytes = 12 * 1024 * 1024
     /// The most delimited-text rows that are kept. Later rows are not shown.
     package var delimitedMaxRows = 100_000
     /// The most delimited-text columns that are kept in a row. Later cells are not shown.

@@ -70,9 +70,9 @@ package struct TextSnapshot: Sendable {
     package let capturedFileIdentity: FileSignature?
     package init(
         bytes: Data, source: ReviewSourceID, label: String, document: DocumentTarget? = nil,
-        format: FileFormat? = nil, capturedFileIdentity: FileSignature? = nil
+        format: FileFormat? = nil, capturedFileIdentity: FileSignature? = nil, inputScope: ReviewInputScope = .review
     ) throws {
-        guard bytes.count <= ReviewDiffPolicy.default.maximumInputBytes else { throw ReviewRejection.budgetExceeded }
+        guard bytes.count <= inputScope.maximumBytes else { throw ReviewRejection.budgetExceeded }
         guard ReviewUTF8.valid(bytes) else { throw ReviewRejection.invalidText }
         if case .document(let identity) = source {
             guard let document, document.documentID == identity, document.byteLength == bytes.count else {

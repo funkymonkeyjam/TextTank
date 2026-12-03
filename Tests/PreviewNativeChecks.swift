@@ -1680,7 +1680,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             largeCoordinator.pane.explanation == PreviewLimit.sourceTooLarge(maxBytes: limit).message
                 && largeCoordinator.renderCount == 0 && largeCoordinator.pane.webPresenter == nil,
-            "a document over 8 MiB shows the limit sentence and nothing is rendered: \(largeCoordinator.pane.explanation ?? "nil")"
+            "a document over 12 MiB shows the limit sentence and nothing is rendered: \(largeCoordinator.pane.explanation ?? "nil")"
         )
         large.close()
 

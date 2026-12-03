@@ -419,7 +419,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         worker = Task { [weak self] in
             let hooks = ReviewDiffHooks()
             let started = hooks.clock()
-            var diffPolicy = ReviewDiffPolicy.default
+            var diffPolicy = ReviewDiffPolicy(inputScope: .comparison)
             diffPolicy.seconds = allowance.seconds
             let diff = await engine.compareForDisplay(x, y, policy: diffPolicy, token: cancellation, hooks: hooks)
             let result = diff.changes

@@ -173,7 +173,7 @@ import TextTankCore
 
     var offersComparison: Bool {
         guard let candidate, let document,
-            candidate.identity.size <= ReviewDiffPolicy.default.maximumInputBytes
+            candidate.identity.size <= SizePolicy.standard.comparisonText
         else { return false }
         return EditorServices.current?.compare?.hasSavedSource(document) == true
     }

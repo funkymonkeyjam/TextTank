@@ -109,7 +109,7 @@ package struct CompareProjection: Sendable {
         guard changes.blocks.count <= 100_000, policy.maximumRows >= 0, policy.maximumOutputBytes >= 0,
             policy.maximumWorkspaceBytes >= 0
         else { throw CompareFailure.budget(.output) }
-        var limits = ReviewDiffPolicy.default
+        var limits = ReviewDiffPolicy(inputScope: .comparison)
         limits.maximumWork = policy.maximumWork
         limits.seconds = policy.seconds
         limits.maximumWorkspaceBytes = policy.maximumWorkspaceBytes
@@ -434,7 +434,7 @@ package enum CompareSelection {
                 guard low && high else { throw CompareFailure.invalid }
                 return try TextSnapshot(
                     bytes: snapshot.bytes.subdata(in: range), source: .freeText(UUID()),
-                    label: snapshot.label + " selection", format: snapshot.format)
+                    label: snapshot.label + " selection", format: snapshot.format, inputScope: .comparison)
             } catch ReviewHalt.cancelled { throw CompareFailure.cancelled } catch ReviewHalt.budget(let r) {
                 throw CompareFailure.budget(r)
             }

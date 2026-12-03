@@ -48,7 +48,7 @@ CSV or TSV document must be saved with its extension before it can be previewed.
 
 | Limit | Value | Result when reached |
 | --- | --- | --- |
-| Source size, every kind | 8 MiB | nothing is parsed; `.limited(.sourceTooLarge)` |
+| Source size, every kind | 12 MiB | nothing is parsed; `.limited(.sourceTooLarge)` |
 | Markdown output | 16 MiB of HTML | nothing is returned; `.limited(.outputTooLarge)` |
 | Markdown block quote and list nesting | 32 levels | deeper markers are shown as text |
 | Markdown table columns | 4,096 | a wider header is not a table; its lines are shown as text |
@@ -463,7 +463,7 @@ unchanged behind the usual notice. Only text is read leniently.
   even when its document changes through another view; when it is shown again and is stale it
   renders once.
 - After an edit it waits for typing to pause: 0.2 s for a small document, growing in proportion
-  to the document's size up to 1 s at the 8 MiB limit (`PreviewRenderer.debounceInterval`). Twenty
+  to the document's size up to 1 s at the 12 MiB limit (`PreviewRenderer.debounceInterval`). Twenty
   edits inside the interval cause one render, of the final text.
 - A render takes one immutable copy of the unsaved text on the main actor and runs the core in a
   detached task, at most one per tab. A newer request cancels the older one through the core's
@@ -477,7 +477,7 @@ unchanged behind the usual notice. Only text is read leniently.
   this document, so it is not shown. The document is not changed. Edit the document to try the
   preview again." and nothing more is rendered until the text changes.
 - The last good rendering stays in place until the next is ready. Nothing says "updating".
-- A document over 8 MiB is not copied or parsed; the pane shows the core's limit sentence.
+- A document over 12 MiB is not copied or parsed; the pane shows the core's limit sentence.
 - Returning to Source, closing the tab or closing the document cancels the work and releases the
   pane, the presenters and the web view.
 
@@ -636,7 +636,7 @@ the page.
 hidden tab, a tab in Preview alone and a tab in Source hold no observer, and the page's script
 reports nothing; Source releases everything with the pane. One scroll costs a binary search
 (over the map's entries, the rows' starting lines, or the rows showing) and one scroll of the
-other side; nothing is read or measured for the whole document. A document over the 8 MiB limit
+other side; nothing is read or measured for the whole document. A document over the 12 MiB limit
 has no page, so nothing is followed. Sync only scrolls: it never moves the selection or the
 caret, takes the keyboard, edits, or touches Undo or the file.
 
