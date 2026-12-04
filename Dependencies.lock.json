@@ -937,6 +937,14 @@
       "files": {
         "cocoa/ScintillaView.mm": "bfac7a39bfd94c359e2bf428849e4860218c02f3d74240782dcffa074f9b1409"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-scroll-viewport.patch",
+      "sha256": "0ad327785de1fb1e15bb8a922896d46a45b5b163f3e820dce5d6305fd27295d7",
+      "files": {
+        "cocoa/ScintillaCocoa.mm": "75cbf5c684497c1d1bc13456bb45be432942ee5fa30b217e887ddd977535be4c"
+      }
     }
   ],
   "architecture": "arm64",
