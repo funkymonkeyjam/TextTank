@@ -1,0 +1,68 @@
+--- a/cocoa/ScintillaView.mm
++++ b/cocoa/ScintillaView.mm
+@@ -267,9 +267,22 @@
+ /**
+  * When the view is resized or scrolled we need to update our tracking area.
+  */
++- (void) viewWillMoveToWindow: (NSWindow *) newWindow {
++	if (self.window != newWindow && trackingArea) {
++		[self removeTrackingArea: trackingArea];
++		trackingArea = nil;
++	}
++	[super viewWillMoveToWindow: newWindow];
++}
++
+ - (void) updateTrackingAreas {
++	[super updateTrackingAreas];
+ 	if (trackingArea) {
+ 		[self removeTrackingArea: trackingArea];
++		trackingArea = nil;
++	}
++	if (!self.window || !mOwner) {
++		return;
+ 	}
+ 
+ 	int opts = (NSTrackingActiveAlways | NSTrackingInVisibleRect | NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved);
+@@ -278,7 +291,6 @@
+ 						      owner: self
+ 						   userInfo: nil];
+ 	[self addTrackingArea: trackingArea];
+-	[super updateTrackingAreas];
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+@@ -750,19 +762,31 @@
+ //--------------------------------------------------------------------------------------------------
+ 
+ - (void) mouseMoved: (NSEvent *) theEvent {
+-	mOwner.backend->MouseMove(theEvent);
++	ScintillaView *owner __attribute__((objc_precise_lifetime)) = mOwner;
++	auto *backend = owner.backend;
++	if (backend && self.window && theEvent.window == self.window) {
++		backend->MouseMove(theEvent);
++	}
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+ 
+ - (void) mouseEntered: (NSEvent *) theEvent {
+-	mOwner.backend->MouseEntered(theEvent);
++	ScintillaView *owner __attribute__((objc_precise_lifetime)) = mOwner;
++	auto *backend = owner.backend;
++	if (backend && self.window && theEvent.window == self.window) {
++		backend->MouseEntered(theEvent);
++	}
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+ 
+ - (void) mouseExited: (NSEvent *) theEvent {
+-	mOwner.backend->MouseExited(theEvent);
++	ScintillaView *owner __attribute__((objc_precise_lifetime)) = mOwner;
++	auto *backend = owner.backend;
++	if (backend && self.window && theEvent.window == self.window) {
++		backend->MouseExited(theEvent);
++	}
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
