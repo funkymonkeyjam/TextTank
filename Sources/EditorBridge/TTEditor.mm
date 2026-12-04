@@ -1492,11 +1492,17 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     if (length <= limit) return NO;
     const auto *bytes = reinterpret_cast<const uint8_t *>(
         [_engine message:SCI_GETRANGEPOINTER wParam:0 lParam:length]);
-    NSUInteger lineLength = 0;
-    for (NSUInteger index = 0; index < length; ++index) {
-        const uint8_t byte = bytes[index];
-        if (byte == '\r' || byte == '\n') lineLength = 0;
-        else if (++lineLength > limit) return YES;
+    // A window has limit + 1 bytes from a known line start. A break inside it
+    // proves all lines through that break fit. Resume just past the last break
+    // so short lines usually need only a few byte comparisons per window.
+    NSUInteger lineStart = 0;
+    while (length - lineStart > limit) {
+        NSUInteger position = lineStart + limit;
+        while (bytes[position] != '\r' && bytes[position] != '\n') {
+            if (position == lineStart) return YES;
+            --position;
+        }
+        lineStart = position + 1;
     }
     return NO;
 }
