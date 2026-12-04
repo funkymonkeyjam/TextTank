@@ -8,11 +8,13 @@ import EditorBridge
 @MainActor final class ReviewDocumentCapture {
     let snapshot: TextSnapshot
     private weak var document: TextDocument?
-    fileprivate init(_ editor: TTEditor) throws {
+    let inputScope: ReviewInputScope
+    fileprivate init(_ editor: TTEditor, inputScope: ReviewInputScope) throws {
+        self.inputScope = inputScope
         guard let document = EditorLifetime.document(for: editor), document.isOpen,
             !document.presentations.isEmpty, document.windowForSheet != nil
         else { throw ReviewRejection.closed }
-        guard editor.byteLength <= ReviewDiffPolicy.default.maximumInputBytes else {
+        guard editor.byteLength <= inputScope.maximumBytes else {
             throw ReviewRejection.budgetExceeded
         }
         let bytes = editor.utf8Data
@@ -22,7 +24,7 @@ import EditorBridge
             selections: editor.selectionRanges.map { .init(anchorByte: $0.anchor, caretByte: $0.caret) })
         snapshot = try TextSnapshot(
             bytes: bytes, source: .document(document.runtimeID), label: document.displayName,
-            document: target, format: document.format)
+            document: target, format: document.format, inputScope: inputScope)
         self.document = document
     }
     func resolve() throws -> (TextDocument, TTEditor) {
@@ -39,26 +41,30 @@ import EditorBridge
     }
 }
 @MainActor enum ReviewSnapshotCapture {
-    static func document(_ editor: TTEditor) throws -> ReviewDocumentCapture { try ReviewDocumentCapture(editor) }
-    /// This API reads only when explicitly called. The caller supplies its chosen clipboard adapter.
-    static func clipboard(read: () throws -> Data) throws -> TextSnapshot {
-        try TextSnapshot(bytes: read(), source: .clipboard(UUID()), label: "Clipboard")
+    static func document(_ editor: TTEditor, inputScope: ReviewInputScope = .review) throws -> ReviewDocumentCapture {
+        try ReviewDocumentCapture(editor, inputScope: inputScope)
     }
-    nonisolated static func file(_ url: URL, as encoding: FileEncoding? = nil) async throws -> TextSnapshot {
+    /// This API reads only when explicitly called. The caller supplies its chosen clipboard adapter.
+    static func clipboard(inputScope: ReviewInputScope = .review, read: () throws -> Data) throws -> TextSnapshot {
+        try TextSnapshot(bytes: read(), source: .clipboard(UUID()), label: "Clipboard", inputScope: inputScope)
+    }
+    nonisolated static func file(_ url: URL, as encoding: FileEncoding? = nil, inputScope: ReviewInputScope = .review)
+        async throws -> TextSnapshot
+    {
         try await Task.detached {
             // The same bounded descriptor-anchored no-follow reader, retaining its actual
             // opened-file identity even when unsettled metadata cannot stand in for bytes.
             let captured = try PrivateFileStore.readSample(
-                url, maximumBytes: SizePolicy.standard.reviewText, parent: .selectedInput)
+                url, maximumBytes: inputScope.maximumBytes, parent: .selectedInput)
             let decoded =
                 try encoding.map { try FileCodec.decode(captured.data, encoding: $0) }
                 ?? FileCodec.decode(captured.data)
-            guard decoded.text.utf8.count <= SizePolicy.standard.reviewText else {
+            guard decoded.text.utf8.count <= inputScope.maximumBytes else {
                 throw ReviewRejection.budgetExceeded
             }
             return try TextSnapshot(
                 bytes: Data(decoded.text.utf8), source: .file(UUID()), label: url.lastPathComponent,
-                format: decoded.format, capturedFileIdentity: FileSignature(captured.before))
+                format: decoded.format, capturedFileIdentity: FileSignature(captured.before), inputScope: inputScope)
         }.value
     }
 }

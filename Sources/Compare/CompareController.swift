@@ -419,9 +419,10 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         worker = Task { [weak self] in
             let hooks = ReviewDiffHooks()
             let started = hooks.clock()
-            var diffPolicy = ReviewDiffPolicy.default
+            var diffPolicy = ReviewDiffPolicy(inputScope: .comparison)
             diffPolicy.seconds = allowance.seconds
-            let result = await engine.compare(x, y, policy: diffPolicy, token: cancellation, hooks: hooks)
+            let diff = await engine.compareForDisplay(x, y, policy: diffPolicy, token: cancellation, hooks: hooks)
+            let result = diff.changes
             do {
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled else { throw CompareFailure.cancelled }
@@ -431,7 +432,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
                     policy.seconds = allowance.seconds - (hooks.clock() - started)
                     guard policy.seconds > 0 else { throw CompareFailure.budget(.time) }
                     p = try await CompareProjection.build(
-                        original: x, modified: y, changes: result, policy: policy, token: cancellation, hooks: hooks)
+                        original: x, modified: y, diff: diff, policy: policy, token: cancellation, hooks: hooks)
                 } else {
                     p = nil
                 }

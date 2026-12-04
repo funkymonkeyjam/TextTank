@@ -7,6 +7,24 @@ package protocol ReviewDiffing: Sendable {
         _ original: TextSnapshot, _ modified: TextSnapshot, policy: ReviewDiffPolicy,
         token: ReviewCancellation, hooks: ReviewDiffHooks
     ) async -> ReviewChangeSet
+    func compareForDisplay(
+        _ original: TextSnapshot, _ modified: TextSnapshot, policy: ReviewDiffPolicy,
+        token: ReviewCancellation, hooks: ReviewDiffHooks
+    ) async -> ReviewDisplayDiff
+}
+package struct ReviewDisplayDiff: Sendable {
+    package let changes: ReviewChangeSet
+    /// Ordinary CR/LF/CRLF boundaries for these two immutable snapshots.
+    let lines: (original: ReviewLines, modified: ReviewLines)?
+}
+extension ReviewDiffing {
+    package func compareForDisplay(
+        _ original: TextSnapshot, _ modified: TextSnapshot, policy: ReviewDiffPolicy,
+        token: ReviewCancellation, hooks: ReviewDiffHooks
+    ) async -> ReviewDisplayDiff {
+        let changes = await compare(original, modified, policy: policy, token: token, hooks: hooks)
+        return .init(changes: changes, lines: nil)
+    }
 }
 package struct FirstPartyReviewDiff: ReviewDiffing {
     package let strategy: ReviewDiffStrategy
@@ -18,6 +36,13 @@ package struct FirstPartyReviewDiff: ReviewDiffing {
         await ReviewDiffEngine.compare(
             original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks)
     }
+    package func compareForDisplay(
+        _ original: TextSnapshot, _ modified: TextSnapshot, policy: ReviewDiffPolicy,
+        token: ReviewCancellation, hooks: ReviewDiffHooks
+    ) async -> ReviewDisplayDiff {
+        await ReviewDiffEngine.run(
+            original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks, keepLines: true)
+    }
 }
 
 /// Every public computation is detached from MainActor; workers receive values only.
@@ -27,12 +52,7 @@ package enum ReviewDiffEngine {
         strategy: ReviewDiffStrategy = .myers, policy: ReviewDiffPolicy = .default,
         token: ReviewCancellation = ReviewCancellation(), hooks: ReviewDiffHooks = .init()
     ) async -> ReviewChangeSet {
-        await withTaskCancellationHandler(
-            operation: {
-                await Task.detached {
-                    compute(original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks)
-                }.value
-            }, onCancel: { token.cancel() })
+        await run(original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks).changes
     }
     /// Patch records are LF framed. This entry never changes ordinary review tokenization.
     package static func compareLF(
@@ -40,10 +60,18 @@ package enum ReviewDiffEngine {
         strategy: ReviewDiffStrategy = .myers, policy: ReviewDiffPolicy = .default,
         token: ReviewCancellation = ReviewCancellation(), hooks: ReviewDiffHooks = .init()
     ) async -> ReviewChangeSet {
+        await run(original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks, lfOnly: true)
+            .changes
+    }
+    fileprivate static func run(
+        _ original: TextSnapshot, _ modified: TextSnapshot, strategy: ReviewDiffStrategy, policy: ReviewDiffPolicy,
+        token: ReviewCancellation, hooks: ReviewDiffHooks, lfOnly: Bool = false, keepLines: Bool = false
+    ) async -> ReviewDisplayDiff {
         await withTaskCancellationHandler {
             await Task.detached {
                 compute(
-                    original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks, lfOnly: true)
+                    original, modified, strategy: strategy, policy: policy, token: token, hooks: hooks,
+                    lfOnly: lfOnly, keepLines: keepLines)
             }.value
         } onCancel: {
             token.cancel()
@@ -52,11 +80,12 @@ package enum ReviewDiffEngine {
     private static func compute(
         _ original: TextSnapshot, _ modified: TextSnapshot,
         strategy: ReviewDiffStrategy, policy: ReviewDiffPolicy, token: ReviewCancellation,
-        hooks: ReviewDiffHooks, lfOnly: Bool = false
-    ) -> ReviewChangeSet {
+        hooks: ReviewDiffHooks, lfOnly: Bool, keepLines: Bool
+    ) -> ReviewDisplayDiff {
         let meter = ReviewMeter(policy, token: token, hooks: hooks)
         var blocks: [ReviewChangeBlock] = []
         var completeness: ReviewCompleteness = .complete
+        var lines: (ReviewLines, ReviewLines)?
         var lfFramedStrategy: ReviewDiffStrategy?
         do {
             guard !Thread.isMainThread else { throw ReviewHalt.budget(.mainThread) }
@@ -84,6 +113,7 @@ package enum ReviewDiffEngine {
             meter.metrics.phases.insert(.delivery)
             hooks.checkpoint?(.delivery, meter.metrics.work)
             if token.isCancelled { throw ReviewHalt.cancelled }
+            if keepLines && !lfOnly { lines = (a, b) }
             if lfOnly || (!a.usedCarriageReturnBoundaries && !b.usedCarriageReturnBoundaries) {
                 lfFramedStrategy = strategy
             }
@@ -98,9 +128,10 @@ package enum ReviewDiffEngine {
             blocks = []
         }
         meter.metrics.seconds = max(0, hooks.clock() - meter.started)
-        return .init(
+        let changes = ReviewChangeSet(
             original: original.id, modified: modified.id, blocks: blocks, completeness: completeness,
             metrics: meter.metrics, lfFramedStrategy: lfFramedStrategy)
+        return .init(changes: changes, lines: lines)
     }
 }
 struct ReviewLineRange { var a: Int, endA: Int, b: Int, endB: Int }

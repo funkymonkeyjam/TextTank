@@ -402,7 +402,7 @@ private func seconds(_ work: () -> Void) -> Double {
 
     static func checkLimits() {
         let limits = PreviewLimits.standard
-        check(limits.maxSourceBytes == 8 * 1024 * 1024, "the source limit is 8 MiB")
+        check(limits.maxSourceBytes == 12 * 1024 * 1024, "the source limit is 12 MiB")
         check(
             limits.delimitedMaxRows == 100_000 && limits.delimitedMaxColumns == 512,
             "delimited limits are 100,000 rows and 512 columns")

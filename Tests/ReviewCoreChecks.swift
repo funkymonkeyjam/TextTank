@@ -38,6 +38,21 @@ import CryptoKit
                     ($0 as? ReviewRejection) == .budgetExceeded
                 }
             ) { _ = try snapshot(reviewBoundary + Data([98])) }
+            let comparisonBytes = Data(repeating: 97, count: 16 * 1024 * 1024)
+            let large = try TextSnapshot(
+                bytes: comparisonBytes, source: .freeText(UUID()), label: "Compare boundary", inputScope: .comparison)
+            check(large.bytes.count == comparisonBytes.count, "Compare accepts exactly 16 MiB")
+            rejects("Compare rejects the next byte", where: { ($0 as? ReviewRejection) == .budgetExceeded }) {
+                _ = try TextSnapshot(
+                    bytes: comparisonBytes + Data([98]), source: .freeText(UUID()), label: "excess",
+                    inputScope: .comparison)
+            }
+            var reviewPolicy = ReviewDiffPolicy.default
+            reviewPolicy.maximumInputBytes = Int.max
+            let ordinaryReview = await ReviewDiffEngine.compare(large, large, policy: reviewPolicy)
+            check(
+                ordinaryReview.completeness == .budgetStopped(.input),
+                "a Compare snapshot cannot widen a general review")
             let doc = DocumentID()
             let target = DocumentTarget(
                 documentID: doc, revision: 7, loadEpoch: 2, byteLength: 6,

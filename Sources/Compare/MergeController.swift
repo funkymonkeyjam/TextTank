@@ -60,7 +60,12 @@ import EditorBridge
         else { return false }
         return input.selection == nil || input.origin.map { EditorLifetime.document(for: $0) === doc } == true
     }
-    private var ready: Bool { comparison?.readyForMerge == true && !isBusy && rawComparison }
+    private var sourcesFitMerge: Bool {
+        guard let p = comparison?.projection else { return false }
+        let limit = SizePolicy.standard.reviewText
+        return max(p.original.bytes.count, p.modified.bytes.count) <= limit
+    }
+    private var ready: Bool { comparison?.readyForMerge == true && !isBusy && rawComparison && sourcesFitMerge }
     func validationReason(_ command: CompareCommand) -> String? {
         if canPerform(command) { return nil }
         if isBusy { return "Wait for the current operation or cancel it." }
@@ -72,6 +77,10 @@ import EditorBridge
             return "The comparison is out of date. Refresh it before applying or exporting."
         }
         if comparison?.readyForMerge != true { return "Wait for a complete comparison and its presentation." }
+        if !sourcesFitMerge {
+            return
+                "Applying changes and exporting patches support up to \(SizePolicy.describe(SizePolicy.standard.reviewText)) per side."
+        }
         if command == .applySelected { return selectionSummary }
         return "Choose an open, editable destination document."
     }

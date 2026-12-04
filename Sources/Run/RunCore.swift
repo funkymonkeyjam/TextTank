@@ -286,8 +286,11 @@ package struct RunResult: Sendable {
 }
 /// Explicit process group with bounded nonblocking pipes. Imports are inert.
 final package class RunExecution: @unchecked Sendable {
+    package enum OutputPurpose: Sendable { case command, comparisonBlob }
+    private let outputLimit: Int
     private let environment: [String: String]?
-    package init(environment: [String: String]? = nil) {
+    package init(environment: [String: String]? = nil, output: OutputPurpose = .command) {
+        outputLimit = output == .comparisonBlob ? SizePolicy.standard.comparisonText : SizePolicy.standard.runIO
         self.environment = environment
     }
 
@@ -416,7 +419,7 @@ final package class RunExecution: @unchecked Sendable {
                     if errno != EAGAIN && errno != EINTR { ended = true }
                     break
                 }
-                let remaining = max(0, SizePolicy.standard.runIO - output.count - errors.count - destination.count)
+                let remaining = max(0, outputLimit - output.count - errors.count - destination.count)
                 destination.append(contentsOf: bytes.prefix(min(n, remaining)))
                 if n > remaining {
                     limited = true
@@ -464,7 +467,7 @@ final package class RunExecution: @unchecked Sendable {
                 exited = true
                 exitDate = Date()
             }
-            if exited && eof.allSatisfy({ $0 }) { break }
+            if exited && !limited && eof.allSatisfy({ $0 }) { break }
             let timedOut = Date() >= deadline
             if cancelled || limited || timedOut {
                 reason = cancelled ? .cancelled : limited ? .outputLimit : .timedOut

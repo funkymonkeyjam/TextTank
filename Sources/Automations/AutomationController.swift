@@ -977,7 +977,7 @@ private struct AutomationCheckboxEdits {
         }
         let limit = ReviewDiffPolicy.default.maximumInputBytes
         guard length <= limit, length - range.count + output.utf8.count <= limit else { return false }
-        let original = try CompareDocumentInput(editor)
+        let original = try CompareDocumentInput(editor, inputScope: .review)
         var bytes = original.capture.snapshot.bytes
         bytes.replaceSubrange(range, with: output.utf8)
         let result = try TextSnapshot(

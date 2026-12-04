@@ -526,7 +526,7 @@ import AppKit
         let language: String
         let file: URL?
         @MainActor init(_ editor: TTEditor) throws {
-            original = try CompareDocumentInput(editor)
+            original = try CompareDocumentInput(editor, inputScope: .review)
             let (document, _) = try original.capture.resolve()
             language = document.languageIdentifier
             file = document.fileURL

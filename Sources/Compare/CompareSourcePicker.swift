@@ -249,10 +249,10 @@ import EditorBridge
         for popup in [original, modified] where !popup.isHidden {
             if let choice = popup.selectedItem?.representedObject as? CompareChoice, let doc = choice.document,
                 doc.isOpen,
-                doc.editor.byteLength > SizePolicy.standard.reviewText
+                doc.editor.byteLength > SizePolicy.standard.comparisonText
             {
                 available = false
-                reason = SizePolicy.standard.reviewTextNotice
+                reason = SizePolicy.standard.comparisonTextNotice
             }
         }
         start.isEnabled = !busy && available

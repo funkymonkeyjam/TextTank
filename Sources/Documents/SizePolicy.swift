@@ -4,6 +4,7 @@
 /// retained working storage are separate budgets, even where their defaults coincide.
 package struct SizePolicy: Sendable {
     package static let standard = SizePolicy()
+    package let comparisonText = 16 * 1024 * 1024
     package let reviewText = 8 * 1024 * 1024
     package let reviewWorkspace = 128 * 1024 * 1024
     package let reviewOutput = 32 * 1024 * 1024
@@ -69,7 +70,7 @@ package struct SizePolicy: Sendable {
         return "\(bytes) bytes"
     }
 
-    package var reviewTextNotice: String {
-        "Comparison sources must fit within \(Self.describe(reviewText)) of UTF-8 text. Use a smaller source or copy a shorter excerpt into a new document."
+    package var comparisonTextNotice: String {
+        "Comparison sources must fit within \(Self.describe(comparisonText)) of UTF-8 text. Use a smaller source or copy a shorter excerpt into a new document."
     }
 }

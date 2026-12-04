@@ -142,7 +142,7 @@ import UniformTypeIdentifiers
             presentation?.host.tabCommands.isBusy != true,
             EditorServices.current?.compare?.canCompareSaved(self) == true
         else { return nil }
-        let limit = ReviewDiffPolicy.default.maximumInputBytes
+        let limit = SizePolicy.standard.comparisonText
         guard let identity = try? WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: limit),
             identity != diskSignature,
             let sample = try? WorkspaceStore.sample(ofRegularFileAt: url, maximumBytes: limit, matching: identity)
@@ -1995,7 +1995,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         identity =
             observed
             ?? (try? WorkspaceStore.signature(
-                ofRegularFileAt: url, maximumBytes: ReviewDiffPolicy.default.maximumInputBytes))
+                ofRegularFileAt: url, maximumBytes: SizePolicy.standard.comparisonText))
     }
     var sameEditorState: Bool {
         guard let document else { return false }
@@ -2170,7 +2170,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
             return "Save the document first. Earlier versions are kept each time a file is saved."
         }
         if EditorServices.current?.compare?.hasSavedSource(document) != true {
-            return SizePolicy.standard.reviewTextNotice
+            return SizePolicy.standard.comparisonTextNotice
         }
         return nil
     }
@@ -2194,7 +2194,8 @@ enum EditorCaptureError: LocalizedError, Equatable {
             try version.format.map { try FileCodec.decode(bytes, encoding: $0.encoding) } ?? FileCodec.decode(bytes)
         let label = String((name + " — earlier version, " + title(version)).prefix(240))
         return try TextSnapshot(
-            bytes: Data(decoded.text.utf8), source: .checkpoint(version.id), label: label, format: decoded.format)
+            bytes: Data(decoded.text.utf8), source: .checkpoint(version.id), label: label, format: decoded.format,
+            inputScope: .comparison)
     }
     enum ClearChoice: Equatable { case cancel, thisFile, everything }
     /// The words of the Clear Local History confirmation (DS-41, DS-43): what is deleted, how

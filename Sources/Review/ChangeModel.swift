@@ -52,8 +52,18 @@ package struct ReviewInlinePolicy: Sendable {
     package var maximumSpanBytes = SizePolicy.standard.inlineSpan
     package var maximumTokens = 32_000
 }
+package enum ReviewInputScope: Sendable {
+    case review, comparison
+    package var maximumBytes: Int {
+        switch self {
+        case .review: return SizePolicy.standard.reviewText
+        case .comparison: return SizePolicy.standard.comparisonText
+        }
+    }
+}
 package struct ReviewDiffPolicy: Sendable {
-    package var maximumInputBytes = SizePolicy.standard.reviewText
+    package let inputScope: ReviewInputScope
+    package var maximumInputBytes: Int
     package var maximumLines = 250_000
     package var maximumWork = 128_000_000
     package var seconds = 2.0
@@ -61,7 +71,10 @@ package struct ReviewDiffPolicy: Sendable {
     package var maximumBlocks = 100_000
     package var maximumOutputBytes = SizePolicy.standard.reviewOutput
     package var inline = ReviewInlinePolicy()
-    package init() {}
+    package init(inputScope: ReviewInputScope = .review) {
+        self.inputScope = inputScope
+        maximumInputBytes = inputScope.maximumBytes
+    }
     package static let `default` = ReviewDiffPolicy()
     package static var correctness: ReviewDiffPolicy {
         var p = ReviewDiffPolicy()
@@ -158,21 +171,23 @@ final class ReviewMeter {
 struct ReviewLine {
     let lower: Int, upper: Int, hash: UInt64
 }
-struct ReviewLines {
+struct ReviewLines: Sendable {
+    let workspaceBytes: Int
     let snapshot: TextSnapshot
     let ranges: [ReviewLine]
     let usedCarriageReturnBoundaries: Bool
     init(_ snapshot: TextSnapshot, meter: ReviewMeter, lfOnly: Bool = false) throws {
         self.snapshot = snapshot
         try meter.enter(.lines)
-        guard snapshot.bytes.count <= min(SizePolicy.standard.reviewText, meter.policy.maximumInputBytes),
+        guard snapshot.bytes.count <= min(meter.policy.inputScope.maximumBytes, meter.policy.maximumInputBytes),
             meter.policy.maximumLines >= 0
         else {
             throw ReviewHalt.budget(.input)
         }
         // Pre-admit capacity including conservative Array capacity overhead, before allocation.
         let capacity = min(snapshot.bytes.count, min(250_000, meter.policy.maximumLines))
-        try meter.reserve(capacity * 64)
+        workspaceBytes = capacity * 64
+        try meter.reserve(workspaceBytes)
         var lines: [ReviewLine] = []
         var sawCR = false
         lines.reserveCapacity(capacity)
