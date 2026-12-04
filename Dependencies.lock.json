@@ -937,6 +937,17 @@
       "files": {
         "cocoa/ScintillaView.mm": "bfac7a39bfd94c359e2bf428849e4860218c02f3d74240782dcffa074f9b1409"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-ruler-labels.patch",
+      "sha256": "6bde59dcbad7dcb53a4d7f7895641f816369e52373335bfbb469a5bce989d342",
+      "files": {
+        "cocoa/PlatCocoa.h": "64d2376e43278e7364833d3e59d33a4717eee19e69cd57db77fcf7fb1b66944f",
+        "cocoa/PlatCocoa.mm": "57d71ce12023177849b83c240511ddb7e20182cdd4d5886a1f3913c6e370a270",
+        "src/MarginView.cxx": "7587ea8065e6643a3c312412f63168245b55d30a04902c4c6ca0eea721e2cafe",
+        "src/Platform.h": "196f238f9ead5e148b0ca9e8825a990e17bc7585cb03e3b7e5aa8d2d45188aa3"
+      }
     }
   ],
   "architecture": "arm64",
