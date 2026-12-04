@@ -16,6 +16,58 @@
 
 extern "C" const TSLanguage *tree_sitter_json(void);
 
+// The native paint notification normally asks the bridge to update the extension.
+@interface TTEditor (LineNumberPaintChecks)
+- (void)invalidateLineNumbersIfChanged;
+@end
+
+@interface TTDisplayRequestObserver : NSObject
+@property(nonatomic) NSUInteger requests;
+@end
+@implementation TTDisplayRequestObserver
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    ++_requests;
+}
+@end
+
+extern "C" unsigned TTCountRulerLayouts(CFStringRef label, void (^paint)(void));
+
+static void gutterScrollingChecks() {
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0, 0, 480, 240)];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:editor.frame styleMask:NSWindowStyleMaskBorderless
+        backing:NSBackingStoreBuffered defer:NO];
+    window.contentView = editor;
+    editor.text = [@"" stringByPaddingToLength:1000 withString:@"line\n" startingAtIndex:0];
+    [editor layoutSubtreeIfNeeded];
+    ScintillaView *engine = (ScintillaView *)editor.subviews.firstObject;
+    NSView *filler = [editor valueForKey:@"emptyLineNumbers"];
+    [engine message:SCI_SETENDATLASTLINE wParam:0];
+    TTDisplayRequestObserver *observer = [TTDisplayRequestObserver new];
+    [filler addObserver:observer forKeyPath:@"needsDisplay" options:0 context:nullptr];
+    auto scrollTo = [&](NSInteger top) {
+        observer.requests = 0;
+        [engine message:SCI_SETFIRSTVISIBLELINE wParam:top];
+        [editor invalidateLineNumbersIfChanged];
+        return [engine message:SCI_GETFIRSTVISIBLELINE] == top;
+    };
+    check(scrollTo(0) && NSHeight(filler.bounds) > 0, "scroll fixture has a visible ruler at the start of a long document");
+    NSRulerView *ruler = engine.scrollView.verticalRulerView;
+    NSBitmapImageRep *bitmap = [ruler bitmapImageRepForCachingDisplayInRect:ruler.bounds];
+    require(bitmap != nil, "line-number fixture has an offscreen drawing destination");
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    void (^paint)(void) = ^{ [ruler drawHashMarksAndLabelsInRect:ruler.bounds]; };
+    unsigned first = TTCountRulerLayouts(CFSTR("3"), paint);
+    unsigned repeated = TTCountRulerLayouts(CFSTR("3"), paint);
+    [NSGraphicsContext restoreGraphicsState];
+    check(first <= 1 && repeated == 0, "repainting the same visible number reuses its Core Text layout");
+    check(scrollTo(20) && observer.requests == 0, "scrolling inside the document leaves the blank number extension clean");
+    check(scrollTo(199) && observer.requests > 0, "scrolling into the final rows repaints the newly visible filler numbers");
+    check(scrollTo(20) && observer.requests > 0, "scrolling away from the end clears the old filler numbers");
+    check(scrollTo(40) && observer.requests == 0, "subsequent scrolling with no filler avoids a second ruler repaint");
+    [filler removeObserver:observer forKeyPath:@"needsDisplay"];
+}
+
 static void jsonCaptureEditsAndFallback() {
     TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,440,240)];
     editor.text = @"{\"escaped\\u0041\":true}";
@@ -901,6 +953,7 @@ int main(int argc, char **argv) {
         ttchecks::section("direct character pairing", autoPairChecks);
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
+        ttchecks::section("Scroll gutter repaint", gutterScrollingChecks);
         ttchecks::section("Base font metrics", baseFontMetricsChecks);
         ttchecks::section("Live brace feedback", braceHighlightChecks);
         ttchecks::section("D1 comparison drop and gutter isolation", [&] {
