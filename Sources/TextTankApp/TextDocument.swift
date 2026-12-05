@@ -1780,9 +1780,11 @@ import UniformTypeIdentifiers
             ending: editor.statusInfo.eol.lineEnding, manualEnding: choseLineEnding,
             useProject: operation == .saveOperation || operation == .saveAsOperation)
     }
-    private nonisolated static func prepareSave(_ source: SaveSource, bytes: Data?) throws -> SaveContents {
+    private nonisolated static func prepareSave(_ source: SaveSource, bytes: Data?, preserveWhitespace: Bool = false)
+        throws -> SaveContents
+    {
         guard let bytes else { throw EditorCaptureError.incomplete }
-        let style = source.useProject ? EditorConfig.read(for: source.url) : EditorConfig()
+        let style = source.useProject && !preserveWhitespace ? EditorConfig.read(for: source.url) : EditorConfig()
         try Task.checkCancellation()
         let ending = source.manualEnding ? source.ending : style.lineEnding ?? source.ending
         let edits = try ProjectWhitespaceEdits.plan(for: bytes, style: style, ending: ending)
@@ -1799,12 +1801,59 @@ import UniformTypeIdentifiers
             super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
             return
         }
+        prepareAndSave(
+            to: url, ofType: typeName, for: saveOperation, preserveWhitespace: false,
+            completionHandler: completionHandler)
+    }
+    /// Append at EOF without disturbing the destination selection. Only a previously clean document
+    /// can be saved here. A capture never saves someone’s unrelated edits or reformats earlier lines.
+    func appendPassage(_ text: String) async throws -> String {
+        guard let url = fileURL, isOpen, !isHeldForQuit, preparingSave == nil else { throw FormFailure.busy }
+        try editor.requireWritable()
+        guard !text.isEmpty, !editor.containsNULByte, !text.utf8.contains(0) else {
+            throw WorkspaceError.invalid("Choose a text file and a selection without null characters.")
+        }
+        let previouslyEdited = isDocumentEdited || hasUnsavedState
+        let end = editor.byteLength
+        let needsBreak = editor.physicalLineRange(at: end).length > 0 && text.utf8.first != 10 && text.utf8.first != 13
+        let ending = editor.statusInfo.eol
+        let prefix = needsBreak ? (ending == .crlf ? "\r\n" : ending == .cr ? "\r" : "\n") : ""
+        let passage = prefix + text
+        if format.encoding == .latin1 || format.encoding == .windows1252 {
+            _ = try FileCodec.encode(passage, format: format)
+        }
+        let edit = TTTextEdit(range: TTByteRange(location: end, length: 0), text: passage)
+        editor.beginUndoGroup(named: "Append Selection")
+        let applied = editor.applyEdits([edit], expectedRevision: editor.revision, expectedLength: end)
+        editor.endUndoGroup()
+        guard applied else { throw DocumentActionError.changeRejected }
+        let name = url.lastPathComponent
+        if previouslyEdited { return "Appended to “\(name)”. Save its tab to keep the changes." }
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                prepareAndSave(
+                    to: url, ofType: fileType ?? Self.plainTextType, for: .saveOperation, preserveWhitespace: true
+                ) { error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                }
+            }
+        } catch {
+            throw WorkspaceError.invalid("Appended in the “\(name)” tab. Saving failed. \(error.localizedDescription)")
+        }
+        return "Appended and saved to “\(name)”."
+    }
+    private func prepareAndSave(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+        preserveWhitespace: Bool, completionHandler: @escaping (Error?) -> Void
+    ) {
         guard preparingSave == nil else {
             completionHandler(FormFailure.busy)
             return
         }
         let source = saveSource(url, for: saveOperation), bytes = editor.checkedUTF8Data
-        let work = Task.detached(priority: .userInitiated) { try Self.prepareSave(source, bytes: bytes) }
+        let work = Task.detached(priority: .userInitiated) {
+            try Self.prepareSave(source, bytes: bytes, preserveWhitespace: preserveWhitespace)
+        }
         preparingSave = work
         let status = StatusOperationCenter.shared.begin(
             "Preparing the document to save", in: editor, cancelLabel: "Cancel saving the document"

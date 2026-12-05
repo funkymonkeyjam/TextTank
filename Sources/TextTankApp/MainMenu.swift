@@ -120,6 +120,8 @@ extension AppDelegate {
                 representedObject: command.rawValue)
         }
         edit.addItem(title: "Copy Link to Heading", action: #selector(EditorWindowController.copyLinkToHeading(_:)))
+        edit.addItem(
+            title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
         edit.addSubmenu(automations.pasteThroughMenu())
         edit.addItem(
             title: EditorCommand.selectAll.title, action: #selector(NSText.selectAll(_:)),
