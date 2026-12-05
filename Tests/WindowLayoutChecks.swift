@@ -345,6 +345,23 @@ import EditorBridge
             RuntimeEnvironment.dependencies = previous
             board.releaseGlobally()
         }
+        let (pasteDoc, pastePane) = try open("Spreadsheet.md", "Before\r\nAfter", in: folder)
+        let paste = try item(["Edit", "Paste Through", "Paste as Markdown Table"])
+        let pasteEditor = pastePane.activeEditor
+        _ = pasteEditor.setSelectionAnchor(8, caret: 8)
+        board.clearContents()
+        board.setString("Wrong flavor", forType: .string)
+        board.setString("Item\tPrice\r\nA|B\t001\r\n", forType: .tabularText)
+        try require(
+            pastePane.validateMenuItem(paste) && NSApp.sendAction(paste.action!, to: pastePane, from: paste),
+            "paste a spreadsheet through the native menu")
+        _ = spinUntil(timeout: 4, "table pasted") { pasteEditor.text.contains("| Item | Price |") }
+        check(
+            pasteEditor.text == "Before\r\n\r\n| Item | Price |\r\n| --- | --- |\r\n| A\\|B | 001 |\r\n\r\nAfter",
+            "table paste separates surrounding prose, preserves CRLF, leading zeroes and literal pipes")
+        _ = pasteEditor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(pasteEditor.text == "Before\r\nAfter", "one Undo restores the source")
+        pasteDoc.close()
         let content = "# _Checklist_\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
         let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
         _ = spinUntil(timeout: 4, "headings available") { target.structureMap != nil }

@@ -378,3 +378,35 @@ private struct DelimitedReader {
         line += 1
     }
 }
+
+extension DelimitedTable {
+    /// A spreadsheet selection has no header metadata. Its first row supplies the Markdown header.
+    package static func markdownTable(from text: String, newline: String, limits: PreviewLimits = .standard) -> String?
+    {
+        guard !text.isEmpty, !text.utf8.contains(0),
+            case .parsed(let table) = parse(text, delimiter: "\t", limits: limits),
+            !table.isTruncated, table.columnCount > 0, table.rowCount > 0,
+            table.rowCount <= limits.markdownMaxTableCells / table.columnCount
+        else { return nil }
+        var result = ""
+        for row in 0..<table.rowCount {
+            if row > 0 { result += newline }
+            result += "|"
+            for column in 0..<table.columnCount {
+                result += " "
+                for char in table.cell(row: row, column: column) {
+                    if char == "\r\n" || char == "\r" || char == "\n" {
+                        result += " "
+                    } else {
+                        if "\\|`*_~[]!<>&".contains(char) { result += "\\" }
+                        result.append(char)
+                    }
+                }
+                result += " |"
+                if result.utf8.count > limits.maxOutputBytes { return nil }
+            }
+            if row == 0 { result += newline + "|" + String(repeating: " --- |", count: table.columnCount) }
+        }
+        return result.utf8.count <= limits.maxOutputBytes ? result : nil
+    }
+}

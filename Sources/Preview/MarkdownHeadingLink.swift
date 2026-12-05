@@ -151,6 +151,10 @@ extension EditorWindowController {
                 let moved =
                     EditorServices.current?.macros?.unrecordedJump(
                         in: destination, reason: "Heading links are not recorded in macros yet.", move) ?? move()
+                if moved, target.viewMode != .source {
+                    target.previewCoordinator?.revealHeading(
+                        line: destination.historyLine(at: heading.byte) - 1, revision: revision)
+                }
                 if moved, origin != VisitedPlace(target) { host.visitHistory.depart(origin) }
                 target.refreshStatusDetails()
             }

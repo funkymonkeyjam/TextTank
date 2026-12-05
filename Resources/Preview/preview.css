@@ -122,3 +122,28 @@ body.image-preview img {
   blockquote { color: inherit; border-color: currentColor; }
   h1, h2, th, td { border-color: currentColor; }
 }
+
+.markdown > .foldable { position: relative; }
+.section-disclosure {
+  position: absolute;
+  inset-inline-start: -25px;
+  top: 0;
+  width: 24px;
+  height: 1.25em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.section-disclosure::before {
+  content: "";
+  display: inline-block;
+  width: 0.26em;
+  height: 0.26em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.section-disclosure[aria-expanded="false"]::before { transform: rotate(-45deg); }

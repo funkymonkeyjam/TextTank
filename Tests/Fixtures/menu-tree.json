@@ -567,11 +567,20 @@
     "title" : "Paste Through"
   },
   {
+    "action" : "pasteAsMarkdownTable:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.7.0",
+    "target" : "responder",
+    "title" : "Paste as Markdown Table"
+  },
+  {
     "action" : "pasteAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "AE932D35-4371-4D64-9091-95780DCD2441",
-    "position" : "2.7.0",
+    "position" : "2.7.1",
     "target" : "explicit",
     "title" : "★ Add to Reminders"
   },
@@ -580,7 +589,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.7.1",
+    "position" : "2.7.2",
     "target" : "explicit",
     "title" : "Manage Automations…"
   },
