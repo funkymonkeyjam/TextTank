@@ -163,3 +163,106 @@ package struct FolderSearchSettings: Codable, Equatable {
         defaults.set(try JSONEncoder().encode(self), forKey: "TextTank.FolderSearch.v1")
     }
 }
+
+extension FolderSearchSettings {
+    package func request(in directory: URL, displayTabWidth: Int) -> FolderSearchRequest {
+        let suffixes = extensions.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
+        return FolderSearchRequest(
+            directory: directory, query: options.query, matchCase: options.matchCase, mode: options.mode,
+            wholeWord: options.wholeWord, dotMatchesNewline: options.dotMatchesNewline, recursive: recursive,
+            includeHidden: includeHidden, extensions: Set(suffixes), filenameFilters: filters,
+            displayTabWidth: displayTabWidth)
+    }
+}
+
+package struct NamedFolderSearch: Codable {
+    package let id: UUID
+    package let name: String
+    package let settings: FolderSearchSettings
+}
+
+/// Version 1 is independent of the last-used Find in Folder controls. Saved definitions are inert on load.
+package struct NamedFolderSearchLibrary: VersionedLibrary {
+    package var version = 1
+    package var searches: [NamedFolderSearch] = []
+    static package let maximumBytes = SizePolicy.standard.searchSettings
+    static package let libraryContext = "Saved Searches"
+    static package var librarySizeError: Error {
+        FolderSearchError.invalidRequest("The saved searches exceed the storage limit.")
+    }
+
+    package func validate() throws {
+        guard version == 1, Set(searches.map(\.id)).count == searches.count,
+            Set(searches.map { $0.name.lowercased() }).count == searches.count
+        else {
+            throw FolderSearchError.invalidRequest(
+                "The saved search library has an unsupported version or duplicate entries.")
+        }
+        for search in searches {
+            let name = search.name, settings = search.settings
+            guard !name.isEmpty, name.utf8.count <= 256, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+                name.rangeOfCharacter(from: .controlCharacters) == nil,
+                !settings.options.query.isEmpty, settings.options.replacement.isEmpty,
+                settings.workspaceScope == (settings.folder == nil)
+            else { throw FolderSearchError.invalidRequest("The saved search name or definition is invalid.") }
+            try settings.validate()
+        }
+    }
+}
+
+package struct NamedFolderSearchStore {
+    package let url: URL
+    package init(url: URL) { self.url = url }
+
+    package func read() throws -> NamedFolderSearchLibrary {
+        do {
+            let bytes = try PrivateFileStore.read(url, maximumBytes: NamedFolderSearchLibrary.maximumBytes)
+            return try NamedFolderSearchLibrary.decode(bytes)
+        } catch  where error.isFileNotFound { return NamedFolderSearchLibrary() }
+    }
+
+    private func update(_ edit: (inout NamedFolderSearchLibrary) throws -> Void) throws {
+        try PrivateFileStore.prepareDirectory(url.deletingLastPathComponent())
+        let fd = try PrivateFileStore.directoryDescriptor(for: url)
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw FileOperationFailure(errno, operation: "lock saved searches", path: url.path)
+        }
+        var latest = try read()
+        try edit(&latest)
+        try PrivateFileStore.write(try latest.encoded(), to: url, maximumBytes: NamedFolderSearchLibrary.maximumBytes)
+    }
+
+    package func add(name raw: String, settings: FolderSearchSettings) throws {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf8.count <= 256, name.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw FolderSearchError.invalidRequest("Enter a short, single-line search name.")
+        }
+        var definition = settings
+        definition.options.replacement = ""
+        if definition.workspaceScope { definition.folder = nil }
+        guard definition.workspaceScope || definition.folder != nil else {
+            throw FolderSearchError.invalidRequest("Choose a folder before saving this search.")
+        }
+        try definition.validate()
+        // Validation compiles the pattern without inspecting the directory. Workspace roots are resolved at run time.
+        try FolderSearch.validate(
+            definition.request(in: definition.folder ?? URL(fileURLWithPath: "/"), displayTabWidth: 4))
+        try update { library in
+            guard !library.searches.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+                throw FolderSearchError.invalidRequest(
+                    "A search named “\(name)” already exists. Choose a different name.")
+            }
+            library.searches.append(NamedFolderSearch(id: UUID(), name: name, settings: definition))
+        }
+    }
+
+    package func remove(_ id: UUID) throws {
+        try update { library in
+            guard let index = library.searches.firstIndex(where: { $0.id == id }) else {
+                throw FolderSearchError.invalidRequest("This saved search has already been removed.")
+            }
+            library.searches.remove(at: index)
+        }
+    }
+}

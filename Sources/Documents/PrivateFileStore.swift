@@ -12,6 +12,7 @@ package enum AppStorage {
         case recovery = "Recovery", reminders = "ReminderExports", pasteThroughChoice = "PasteThroughChoice.json",
             lastSession = "LastSession.json"
         case find = "FindPreferences.json", folderSearch = "FolderSearchPreferences.json"
+        case namedFolderSearches = "SavedFolderSearches.json"
         case folderReplacements = "FolderReplacements"
         case commandRecents = "CommandPaletteRecents.json"
         case localHistory = "LocalHistory"
