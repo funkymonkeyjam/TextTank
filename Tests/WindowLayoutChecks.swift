@@ -259,6 +259,49 @@ import EditorBridge
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
+    private static func headingLinks(in folder: URL, host: WorkspaceWindowController) throws {
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+        let content = "# Checklist\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
+        let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
+        _ = spinUntil(timeout: 4, "headings available") { target.structureMap != nil }
+        targetPane.activeEditor.show(line: 8, column: 1)
+        targetPane.copyLinkToHeading(nil)
+        check(
+            board.string(forType: .string) == "[Checklist](Release%20%231.md#checklist-1)",
+            "Copy Link to Heading escapes the filename and disambiguates real headings outside fences")
+        let (source, sourcePane) = try open("README.md", "# Index\n\nMore here: ", in: folder)
+        defer { source.close() }
+        let link = try requireValue(sourcePane.activeEditor.headingLinkForPaste?(), "saved Markdown paste")
+        check(link == "[Checklist](docs/Release%20%231.md#checklist-1)", "pasting from a nested file rebases its path")
+        let offset = source.editor.byteLength
+        _ = source.editor.setSelectionAnchor(offset, caret: offset)
+        try require(source.editor.replaceSelections([link], expectedRevision: source.editor.revision), "place link")
+        target.close()
+        let original = source.editor.text
+        sourcePane.followHeadingLink("docs/Release%20%231.md#checklist-1", from: 9..<source.editor.byteLength)
+        _ = spinUntil(timeout: 5, "closed target reopened at second heading") {
+            host.active !== sourcePane && host.active?.activeEditor.statusInfo.line == 7
+        }
+        let destination = try requireValue(host.active, "linked document")
+        check(
+            (destination.document as? TextDocument)?.fileURL?.lastPathComponent == "Release #1.md"
+                && destination.activeEditor.statusInfo.line == 7, "cross-file link opens the requested heading")
+        let back = try requireValue(host.visitHistory.back.last, "Back from heading")
+        host.visitHistory.visit(back, backwards: true, from: destination)
+        check(
+            host.active === sourcePane && source.editor.selectionCaret == 9 && source.editor.text == original,
+            "Back returns to the clicked source paragraph and preserves its unsaved Markdown")
+        (destination.document as? TextDocument)?.close()
+    }
+
     private static func namedHistory(in folder: URL, host: WorkspaceWindowController, app: AppDelegate) throws {
         let source = "# October\nold\n\n## November\n\n```\n# A sample heading\n```\nInvoice due\n"
         let (notes, tab) = try open("Months.md", source, in: folder)
@@ -334,6 +377,7 @@ import EditorBridge
             window.setContentSize(originalSize)
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
+        try headingLinks(in: folder.appendingPathComponent("links"), host: host)
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
         let (_, plainTab) = try open("plain.txt", lines, in: folder)

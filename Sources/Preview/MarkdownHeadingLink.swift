@@ -91,7 +91,7 @@ extension EditorWindowController {
     }
 
     @objc func copyLinkToHeading(_ sender: Any?) {
-        guard let heading = currentMarkdownHeading, let file = document?.fileURL,
+        guard let heading = currentMarkdownHeading, let file = (document as? TextDocument)?.fileURL,
             let board = RuntimeEnvironment.current.generalPasteboard()
         else { return }
         let link = MarkdownHeadingLink(file: file, fragment: heading.fragment, title: heading.title)
@@ -105,7 +105,7 @@ extension EditorWindowController {
     }
 
     func relativeHeadingLinkForPaste() -> String? {
-        guard previewKind == .markdown, let file = document?.fileURL,
+        guard previewKind == .markdown, let file = (document as? TextDocument)?.fileURL,
             let board = RuntimeEnvironment.current.generalPasteboard(),
             let data = board.data(forType: MarkdownHeadingLink.pasteboardType), data.count <= 16384,
             let link = try? JSONDecoder().decode(MarkdownHeadingLink.self, from: data), link.file.isFileURL,
@@ -116,7 +116,7 @@ extension EditorWindowController {
 
     func followHeadingLink(_ address: String, from block: Range<Int>) {
         guard host.active === self, previewKind == .markdown,
-            let (file, fragment) = MarkdownHeadingLink.resolve(address, from: document?.fileURL),
+            let (file, fragment) = MarkdownHeadingLink.resolve(address, from: (document as? TextDocument)?.fileURL),
             let browser = EditorServices.current?.workspaceBrowser
         else { return }
         let editor = activeEditor
