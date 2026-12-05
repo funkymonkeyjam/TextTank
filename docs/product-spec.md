@@ -29,3 +29,7 @@ Git Change Marks is an explicit per-folder choice in the Workspace Browser. Cont
 The native window subtitle shows the closest workspace folder for the active tab. In a folder enabled for Git it also shows the current branch, or a short commit identifier for a detached checkout. Switching tabs updates the subtitle. The window title, file proxy and edited dot continue to represent the active document. DS-11 and DS-31 apply.
 
 In the path bar's File path menu, the current filename offers Git Blame for Current Line and Git Blame for File. The result lists the author, date, commit and subject. Changed lines appear as uncommitted. Search the list or choose Go to Line to return to its location. Escape closes the window and cancels a pending read. These explicit local actions work independently of automatic Git change marks. DS-11, DS-24, DS-36 and DS-73 apply.
+
+### Append a selection to a file
+
+File → Append Selection to File… collects one source selection in an existing text file, including a file outside the workspace. The picker starts in the source file’s folder. The destination keeps its encoding and existing whitespace. A separator uses its line ending when the selection would otherwise join the last line. A clean destination is saved through the document’s conflict-checked save path. A dirty destination stays edited until explicitly saved. The source keeps its selection and focus. The destination has one Undo step. The command and status follow DS-D4, DS-20, DS-21, DS-50, DS-73 and DS-90.

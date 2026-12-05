@@ -148,6 +148,8 @@ __attribute__((objc_subclassing_restricted))
 - (BOOL)hasLineLongerThan:(NSUInteger)limit;
 /// Length of the document in UTF-8 bytes, without copying it.
 @property(nonatomic, readonly) NSInteger byteLength;
+/// Checks for embedded NUL in the decoded document before appending text to a chosen file.
+@property(nonatomic, readonly) BOOL containsNULByte;
 @property(nonatomic, readonly) NSInteger lineCount;
 /// The document's exact UTF-8 bytes as one immutable copy, safe to hand to a background queue.
 @property(nonatomic, readonly) NSData *utf8Data;

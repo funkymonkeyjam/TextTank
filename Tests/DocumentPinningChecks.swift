@@ -1270,6 +1270,10 @@ extension DocumentChecks {
             ])
             accounted += identities([
                 [
+                    "action": "appendSelectionToFile:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
+                [
                     "action": "copyLinkToHeading:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "responder"
                 ]

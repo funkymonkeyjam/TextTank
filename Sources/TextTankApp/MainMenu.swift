@@ -61,6 +61,8 @@ extension AppDelegate {
             title: EditorToolbarCommand.save.title, action: EditorToolbarCommand.save.action, keyEquivalent: "s")
         file.addItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "S")
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
+        file.addItem(
+            title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
         automations.saveAllShortcutItem = file.addItem(
             title: "Save All", action: #selector(NSDocumentController.saveAllDocuments(_:)), fallback: .saveAll)
         file.addItem(title: "Revert to Saved…", action: #selector(NSDocument.revertToSaved(_:)))

@@ -1502,6 +1502,13 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     // The pointer is valid only until the next message, and none is sent before the copy is done.
     return TTStringFromUTF8((const void *)[_engine message:SCI_GETRANGEPOINTER wParam:0 lParam:length], (NSUInteger)length);
 }
+- (BOOL)containsNULByte {
+    [self assertThread];
+    const NSInteger length = self.byteLength;
+    if (!length) return NO;
+    const auto *bytes = reinterpret_cast<const char *>([_engine message:SCI_GETRANGEPOINTER wParam:0 lParam:length]);
+    return !bytes || memchr(bytes, 0, static_cast<size_t>(length)) != nullptr;
+}
 - (BOOL)hasLineLongerThan:(NSUInteger)limit {
     [self assertThread];
     const NSUInteger length = self.byteLength;

@@ -260,6 +260,81 @@ import EditorBridge
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
+    private static func appendSelection(in folder: URL, host: WorkspaceWindowController) throws {
+        let sample = "🧭 café"
+        let (source, tab) = try open("Source.txt", sample + " after", in: folder)
+        defer { source.close() }
+        let command = try item(["File", "Append Selection to File…"])
+        check(
+            command.action == #selector(EditorWindowController.appendSelectionToFile(_:))
+                && !tab.validateMenuItem(command), "Append Selection is disabled for an empty selection")
+        _ = source.editor.setSelectionAnchor(sample.utf8.count, caret: 0)
+        try require(tab.validateMenuItem(command), "Append Selection accepts a backwards Unicode selection")
+        func invoke(_ choose: @escaping () -> URL?) throws -> String? {
+            var result: Result<String?, Error>?
+            Task { @MainActor in
+                do { result = .success(try await tab.appendSelection(choosing: choose)) } catch {
+                    result = .failure(error)
+                }
+            }
+            _ = spinUntil(timeout: 10, "append command finished") { result != nil }
+            return try requireValue(result, "append result").get()
+        }
+        let url = folder.appendingPathComponent("Research Notes.txt")
+        let format = FileFormat(encoding: .utf16LE, bom: true)
+        let original = "Keep these spaces  \r\nLast line"
+        try FileCodec.encode(original, format: format).write(to: url)
+        try Data("root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n".utf8)
+            .write(to: folder.appendingPathComponent(".editorconfig"))
+        let cancelled = try invoke { nil }
+        check(
+            cancelled == nil && NSDocumentController.shared.document(for: url) == nil, "Cancel leaves the target closed"
+        )
+        do {
+            _ = try invoke {
+                _ = source.editor.setSelectionAnchor(0, caret: 0)
+                return url
+            }
+            check(false, "a stale source selection must stop the append")
+        } catch {
+            check(NSDocumentController.shared.document(for: url) == nil, "stale selection leaves the target untouched")
+        }
+        _ = source.editor.setSelectionAnchor(sample.utf8.count, caret: 0)
+        let message = try invoke { url }
+        let target = try requireValue(
+            NSDocumentController.shared.document(for: url) as? TextDocument, "destination tab")
+        defer { target.close() }
+        let expected = original + "\r\n" + sample
+        let saved = try Data(contentsOf: url)
+        let expectedBytes = try FileCodec.encode(expected, format: format)
+        check(
+            message?.contains("saved") == true && saved == expectedBytes && target.editor.text == expected,
+            "closed UTF-16 file retains its BOM, CRLF and earlier whitespace, and the append reaches disk")
+        check(
+            host.active === tab && source.editor.selectedText == sample && source.editor.text == sample + " after",
+            "source tab, text and selection survive the capture")
+        _ = target.editor.setSelectionAnchor(target.editor.byteLength, caret: target.editor.byteLength)
+        _ = target.editor.replaceSelection("\r\nDraft\r\n")
+        let before = target.editor.text
+        let unsaved = try invoke { url }
+        let diskAfter = try Data(contentsOf: url)
+        check(
+            target.editor.text == before + sample && unsaved?.contains("Save its tab") == true && diskAfter == saved,
+            "dirty target gets the selection after its trailing newline and keeps its other edits unsaved")
+        target.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(target.editor.text == before, "one Undo removes only the passage")
+        target.editor.readOnly = true
+        do {
+            _ = try invoke { url }
+            check(false, "read-only destination must refuse the append")
+        } catch { check(target.editor.text == before, "read-only destination keeps its content") }
+        target.editor.readOnly = false
+        do {
+            _ = try invoke { source.fileURL }
+            check(false, "the source cannot be its own destination")
+        } catch { check(source.editor.text == sample + " after", "choosing the source preserves it") }
+    }
+
     private static func headingLinks(in folder: URL, host: WorkspaceWindowController) throws {
         let board = NSPasteboard.withUniqueName()
         let previous = RuntimeEnvironment.dependencies
@@ -402,6 +477,7 @@ import EditorBridge
             window.setContentSize(originalSize)
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
+        try appendSelection(in: folder.appendingPathComponent("append"), host: host)
         try headingLinks(in: folder.appendingPathComponent("links"), host: host)
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")

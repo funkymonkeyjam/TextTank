@@ -7,6 +7,9 @@ Drop a file from Finder onto the workspace, choose File → Open…, or create a
 
 When a large text file takes time to open, the editor’s status row shows progress and offers Cancel. If you open a file from Finder before an editor window is visible, progress appears in a temporary window. Cancel leaves your other documents open.
 
+Collecting passages in a file
+Select a passage and choose File → Append Selection to File…. Pick an existing text file, such as Research Notes.md. TextTank adds the passage on a new line at the end and keeps your place in the source. A clean destination is saved immediately. If its tab already has unsaved edits, the passage joins those edits. Use Command-S in that tab when you are ready. Undo in the destination removes the append in one step.
+
 Finding a command or file
 Press Shift-Command-P, or choose Help → Command Palette…, to search commands. Type the words of a command in any order, or the menu you remember it in. The best match for the name comes first. Each row shows the menu that holds the command and its keyboard shortcut, if it has one. Before you type, the five commands you ran from the palette most recently are listed first. Unavailable actions depend on the current document or comparison. Use File → Quick Open… (Shift-Command-O) to find a document by name: open documents are listed first, then recent files, then the files under the folders you selected for your workspace. Choosing an open document shows its tab; it is never opened a second time.
 
