@@ -316,6 +316,17 @@ struct TTFrameMousePhase {
     if (!editor) { [self dispatchNativeText:text replacementRange:replacement]; return; }
     [editor performNativeMacroInput:^{ [self dispatchNativeText:text replacementRange:replacement]; }];
 }
+- (void)paste:(id)sender {
+    TTEditor *editor = self.editor;
+    if (editor && !editor.readOnly && !self.hasMarkedText && editor.headingLinkForPaste) {
+        NSString *link = editor.headingLinkForPaste();
+        if (link) {
+            [self insertText:link replacementRange:NSMakeRange(NSNotFound, 0)];
+            return;
+        }
+    }
+    [super paste:sender];
+}
 - (void)dispatchNativeText:(id)text replacementRange:(NSRange)replacement {
     NSString *plain = [text isKindOfClass:NSAttributedString.class] ? [text string] : text;
     if (_directPairKey && replacement.location == NSNotFound && !self.hasMarkedText &&

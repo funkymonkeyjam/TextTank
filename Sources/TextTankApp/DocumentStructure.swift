@@ -36,12 +36,12 @@ struct DeclarationLocation: Sendable {
     private(set) var grammar: String?
     private var base: TTStructureSnapshot?
     private(set) var locations: [DeclarationLocation] = []
-    private var headings: [(name: String, start: Int)] = []
+    private(set) var headings: [MarkdownHeading] = []
     private var columns: DelimitedTable.HistoryColumns?
 
     func historyName(at byte: Int) -> String? {
         if let columns { return columns.name(at: byte) }
-        if grammar == "markdown" { return headings.last { $0.start <= byte }?.name }
+        if grammar == "markdown" { return headings.last { $0.byte <= byte }.map { String($0.title.prefix(96)) } }
         return DeclarationLocation.enclosing(byte, in: locations)?.title
     }
 
@@ -140,22 +140,7 @@ struct DeclarationLocation: Sendable {
         let task = Task.detached(priority: .utility) {
             let tree = TTStructureSnapshot.parse(
                 grammar: grammar, bytes: bytes, previous: previous, prefix: start, suffix: end, progress: token)
-            var headings: [(name: String, start: Int)] = []
-            if grammar == "markdown", bytes.count <= SizePolicy.standard.functionNavigation,
-                let ranges = tree?.definitionNameRanges(in: bytes, progress: token)
-            {
-                for value in ranges {
-                    let range = value.rangeValue
-                    guard !token.isCancelled, NSMaxRange(range) <= bytes.count else { break }
-                    if range.length <= 512,
-                        let name = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
-                    {
-                        var start = range.location
-                        while start > 0 && bytes[start - 1] != 10 && bytes[start - 1] != 13 { start -= 1 }
-                        headings.append((String(name.prefix(96)), start))
-                    }
-                }
-            }
+            let headings = grammar == "markdown" ? MarkdownHeading.read(tree, bytes: bytes, progress: token) : []
             let columns = grammar == "csv" ? DelimitedTable.historyColumns(in: bytes, progress: token) : nil
             return (tree, DeclarationLocation.read(tree, bytes: bytes, progress: token), headings, columns)
         }

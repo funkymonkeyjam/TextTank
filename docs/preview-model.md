@@ -715,3 +715,7 @@ the others are left closed.
 - Release-build timings.
 
 Settings > Appearance > Editor theme offers Warm paper / graphite and White / charcoal. Both follow light or dark appearance. Changing themes redraws open editors and Markdown previews, including split views, and preserves explicit syntax colors. HTML pages keep their own background.
+
+## Markdown heading links
+
+Edit → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. An explicit pointer click in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.

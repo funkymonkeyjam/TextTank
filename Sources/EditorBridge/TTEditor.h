@@ -391,6 +391,7 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) NSUInteger completionInputGeneration;
 @property(nonatomic, readonly) BOOL completionListOpen;
 @property(nonatomic) BOOL automaticWordSuggestions;
+@property(nonatomic, copy, nullable) NSString * _Nullable (^headingLinkForPaste)(void);
 @property(nonatomic, copy, nullable) void (^onWordTyped)(void);
 /// Active snippet only: +1 Tab, -1 Backtab, 0 Escape. NO keeps ordinary editor routing.
 @property(nonatomic, copy, nullable) BOOL (^onSnippetKey)(NSInteger direction);
