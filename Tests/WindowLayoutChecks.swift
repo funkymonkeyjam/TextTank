@@ -264,7 +264,7 @@ import EditorBridge
         let sample = "🧭 café"
         let (source, tab) = try open("Source.txt", sample + " after", in: folder)
         defer { source.close() }
-        let command = try item(["Edit", "Append Selection to File…"])
+        let command = try item(["File", "Append Selection to File…"])
         check(
             command.action == #selector(EditorWindowController.appendSelectionToFile(_:))
                 && !tab.validateMenuItem(command), "Append Selection is disabled for an empty selection")

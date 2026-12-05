@@ -198,11 +198,20 @@
     "title" : "Save Copy…"
   },
   {
+    "action" : "appendSelectionToFile:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.9",
+    "target" : "responder",
+    "title" : "Append Selection to File…"
+  },
+  {
     "action" : "saveAllDocuments:",
     "key" : "s",
     "modifiers" : "1572864",
     "object" : "",
-    "position" : "1.9",
+    "position" : "1.10",
     "target" : "responder",
     "title" : "Save All"
   },
@@ -211,7 +220,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.10",
+    "position" : "1.11",
     "target" : "responder",
     "title" : "Revert to Saved…"
   },
@@ -220,63 +229,9 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.11",
+    "position" : "1.12",
     "target" : "responder",
     "title" : ""
-  },
-  {
-    "action" : "submenuAction:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "1.12",
-    "target" : "explicit",
-    "title" : "Reload with Encoding"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf8",
-    "position" : "1.12.0",
-    "target" : "responder",
-    "title" : "UTF-8…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf16LE",
-    "position" : "1.12.1",
-    "target" : "responder",
-    "title" : "UTF-16 LE…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf16BE",
-    "position" : "1.12.2",
-    "target" : "responder",
-    "title" : "UTF-16 BE…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "windows1252",
-    "position" : "1.12.3",
-    "target" : "responder",
-    "title" : "Windows-1252…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "latin1",
-    "position" : "1.12.4",
-    "target" : "responder",
-    "title" : "ISO-8859-1…"
   },
   {
     "action" : "submenuAction:",
@@ -285,6 +240,60 @@
     "object" : "",
     "position" : "1.13",
     "target" : "explicit",
+    "title" : "Reload with Encoding"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf8",
+    "position" : "1.13.0",
+    "target" : "responder",
+    "title" : "UTF-8…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf16LE",
+    "position" : "1.13.1",
+    "target" : "responder",
+    "title" : "UTF-16 LE…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf16BE",
+    "position" : "1.13.2",
+    "target" : "responder",
+    "title" : "UTF-16 BE…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "windows1252",
+    "position" : "1.13.3",
+    "target" : "responder",
+    "title" : "Windows-1252…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "latin1",
+    "position" : "1.13.4",
+    "target" : "responder",
+    "title" : "ISO-8859-1…"
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.14",
+    "target" : "explicit",
     "title" : "Convert to Encoding"
   },
   {
@@ -292,7 +301,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf8",
-    "position" : "1.13.0",
+    "position" : "1.14.0",
     "target" : "responder",
     "title" : "UTF-8"
   },
@@ -301,7 +310,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf8bom",
-    "position" : "1.13.1",
+    "position" : "1.14.1",
     "target" : "responder",
     "title" : "UTF-8 with BOM"
   },
@@ -310,7 +319,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf16LE",
-    "position" : "1.13.2",
+    "position" : "1.14.2",
     "target" : "responder",
     "title" : "UTF-16 LE with BOM"
   },
@@ -319,7 +328,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf16BE",
-    "position" : "1.13.3",
+    "position" : "1.14.3",
     "target" : "responder",
     "title" : "UTF-16 BE with BOM"
   },
@@ -328,7 +337,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "windows1252",
-    "position" : "1.13.4",
+    "position" : "1.14.4",
     "target" : "responder",
     "title" : "Windows-1252"
   },
@@ -337,7 +346,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "latin1",
-    "position" : "1.13.5",
+    "position" : "1.14.5",
     "target" : "responder",
     "title" : "ISO-8859-1"
   },
@@ -346,7 +355,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.14",
+    "position" : "1.15",
     "target" : "responder",
     "title" : ""
   },
@@ -355,7 +364,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.15",
+    "position" : "1.16",
     "target" : "responder",
     "title" : "Read Only"
   },
@@ -364,7 +373,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.16",
+    "position" : "1.17",
     "target" : "responder",
     "title" : "Check for External Changes"
   },
@@ -373,7 +382,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.17",
+    "position" : "1.18",
     "target" : "explicit",
     "title" : "Monitor Current File"
   },
@@ -382,7 +391,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.18",
+    "position" : "1.19",
     "target" : "explicit",
     "title" : "Reload Monitored File…"
   },
@@ -391,7 +400,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.19",
+    "position" : "1.20",
     "target" : "responder",
     "title" : ""
   },
@@ -400,7 +409,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20",
+    "position" : "1.21",
     "target" : "explicit",
     "title" : "Workspace"
   },
@@ -409,7 +418,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20.0",
+    "position" : "1.21.0",
     "target" : "explicit",
     "title" : "Add Folder to Workspace…"
   },
@@ -418,7 +427,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20.1",
+    "position" : "1.21.1",
     "target" : "explicit",
     "title" : "Reopen Recent File"
   },
@@ -427,7 +436,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20.2",
+    "position" : "1.21.2",
     "target" : "responder",
     "title" : ""
   },
@@ -436,7 +445,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20.3",
+    "position" : "1.21.3",
     "target" : "explicit",
     "title" : "Save Session Snapshot…"
   },
@@ -445,7 +454,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.20.4",
+    "position" : "1.21.4",
     "target" : "explicit",
     "title" : "Open Session Snapshot…"
   },
@@ -454,7 +463,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21",
+    "position" : "1.22",
     "target" : "responder",
     "title" : ""
   },
@@ -463,7 +472,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.22",
+    "position" : "1.23",
     "target" : "responder",
     "title" : "Page Setup…"
   },
@@ -472,7 +481,7 @@
     "key" : "p",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.23",
+    "position" : "1.24",
     "target" : "responder",
     "title" : "Print…"
   },
@@ -549,20 +558,11 @@
     "title" : "Copy Link to Heading"
   },
   {
-    "action" : "appendSelectionToFile:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.7",
-    "target" : "responder",
-    "title" : "Append Selection to File…"
-  },
-  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.8",
+    "position" : "2.7",
     "target" : "explicit",
     "title" : "Paste Through"
   },
@@ -571,7 +571,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "AE932D35-4371-4D64-9091-95780DCD2441",
-    "position" : "2.8.0",
+    "position" : "2.7.0",
     "target" : "explicit",
     "title" : "★ Add to Reminders"
   },
@@ -580,7 +580,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.8.1",
+    "position" : "2.7.1",
     "target" : "explicit",
     "title" : "Manage Automations…"
   },
@@ -589,7 +589,7 @@
     "key" : "a",
     "modifiers" : "1048576",
     "object" : "selectAll",
-    "position" : "2.9",
+    "position" : "2.8",
     "target" : "responder",
     "title" : "Select All"
   },
@@ -598,7 +598,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.10",
+    "position" : "2.9",
     "target" : "responder",
     "title" : ""
   },
@@ -607,7 +607,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.11",
+    "position" : "2.10",
     "target" : "explicit",
     "title" : "Lines"
   },
@@ -616,7 +616,7 @@
     "key" : "d",
     "modifiers" : "1048576",
     "object" : "duplicateLine",
-    "position" : "2.11.0",
+    "position" : "2.10.0",
     "target" : "responder",
     "title" : "Duplicate Line"
   },
@@ -625,7 +625,7 @@
     "key" : "K",
     "modifiers" : "262144",
     "object" : "deleteLine",
-    "position" : "2.11.1",
+    "position" : "2.10.1",
     "target" : "responder",
     "title" : "Delete Line"
   },
@@ -634,7 +634,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transposeLine",
-    "position" : "2.11.2",
+    "position" : "2.10.2",
     "target" : "responder",
     "title" : "Transpose Lines"
   },
@@ -643,7 +643,7 @@
     "key" : "",
     "modifiers" : "1310720",
     "object" : "moveLineUp",
-    "position" : "2.11.3",
+    "position" : "2.10.3",
     "target" : "responder",
     "title" : "Move Line Up"
   },
@@ -652,7 +652,7 @@
     "key" : "",
     "modifiers" : "1310720",
     "object" : "moveLineDown",
-    "position" : "2.11.4",
+    "position" : "2.10.4",
     "target" : "responder",
     "title" : "Move Line Down"
   },
@@ -661,7 +661,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "joinLines",
-    "position" : "2.11.5",
+    "position" : "2.10.5",
     "target" : "responder",
     "title" : "Join Selected Lines"
   },
@@ -670,7 +670,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.11.6",
+    "position" : "2.10.6",
     "target" : "responder",
     "title" : ""
   },
@@ -679,7 +679,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.sortAscending",
-    "position" : "2.11.7",
+    "position" : "2.10.7",
     "target" : "responder",
     "title" : "Sort Lines Ascending"
   },
@@ -688,7 +688,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.sortDescending",
-    "position" : "2.11.8",
+    "position" : "2.10.8",
     "target" : "responder",
     "title" : "Sort Lines Descending"
   },
@@ -697,7 +697,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.sortCaseInsensitive",
-    "position" : "2.11.9",
+    "position" : "2.10.9",
     "target" : "responder",
     "title" : "Sort Lines Ignoring Case"
   },
@@ -706,7 +706,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.sortLocalized",
-    "position" : "2.11.10",
+    "position" : "2.10.10",
     "target" : "responder",
     "title" : "Sort Lines in Locale Order"
   },
@@ -715,7 +715,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.sortLength",
-    "position" : "2.11.11",
+    "position" : "2.10.11",
     "target" : "responder",
     "title" : "Sort Lines by Length"
   },
@@ -724,7 +724,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.11.12",
+    "position" : "2.10.12",
     "target" : "responder",
     "title" : ""
   },
@@ -733,7 +733,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.reverseLines",
-    "position" : "2.11.13",
+    "position" : "2.10.13",
     "target" : "responder",
     "title" : "Reverse Line Order"
   },
@@ -742,7 +742,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.uniqueLines",
-    "position" : "2.11.14",
+    "position" : "2.10.14",
     "target" : "responder",
     "title" : "Remove Duplicate Lines"
   },
@@ -751,7 +751,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.removeEmptyLines",
-    "position" : "2.11.15",
+    "position" : "2.10.15",
     "target" : "responder",
     "title" : "Remove Empty Lines"
   },
@@ -760,7 +760,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.12",
+    "position" : "2.11",
     "target" : "explicit",
     "title" : "Indentation and Whitespace"
   },
@@ -769,7 +769,7 @@
     "key" : "]",
     "modifiers" : "1048576",
     "object" : "indent",
-    "position" : "2.12.0",
+    "position" : "2.11.0",
     "target" : "responder",
     "title" : "Indent"
   },
@@ -778,7 +778,7 @@
     "key" : "[",
     "modifiers" : "1048576",
     "object" : "unindent",
-    "position" : "2.12.1",
+    "position" : "2.11.1",
     "target" : "responder",
     "title" : "Unindent"
   },
@@ -787,7 +787,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.12.2",
+    "position" : "2.11.2",
     "target" : "responder",
     "title" : ""
   },
@@ -796,7 +796,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.trimLeading",
-    "position" : "2.12.3",
+    "position" : "2.11.3",
     "target" : "responder",
     "title" : "Trim Leading Whitespace"
   },
@@ -805,7 +805,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "trimTrailing",
-    "position" : "2.12.4",
+    "position" : "2.11.4",
     "target" : "responder",
     "title" : "Trim Trailing Whitespace"
   },
@@ -814,7 +814,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.trimBoth",
-    "position" : "2.12.5",
+    "position" : "2.11.5",
     "target" : "responder",
     "title" : "Trim Leading and Trailing Whitespace"
   },
@@ -823,7 +823,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.13",
+    "position" : "2.12",
     "target" : "explicit",
     "title" : "Convert Case"
   },
@@ -832,7 +832,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "upper",
-    "position" : "2.13.0",
+    "position" : "2.12.0",
     "target" : "responder",
     "title" : "Uppercase"
   },
@@ -841,7 +841,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "lower",
-    "position" : "2.13.1",
+    "position" : "2.12.1",
     "target" : "responder",
     "title" : "Lowercase"
   },
@@ -850,7 +850,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.titleCase",
-    "position" : "2.13.2",
+    "position" : "2.12.2",
     "target" : "responder",
     "title" : "Title Case"
   },
@@ -859,7 +859,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.invertCase",
-    "position" : "2.13.3",
+    "position" : "2.12.3",
     "target" : "responder",
     "title" : "Invert Case"
   },
@@ -868,7 +868,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.14",
+    "position" : "2.13",
     "target" : "explicit",
     "title" : "Comment"
   },
@@ -877,7 +877,7 @@
     "key" : "/",
     "modifiers" : "1048576",
     "object" : "toggleLine",
-    "position" : "2.14.0",
+    "position" : "2.13.0",
     "target" : "responder",
     "title" : "Toggle Line Comment"
   },
@@ -886,7 +886,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "lineComment",
-    "position" : "2.14.1",
+    "position" : "2.13.1",
     "target" : "responder",
     "title" : "Comment Selected Lines"
   },
@@ -895,7 +895,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "lineUncomment",
-    "position" : "2.14.2",
+    "position" : "2.13.2",
     "target" : "responder",
     "title" : "Uncomment Selected Lines"
   },
@@ -904,7 +904,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "blockComment",
-    "position" : "2.14.3",
+    "position" : "2.13.3",
     "target" : "responder",
     "title" : "Block Comment"
   },
@@ -913,7 +913,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "blockUncomment",
-    "position" : "2.14.4",
+    "position" : "2.13.4",
     "target" : "responder",
     "title" : "Remove Block Comment"
   },
@@ -922,7 +922,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.15",
+    "position" : "2.14",
     "target" : "explicit",
     "title" : "Selection"
   },
@@ -931,7 +931,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "rectangularSelection",
-    "position" : "2.15.0",
+    "position" : "2.14.0",
     "target" : "responder",
     "title" : "Rectangular Selection"
   },
@@ -940,7 +940,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "streamSelection",
-    "position" : "2.15.1",
+    "position" : "2.14.1",
     "target" : "responder",
     "title" : "Stream Selection"
   },
@@ -949,7 +949,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "addNextOccurrence",
-    "position" : "2.15.2",
+    "position" : "2.14.2",
     "target" : "responder",
     "title" : "Add Next Occurrence"
   },
@@ -958,7 +958,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "selectAllOccurrences",
-    "position" : "2.15.3",
+    "position" : "2.14.3",
     "target" : "responder",
     "title" : "Select All Occurrences"
   },
@@ -967,7 +967,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "clearAdditionalSelections",
-    "position" : "2.15.4",
+    "position" : "2.14.4",
     "target" : "responder",
     "title" : "Clear Additional Selections"
   },
@@ -976,7 +976,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "duplicateSelection",
-    "position" : "2.15.5",
+    "position" : "2.14.5",
     "target" : "responder",
     "title" : "Duplicate Selection"
   },
@@ -985,7 +985,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "structure.expandSelection",
-    "position" : "2.15.6",
+    "position" : "2.14.6",
     "target" : "responder",
     "title" : "Expand Selection"
   },
@@ -994,7 +994,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "structure.shrinkSelection",
-    "position" : "2.15.7",
+    "position" : "2.14.7",
     "target" : "responder",
     "title" : "Shrink Selection"
   },
@@ -1003,7 +1003,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.15.8",
+    "position" : "2.14.8",
     "target" : "responder",
     "title" : ""
   },
@@ -1012,7 +1012,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.15.9",
+    "position" : "2.14.9",
     "target" : "responder",
     "title" : "Column Insert / Number…"
   },
@@ -1021,7 +1021,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.16",
+    "position" : "2.15",
     "target" : "explicit",
     "title" : "Delete"
   },
@@ -1030,7 +1030,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "deleteWordLeft",
-    "position" : "2.16.0",
+    "position" : "2.15.0",
     "target" : "responder",
     "title" : "Delete Word Left"
   },
@@ -1039,7 +1039,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "deleteWordRight",
-    "position" : "2.16.1",
+    "position" : "2.15.1",
     "target" : "responder",
     "title" : "Delete Word Right"
   },
@@ -1048,7 +1048,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "deleteLineLeft",
-    "position" : "2.16.2",
+    "position" : "2.15.2",
     "target" : "responder",
     "title" : "Delete to Line Start"
   },
@@ -1057,7 +1057,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "deleteLineRight",
-    "position" : "2.16.3",
+    "position" : "2.15.3",
     "target" : "responder",
     "title" : "Delete to Line End"
   },
@@ -1066,7 +1066,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.17",
+    "position" : "2.16",
     "target" : "explicit",
     "title" : "Line Endings"
   },
@@ -1075,7 +1075,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "LF",
-    "position" : "2.17.0",
+    "position" : "2.16.0",
     "target" : "responder",
     "title" : "Convert to LF"
   },
@@ -1084,7 +1084,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "CRLF",
-    "position" : "2.17.1",
+    "position" : "2.16.1",
     "target" : "responder",
     "title" : "Convert to CRLF"
   },
@@ -1093,7 +1093,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "CR",
-    "position" : "2.17.2",
+    "position" : "2.16.2",
     "target" : "responder",
     "title" : "Convert to CR"
   },
@@ -1102,7 +1102,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.18",
+    "position" : "2.17",
     "target" : "responder",
     "title" : ""
   },
@@ -1111,7 +1111,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.19",
+    "position" : "2.18",
     "target" : "explicit",
     "title" : "Encode and Decode"
   },
@@ -1120,7 +1120,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.19.0",
+    "position" : "2.18.0",
     "target" : "explicit",
     "title" : "Base64"
   },
@@ -1129,7 +1129,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64Encode",
-    "position" : "2.19.0.0",
+    "position" : "2.18.0.0",
     "target" : "explicit",
     "title" : "Base64 Encode"
   },
@@ -1138,7 +1138,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64EncodePadded",
-    "position" : "2.19.0.1",
+    "position" : "2.18.0.1",
     "target" : "explicit",
     "title" : "Base64 Encode with Padding"
   },
@@ -1147,7 +1147,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64EncodeUnix",
-    "position" : "2.19.0.2",
+    "position" : "2.18.0.2",
     "target" : "explicit",
     "title" : "Base64 Encode with Unix EOL"
   },
@@ -1156,7 +1156,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64EncodeLines",
-    "position" : "2.19.0.3",
+    "position" : "2.18.0.3",
     "target" : "explicit",
     "title" : "Base64 Encode by Line"
   },
@@ -1165,7 +1165,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64Decode",
-    "position" : "2.19.0.4",
+    "position" : "2.18.0.4",
     "target" : "explicit",
     "title" : "Base64 Decode"
   },
@@ -1174,7 +1174,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64DecodeLines",
-    "position" : "2.19.0.5",
+    "position" : "2.18.0.5",
     "target" : "explicit",
     "title" : "Base64 Decode by Line"
   },
@@ -1183,7 +1183,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "base64DecodeStrict",
-    "position" : "2.19.0.6",
+    "position" : "2.18.0.6",
     "target" : "explicit",
     "title" : "Base64 Decode Strict"
   },
@@ -1192,7 +1192,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.19.1",
+    "position" : "2.18.1",
     "target" : "explicit",
     "title" : "URL"
   },
@@ -1201,7 +1201,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncode",
-    "position" : "2.19.1.0",
+    "position" : "2.18.1.0",
     "target" : "explicit",
     "title" : "URL Encode (RFC1738)"
   },
@@ -1210,7 +1210,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncodeExtended",
-    "position" : "2.19.1.1",
+    "position" : "2.18.1.1",
     "target" : "explicit",
     "title" : "URL Encode (Extended)"
   },
@@ -1219,7 +1219,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncodeFull",
-    "position" : "2.19.1.2",
+    "position" : "2.18.1.2",
     "target" : "explicit",
     "title" : "URL Encode (Full)"
   },
@@ -1228,7 +1228,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncodeLines",
-    "position" : "2.19.1.3",
+    "position" : "2.18.1.3",
     "target" : "explicit",
     "title" : "URL Encode (RFC1738) by Line"
   },
@@ -1237,7 +1237,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncodeExtendedLines",
-    "position" : "2.19.1.4",
+    "position" : "2.18.1.4",
     "target" : "explicit",
     "title" : "URL Encode (Extended) by Line"
   },
@@ -1246,7 +1246,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlEncodeFullLines",
-    "position" : "2.19.1.5",
+    "position" : "2.18.1.5",
     "target" : "explicit",
     "title" : "URL Encode (Full) by Line"
   },
@@ -1255,7 +1255,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "urlDecode",
-    "position" : "2.19.1.6",
+    "position" : "2.18.1.6",
     "target" : "explicit",
     "title" : "URL Decode"
   },
@@ -1264,7 +1264,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.19.2",
+    "position" : "2.18.2",
     "target" : "responder",
     "title" : ""
   },
@@ -1273,7 +1273,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "quotedPrintableEncode",
-    "position" : "2.19.3",
+    "position" : "2.18.3",
     "target" : "explicit",
     "title" : "Quoted-printable Encode"
   },
@@ -1282,7 +1282,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "quotedPrintableDecode",
-    "position" : "2.19.4",
+    "position" : "2.18.4",
     "target" : "explicit",
     "title" : "Quoted-printable Decode"
   },
@@ -1291,7 +1291,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "samlDecode",
-    "position" : "2.19.5",
+    "position" : "2.18.5",
     "target" : "explicit",
     "title" : "SAML Decode"
   },
@@ -1300,7 +1300,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "hexEncode",
-    "position" : "2.19.6",
+    "position" : "2.18.6",
     "target" : "explicit",
     "title" : "UTF-8 to Hex"
   },
@@ -1309,7 +1309,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "hexDecode",
-    "position" : "2.19.7",
+    "position" : "2.18.7",
     "target" : "explicit",
     "title" : "Hex to UTF-8"
   },
@@ -1318,7 +1318,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.19.8",
+    "position" : "2.18.8",
     "target" : "explicit",
     "title" : "UTF-8 to Hex with Options…"
   },
@@ -1327,7 +1327,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.20",
+    "position" : "2.19",
     "target" : "explicit",
     "title" : "Format Selection"
   },
@@ -1336,7 +1336,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "formatJSON",
-    "position" : "2.20.0",
+    "position" : "2.19.0",
     "target" : "explicit",
     "title" : "Format JSON"
   },
@@ -1345,7 +1345,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "formatXML",
-    "position" : "2.20.1",
+    "position" : "2.19.1",
     "target" : "explicit",
     "title" : "Format XML"
   },
@@ -1354,7 +1354,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "formatYAML",
-    "position" : "2.20.2",
+    "position" : "2.19.2",
     "target" : "explicit",
     "title" : "Format YAML"
   },
@@ -1363,7 +1363,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.21",
+    "position" : "2.20",
     "target" : "explicit",
     "title" : "Format Document"
   },
@@ -1372,7 +1372,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.22",
+    "position" : "2.21",
     "target" : "responder",
     "title" : ""
   },
@@ -1381,7 +1381,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23",
+    "position" : "2.22",
     "target" : "explicit",
     "title" : "Complete Word"
   },
@@ -1390,7 +1390,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.24",
+    "position" : "2.23",
     "target" : "explicit",
     "title" : "Typing"
   },
@@ -1399,7 +1399,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "toggleOvertype",
-    "position" : "2.24.0",
+    "position" : "2.23.0",
     "target" : "responder",
     "title" : "Toggle Overtype"
   },
@@ -1408,7 +1408,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.24.1",
+    "position" : "2.23.1",
     "target" : "explicit",
     "title" : "Auto-Indent on Return"
   },
@@ -1417,7 +1417,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.24.2",
+    "position" : "2.23.2",
     "target" : "explicit",
     "title" : "Auto-Pair Brackets and Quotes"
   },
@@ -1426,7 +1426,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.24.3",
+    "position" : "2.23.3",
     "target" : "explicit",
     "title" : "Insert Snippet…"
   },
@@ -1435,7 +1435,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.24.4",
+    "position" : "2.23.4",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },

@@ -61,6 +61,8 @@ extension AppDelegate {
             title: EditorToolbarCommand.save.title, action: EditorToolbarCommand.save.action, keyEquivalent: "s")
         file.addItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "S")
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
+        file.addItem(
+            title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
         automations.saveAllShortcutItem = file.addItem(
             title: "Save All", action: #selector(NSDocumentController.saveAllDocuments(_:)), fallback: .saveAll)
         file.addItem(title: "Revert to Saved…", action: #selector(NSDocument.revertToSaved(_:)))
@@ -120,8 +122,6 @@ extension AppDelegate {
                 representedObject: command.rawValue)
         }
         edit.addItem(title: "Copy Link to Heading", action: #selector(EditorWindowController.copyLinkToHeading(_:)))
-        edit.addItem(
-            title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
         edit.addSubmenu(automations.pasteThroughMenu())
         edit.addItem(
             title: EditorCommand.selectAll.title, action: #selector(NSText.selectAll(_:)),
