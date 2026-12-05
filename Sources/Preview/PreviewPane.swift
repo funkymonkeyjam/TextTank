@@ -32,6 +32,7 @@ import TextTankCore
     /// Selects the place of a JSON error in the source.
     var onGoToError: ((JSONSyntaxError) -> Void)?
     /// Undo or Redo was chosen while the preview had the keyboard focus; it applies to the document.
+    var onHeadingLink: ((String, Range<Int>) -> Void)?
     var onDocumentCommand: ((String) -> Void)?
     /// What was showing was lost (the web content process ended) and must be rendered again.
     var onContentLost: (() -> Void)?
@@ -213,6 +214,7 @@ import TextTankCore
 
     private func makeWebPresenter() -> PreviewWebPresenter {
         let presenter = PreviewWebPresenter()
+        presenter.onHeadingLink = { [weak self] address, block in self?.onHeadingLink?(address, block) }
         presenter.onSelection = { [weak self] ranges in self?.onSelection?(ranges) }
         presenter.setAccessibilityName(accessibilityName)
         presenter.onSummaryChanged = { [weak self, weak presenter] summary in

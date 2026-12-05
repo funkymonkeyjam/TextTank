@@ -529,6 +529,7 @@ import UniformTypeIdentifiers
         detectsStructureByFilename = choice?.usesFilename ?? false
         refreshStructure(reset: true)
     }
+    var markdownHeadings: [MarkdownHeading] { structureMap == nil ? [] : structure.headings }
     var structureGrammar: String? { structure.grammar }
     var declarationLocations: [DeclarationLocation] { structureMap == nil ? [] : structure.locations }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }

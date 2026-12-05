@@ -23,6 +23,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// What this tab shows of its document. Every tab starts with Source.
     var viewMode = DocumentViewMode.source
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
+    var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
     let findField = NSSearchField()
     /// Announced: a count or “No matches” that only changes this label is otherwise silent (DS-36).
@@ -243,6 +244,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     /// Per-view wiring shared by the primary view and a clone.
     private func wire(_ editor: TTEditor) {
+        editor.headingLinkForPaste = { [weak self] in self?.relativeHeadingLinkForPaste() }
         editor.onWordTyped = { [weak editor] in
             guard let editor, EditorServices.current?.settings?.value.wordSuggestions == true else { return }
             EditorServices.current?.languages?.suggestWords(in: editor)
@@ -2100,6 +2102,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(clone(_:)):
             item.state = secondary == nil ? .off : .on
             return true
+        case #selector(copyLinkToHeading(_:)): return currentMarkdownHeading != nil
         case #selector(closeSplit(_:)): return secondary != nil
         case #selector(setDocumentViewMode(_:)): return validateDocumentViewMode(item)
         case #selector(toggleDocumentPreview(_:)): return validateToggleDocumentPreview(item)

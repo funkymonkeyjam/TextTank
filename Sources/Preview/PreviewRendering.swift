@@ -161,7 +161,8 @@ enum PreviewRenderer {
             case .limited: break
             case .prepared(let prepared): report = prepared.report
             }
-            let page = StaticHTMLPolicy.wrapFragment(fragment, title: request.title, stylesheet: request.stylesheet)
+            let page = StaticHTMLPolicy.wrapFragment(
+                fragment, title: request.title, stylesheet: request.stylesheet, bodyClass: "markdown")
             return .page(
                 PreviewPage(
                     pagePath: pagePath(), html: Data(page.utf8), report: report, scrollMap: scrollMap,

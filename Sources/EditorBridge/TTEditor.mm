@@ -257,6 +257,11 @@ struct TTFrameMousePhase {
     }
 };
 
+// Implemented by the pinned Scintilla Cocoa view but omitted from its public header.
+@interface SCIContentView (TTPasteDeclaration)
+- (void)paste:(id)sender;
+@end
+
 @interface TTContentView : SCIContentView {
     TTFrameMousePhase _frameDown, _frameUp;
 }
@@ -315,6 +320,17 @@ struct TTFrameMousePhase {
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeText:text replacementRange:replacement]; return; }
     [editor performNativeMacroInput:^{ [self dispatchNativeText:text replacementRange:replacement]; }];
+}
+- (void)paste:(id)sender {
+    TTEditor *editor = self.editor;
+    if (editor && !editor.readOnly && !self.hasMarkedText && editor.headingLinkForPaste) {
+        NSString *link = editor.headingLinkForPaste();
+        if (link) {
+            [self insertText:link replacementRange:NSMakeRange(NSNotFound, 0)];
+            return;
+        }
+    }
+    [super paste:sender];
 }
 - (void)dispatchNativeText:(id)text replacementRange:(NSRange)replacement {
     NSString *plain = [text isKindOfClass:NSAttributedString.class] ? [text string] : text;

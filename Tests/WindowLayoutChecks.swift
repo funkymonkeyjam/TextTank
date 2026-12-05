@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import WebKit
 import EditorBridge
 @testable import TextTankCore
 @testable import TextTankRuntime
@@ -259,6 +260,73 @@ import EditorBridge
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
+    private static func headingLinks(in folder: URL, host: WorkspaceWindowController) throws {
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+        let content = "# _Checklist_\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
+        let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
+        _ = spinUntil(timeout: 4, "headings available") { target.structureMap != nil }
+        targetPane.activeEditor.show(line: 8, column: 1)
+        let copy = try item(["Edit", "Copy Link to Heading"])
+        try require(
+            targetPane.validateMenuItem(copy) && NSApp.sendAction(copy.action!, to: targetPane, from: copy),
+            "dispatch the Copy Link to Heading menu command")
+        check(
+            board.string(forType: .string) == "[Checklist](Release%20%231.md#checklist-1)",
+            "Copy Link to Heading escapes the filename and disambiguates real headings outside fences")
+        let (source, sourcePane) = try open("README.md", "# Index\n\nMore here: ", in: folder)
+        defer { source.close() }
+        let offset = source.editor.byteLength
+        _ = source.editor.setSelectionAnchor(offset, caret: offset)
+        let contentView = try requireValue(
+            descendants(sourcePane.activeEditor).first {
+                String(describing: type(of: $0)).hasSuffix("TTContentView")
+            }, "native paste responder")
+        try require(NSApp.sendAction(#selector(NSText.paste(_:)), to: contentView, from: nil), "paste the heading link")
+        let original = source.editor.text
+        check(original.hasSuffix("[Checklist](docs/Release%20%231.md#checklist-1)"), "relative path after native Paste")
+        target.close()
+        _ = source.editor.setSelectionAnchor(0, caret: 0)
+        try require(sourcePane.chooseViewMode(.both), "show rendered Markdown link")
+        _ = spinUntil(timeout: 10, "rendered Markdown is current") {
+            sourcePane.previewCoordinator?.pane.webPresenter?.settledScrollMap != nil
+        }
+        let web = try requireValue(sourcePane.previewCoordinator?.pane.webPresenter?.webView, "Markdown web view")
+        let js = "var r=document.querySelector('a').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
+        let coords = try requireValue(PreviewNativeChecks.script(web, js) as? [Double], "rendered link coordinates")
+        let point = web.convert(
+            NSPoint(x: coords[0], y: web.isFlipped ? coords[1] : web.bounds.height - coords[1]), to: nil)
+        let window = try requireValue(web.window, "owned link window")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try requireValue(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1), "owned pointer event")
+            if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+        }
+        _ = spinUntil(timeout: 5, "closed target reopened at second heading") {
+            host.active !== sourcePane && host.active?.activeEditor.statusInfo.line == 7
+        }
+        let destination = try requireValue(host.active, "linked document")
+        check(
+            (destination.document as? TextDocument)?.fileURL?.lastPathComponent == "Release #1.md"
+                && destination.activeEditor.statusInfo.line == 7, "cross-file link opens the requested heading")
+        let back = try requireValue(host.visitHistory.back.last, "Back from heading")
+        host.visitHistory.visit(back, backwards: true, from: destination)
+        check(
+            host.active === sourcePane && source.editor.selectionCaret == 9 && source.editor.text == original,
+            "Back returns to the clicked source paragraph and preserves its unsaved Markdown")
+        (destination.document as? TextDocument)?.close()
+    }
+
     private static func namedHistory(in folder: URL, host: WorkspaceWindowController, app: AppDelegate) throws {
         let source = "# October\nold\n\n## November\n\n```\n# A sample heading\n```\nInvoice due\n"
         let (notes, tab) = try open("Months.md", source, in: folder)
@@ -334,6 +402,7 @@ import EditorBridge
             window.setContentSize(originalSize)
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
+        try headingLinks(in: folder.appendingPathComponent("links"), host: host)
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
         let (_, plainTab) = try open("plain.txt", lines, in: folder)
