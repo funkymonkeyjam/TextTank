@@ -5,6 +5,110 @@ import EditorBridge
 import NativeSearch
 @main struct FolderSearchControllerChecks {
     @MainActor static func everyView(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { everyView($0) } }
+    @MainActor static func namedSearchRoundTrip(in root: URL) async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let prefs = root.appendingPathComponent("FolderSearchPreferences.json")
+        let a = root.appendingPathComponent("First"), b = root.appendingPathComponent("Second")
+        for dir in [a, b] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        try Data("TODO-1".utf8).write(to: a.appendingPathComponent("old.md"))
+        let author = FolderSearchController(preferencesURL: prefs)
+        let window = try requireValue(author.window, "saved search window")
+        author.workspaceRoots = { [a] }
+        author.queryField.stringValue = #"TODO-\d+"#
+        author.replacementField.stringValue = "private draft replacement"
+        author.scope.selectItem(at: 1)
+        author.mode.selectItem(at: SearchOptions.Mode.regularExpression.rawValue)
+        author.caseButton.state = .on
+        author.wordButton.state = .on
+        author.dotButton.state = .on
+        author.hiddenButton.state = .on
+        author.recursiveButton.state = .off
+        author.filterField.stringValue = "*.md"
+        author.extensionField.stringValue = "md"
+        author.showSearch(nil)
+        func action(_ controller: FolderSearchController, _ title: String) throws -> NSMenuItem {
+            let menu = try requireValue(controller.savedSearches.menu, "Saved Searches menu")
+            controller.menuNeedsUpdate(menu)
+            return try requireValue(menu.item(withTitle: title), "saved search action")
+        }
+        func dispatch(_ item: NSMenuItem) throws {
+            let selector = try requireValue(item.action, "saved search selector")
+            try require(
+                item.isEnabled && NSApp.sendAction(selector, to: item.target, from: item),
+                "dispatch saved search action")
+        }
+        try dispatch(action(author, "Save Current Search…"))
+        await waitUntil("name sheet") { window.attachedSheet != nil }
+        let content = try requireValue(window.attachedSheet?.contentView, "name sheet content")
+        let field = try requireValue(
+            everyView(content).compactMap { $0 as? NSTextField }.first(where: { $0.isEditable }), "search name field")
+        field.stringValue = "Project TODOs"
+        let save = try requireValue(
+            everyView(content).compactMap { $0 as? NSButton }.first(where: { $0.title == "Save" }), "Save button")
+        save.performClick(nil)
+        let store = NamedFolderSearchStore(url: AppStorage.url(.namedFolderSearches, under: root))
+        await waitUntil("search stored") { (try? store.read().searches.count) == 1 }
+        let entry = try requireValue(try store.read().searches.first, "saved definition")
+        check(
+            entry.name == "Project TODOs" && entry.settings.options.replacement.isEmpty && entry.settings.folder == nil
+                && author.lastOutcome == nil,
+            "saving records the definition without running it or keeping replacement text")
+        window.close()
+        let reopened = FolderSearchController(preferencesURL: prefs)
+        defer { reopened.window?.close() }
+        reopened.workspaceRoots = { [b] }
+        reopened.queryField.stringValue = "other"
+        reopened.caseButton.state = .off
+        reopened.mode.selectItem(at: 0)
+        reopened.filterField.stringValue = "*.txt"
+        reopened.replacementField.stringValue = "keep my draft"
+        try Data("TODO-2 todo-3".utf8).write(to: b.appendingPathComponent("new.md"))
+        try Data("TODO-4".utf8).write(to: b.appendingPathComponent("skip.txt"))
+        try dispatch(action(reopened, "Project TODOs"))
+        await waitUntil("saved workspace search completes") { !reopened.isSearching }
+        let fileColumn = try requireValue(
+            reopened.table.tableColumns.first(where: { $0.identifier.rawValue == "file" }), "file column")
+        check(
+            reopened.numberOfRows(in: reopened.table) == 1
+                && (reopened.tableView(reopened.table, objectValueFor: fileColumn, row: 0) as? String)
+                    == b.appendingPathComponent("new.md").path,
+            "a fresh controller searches the current workspace with the saved filters")
+        check(
+            reopened.queryField.stringValue == #"TODO-\d+"# && reopened.caseButton.state == .on
+                && reopened.wordButton.state == .on && reopened.dotButton.state == .on
+                && reopened.recursiveButton.state == .off
+                && reopened.hiddenButton.state == .on && reopened.replacementField.stringValue == "keep my draft",
+            "a named run restores matching options and leaves the replacement field alone")
+        try Data("TODO-2 TODO-3".utf8).write(to: b.appendingPathComponent("new.md"))
+        try dispatch(action(reopened, "Project TODOs"))
+        await waitUntil("named search sees a later edit") { !reopened.isSearching }
+        check(reopened.numberOfRows(in: reopened.table) == 2, "rerunning reads changed files")
+        reopened.workspaceRoots = { [] }
+        try dispatch(action(reopened, "Project TODOs"))
+        check(
+            reopened.lastOutcome == .needsInput && reopened.numberOfRows(in: reopened.table) == 0,
+            "an empty workspace clears the previous matches")
+        var fixed = entry.settings
+        fixed.workspaceScope = false
+        fixed.folder = a
+        try store.add(name: "One folder", settings: fixed)
+        try dispatch(action(reopened, "One folder"))
+        await waitUntil("chosen folder search") { !reopened.isSearching }
+        check(
+            reopened.numberOfRows(in: reopened.table) == 1 && reopened.folderLabel.stringValue == a.path,
+            "a chosen-folder search keeps its explicit folder")
+        do {
+            try store.add(name: " Project TODOs ", settings: fixed)
+            check(false, "duplicate name refused")
+        } catch {
+            let count = try store.read().searches.count
+            check(count == 2, "a duplicate leaves both original definitions intact")
+        }
+        try store.remove(entry.id)
+        let remaining = try store.read().searches.map(\.name)
+        check(remaining == ["One folder"], "deleting a saved search preserves its neighbours")
+    }
+
     @MainActor static func main() {
         // An async CLI main can exit when AppKit's nested modal run loop stops, before
         // replacement continuations resume. Own the outer AppKit loop until Checks finishes.
@@ -20,6 +124,7 @@ import NativeSearch
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            try await namedSearchRoundTrip(in: support.appendingPathComponent("named-search-checks"))
             let protectedSuite = "TextTankFolderProtected-" + UUID().uuidString
             let protected = try requireValue(UserDefaults(suiteName: protectedSuite), "fixture: protected defaults")
             protected.set(Data("sentinel".utf8), forKey: "TextTank.FolderSearch.v1")
