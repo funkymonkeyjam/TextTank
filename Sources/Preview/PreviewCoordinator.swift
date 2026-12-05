@@ -54,6 +54,16 @@ import TextTankCore
     private var generation = 0
     /// The revision the scheduled or running render is for.
     private var requestedRevision: UInt?
+    private var headingToReveal: (line: Int, revision: UInt)?
+
+    func revealHeading(line: Int, revision: UInt) {
+        if isCurrent, let presenter = pane.webPresenter {
+            presenter.requestedHeadingLine = line
+            presenter.revealRequestedHeading()
+        } else {
+            headingToReveal = (line, revision)
+        }
+    }
 
     /// How many times the web content process ended while the pane showed `revision`.
     private var contentLosses: (revision: UInt, count: Int, at: TimeInterval)?
@@ -248,6 +258,10 @@ import TextTankCore
         pane.setDocumentName(tab.documentName())
         scrollSync.contentWillChange()
         pane.show(content, documentURL: documentURL)
+        if let headingToReveal {
+            pane.webPresenter?.requestedHeadingLine = headingToReveal.revision == revision ? headingToReveal.line : nil
+            self.headingToReveal = nil
+        }
         // Another presenter may be showing now: a table where there was a sentence.
         scrollSync.refresh()
         appliedCount += 1

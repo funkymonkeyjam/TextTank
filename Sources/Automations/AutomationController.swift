@@ -249,6 +249,12 @@ private struct AutomationCheckboxEdits {
     private func populateInvocations(_ menu: NSMenu) {
         menu.removeAllItems()
         let paste = menu.identifier?.rawValue == "TextTank.PasteThrough"
+        if paste {
+            menu.addItem(
+                withTitle: "Paste as Markdown Table",
+                action: #selector(EditorWindowController.pasteAsMarkdownTable(_:)),
+                keyEquivalent: "")
+        }
         let lastPaste = paste ? try? savedPasteChoice() : nil
         if menu.identifier?.rawValue == "TextTank.AutomationLauncher" {
             menu.addItem(withTitle: "Automations", action: nil, keyEquivalent: "")

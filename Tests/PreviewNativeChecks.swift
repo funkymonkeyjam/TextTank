@@ -380,6 +380,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
+        Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
@@ -813,6 +814,44 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     private static func window(of tab: EditorWindowController) -> NSWindow? { tab.hostWindow }
 
     // MARK: Markdown
+
+    private static func markdownSections(root: URL) throws {
+        let text = "# Manual\n\nIntro\n\nOptions\n-------\n\n| Item |\n| --- |\n| 42 |\n\n# Next\n\nEnd"
+        let (doc, tab) = try open("Sections.md", text, in: root)
+        defer { doc.close() }
+        check(tab.setViewMode(.both), "show Markdown section controls")
+        waitCurrent(tab, "section controls")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "section web view")
+        func state(_ expression: String) -> Bool { script(web, expression) as? Bool == true }
+        let revision = doc.editor.revision
+        check(state("document.querySelectorAll('button.section-disclosure').length === 3"), "ATX and Setext controls")
+        check(
+            state("document.querySelector('h2 button').click(); document.querySelector('table').hidden"),
+            "collapsing the nested section hides its table")
+        check(
+            state(
+                "document.querySelector('h1 button').click(); document.querySelector('h2').hidden && !document.querySelectorAll('h1')[1].hidden"
+            ),
+            "parent folds stop at the next peer")
+        check(
+            state(
+                "document.querySelector('h1 button').click(); !document.querySelector('h2').hidden && document.querySelector('table').hidden"
+            ),
+            "opening the parent preserves the nested fold")
+        check(doc.editor.revision == revision && doc.editor.text == text, "folds change only the view")
+        try replaceInPlace("Intro", with: "Introduction", in: tab.primaryEditor)
+        waitCurrent(tab, "fold state after editing")
+        check(
+            state(
+                "document.querySelector('table').hidden && document.querySelector('h2 button').getAttribute('aria-expanded') === 'false'"
+            ),
+            "folds survive a live render")
+        _ = script(web, "document.querySelector('h1 button').click(); 0")
+        tab.followHeadingLink("#options", from: 0..<8)
+        wait("heading link exposes the nested section") {
+            state("!document.querySelector('h2').hidden && !document.querySelector('table').hidden")
+        }
+    }
 
     private static func unsavedMarkdown(root: URL, listener: LoopbackListener) throws {
         let folder = root.appendingPathComponent("markdown")
@@ -3579,9 +3618,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             PreviewWebPresenter.scriptWorld === WKContentWorld.defaultClient
                 && PreviewWebPresenter.scriptWorld !== WKContentWorld.page
-                && web.configuration.userContentController.userScripts.count == 3
+                && web.configuration.userContentController.userScripts.count == 4
                 && web.configuration.userContentController.userScripts.allSatisfy(\.isForMainFrameOnly),
-            "all three scripts and their handlers are registered by one function, in the application's own world")
+            "all four scripts and the message handlers are registered by one function, in the application's own world")
         // Negative control: the same registration made in the page's world of a throwaway web
         // view, also with page JavaScript off, is seen by the same probe.
         let probe =

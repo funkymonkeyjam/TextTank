@@ -719,3 +719,10 @@ Settings > Appearance > Editor theme offers Warm paper / graphite and White / ch
 ## Markdown heading links
 
 Edit → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. A pointer click or Return on a focused heading link in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.
+
+
+### Spreadsheet paste and section disclosures
+
+Edit → Paste Through → Paste as Markdown Table accepts tab-separated clipboard cells or plain text at one writable source selection. The first row becomes the header. Quoted cell line breaks become spaces, short rows receive empty cells, and the edit uses the source line ending and one Scintilla Undo step (DS-20, DS-21, DS-23, DS-90).
+
+In a Markdown page, keyboard-accessible disclosure buttons on document headings fold blocks up to the next heading of equal or higher rank. Fold choices belong to the open tab and survive re-rendering for a heading with the same level, rendered title and occurrence. Heading navigation reveals the destination and its ancestors. The Markdown bytes, source block indices and page script policy stay intact (DS-60, DS-73, DS-97).

@@ -1877,6 +1877,18 @@ private func seconds(_ work: () -> Void) -> Double {
     // MARK: Delimited text
 
     static func checkDelimited() throws {
+        let cells = "Name\tValue\tNote\r\n**A**\t001\t\"say \"\"yes\"\"\r\nhere\"\r\nA\\|B\t\t\r\n"
+        let markdown = try requireValue(DelimitedTable.markdownTable(from: cells, newline: "\r\n"), "spreadsheet paste")
+        let html = try requireValue(rendered(markdown), "render the pasted table")
+        check(
+            html.contains("<td>**A**</td>") && html.contains("<td>001</td>")
+                && html.contains("yes") && html.contains(" here</td>") && html.contains("<td>A\\|B</td>")
+                && html.contains("<td></td>\n<td></td>"), "literal cells, quoted line breaks, empty columns")
+        var small = PreviewLimits.standard
+        small.markdownMaxTableCells = 3
+        check(
+            DelimitedTable.markdownTable(from: "A\tB\n1", newline: "\n", limits: small) == nil,
+            "over-budget padded tables are refused in full")
         let values = try requireValue(
             parsedTable(try PreviewFixtures.text("delimited/values.csv")), "the CSV fixture parses")
         check(

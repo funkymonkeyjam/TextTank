@@ -105,6 +105,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     private var pageURL: URL?
     private var startingOwnLoad = false
     private var navigating = false
+    private var collapsedSections: [String] = []
+    var requestedHeadingLine: Int?
     private var restoreScroll: CGPoint?
     /// The block that was at the top of the page before this one, in that page's map, and how
     /// far through it the top was. Set only when the page was scrolled away from its start.
@@ -191,16 +193,19 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             mapBefore == nil
             ? "[window.scrollX, window.scrollY]"
             : "[window.scrollX, window.scrollY].concat((\(Self.syncObject) && \(Self.syncObject).place()) || [])"
-        webView.evaluateJavaScript(source, in: nil, in: .defaultClient) {
+        let snapshot = "[(" + source + "), (globalThis.textTankSections?.collapsed() || [])]"
+        webView.evaluateJavaScript(snapshot, in: nil, in: .defaultClient) {
             [weak self] result in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.isReadingScroll = false
                 self.restoreScroll = nil
                 self.restoreAnchor = nil
-                if case .success(let value) = result, let numbers = value as? [Double], numbers.count >= 2,
+                if case .success(let value) = result, let snapshot = value as? [Any], snapshot.count == 2,
+                    let numbers = snapshot[0] as? [Double], numbers.count >= 2,
                     numbers.allSatisfy(\.isFinite)
                 {
+                    self.collapsedSections = snapshot[1] as? [String] ?? []
                     self.restoreScroll = CGPoint(x: numbers[0], y: numbers[1])
                     // A page still at its start stays there: text typed above the first block
                     // should come into view, not push the page down.
@@ -446,6 +451,67 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         })();
         """
 
+    /// Adds controls to real, top-level Markdown headings after the native renderer has supplied
+    /// a source map. Keep every block in its original DOM position for selection and link mapping.
+    private static let sectionScript = """
+        (() => {
+          let items = [], visible = [], slots = [], closed = new Set();
+          function layout() {
+            visible = []; slots = [];
+            for (const [index, item] of items.entries()) {
+              const hidden = item.parent && (item.parent.node.hidden || closed.has(item.parent.key));
+              item.node.hidden = Boolean(hidden);
+              if (item.button) item.button.setAttribute('aria-expanded', String(!closed.has(item.key)));
+              if (!hidden) visible.push(index);
+              slots.push(visible.length - 1);
+            }
+          }
+          globalThis.textTankSections = {
+            init(keys) {
+              const nodes = Array.from(document.body.children), counts = new Map(), stack = [];
+              for (const [index, node] of nodes.entries()) {
+                const level = /^H[1-6]$/.test(node.tagName) ? Number(node.tagName[1]) : 0;
+                while (level && stack.length && stack[stack.length-1].level >= level) stack.pop();
+                const item = {node, level, parent: stack[stack.length-1]};
+                items.push(item);
+                if (!level) continue;
+                const title = node.textContent, name = level + ':' + title;
+                const occurrence = counts.get(name) || 0;
+                counts.set(name, occurrence + 1);
+                item.key = occurrence + ':' + name;
+                stack.push(item);
+                const next = nodes[index + 1];
+                if (!next || (/^H[1-6]$/.test(next.tagName) && Number(next.tagName[1]) <= level)) continue;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'section-disclosure';
+                button.setAttribute('aria-label', title || 'Section');
+                button.addEventListener('click', () => {
+                  if (closed.has(item.key)) closed.delete(item.key); else closed.add(item.key);
+                  layout();
+                });
+                node.classList.add('foldable');
+                node.append(button);
+                item.button = button;
+              }
+              const saved = new Set(keys);
+              closed = new Set(items.filter(i => i.button && saved.has(i.key)).map(i => i.key));
+              layout();
+            },
+            collapsed: () => Array.from(closed),
+            visible: () => visible,
+            slot: index => slots[index],
+            reveal(index) {
+              let changed = false;
+              for (let item = items[index]; item; item = item.parent) {
+                if (closed.delete(item.key)) changed = true;
+              }
+              if (changed) layout();
+            }
+          };
+        })();
+        """
+
     private static let syncMessageName = "textTankPreviewSync"
     private static let syncObject = "globalThis.textTankPreviewSync"
     /// Runs in the application's own script world, like the link script, and only for rendered
@@ -463,27 +529,30 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
           var armed = 0, expected = null;
           function blocks() { return document.body ? document.body.children : []; }
           function top(list, index) { return list[index].getBoundingClientRect().top + window.scrollY; }
-          function extent(list, index) {
-            var start = top(list, index);
-            var end = index + 1 < list.length
-              ? top(list, index + 1) : list[index].getBoundingClientRect().bottom + window.scrollY;
+          function extent(list, visible, slot) {
+            var index = visible[slot], start = top(list, index);
+            var end = slot + 1 < visible.length
+              ? top(list, visible[slot + 1]) : list[index].getBoundingClientRect().bottom + window.scrollY;
             return [start, Math.max(start, end)];
           }
           function place() {
-            var list = blocks(), low = 0, high = list.length - 1, y = window.scrollY;
+            var list = blocks(), visible = globalThis.textTankSections.visible();
+            var low = 0, high = visible.length - 1, y = window.scrollY;
             if (high < 0) { return null; }
             while (low < high) {
               var middle = (low + high + 1) >> 1;
-              if (top(list, middle) <= y) { low = middle; } else { high = middle - 1; }
+              if (top(list, visible[middle]) <= y) { low = middle; } else { high = middle - 1; }
             }
-            var range = extent(list, low), span = range[1] - range[0];
+            var range = extent(list, visible, low), span = range[1] - range[0];
             var fraction = span > 0 ? (y - range[0]) / span : 0;
-            return [low, Math.min(1, Math.max(0, fraction))];
+            return [visible[low], Math.min(1, Math.max(0, fraction))];
           }
           function show(index, fraction, left) {
             var list = blocks();
             if (!(index >= 0 && index < list.length)) { return false; }
-            var range = extent(list, index);
+            var slot = globalThis.textTankSections.slot(index);
+            if (slot === undefined) return false;
+            var range = extent(list, globalThis.textTankSections.visible(), slot);
             var y = index === 0 && fraction === 0 ? 0 : range[0] + (range[1] - range[0]) * fraction;
             window.scrollTo({ left: left === undefined ? window.scrollX : left, top: y, behavior: 'instant' });
             expected = window.scrollY;
@@ -548,6 +617,16 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             completionHandler: nil)
     }
 
+    func revealRequestedHeading() {
+        guard let line = requestedHeadingLine, let map = settledScrollMap,
+            let position = map.position(forLine: line), let webView
+        else { return }
+        requestedHeadingLine = nil
+        webView.evaluateJavaScript(
+            "globalThis.textTankSections.reveal(\(position.block)); \(Self.syncObject).show(\(position.block), 0)",
+            in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
     /// A message from the sync script. Everything about it is checked: it must be exactly three
     /// finite numbers, the first the number this page was armed with, the others a block the
     /// map has and a fraction from 0 to 1. Anything else is dropped.
@@ -609,6 +688,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         scrollReceiver: any WKScriptMessageHandler, selectionReceiver: any WKScriptMessageHandler,
         world: WKContentWorld = scriptWorld
     ) {
+        controller.addUserScript(
+            WKUserScript(source: sectionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         controller.add(selectionReceiver, contentWorld: world, name: selectionMessageName)
         controller.addUserScript(
             WKUserScript(source: selectionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
@@ -711,6 +792,11 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigating else { return }
         scrollMap = handler.site?.page.scrollMap
+        if scrollMap != nil {
+            webView.callAsyncJavaScript(
+                "globalThis.textTankSections.init(keys)", arguments: ["keys": collapsedSections],
+                in: nil, in: .defaultClient, completionHandler: nil)
+        }
         let point = restoreScroll
         let anchor = restoreAnchor
         restoreScroll = nil
@@ -731,6 +817,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         armIfFollowed()
         settleNavigation()
         onPageLoaded?(restored)
+        revealRequestedHeading()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {

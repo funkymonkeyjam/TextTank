@@ -378,3 +378,49 @@ private struct DelimitedReader {
         line += 1
     }
 }
+
+extension DelimitedTable {
+    /// A spreadsheet selection has no header metadata. Its first row supplies the Markdown header.
+    package static func markdownTable(from text: String, newline: String, limits: PreviewLimits = .standard) -> String?
+    {
+        guard !text.isEmpty, !text.utf8.contains(0),
+            case .parsed(let table) = parse(text, delimiter: "\t", limits: limits),
+            !table.isTruncated, table.columnCount > 0, table.rowCount > 0,
+            table.rowCount <= limits.markdownMaxTableCells / table.columnCount
+        else { return nil }
+        let escape = Set("\\|`*_~[]!<>&".utf8)
+        var bytes: [UInt8] = []
+        for row in 0..<table.rowCount {
+            if row > 0 { bytes.append(contentsOf: newline.utf8) }
+            bytes.append(124)
+            for column in 0..<table.columnCount {
+                bytes.append(32)
+                let value = table.cell(row: row, column: column).utf8
+                var previous: UInt8?
+                for index in value.indices {
+                    let byte = value[index]
+                    switch byte {
+                    case 13: bytes.append(32)
+                    case 10: if previous != 13 { bytes.append(32) }
+                    case 9: bytes.append(contentsOf: "&#9;".utf8)
+                    case 32 where index == value.startIndex || value.index(after: index) == value.endIndex:
+                        bytes.append(contentsOf: "&#32;".utf8)
+                    default:
+                        if escape.contains(byte) { bytes.append(92) }
+                        bytes.append(byte)
+                    }
+                    previous = byte
+                    guard bytes.count <= limits.maxOutputBytes else { return nil }
+                }
+                bytes.append(contentsOf: " |".utf8)
+            }
+            if row == 0 {
+                bytes.append(contentsOf: newline.utf8)
+                bytes.append(124)
+                for _ in 0..<table.columnCount { bytes.append(contentsOf: " --- |".utf8) }
+            }
+            guard bytes.count <= limits.maxOutputBytes else { return nil }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
