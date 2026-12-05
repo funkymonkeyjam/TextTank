@@ -68,11 +68,13 @@ import NativeSearch
         await waitUntil("saved workspace search completes") { !reopened.isSearching }
         let fileColumn = try requireValue(
             reopened.table.tableColumns.first(where: { $0.identifier.rawValue == "file" }), "file column")
+        let rows = reopened.numberOfRows(in: reopened.table)
+        let resultPath = reopened.tableView(reopened.table, objectValueFor: fileColumn, row: 0) as? String
+        let expectedPath = TextDocument.canonicalDiskURL(b.appendingPathComponent("new.md"))
         check(
-            reopened.numberOfRows(in: reopened.table) == 1
-                && (reopened.tableView(reopened.table, objectValueFor: fileColumn, row: 0) as? String)
-                    == b.appendingPathComponent("new.md").path,
-            "a fresh controller searches the current workspace with the saved filters")
+            rows == 1 && resultPath.map { TextDocument.canonicalDiskURL(URL(fileURLWithPath: $0)) } == expectedPath,
+            "a fresh controller searches the current workspace with the saved filters (\(rows) rows, \(resultPath ?? "no path"))"
+        )
         check(
             reopened.queryField.stringValue == #"TODO-\d+"# && reopened.caseButton.state == .on
                 && reopened.wordButton.state == .on && reopened.dotButton.state == .on
@@ -104,9 +106,30 @@ import NativeSearch
             let count = try store.read().searches.count
             check(count == 2, "a duplicate leaves both original definitions intact")
         }
-        try store.remove(entry.id)
+        reopened.showSearch(nil)
+        let deleteMenu = try requireValue(
+            try action(reopened, "Delete Saved Search").submenu, "delete saved search menu")
+        let remove = try requireValue(deleteMenu.item(withTitle: entry.name), "delete the named search")
+        try dispatch(remove)
+        let parent = try requireValue(reopened.window, "saved search window")
+        await waitUntil("delete confirmation") { parent.attachedSheet != nil }
+        let confirmation = try requireValue(parent.attachedSheet?.contentView, "delete confirmation content")
+        let deleteButton = try requireValue(
+            everyView(confirmation).compactMap { $0 as? NSButton }.first(where: { $0.title == "Delete Search" }),
+            "Delete Search button")
+        deleteButton.performClick(nil)
+        await waitUntil("named search removed") { (try? store.read().searches.count) == 1 }
         let remaining = try store.read().searches.map(\.name)
-        check(remaining == ["One folder"], "deleting a saved search preserves its neighbours")
+        check(remaining == ["One folder"], "deleting through Saved Searches preserves its neighbours")
+        let corrupt = Data("broken library".utf8)
+        try corrupt.write(to: store.url)
+        do {
+            try store.add(name: "Another", settings: fixed)
+            check(false, "unreadable library refuses writes")
+        } catch {
+            let kept = try Data(contentsOf: store.url)
+            check(kept == corrupt, "an unreadable library survives a failed save byte for byte")
+        }
     }
 
     @MainActor static func main() {
