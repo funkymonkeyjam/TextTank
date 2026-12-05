@@ -132,6 +132,13 @@ private struct MarkdownInlinePass {
         appendHTML(of: nodes[...], to: &output)
     }
 
+    func headingTitle() -> String {
+        var plain: [UInt8] = []
+        appendPlainText(of: nodes[...], to: &plain)
+        let escaped = String(decoding: plain, as: UTF8.self)
+        return CFXMLCreateStringByUnescapingEntities(nil, escaped as CFString, nil) as String
+    }
+
     // MARK: Nodes
 
     /// Makes the pending literal text before `end` into a node.
@@ -670,5 +677,16 @@ private struct MarkdownInlinePass {
             index += 1
         }
         return (index < limit && depth == 0) ? index : nil
+    }
+}
+
+extension MarkdownRenderer {
+    /// The displayed heading text, using the same emphasis, code-span and inline-link parser as Preview.
+    package static func headingTitle(_ text: String) -> String {
+        var pass = MarkdownInlinePass(text: Array(text.utf8), references: [:], poll: CancellationPoll { false })
+        do {
+            try pass.run()
+            return pass.headingTitle()
+        } catch { return text }
     }
 }

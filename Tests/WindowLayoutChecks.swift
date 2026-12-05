@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import WebKit
 import EditorBridge
 @testable import TextTankCore
 @testable import TextTankRuntime
@@ -269,24 +270,48 @@ import EditorBridge
             RuntimeEnvironment.dependencies = previous
             board.releaseGlobally()
         }
-        let content = "# Checklist\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
+        let content = "# _Checklist_\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
         let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
         _ = spinUntil(timeout: 4, "headings available") { target.structureMap != nil }
         targetPane.activeEditor.show(line: 8, column: 1)
-        targetPane.copyLinkToHeading(nil)
+        let copy = try item(["Edit", "Copy Link to Heading"])
+        try require(
+            targetPane.validateMenuItem(copy) && NSApp.sendAction(copy.action!, to: targetPane, from: copy),
+            "dispatch the Copy Link to Heading menu command")
         check(
             board.string(forType: .string) == "[Checklist](Release%20%231.md#checklist-1)",
             "Copy Link to Heading escapes the filename and disambiguates real headings outside fences")
         let (source, sourcePane) = try open("README.md", "# Index\n\nMore here: ", in: folder)
         defer { source.close() }
-        let link = try requireValue(sourcePane.activeEditor.headingLinkForPaste?(), "saved Markdown paste")
-        check(link == "[Checklist](docs/Release%20%231.md#checklist-1)", "pasting from a nested file rebases its path")
         let offset = source.editor.byteLength
         _ = source.editor.setSelectionAnchor(offset, caret: offset)
-        try require(source.editor.replaceSelections([link], expectedRevision: source.editor.revision), "place link")
-        target.close()
+        let contentView = try requireValue(
+            descendants(sourcePane.activeEditor).first {
+                String(describing: type(of: $0)).hasSuffix("TTContentView")
+            }, "native paste responder")
+        try require(NSApp.sendAction(#selector(NSText.paste(_:)), to: contentView, from: nil), "paste the heading link")
         let original = source.editor.text
-        sourcePane.followHeadingLink("docs/Release%20%231.md#checklist-1", from: 9..<source.editor.byteLength)
+        check(original.hasSuffix("[Checklist](docs/Release%20%231.md#checklist-1)"), "relative path after native Paste")
+        target.close()
+        _ = source.editor.setSelectionAnchor(0, caret: 0)
+        try require(sourcePane.chooseViewMode(.both), "show rendered Markdown link")
+        _ = spinUntil(timeout: 10, "rendered Markdown is current") {
+            sourcePane.previewCoordinator?.pane.webPresenter?.settledScrollMap != nil
+        }
+        let web = try requireValue(sourcePane.previewCoordinator?.pane.webPresenter?.webView, "Markdown web view")
+        let js = "var r=document.querySelector('a').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
+        let coords = try requireValue(PreviewNativeChecks.script(web, js) as? [Double], "rendered link coordinates")
+        let point = web.convert(
+            NSPoint(x: coords[0], y: web.isFlipped ? coords[1] : web.bounds.height - coords[1]), to: nil)
+        let window = try requireValue(web.window, "owned link window")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try requireValue(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1), "owned pointer event")
+            if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+        }
         _ = spinUntil(timeout: 5, "closed target reopened at second heading") {
             host.active !== sourcePane && host.active?.activeEditor.statusInfo.line == 7
         }

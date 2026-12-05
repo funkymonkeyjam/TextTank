@@ -265,7 +265,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     }
 
     /// Runs the application's own script in the web view and returns its value.
-    private static func script(_ web: WKWebView?, _ source: String) -> Any? {
+    static func script(_ web: WKWebView?, _ source: String) -> Any? {
         guard let web else { return nil }
         let done = Box(false), value = Box<Any?>(nil)
         web.evaluateJavaScript(source, in: nil, in: .defaultClient) { result in

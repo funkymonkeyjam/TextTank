@@ -23,6 +23,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// What this tab shows of its document. Every tab starts with Source.
     var viewMode = DocumentViewMode.source
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
+    var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
     let findField = NSSearchField()
     /// Announced: a count or “No matches” that only changes this label is otherwise silent (DS-36).

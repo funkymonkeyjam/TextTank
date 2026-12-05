@@ -21,7 +21,7 @@ struct MarkdownHeading: Sendable {
             guard range.length <= 512, NSMaxRange(range) <= bytes.count,
                 let raw = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
             else { continue }
-            let title = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let title = MarkdownRenderer.headingTitle(raw).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let stem = String(
                 title.lowercased().compactMap { char -> Character? in
                     if char.isWhitespace { return "-" }
@@ -86,7 +86,9 @@ struct MarkdownHeadingLink: Codable {
 
 extension EditorWindowController {
     var currentMarkdownHeading: MarkdownHeading? {
-        guard let doc = document as? TextDocument, doc.fileURL != nil, previewKind == .markdown else { return nil }
+        guard let doc = document as? TextDocument, let file = doc.fileURL, previewKind == .markdown,
+            PreviewKind.kind(languageID: "", fileExtension: file.pathExtension) == .markdown
+        else { return nil }
         return doc.markdownHeadings.last { $0.byte <= activeEditor.selectionCaret }
     }
 
@@ -129,15 +131,20 @@ extension EditorWindowController {
                 let target = host.presentation(for: doc.runtimeID)
             else { return }
             let revision = doc.editor.revision, epoch = doc.loadEpoch
+            let request = UUID(), destination = target.activeEditor
+            let selection = destination.selectionGeneration
+            target.headingLinkRequest = request
             func jump(_ headings: [MarkdownHeading]) {
-                guard host.active === target, doc.isOpen, doc.editor.revision == revision, doc.loadEpoch == epoch else {
+                guard host.active === target, target.headingLinkRequest == request, target.activeEditor === destination,
+                    destination.selectionGeneration == selection, doc.isOpen, doc.editor.revision == revision,
+                    doc.loadEpoch == epoch
+                else {
                     return
                 }
                 guard let heading = headings.first(where: { $0.fragment == fragment }) else {
                     target.showTransientStatus("Heading “\(fragment)” could not be found.")
                     return
                 }
-                let destination = target.activeEditor
                 target.revealSource()
                 EditorLifetime.activate(destination)
                 let move = { destination.setSelectionAnchor(heading.byte, caret: heading.byte) }
