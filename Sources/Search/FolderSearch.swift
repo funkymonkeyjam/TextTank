@@ -467,7 +467,7 @@ package enum FolderSearch {
     }
     /// Validates the request and returns its parsed filters. The expression is compiled here, on
     /// empty text, so one that cannot compile is a single error before any file is read.
-    @discardableResult private static func validate(_ request: FolderSearchRequest) throws -> FolderSearchFilters {
+    @discardableResult static package func validate(_ request: FolderSearchRequest) throws -> FolderSearchFilters {
         guard request.directory.isFileURL,
             (request.directory.host ?? "").isEmpty || request.directory.host == "localhost",
             !request.directory.path.contains("\0"), !request.query.isEmpty

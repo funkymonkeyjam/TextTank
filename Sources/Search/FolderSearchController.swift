@@ -39,6 +39,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     var workspaceRoots: () -> [URL] = { [] }
     var displayTabWidth: () -> Int = { 4 }
     let scope = NSPopUpButton()
+    let savedSearches = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let namedStore: NamedFolderSearchStore
     let hiddenButton = NSButton(checkboxWithTitle: "Include hidden files/folders", target: nil, action: nil)
     let preferenceNotice = AnnouncingLabel(labelWithString: "")
     let resetPreferencesButton = NSButton(title: "Reset Saved Settings…", target: nil, action: nil)
@@ -99,6 +101,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     /// True while a search or a replacement is running.
     private(set) var isSearching = false {
         didSet {
+            savedSearches.isEnabled = !isSearching
             previewButton?.isEnabled = !isSearching && replaceButton.isEnabled
             exportButton?.isEnabled = !isSearching && activePatch != nil
         }
@@ -109,6 +112,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     var onUnrecordableCommand: ((String) -> Void)?
 
     init(defaults: UserDefaults? = nil, preferencesURL: URL? = nil) {
+        namedStore = NamedFolderSearchStore(
+            url: AppStorage.url(.namedFolderSearches, under: preferencesURL?.deletingLastPathComponent()))
         let legacy = defaults ?? RuntimeEnvironment.legacyDefaults
         preferences = JSONFileStore(
             url: preferencesURL ?? AppStorage.url(.folderSearch), displayName: "Find in Folder settings",
@@ -155,7 +160,12 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         recursiveButton.state = .on
         caseButton.state = .on
         folderLabel.lineBreakMode = .byTruncatingMiddle
-        let location = NSStackView(views: [scope, choose, folderLabel])
+        savedSearches.addItem(withTitle: "Saved Searches")
+        savedSearches.setAccessibilityLabel("Saved Searches")
+        savedSearches.toolTip = "Save the current search or run a named search."
+        savedSearches.menu?.autoenablesItems = false
+        savedSearches.menu?.delegate = self
+        let location = NSStackView(views: [scope, choose, folderLabel, savedSearches])
         let options = NSStackView(views: [caseButton, recursiveButton, extensionField, searchButton, cancelButton])
         options.spacing = 8
         let semantics = NSStackView(views: [mode, wordButton, dotButton, hiddenButton])
@@ -268,8 +278,10 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     }
     /// Native setting capture is inert and commits the shared field editor first.
     func saveSettings() throws {
-
         window?.makeFirstResponder(nil)
+        try preferences.save(currentSettings())
+    }
+    private func currentSettings() -> FolderSearchSettings {
         var value = FolderSearchSettings()
         value.folder = folder
         value.workspaceScope = selectedScope == .workspaceFolders
@@ -285,7 +297,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         value.options.matchCase = caseButton.state == .on
         value.options.wholeWord = wordButton.state == .on
         value.options.dotMatchesNewline = dotButton.state == .on
-        try preferences.save(value)
+        return value
     }
     private func applySavedPreferences(_ settings: FolderSearchSettings) {
         folder = settings.folder
@@ -345,20 +357,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             lastOutcome = .needsInput
             return
         }
-        let extensions = Set(
-            extensionField.stringValue.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init))
-        var request = FolderSearchRequest(directory: folder, query: query)
-        request.displayTabWidth = displayTabWidth()
-        request.matchCase = caseButton.state == .on
-        request.recursive = recursiveButton.state == .on
-        request.extensions = extensions
-        request.mode =
-            ControlPresentation.selectedID(mode).flatMap(Int.init).flatMap(SearchOptions.Mode.init(rawValue:))
-            ?? .normal
-        request.wholeWord = wordButton.state == .on
-        request.dotMatchesNewline = dotButton.state == .on
-        request.filenameFilters = filterField.stringValue
-        request.includeHidden = hiddenButton.state == .on
+        let request = currentSettings().request(in: folder, displayTabWidth: displayTabWidth())
         do {
             _ = try FolderSearchFilters(request.filenameFilters)
         } catch {
@@ -867,5 +866,116 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 EditorLifetime.activate(editor)
             }
         }
+    }
+}
+
+extension FolderSearchController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === savedSearches.menu else { return }
+        // The first item is the fixed title of a native pull-down button.
+        while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
+        do {
+            let entries = try namedStore.read().searches.sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            menu.addItem(
+                title: "Save Current Search…", action: #selector(promptForSearchName(_:)), target: self,
+                isEnabled: !isSearching && !queryField.stringValue.isEmpty
+                    && (selectedScope == .workspaceFolders || folder != nil))
+            guard !entries.isEmpty else { return }
+            menu.addItem(.separator())
+            let remove = NSMenu(title: "Delete Saved Search")
+            for entry in entries {
+                let item = menu.addItem(
+                    title: entry.name, action: #selector(runNamedSearch(_:)), target: self, representedObject: entry.id)
+                item.toolTip = entry.settings.options.query
+                remove.addItem(
+                    title: entry.name, action: #selector(confirmRemoveNamedSearch(_:)), target: self,
+                    representedObject: entry.id)
+            }
+            menu.addItem(.separator())
+            menu.addItem(title: remove.title, action: nil).submenu = remove
+        } catch {
+            let item = menu.addItem(title: "Saved searches could not be read", action: nil, isEnabled: false)
+            item.toolTip = error.localizedDescription
+            status.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func promptForSearchName(_ sender: Any?) {
+        guard !isSearching, let window, window.attachedSheet == nil else { return }
+        window.makeFirstResponder(nil)
+        let settings = currentSettings()
+        let name = NSTextField(string: "")
+        name.placeholderString = "Search name"
+        name.setAccessibilityLabel("Search name")
+        name.frame.size = NSSize(width: 300, height: 24)
+        let sheet = TTAlert()
+        sheet.messageText = "Save Current Search"
+        sheet.accessoryView = name
+        sheet.window.initialFirstResponder = name
+        sheet.addButton(withTitle: "Save")
+        sheet.addButton(withTitle: "Cancel", role: .cancel)
+        func present() {
+            sheet.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertFirstButtonReturn else { return }
+                do {
+                    try namedStore.add(name: name.stringValue, settings: settings)
+                    status.stringValue =
+                        "Saved search “\(name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))”."
+                } catch {
+                    sheet.showValidation(error, field: name)
+                    // Start the corrected sheet after the native end-sheet callback completes.
+                    DispatchQueue.main.async { present() }
+                }
+            }
+        }
+        present()
+    }
+
+    private func namedSearch(_ sender: NSMenuItem) throws -> NamedFolderSearch {
+        guard let id = sender.representedObject as? UUID,
+            let entry = try namedStore.read().searches.first(where: { $0.id == id })
+        else { throw FolderSearchError.invalidRequest("This saved search no longer exists.") }
+        return entry
+    }
+
+    @objc private func runNamedSearch(_ sender: NSMenuItem) {
+        guard !isSearching else { return }
+        do {
+            let entry = try namedSearch(sender)
+            window?.makeFirstResponder(nil)
+            var settings = entry.settings
+            settings.options.replacement = replacementField.stringValue
+            if settings.workspaceScope { settings.folder = folder }
+            applySavedPreferences(settings)
+            // Even a scope that is now empty must retire the previous results and replacement actions.
+            matches = []
+            searchedFolder = nil
+            activePatch = nil
+            replaceButton.isEnabled = false
+            previewButton.isEnabled = false
+            table.reloadData()
+            details.string = ""
+            startSearch(sender)
+        } catch { status.stringValue = error.localizedDescription }
+    }
+
+    @objc private func confirmRemoveNamedSearch(_ sender: NSMenuItem) {
+        guard !isSearching, let window, window.attachedSheet == nil else { return }
+        do {
+            let entry = try namedSearch(sender)
+            let sheet = TTAlert()
+            sheet.messageText = "Delete “\(entry.name)” from Saved Searches?"
+            sheet.addButton(withTitle: "Cancel", role: .cancel)
+            sheet.addButton(withTitle: "Delete Search").hasDestructiveAction = true
+            sheet.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertSecondButtonReturn else { return }
+                do {
+                    try namedStore.remove(entry.id)
+                    status.stringValue = "Deleted saved search “\(entry.name)”."
+                } catch { status.stringValue = error.localizedDescription }
+            }
+        } catch { status.stringValue = error.localizedDescription }
     }
 }
