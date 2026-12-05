@@ -257,6 +257,11 @@ struct TTFrameMousePhase {
     }
 };
 
+// Implemented by the pinned Scintilla Cocoa view but omitted from its public header.
+@interface SCIContentView (TTPasteDeclaration)
+- (void)paste:(id)sender;
+@end
+
 @interface TTContentView : SCIContentView {
     TTFrameMousePhase _frameDown, _frameUp;
 }
