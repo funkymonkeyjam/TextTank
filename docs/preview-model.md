@@ -527,7 +527,7 @@ An `http`, `https` or `mailto` link is opened in the person's browser or mail ap
 by a pointer press and release on that link (an explicit action, DS-97). The application's own
 script, in its own script world, catches every activation of such a link before the web view
 starts a navigation, and reports it only when a press on the same link came first and the click
-has a click count. **Return on a focused link opens nothing.** A page can give a link the
+has a click count. **Return on a focused external link opens nothing.** A page can give a link the
 keyboard focus by itself (`autofocus`), so an activation from the keyboard cannot be told from
 one the page arranged; it is stopped and not reported. The navigation delegate opens nothing
 either: a link activation that reaches it is cancelled. Without a pointer, the address is still
@@ -718,4 +718,4 @@ Settings > Appearance > Editor theme offers Warm paper / graphite and White / ch
 
 ## Markdown heading links
 
-Edit → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. An explicit pointer click in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.
+Edit → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. A pointer click or Return on a focused heading link in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.

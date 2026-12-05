@@ -410,6 +410,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
           }
           document.addEventListener('mousedown', function (event) { pressed = linkOf(event); }, true);
           function activate(event) {
+            var keyboard = event.type === 'keydown';
+            if (keyboard && (event.key !== 'Enter' || event.repeat || event.metaKey || event.altKey || event.ctrlKey)) return;
             var link = linkOf(event);
             var wasPressed = link !== null && link === pressed && event.detail > 0;
             pressed = null;
@@ -421,7 +423,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
                 !/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(String(written))) {
               event.preventDefault();
               event.stopPropagation();
-              if (!wasPressed || !event.isTrusted) return;
+              if (!event.isTrusted || !(wasPressed || (keyboard && link === document.activeElement))) return;
               var block = link;
               while (block && block.parentElement !== document.body) block = block.parentElement;
               if (block) window.webkit.messageHandlers.\(linkMessageName).postMessage({
@@ -429,6 +431,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
               });
               return;
             }
+            if (keyboard) return;
             var address;
             try { address = new URL(String(written), document.baseURI).href; } catch (error) { return; }
             if (/^(https?|mailto):/i.test(address)) {
@@ -437,6 +440,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
               if (wasPressed) { window.webkit.messageHandlers.\(linkMessageName).postMessage(address); }
             }
           }
+          document.addEventListener('keydown', activate, true);
           document.addEventListener('click', activate, true);
           document.addEventListener('auxclick', activate, true);
         })();
