@@ -929,6 +929,22 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             tab.viewMode == .preview && script(web, "document.querySelector('input').checked") as? Bool == true,
             "checking a task keeps Preview open and displays its saved state")
+        let window = try requireValue(web.window, "owned task window")
+        window.makeFirstResponder(web)
+        _ = script(web, "document.querySelector('input').focus(); 0")
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try requireValue(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49), "Space keystroke"
+            )
+            if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
+        }
+        try require(
+            wait("Space toggles the focused task") { editor.text == childOff }, "Space updates the source checkbox")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == bothToggled, "Undo restores the keyboard toggle")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.text == childOff, "one Undo reverses one checkbox")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)

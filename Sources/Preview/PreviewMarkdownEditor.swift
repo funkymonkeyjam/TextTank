@@ -68,7 +68,7 @@ import WebKit
             let source = page.selectionSource, let editor = presenter.sourceEditorForEdits?(),
             !editor.readOnly
         else {
-            replyHandler(nil, "This table is unavailable for editing.")
+            replyHandler(nil, "This preview is unavailable for editing.")
             return
         }
 
@@ -169,6 +169,14 @@ import WebKit
                 let serial = 0;
                 box.addEventListener('click', async event => {
                   if (!event.isTrusted) { event.preventDefault(); return; }
+                  const draft = document.querySelector('.table-cell-editor input');
+                  if (draft) {
+                    event.preventDefault();
+                    draft.focus();
+                    draft.setCustomValidity('Apply or cancel the current cell edit first.');
+                    draft.reportValidity();
+                    return;
+                  }
                   const desired = box.checked, request = ++serial;
                   let applied = false;
                   try { applied = await window.webkit.messageHandlers.textTankMarkdownEdit.postMessage({task:index, checked:desired}); }
