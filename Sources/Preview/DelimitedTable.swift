@@ -380,16 +380,22 @@ private struct DelimitedReader {
 }
 
 extension DelimitedTable {
-    /// A spreadsheet selection has no header metadata. Its first row supplies the Markdown header.
-    package static func markdownTable(from text: String, newline: String, limits: PreviewLimits = .standard) -> String?
-    {
+    /// Pipe tables need a header line. Use empty cells there when all copied rows are data.
+    package static func markdownTable(
+        from text: String, newline: String, firstRowIsHeader: Bool = true, limits: PreviewLimits = .standard
+    ) -> String? {
         guard !text.isEmpty, !text.utf8.contains(0),
             case .parsed(let table) = parse(text, delimiter: "\t", limits: limits),
             !table.isTruncated, table.columnCount > 0, table.rowCount > 0,
-            table.rowCount <= limits.markdownMaxTableCells / table.columnCount
+            table.rowCount + (firstRowIsHeader ? 0 : 1) <= limits.markdownMaxTableCells / table.columnCount
         else { return nil }
         let escape = Set("\\|`*_~[]!<>&".utf8)
+        let separator = newline + "|" + String(repeating: " --- |", count: table.columnCount)
         var bytes: [UInt8] = []
+        if !firstRowIsHeader {
+            bytes.append(
+                contentsOf: ("|" + String(repeating: "  |", count: table.columnCount) + separator + newline).utf8)
+        }
         for row in 0..<table.rowCount {
             if row > 0 { bytes.append(contentsOf: newline.utf8) }
             bytes.append(124)
@@ -414,11 +420,7 @@ extension DelimitedTable {
                 }
                 bytes.append(contentsOf: " |".utf8)
             }
-            if row == 0 {
-                bytes.append(contentsOf: newline.utf8)
-                bytes.append(124)
-                for _ in 0..<table.columnCount { bytes.append(contentsOf: " --- |".utf8) }
-            }
+            if row == 0 && firstRowIsHeader { bytes.append(contentsOf: separator.utf8) }
             guard bytes.count <= limits.maxOutputBytes else { return nil }
         }
         return String(decoding: bytes, as: UTF8.self)

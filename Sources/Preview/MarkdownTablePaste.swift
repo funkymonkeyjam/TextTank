@@ -3,6 +3,11 @@ import AppKit
 import EditorBridge
 import TextTankCore
 
+enum MarkdownTablePasteStyle: String {
+    case withHeaders = "Paste as Markdown Table with Headers"
+    case withoutHeaders = "Paste as Markdown Table without Headers"
+}
+
 extension EditorWindowController {
     var canPasteMarkdownTable: Bool {
         isActiveTab && viewMode != .preview && !activeEditor.readOnly && activeEditor.selectionCount == 1
@@ -10,6 +15,14 @@ extension EditorWindowController {
     }
 
     @objc func pasteAsMarkdownTable(_ sender: Any?) {
+        pasteMarkdownTable(.withHeaders)
+    }
+
+    @objc func pasteAsMarkdownTableWithoutHeaders(_ sender: Any?) {
+        pasteMarkdownTable(.withoutHeaders)
+    }
+
+    private func pasteMarkdownTable(_ style: MarkdownTablePasteStyle) {
         let editor = activeEditor
         guard canPasteMarkdownTable, (try? editor.requireWritable()) != nil else { return }
         let revision = editor.revision, anchor = editor.selectionAnchor, caret = editor.selectionCaret
@@ -28,7 +41,7 @@ extension EditorWindowController {
         }
         Task { [weak self] in
             let table = await Task.detached(priority: .userInitiated) {
-                DelimitedTable.markdownTable(from: text, newline: newline)
+                DelimitedTable.markdownTable(from: text, newline: newline, firstRowIsHeader: style == .withHeaders)
             }.value
             guard let self, canPasteMarkdownTable, activeEditor === editor, editor.revision == revision,
                 editor.selectionAnchor == anchor, editor.selectionCaret == caret
@@ -52,7 +65,7 @@ extension EditorWindowController {
             }
             let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
                 in: editor, reason: "Pasting a Markdown table is not recorded in macros yet.")
-            let prior = editor.exchangeNextUndoName("Paste as Markdown Table")
+            let prior = editor.exchangeNextUndoName(style.rawValue)
             let changed = editor.replaceSelection(prefix + table + suffix)
             _ = editor.exchangeNextUndoName(prior)
             finish?(changed)

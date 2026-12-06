@@ -1274,6 +1274,10 @@ extension DocumentChecks {
                     "target": "responder"
                 ],
                 [
+                    "action": "pasteAsMarkdownTableWithoutHeaders:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
+                [
                     "action": "pasteAsMarkdownTable:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "responder"
                 ],

@@ -1889,6 +1889,15 @@ private func seconds(_ work: () -> Void) -> Double {
         check(
             DelimitedTable.markdownTable(from: "A\tB\n1", newline: "\n", limits: small) == nil,
             "over-budget padded tables are refused in full")
+        let oneRow = try requireValue(
+            DelimitedTable.markdownTable(from: "A\t001", newline: "\n", firstRowIsHeader: false),
+            "one-row headerless paste")
+        check(
+            rendered(oneRow) == "<table>\n<tbody>\n<tr>\n<td>A</td>\n<td>001</td>\n</tr>\n</tbody>\n</table>\n",
+            "a one-row headerless table shows the copied cells as ordinary data without a blank header")
+        check(
+            DelimitedTable.markdownTable(from: "A\tB", newline: "\n", firstRowIsHeader: false, limits: small) == nil,
+            "the empty header counts toward the table cell limit")
         let values = try requireValue(
             parsedTable(try PreviewFixtures.text("delimited/values.csv")), "the CSV fixture parses")
         check(
