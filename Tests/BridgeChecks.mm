@@ -1677,9 +1677,9 @@ int main(int argc, char **argv) {
         auto paint=[&] { NSBitmapImageRep *rep=[ed bitmapImageRepForCachingDisplayInRect:ed.bounds]; [ed cacheDisplayInRect:ed.bounds toBitmapImageRep:rep]; };
         auto range=[&] { NSScrollView *scroll=sv.scrollView; return scroll.documentView.frame.size.width - scroll.contentView.bounds.size.width; };
         paint();
-        check([sv message:SCI_GETSCROLLWIDTHTRACKING]==1 && range()<=0, "an empty document has no horizontal scroll range");
+        check([sv message:SCI_GETSCROLLWIDTHTRACKING]==1 && range()==0, "an empty document covers its text viewport without horizontal scrolling");
         ed.text=@"short\nlines\n"; paint();
-        check(range()<=0, "a document narrower than its view has no horizontal scroll range");
+        check(range()==0, "a short document still covers the visible text area without horizontal scrolling");
         ed.horizontalScrollOffset=300; paint();
         check(ed.horizontalScrollOffset==0, "a document with nothing to scroll sideways refuses a horizontal offset");
         NSString *wide=[@"" stringByPaddingToLength:4000 withString:@"0123456789" startingAtIndex:0];

@@ -1463,7 +1463,9 @@ import EditorBridge
             let prepared = target.prepareForDragOperation(dragInfo)
             let accepted = target.performDragOperation(dragInfo)
             target.concludeDragOperation(dragInfo)
-            target.draggingEnded(dragInfo)
+            if target.responds(to: #selector(NSDraggingDestination.draggingEnded(_:))) {
+                target.draggingEnded(dragInfo)
+            }
             check(
                 operation == .copy && prepared && accepted,
                 "the native drop destination opens a file from " + NSStringFromClass(type(of: hit)))

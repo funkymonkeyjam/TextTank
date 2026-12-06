@@ -1,0 +1,13 @@
+--- a/cocoa/ScintillaCocoa.mm
++++ b/cocoa/ScintillaCocoa.mm
+@@ -2061,7 +2061,9 @@
+ 			docHeight = clipRect.size.height;
+ 		const bool showHorizontalScroll = horizontalScrollBarVisible &&
+ 					    !Wrapping();
+-		const CGFloat docWidth = Wrapping() ? clipRect.size.width : scrollWidth;
++		// Blank space in the visible text area must receive the same mouse events as text.
++		const CGFloat docWidth = Wrapping() ? clipRect.size.width :
++			std::max(clipRect.size.width, static_cast<CGFloat>(scrollWidth));
+ 		const NSRect contentRect = NSMakeRect(0, 0, docWidth, docHeight);
+ 		changes = !CGSizeEqualToSize(contentRect.size, inner.frame.size);
+ 		if (changes) {
