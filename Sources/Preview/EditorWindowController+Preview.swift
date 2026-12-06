@@ -12,9 +12,7 @@ extension EditorWindowController {
     /// The preview that applies to this tab's document now, or nil when it has none.
     var previewKind: PreviewKind? {
         guard let document = document as? TextDocument else { return nil }
-        let fileExtension = document.fileURL?.pathExtension ?? ""
-        return PreviewKind.kind(
-            languageID: document.languageIdentifier, fileExtension: fileExtension.isEmpty ? nil : fileExtension)
+        return PreviewKind.kind(languageID: document.languageIdentifier, fileExtension: document.fileURL?.pathExtension)
     }
 
     /// True while the keyboard focus is inside the preview pane.
@@ -219,7 +217,7 @@ extension EditorWindowController {
         }
         pane.sourceEditorForEdits = { [weak self] in
             guard let self, self.isPresented, self.isActiveTab, self.viewMode != .source,
-                self.previewKind == .markdown, self.previewCoordinator?.showsCurrentDocument == true,
+                self.previewKind?.format == .markdown, self.previewCoordinator?.showsCurrentDocument == true,
                 !self.statusClosed, !self.isRetired, !CompareCommandScope.blocksWorkspace
             else { return nil }
             return self.activeEditor

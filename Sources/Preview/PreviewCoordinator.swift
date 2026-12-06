@@ -185,7 +185,7 @@ import TextTankCore
     }
 
     func editorThemeChanged() {
-        guard tab.kind() == .markdown else { return }
+        guard tab.kind()?.format == .markdown else { return }
         shown = nil
         cancelWork()
         if tab.isLive() { refresh(after: 0) }
@@ -233,7 +233,7 @@ import TextTankCore
         }
         let request = PreviewRequest(
             kind: kind, source: editor.utf8Data, revision: revision, title: tab.documentName(),
-            stylesheet: kind == .markdown ? Self.stylesheet + Self.markdownColours() : Self.stylesheet)
+            stylesheet: kind.format == .markdown ? Self.stylesheet + Self.markdownColours() : Self.stylesheet)
         let renderer = self.renderer
         let requested = generation
         renderCount += 1

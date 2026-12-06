@@ -363,6 +363,7 @@ import EditorBridge
     private static func syncScrolling(folder: URL, app: AppDelegate, host: WorkspaceWindowController) throws {
         let sync = try item(["View", "Preview", "Sync Scrolling in Both"])
         let plain = DocumentFactory.makeUntitled()
+        check(plain.applyLanguage("python", using: app.languages), "fixture: language without a preview")
         check(
             sync.target == nil && state(sync, in: host).0 == false,
             "DS-21 Sync Scrolling in Both is disabled, with the rest of the Preview submenu, for a document with no preview"

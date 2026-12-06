@@ -38,11 +38,10 @@ Mapping is bounded to 512 KiB per Markdown endpoint block (source and rendered p
 3. language `json5` or `jsonc` → no preview, whatever the extension. Only strict JSON has a tree.
 4. extension `md`, `markdown`, `mdown`, `mkd`, `mkdn` → Markdown; `html`, `htm`, `xhtml` → HTML;
    `json` → JSON.
-5. otherwise no preview.
+5. an untitled Plain Text document → a rectangular tab-separated grid or a Markdown page;
+6. otherwise no preview.
 
-Extensions are compared without regard to case. An untitled document has no extension, so it is
-decided by its language alone. No language identifier selects SVG or delimited text: **an SVG,
-CSV or TSV document must be saved with its extension before it can be previewed.**
+Extensions are compared without regard to case. An untitled document starts in Source. Preview and Both render its in-memory text. For the default Plain Text language, the render worker recognizes tab-separated rows with consistent column counts and valid quoting. Other content uses the Markdown renderer. A saved file without an extension uses its language. SVG and comma-separated text use their saved extensions (DS-20, DS-21, DS-73).
 
 ## Limits
 
@@ -724,7 +723,7 @@ Edit → Copy Link to Heading copies a Markdown link for the heading at or above
 
 ### Spreadsheet paste and section disclosures
 
-Edit → Paste Through offers Paste as Markdown Table with Headers and Paste as Markdown Table without Headers at one writable source selection. Both accept tab-separated clipboard cells or plain text. With headers, the first copied row supplies the column names. Without headers, the command inserts an empty Markdown header and retains every copied row in the table body. Preview omits a wholly empty header when the table has data rows. Quoted cell line breaks become spaces, short rows receive empty cells, and the edit uses the source line ending and one Scintilla Undo step (DS-20, DS-21, DS-23, DS-90).
+The source editor’s contextual menu offers Cut, Copy, Paste and Paste Through. Right-click or Control-click focuses the source pane and preserves its selection. Its Paste Through submenu and Edit → Paste Through share the same commands and saved automations. Paste Through offers Paste as Markdown Table with Headers and Paste as Markdown Table without Headers at one writable source selection. Both accept tab-separated clipboard cells or plain text. With headers, the first copied row supplies the column names. Without headers, the command inserts an empty Markdown header and retains every copied row in the table body. Preview omits a wholly empty header when the table has data rows. Quoted cell line breaks become spaces, short rows receive empty cells, and the edit uses the source line ending and one Scintilla Undo step (DS-20, DS-21, DS-23, DS-90).
 
 In a Markdown page, keyboard-accessible disclosure buttons on document headings fold blocks up to the next heading of equal or higher rank. Fold choices belong to the open tab and survive re-rendering for a heading with the same level, rendered title and occurrence. Heading navigation reveals the destination and its ancestors. The Markdown bytes, source block indices and page script policy stay intact (DS-60, DS-73, DS-97).
 
