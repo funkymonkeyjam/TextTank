@@ -89,7 +89,7 @@ Blocks:
 - Block quotes, nested, with lazy continuation lines.
 - Bullet lists (`-`, `+`, `*`) and ordered lists (`1.` or `1)`, start number kept), nested by
   indentation, tight or loose as in CommonMark, with lazy continuation lines.
-- Task-list items: an item starting `[ ] ` or `[x] ` gets a disabled checkbox.
+- Task-list items beginning with `[ ]`, `[x]` or `[X]` render as checkboxes. In a writable Markdown Preview or Both pane, click a checkbox or focus it and press Space. The renderer records the UTF-8 marker offsets in display order. The native editor validates the page and revision, then replaces just the marker byte in one Undo step. Consecutive checkbox clicks preserve offsets. An unrelated source edit invalidates the old mapping. Read-only documents keep disabled checkboxes (DS-21, DS-70, DS-90).
 - GitHub pipe tables with a delimiter row and `:--`, `:-:`, `--:` alignment. Rows are padded or cut
   to the header's column count; `\|` is a literal pipe.
 - Thematic breaks (`***`, `---`, `___`).

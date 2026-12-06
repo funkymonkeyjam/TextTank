@@ -113,6 +113,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         guard url == pageURL, settledScrollMap != nil, !view.isHidden else { return nil }
         return handler.site?.page
     }
+    private var focusedTaskByte: Int?
     private var taskAvailability: Bool?
     func updateTaskAvailability() {
         guard let page = handler.site?.page, let map = settledScrollMap, !map.taskMarkers.isEmpty,
@@ -121,9 +122,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         let enabled = sourceEditorForEdits?().map { editReceiver.canToggle(page: page, url: url, editor: $0) } ?? false
         guard enabled != taskAvailability else { return }
         taskAvailability = enabled
+        let focus = focusedTaskByte.flatMap { map.taskMarkers.firstIndex(of: $0) }
+        focusedTaskByte = nil
+        let previewHasFocus = (webView.window?.firstResponder as? NSView)?.isDescendant(of: webView) == true
         webView.callAsyncJavaScript(
-            "globalThis.textTankTasks.configure(count, enabled)",
-            arguments: ["count": map.taskMarkers.count, "enabled": enabled], in: nil, in: .defaultClient,
+            "globalThis.textTankTasks.configure(count, enabled, focus)",
+            arguments: [
+                "count": map.taskMarkers.count, "enabled": enabled, "focus": previewHasFocus ? focus ?? -1 : -1
+            ], in: nil, in: .defaultClient,
             completionHandler: nil)
     }
     var requestedHeadingLine: Int?
@@ -215,7 +221,9 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             mapBefore == nil
             ? "[window.scrollX, window.scrollY]"
             : "[window.scrollX, window.scrollY].concat((\(Self.syncObject) && \(Self.syncObject).place()) || [])"
-        let snapshot = "[(" + source + "), (globalThis.textTankSections?.collapsed() || [])]"
+        let snapshot =
+            "[(" + source
+            + "), (globalThis.textTankSections?.collapsed() || []), globalThis.textTankTasks?.focusIndex() ?? -1]"
         webView.evaluateJavaScript(snapshot, in: nil, in: .defaultClient) {
             [weak self] result in
             MainActor.assumeIsolated {
@@ -223,10 +231,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
                 self.isReadingScroll = false
                 self.restoreScroll = nil
                 self.restoreAnchor = nil
-                if case .success(let value) = result, let snapshot = value as? [Any], snapshot.count == 2,
+                self.focusedTaskByte = nil
+                if case .success(let value) = result, let snapshot = value as? [Any], snapshot.count == 3,
                     let numbers = snapshot[0] as? [Double], numbers.count >= 2,
                     numbers.allSatisfy(\.isFinite)
                 {
+                    if let index = snapshot[2] as? Int, let mapBefore, mapBefore.taskMarkers.indices.contains(index) {
+                        self.focusedTaskByte = mapBefore.taskMarkers[index]
+                    }
                     self.collapsedSections = snapshot[1] as? [String] ?? []
                     self.restoreScroll = CGPoint(x: numbers[0], y: numbers[1])
                     // A page still at its start stays there: text typed above the first block

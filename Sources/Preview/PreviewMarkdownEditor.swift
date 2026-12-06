@@ -155,7 +155,7 @@ import WebKit
     static let script = """
         globalThis.textTankTasks = (() => {
           let boxes;
-          function configure(count, enabled) {
+          function configure(count, enabled, focus) {
             if (!boxes) {
               boxes = Array.from(document.querySelectorAll('li > input[type=checkbox], li > p > input[type=checkbox]'));
               if (boxes.length !== count) { boxes = []; return; }
@@ -172,13 +172,15 @@ import WebKit
                   const desired = box.checked, request = ++serial;
                   let applied = false;
                   try { applied = await window.webkit.messageHandlers.textTankMarkdownEdit.postMessage({task:index, checked:desired}); }
-                  finally { if (!applied && request === serial) box.checked = !desired; }
+                  catch { /* The page was closed or replaced. */ }
+                  if (!applied && request === serial) box.checked = !desired;
                 });
               });
             }
             for (const box of boxes) box.disabled = !enabled;
+            if (enabled && boxes[focus]) boxes[focus].focus({preventScroll:true});
           }
-          return { configure };
+          return {configure, focusIndex: () => boxes?.indexOf(document.activeElement) ?? -1};
         })();
         globalThis.textTankEditTables = function () {
           const tables = Array.from(document.querySelectorAll('table'));

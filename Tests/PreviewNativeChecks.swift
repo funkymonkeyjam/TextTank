@@ -380,6 +380,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
+        Checks.section("Toggle Markdown tasks in Preview") { try markdownTasks(root: root) }
         Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
@@ -816,6 +817,23 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
 
     // MARK: Markdown
 
+    private static func click(_ selector: String, in web: WKWebView) throws {
+        let window = try requireValue(web.window, "owned preview window")
+        let js =
+            "var r=document.querySelector('\(selector)').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
+        let coord = try requireValue(script(web, js) as? [Double], "preview control coordinates")
+        let point = web.convert(
+            NSPoint(x: coord[0], y: web.isFlipped ? coord[1] : web.bounds.height - coord[1]), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try requireValue(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "owned preview click")
+            if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+        }
+    }
+
     private static func editMarkdownCell(root: URL) throws {
         let text = "| Head | Price |\r\n| --- | ---: |\r\n| ☕ | **001** |\r\n"
         let (doc, tab) = try open("Editable.md", text, in: root)
@@ -823,24 +841,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         try require(tab.setViewMode(.preview), "show editable Markdown Preview")
         waitCurrent(tab, "editable table")
         let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "table web view")
-        let window = try requireValue(web.window, "owned preview window")
-        func click(_ selector: String) throws {
-            let js =
-                "var r=document.querySelector('\(selector)').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
-            let coord = try requireValue(script(web, js) as? [Double], "cell control coordinates")
-            let point = web.convert(
-                NSPoint(x: coord[0], y: web.isFlipped ? coord[1] : web.bounds.height - coord[1]), to: nil)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try requireValue(
-                    NSEvent.mouseEvent(
-                        with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "owned cell click")
-                if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
-            }
-        }
         func edit(_ selector: String, spelling: String) throws {
-            try click(selector)
+            try click(selector, in: web)
             try require(
                 wait("in-place editor") { script(web, "document.activeElement.tagName") as? String == "INPUT" },
                 "click opens the cell in Preview")
@@ -850,7 +852,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let editor = tab.primaryEditor
         try edit("td:last-child", spelling: "**001**")
         _ = script(web, "document.activeElement.value='**2|3**'; 0")
-        try click("button[title=\"Apply cell edit\"]")
+        try click("button[title=\"Apply cell edit\"]", in: web)
         let expected = text.replacingOccurrences(of: "**001**", with: "**2\\|3**")
         try require(wait("cell committed") { editor.text == expected }, "apply updates just the chosen cell")
         waitCurrent(tab, "after cell edit")
@@ -880,7 +882,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(editor.text == text, "one source Undo restores the original Markdown bytes")
         waitCurrent(tab, "after undo")
         editor.readOnly = true
-        try click("td")
+        try click("td", in: web)
         settle(0.15)
         check(
             script(web, "document.querySelector('.table-cell-editor') === null") as? Bool == true,
@@ -896,6 +898,70 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             editor.text.contains("**fresh**") && !editor.text.contains("stale"),
             "a stale draft cannot overwrite a newer source edit")
+    }
+
+    private static func markdownTasks(root: URL) throws {
+        let original = "# Tasks\r\n\r\n- [ ] café\r\n  - [X] café\r\n\r\n```\r\n- [ ] café\r\n```\r\n"
+        let (doc, tab) = try open("Tasks.md", original, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "open Markdown task Preview")
+        waitCurrent(tab, "task checkboxes")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "task web view")
+        let editor = tab.primaryEditor
+        let parent = "body > ul > li > input", child = "li li input"
+        let childOff = original.replacingOccurrences(of: "[X]", with: "[ ]")
+        let bothToggled = childOff.replacingOccurrences(
+            of: "\r\n\r\n- [ ] café\r\n  ", with: "\r\n\r\n- [x] café\r\n  ")
+        func enabled() -> Bool {
+            script(web, "document.querySelectorAll('input:enabled').length === 2") as? Bool == true
+        }
+        try require(wait("task controls enabled") { enabled() }, "real task controls enable in Preview")
+        _ = script(web, "document.querySelector('input').click(); 0")
+        check(editor.text == original, "synthetic checkbox activation leaves source untouched")
+        try click(child, in: web)
+        try require(
+            wait("nested task changes") { editor.text == childOff }, "nested checkbox edits just the uppercase marker")
+        try click(parent, in: web)
+        try require(
+            wait("both task edits committed") { editor.text == bothToggled },
+            "consecutive task edits preserve source bytes")
+        waitCurrent(tab, "updated task preview")
+        check(
+            tab.viewMode == .preview && script(web, "document.querySelector('input').checked") as? Bool == true,
+            "checking a task keeps Preview open and displays its saved state")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == childOff, "one Undo reverses one checkbox")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == original, "Undo restores uppercase X and original CRLF bytes")
+        _ = editor.executeCommand(EditorCommand.redo.nativeIdentifier)
+        check(editor.text == childOff, "Redo reapplies the checkbox change")
+        let url = try requireValue(doc.fileURL, "task document URL")
+        let beforeSave = try Data(contentsOf: url)
+        check(beforeSave == Data(original.utf8), "checking tasks follows the normal unsaved document lifecycle")
+        let saved = Box(false)
+        doc.save(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) { error in
+            check(error == nil, "Save succeeds after task edits")
+            saved.value = true
+        }
+        wait("save task Markdown") { saved.value }
+        let onDisk = try Data(contentsOf: url)
+        check(onDisk == Data(childOff.utf8), "Save writes exactly the updated task source")
+        try require(tab.setViewMode(.both), "show editable tasks in Both")
+        waitCurrent(tab, "tasks in Both")
+        editor.readOnly = true
+        try require(wait("disable read-only tasks") { !enabled() }, "read-only task controls disable")
+        try click(parent, in: web)
+        check(editor.text == childOff, "read-only click preserves the source")
+        editor.readOnly = false
+        try require(wait("reenable tasks") { enabled() }, "unlocking the document makes existing tasks clickable")
+        try click(parent, in: web)
+        try require(wait("task clicked in Both") { editor.text == bothToggled }, "Both updates the source pane")
+        waitCurrent(tab, "tasks current before a source edit")
+        try replaceInPlace("# Tasks", with: "# My tasks", in: editor)
+        try click(child, in: web)
+        check(
+            !editor.text.contains("[X]") && !editor.text.contains("  - [x]"),
+            "an unrelated source edit invalidates the old task coordinates")
     }
 
     private static func markdownSections(root: URL) throws {
