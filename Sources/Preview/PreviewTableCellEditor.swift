@@ -32,7 +32,11 @@ import WebKit
         }
 
         if let key = args["key"] as? String, let capture = pending, capture.key == key {
-            pending = nil
+            if args["cancel"] as? Bool == true {
+                pending = nil
+                replyHandler(true, nil)
+                return
+            }
             guard capture.page == url, sourceEditor === editor, capture.revision == revision,
                 let draft = args["value"] as? String, draft.utf8.count <= PreviewLimits.standard.maxSourceBytes,
                 (try? editor.requireWritable()) != nil
@@ -42,22 +46,30 @@ import WebKit
             }
             let cell = capture.cell
             if cell.text.utf8.elementsEqual(draft.utf8) {
+                pending = nil
                 replyHandler(true, nil)
                 return
             }
-            guard let replacement = cell.replacement(for: draft) else {
-                replyHandler(nil, "A table cell must fit on one line.")
-                return
+            Task { @MainActor [weak self] in
+                let replacement = await Task.detached(priority: .userInitiated) { cell.replacement(for: draft) }.value
+                guard let self, self.pending?.key == key, presenter.tablePage(at: url) != nil,
+                    presenter.tableEditor?() === editor, editor.revision == revision, !editor.readOnly,
+                    let replacement
+                else {
+                    replyHandler(nil, "The cell could not be updated.")
+                    return
+                }
+                self.pending = nil
+                let edit = TTTextEdit(
+                    range: TTByteRange(location: cell.range.lowerBound, length: cell.range.count), text: replacement)
+                let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
+                    in: editor, reason: "Editing a Preview table cell is not recorded in macros yet.")
+                let prior = editor.exchangeNextUndoName("Edit Table Cell")
+                let changed = editor.applyEdits([edit], expectedRevision: revision, expectedLength: source.count)
+                _ = editor.exchangeNextUndoName(prior)
+                finish?(changed)
+                replyHandler(changed, changed ? nil : "The table changed before the edit could be applied.")
             }
-            let edit = TTTextEdit(
-                range: TTByteRange(location: cell.range.lowerBound, length: cell.range.count), text: replacement)
-            let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
-                in: editor, reason: "Editing a Preview table cell is not recorded in macros yet.")
-            let prior = editor.exchangeNextUndoName("Edit Table Cell")
-            let changed = editor.applyEdits([edit], expectedRevision: revision, expectedLength: source.count)
-            _ = editor.exchangeNextUndoName(prior)
-            finish?(changed)
-            replyHandler(changed, changed ? nil : "The table changed before the edit could be applied.")
             return
         }
 
@@ -143,9 +155,10 @@ import WebKit
             active = box;
             field.focus();
             field.select();
-            function close(restoreFocus) {
+            function close(restoreFocus, applied = false) {
               if (active !== box) return;
               active = null;
+              if (!applied) send({key:response.key,cancel:true}).catch(() => {});
               box.remove();
               if (restoreFocus) focusCell(cell);
             }
@@ -154,7 +167,7 @@ import WebKit
               field.readOnly = true;
               try {
                 await send({key:response.key, value:field.value});
-                close(true);
+                close(true, true);
               } catch {
                 field.readOnly = false;
                 field.setCustomValidity('The table changed or this edit could not be applied.');

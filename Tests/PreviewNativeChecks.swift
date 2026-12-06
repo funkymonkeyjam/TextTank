@@ -860,6 +860,15 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             "Preview stays open and renders formatting and the literal pipe")
         let onDisk = try Data(contentsOf: try requireValue(doc.fileURL, "test file URL"))
         check(onDisk == Data(text.utf8), "Preview edit stays unsaved until Save")
+        let url = try requireValue(doc.fileURL, "Markdown file URL")
+        let saved = Box(false)
+        doc.save(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) { error in
+            check(error == nil, "Save succeeds after editing in Preview")
+            saved.value = true
+        }
+        wait("cell edit saved") { saved.value }
+        let savedBytes = try Data(contentsOf: url)
+        check(savedBytes == Data(expected.utf8), "Save writes just the committed cell change")
         let beforeCancel = editor.revision
         try edit("th", spelling: "Head")
         _ = script(

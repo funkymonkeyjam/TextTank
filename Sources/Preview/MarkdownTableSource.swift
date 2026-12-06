@@ -14,6 +14,7 @@ package struct MarkdownTableSource: Equatable, Sendable {
         let suffix: String
         var openStart = false
         var openEnd = false
+        var needsHeaderPipe = false
 
         /// Keep inline Markdown, escaping only a pipe that would split the row, or a final
         /// backslash that could consume the next delimiter. Newlines belong to separate rows.
@@ -22,8 +23,8 @@ package struct MarkdownTableSource: Equatable, Sendable {
             let onlyBlanks = draft.utf8.allSatisfy(PreviewByte.isBlank)
             var bytes = Array(prefix.utf8)
             if openStart {
-                let probe = Array((draft + " |").utf8)[...]
-                if onlyBlanks || probe.first.map(PreviewByte.isBlank) == true
+                let probe = Array((openEnd ? draft : draft + " |").utf8)[...]
+                if needsHeaderPipe || onlyBlanks || probe.first.map(PreviewByte.isBlank) == true
                     || MarkdownBlockParser.startsBlock(probe, interruptingParagraph: false)
                 {
                     bytes.append(contentsOf: "| ".utf8)
@@ -62,7 +63,8 @@ package struct MarkdownTableSource: Equatable, Sendable {
             return Cell(
                 range: (start + i)..<(start + end), text: String(decoding: trimmed, as: UTF8.self),
                 prefix: "", suffix: "", openStart: column == 0 && content.first != 124,
-                openEnd: raw.endIndex == content.endIndex)
+                openEnd: raw.endIndex == content.endIndex,
+                needsHeaderPipe: isHeader && columns == 1 && raw.endIndex == content.endIndex)
         }
         // Short body rows render with empty cells. Materialize just the missing columns up
         // to the one being edited. A final escaped pipe belongs to the last value.
