@@ -288,7 +288,7 @@ struct MarkdownBlockParser {
     /// Link reference definitions found so far, by normalized label. The first definition wins.
     private(set) var references: [String: MarkdownReference] = [:]
     /// Table cells in the document so far, counting every row as wide as its header.
-    private var tableCellCount = 0
+    private(set) var tableCellCount = 0
     var sourceLines: [MarkdownLine] = []
     private(set) var editableTables: [MarkdownTableSource] = []
     private var sourceLineOffset = 0
@@ -823,7 +823,8 @@ struct MarkdownBlockParser {
             }
             editableTables.append(
                 MarkdownTableSource(
-                    columns: columnCount, header: sourceRow(index), body: ((index + 2)..<next).map(sourceRow)))
+                    columns: columnCount, header: sourceRow(index), delimiter: sourceRow(index + 1),
+                    body: ((index + 2)..<next).map(sourceRow)))
         }
         blocks.append(.table(table))
         return next

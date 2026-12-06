@@ -531,7 +531,7 @@ has a click count. **Return on a focused external link opens nothing.** A page c
 keyboard focus by itself (`autofocus`), so an activation from the keyboard cannot be told from
 one the page arranged; it is stopped and not reported. The navigation delegate opens nothing
 either: a link activation that reaches it is cancelled. Without a pointer, the address is still
-available through Copy Link. The context menu keeps only Copy and Copy Link.
+available through Copy Link. The context menu keeps Copy and Copy Link. In writable Markdown tables it also offers row and column insertion.
 
 The application's own scripts (reading and restoring the place across a new rendering, the
 link catcher and the scroll reporter described under
@@ -732,3 +732,5 @@ In a Markdown page, keyboard-accessible disclosure buttons on document headings 
 In Preview and Both, clicking a Markdown header or body cell opens a single-line field containing the cell’s inline Markdown. Links keep their normal activation. Tab enters a table, the arrow keys choose a cell, and Return opens the field. Return or Apply commits the draft. Escape or Cancel discards it (DS-21, DS-70, DS-73, DS-90).
 
 The block parser records the source span of each table row, including rows in quotes and lists. The isolated editor sends table coordinates to the native presenter. At commit, the presenter revalidates the rendered page, active writable editor and source revision, then applies one byte-range edit through Scintilla. An inserted pipe is escaped and editing a padded cell extends that row. Other document changes invalidate the old edit. Save and Undo use the document’s existing commands.
+
+Right-click or Control-click a rendered Markdown table cell in Preview or Both to add a blank row above or below it, or a blank column to its left or right. The header stays above the alignment line. The renderer maps the header, alignment line and body to physical source spans. The command checks the clicked cell’s page, editor and revision before applying one source Undo group. The normal Save command writes it to disk (DS-20, DS-21, DS-73, DS-90).

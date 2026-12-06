@@ -5,7 +5,7 @@ import TextTankCore
 import WebKit
 
 /// The browser identifies a rendered control. Only the native Markdown parse supplies an edit range.
-@MainActor final class PreviewMarkdownEditor: NSObject, WKScriptMessageHandlerWithReply {
+@MainActor final class PreviewMarkdownEditor: NSObject, WKScriptMessageHandlerWithReply, NSMenuItemValidation {
     weak var presenter: PreviewWebPresenter?
     private weak var sourceEditor: TTEditor?
     private enum Target: Sendable {
@@ -81,9 +81,83 @@ import WebKit
         return changed
     }
 
+    private struct TableHit {
+        weak var editor: TTEditor?
+        let url: URL
+        let revision: UInt
+        let index: Int
+        let header: Bool
+        let row: Int
+        let column: Int
+    }
+
+    private struct TableCommand {
+        let hit: TableHit
+        let insertion: MarkdownTableSource.Insertion
+    }
+
+    private var menuHit: TableHit?
+
+    private func tableContext(_ hit: TableHit) -> (TTEditor, PreviewPage, MarkdownTableSource, Int)? {
+        guard pending == nil, let editor = hit.editor, !editor.readOnly, editor.revision == hit.revision,
+            presenter?.sourceEditorForEdits?() === editor, let page = presenter?.editablePage(at: hit.url),
+            page.sourceRevision == hit.revision, let map = page.scrollMap,
+            map.editableTables.indices.contains(hit.index)
+        else { return nil }
+        return (editor, page, map.editableTables[hit.index], map.tableCellCount)
+    }
+
+    func addTableCommands(to menu: NSMenu) {
+        defer { menuHit = nil }
+        guard let hit = menuHit, let (_, _, table, total) = tableContext(hit) else { return }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        for insertion in MarkdownTableSource.Insertion.allCases {
+            let item = menu.addItem(
+                withTitle: insertion.rawValue, action: #selector(insertInTable(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = TableCommand(hit: hit, insertion: insertion)
+            item.isEnabled = table.canInsert(insertion, header: hit.header, documentCells: total)
+        }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let command = item.representedObject as? TableCommand,
+            let (_, _, table, total) = tableContext(command.hit)
+        else { return false }
+        return table.canInsert(command.insertion, header: command.hit.header, documentCells: total)
+    }
+
+    @objc private func insertInTable(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? TableCommand,
+            let (editor, page, table, total) = tableContext(command.hit), let source = page.selectionSource
+        else { return }
+        let hit = command.hit, insertion = command.insertion
+        Task {
+            let plan = await Task.detached(priority: .userInitiated) {
+                table.insertions(
+                    for: insertion, in: source, header: hit.header, row: hit.row, column: hit.column,
+                    documentCells: total)
+            }.value
+            guard tableContext(hit) != nil, (try? editor.requireWritable()) != nil else { return }
+            guard let plan else {
+                EditorServices.current?.activePresentation?.showTransientStatus(
+                    "This insertion exceeds the Preview table limits.")
+                return
+            }
+            let edits = plan.map { TTTextEdit(range: TTByteRange(location: $0.offset, length: 0), text: $0.text) }
+            let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
+                in: editor, reason: "Changing a Preview table is not recorded in macros yet.")
+            let prior = editor.exchangeNextUndoName(insertion.rawValue)
+            let changed = editor.applyEdits(edits, expectedRevision: hit.revision, expectedLength: source.count)
+            _ = editor.exchangeNextUndoName(prior)
+            finish?(changed)
+        }
+    }
+
     private var opening: UUID?
     func invalidate() {
         pending = nil
+        menuHit = nil
         opening = nil
         taskRevision = nil
         taskURL = nil
@@ -94,6 +168,8 @@ import WebKit
         _ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
     ) {
+        let contextMenu = (message.body as? [String: Any])?["contextMenu"] as? Bool == true
+        if contextMenu { menuHit = nil }
         guard let args = message.body as? [String: Any], message.frameInfo.isMainFrame,
             let url = message.frameInfo.request.url, let presenter,
             let page = presenter.editablePage(at: url), let revision = page.sourceRevision,
@@ -110,6 +186,19 @@ import WebKit
         }
         guard editor.revision == revision else {
             replyHandler(nil, "The Markdown source has changed.")
+            return
+        }
+        if contextMenu {
+            if pending == nil, let index = args["table"] as? Int, let row = args["row"] as? Int,
+                let column = args["column"] as? Int, let header = args["header"] as? Bool,
+                let tables = page.scrollMap?.editableTables, tables.indices.contains(index),
+                tables[index].contains(header: header, row: row, column: column)
+            {
+                menuHit = TableHit(
+                    editor: editor, url: url, revision: revision, index: index, header: header,
+                    row: row, column: column)
+            }
+            replyHandler(true, nil)
             return
         }
         if let key = args["key"] as? String, let capture = pending, capture.key == key {
@@ -267,6 +356,17 @@ import WebKit
             const first = table.rows[0]?.cells[0];
             if (first) first.tabIndex = 0;
           }
+          function address(cell) {
+            return {table:tables.indexOf(cell.closest('table')), row:cell.parentElement.sectionRowIndex,
+                    column:cell.cellIndex, header:cell.tagName === 'TH'};
+          }
+          // WebKit dispatches contextmenu before requesting its native contextual menu.
+          // Keep its normal Copy and Copy Link items; only report the clicked cell.
+          document.addEventListener('contextmenu', e => {
+            if (!e.isTrusted) return;
+            const cell = !active && e.target.closest('td,th');
+            send({contextMenu:true, ...(cell ? address(cell) : {})}).catch(() => {});
+          });
           async function open(cell) {
             if (!cell) return;
             if (active) {
@@ -278,11 +378,10 @@ import WebKit
             }
             const task = cell.classList.contains('task-text');
             if (task && cell.getAttribute('aria-disabled') === 'true') return;
-            const ticket = ++opening, row = cell.parentElement, table = cell.closest('table');
+            const ticket = ++opening;
             let response;
             try {
-              response = await send(task ? {label:Number(cell.dataset.task)} : {table:tables.indexOf(table), row:row.sectionRowIndex,
-                                     column:cell.cellIndex, header:cell.tagName === 'TH'});
+              response = await send(task ? {label:Number(cell.dataset.task)} : address(cell));
             } catch { return; }
             if (ticket !== opening || !cell.isConnected || active) return;
             const field = document.createElement(task ? 'textarea' : 'input'), box = document.createElement('span');

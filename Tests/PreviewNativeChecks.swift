@@ -383,6 +383,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
         Checks.section("Edit Markdown task text in Preview") { try editTaskText(root: root) }
         Checks.section("Toggle Markdown tasks in Preview") { try markdownTasks(root: root) }
+        Checks.section("Insert Markdown rows and columns from Preview") { try insertInMarkdownTable(root: root) }
         Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
@@ -890,21 +891,101 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
 
     // MARK: Markdown
 
-    private static func click(_ selector: String, in web: WKWebView) throws {
+    private static func click(_ selector: String, in web: WKWebView, right: Bool = false) throws {
         let window = try requireValue(web.window, "owned preview window")
         let js =
             "var r=document.querySelector('\(selector)').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
         let coord = try requireValue(script(web, js) as? [Double], "preview control coordinates")
         let point = web.convert(
             NSPoint(x: coord[0], y: web.isFlipped ? coord[1] : web.bounds.height - coord[1]), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
+        for type in types {
             let event = try requireValue(
                 NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "owned preview click")
-            if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+            switch type {
+            case .rightMouseDown: web.rightMouseDown(with: event)
+            case .rightMouseUp: web.rightMouseUp(with: event)
+            case .leftMouseDown: web.mouseDown(with: event)
+            default: web.mouseUp(with: event)
+            }
         }
+    }
+
+    private static func insertInMarkdownTable(root: URL) throws {
+        let original = "|  |  |\r\n| --- | :---: |\r\n| café | 001 |\r\n| next | 002 |"
+        let (doc, tab) = try open("Table insertion.md", original, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "show a headerless Markdown table")
+        waitCurrent(tab, "table ready for insertion")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "table preview")
+        let editor = tab.activeEditor
+        @MainActor final class MenuObserver: NSObject {
+            var menu: NSMenu?
+            @objc func began(_ note: Notification) {
+                menu = note.object as? NSMenu
+                let timer = Timer(
+                    timeInterval: 0.05, target: self, selector: #selector(dismiss), userInfo: nil, repeats: false)
+                RunLoop.main.add(timer, forMode: .common)
+            }
+            @objc func dismiss() { menu?.cancelTrackingWithoutAnimation() }
+        }
+        func menu(for selector: String) throws -> NSMenu {
+            let observer = MenuObserver()
+            NotificationCenter.default.addObserver(
+                observer, selector: #selector(MenuObserver.began(_:)),
+                name: NSMenu.didBeginTrackingNotification, object: nil)
+            defer { NotificationCenter.default.removeObserver(observer) }
+            try click(selector, in: web, right: true)
+            wait("table contextual menu", timeout: 4) { observer.menu != nil }
+            return try requireValue(observer.menu, "menu opened by a native right-click")
+        }
+        let commands = try menu(for: "tbody tr:first-child td:last-child")
+        func item(_ insertion: MarkdownTableSource.Insertion) throws -> NSMenuItem {
+            try requireValue(commands.item(withTitle: insertion.rawValue), "contextual command \(insertion.rawValue)")
+        }
+        let below = try item(.rowBelow), right = try item(.columnRight)
+        let above = try item(.rowAbove), left = try item(.columnLeft)
+        check([above, below, left, right].allSatisfy(\.isEnabled), "a body cell offers all four insertions")
+        let invoke = { (item: NSMenuItem) in NSApp.sendAction(item.action!, to: item.target, from: item) }
+        try require(invoke(below), "choose Add Row Below")
+        let added = original.replacingOccurrences(of: "\r\n| next", with: "\r\n|  |  |\r\n| next")
+        try require(wait("row inserted") { editor.text == added }, "the blank row is below the clicked body row")
+        waitCurrent(tab, "preview after row insertion")
+        check(
+            script(web, "document.querySelectorAll('tbody tr').length") as? Int == 3, "inserted row appears in Preview")
+        _ = invoke(right)
+        settle(0.1)
+        check(editor.text == added, "a menu captured before the row change cannot insert a column")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == original, "one Undo restores the row and original line endings")
+        try require(tab.setViewMode(.both), "show the table in Both")
+        waitCurrent(tab, "table after Undo")
+        let fresh = try menu(for: "tbody tr:last-child td:first-child")
+        let column = try requireValue(
+            fresh.item(withTitle: MarkdownTableSource.Insertion.columnRight.rawValue),
+            "Add Column to the Right")
+        try require(invoke(column), "choose Add Column to the Right")
+        let expected = "|  |  |  |\r\n| --- | --- | :---: |\r\n| café |  | 001 |\r\n| next |  | 002 |"
+        try require(wait("column inserted") { editor.text == expected }, "one column is inserted in every source row")
+        waitCurrent(tab, "preview after column insertion")
+        check(
+            script(web, "document.querySelector('tbody tr').cells.length") as? Int == 3, "Both displays three columns")
+        let url = try requireValue(doc.fileURL, "Markdown URL")
+        let before = try Data(contentsOf: url)
+        check(before == Data(original.utf8), "insertion stays unsaved until Save")
+        let saved = Box(false)
+        doc.save(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) { error in
+            check(error == nil, "save the inserted column")
+            saved.value = true
+        }
+        wait("column saved") { saved.value }
+        let after = try Data(contentsOf: url)
+        check(after == Data(expected.utf8), "Save writes exactly the edited Markdown table")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == original, "Undo restores the complete column in one step")
     }
 
     private static func editMarkdownCell(root: URL) throws {
