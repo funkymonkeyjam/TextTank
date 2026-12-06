@@ -380,6 +380,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
+        Checks.section("Edit Markdown task text in Preview") { try editTaskText(root: root) }
         Checks.section("Toggle Markdown tasks in Preview") { try markdownTasks(root: root) }
         Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
@@ -898,6 +899,78 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             editor.text.contains("**fresh**") && !editor.text.contains("stale"),
             "a stale draft cannot overwrite a newer source edit")
+    }
+
+    private static func editTaskText(root: URL) throws {
+        let original = "> 1. [X]  **café**\r\n>    demain\r\n>    - [ ] **café**\r\n"
+        let (doc, tab) = try open("Task labels.md", original, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "open task label in Preview")
+        waitCurrent(tab, "editable task text")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "task text web view")
+        let editor = tab.primaryEditor
+        func edit(_ selector: String, spelling: String) throws {
+            try require(
+                wait("label ready") {
+                    script(
+                        web,
+                        "Array.from(document.querySelectorAll('.task-text')).filter(e => e.tabIndex === 0).length === 2"
+                    ) as? Bool == true
+                }, "both task labels are editable")
+            try click(selector, in: web)
+            try require(
+                wait("focus task editor") {
+                    script(web, "document.activeElement.tagName") as? String == "TEXTAREA"
+                }, "click the rendered task text to open its editor")
+            check(script(web, "document.activeElement.value") as? String == spelling, "edit original task Markdown")
+        }
+
+        try edit("ol > li > .task-text strong", spelling: "**café**\ndemain")
+        _ = script(web, "document.activeElement.value='**thé**\\naujourd’hui'; 0")
+        try click("button[title=\"Apply task edit\"]", in: web)
+        let expected = original.replacingOccurrences(of: "**café**\r\n>    demain", with: "**thé**\r\n>    aujourd’hui")
+        try require(wait("commit task label") { editor.text == expected }, "only the chosen task text changes")
+        waitCurrent(tab, "committed task label")
+        check(
+            tab.viewMode == .preview
+                && script(web, "document.querySelector('ol strong').textContent") as? String == "thé",
+            "Preview displays the updated inline formatting")
+        let url = try requireValue(doc.fileURL, "editable task file")
+        let initial = try Data(contentsOf: url)
+        check(initial == Data(original.utf8), "editing task text waits for normal Save")
+        let saved = Box(false)
+        doc.save(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) { error in
+            check(error == nil, "Save succeeds for edited task text")
+            saved.value = true
+        }
+        wait("save edited task text") { saved.value }
+        let disk = try Data(contentsOf: url)
+        check(disk == Data(expected.utf8), "Save preserves the marker, child task and CRLF bytes")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == original, "one Undo restores all task label bytes")
+        try require(tab.setViewMode(.both), "open task label in Both")
+        waitCurrent(tab, "task label Undo")
+        let revision = editor.revision
+        try edit("ul .task-text", spelling: "**café**")
+        _ = script(
+            web,
+            "document.activeElement.value='discard'; document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); 0"
+        )
+        check(editor.revision == revision && editor.text == original, "Escape discards the task draft")
+        try edit("ul .task-text", spelling: "**café**")
+        _ = script(web, "document.activeElement.value='stale'; 0")
+        try replaceInPlace("demain", with: "lundi", in: editor)
+        _ = script(web, "document.querySelector('.task-text-editor button')?.click(); 0")
+        waitCurrent(tab, "task label source changed")
+        check(
+            editor.text == original.replacingOccurrences(of: "demain", with: "lundi"),
+            "an old task draft cannot overwrite a newer source revision")
+        editor.readOnly = true
+        try click("ul .task-text", in: web)
+        settle(0.1)
+        check(
+            script(web, "document.querySelector('.task-text-editor') === null") as? Bool == true,
+            "read-only task text cannot open an editor")
     }
 
     private static func markdownTasks(root: URL) throws {

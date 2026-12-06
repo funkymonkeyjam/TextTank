@@ -854,13 +854,35 @@ private func seconds(_ work: () -> Void) -> Double {
         let tasks =
             "> 1. [X] α\r\n>    - [ ] α\r\n\r\n- [ref]: /target\r\n  [x] later\r\n\r\n- [ ]\r\n\r\n```\r\n- [ ] fake\r\n```\r\nplain [x] prose"
         let bytes = Data(tasks.utf8)
-        let markers = MarkdownRenderer.renderWithScrollMap(bytes).map?.taskMarkers
+        let markers = MarkdownRenderer.renderWithScrollMap(bytes).map?.tasks.map(\.marker)
         let wanted = ["[X] α", "[ ] α", "[x] later", "[ ]\r\n"].compactMap { text in
             bytes.range(of: Data(text.utf8)).map { $0.lowerBound + 1 }
         }
         check(
             wanted.count == 4 && markers == wanted,
             "task positions follow rendered order across containers, definitions and empty tasks")
+        let wrapped = "> 1. [X]\t **déjà**  \r\n>    vu\t\r\n>    - [ ]\r\n"
+        let data = Data(wrapped.utf8)
+        let labels = MarkdownRenderer.renderWithScrollMap(data).map?.tasks.compactMap { $0.label(in: data) } ?? []
+        check(labels.count == 2, "map the parent label and empty nested label separately")
+        if let parent = labels.first, let child = labels.last {
+            check(parent.text == "**déjà**  \nvu", "field contains inline Markdown with its hard break")
+            let edit = parent.replacement(for: "*α*  \nβ") ?? ""
+            var changed = data
+            changed.replaceSubrange(parent.range, with: edit.utf8)
+            check(
+                changed
+                    == Data(
+                        wrapped.replacingOccurrences(of: "**déjà**", with: "*α*")
+                            .replacingOccurrences(of: "vu", with: "β").utf8),
+                "changing a wrapped label preserves quote prefixes, padding, CRLF and the child")
+            check(
+                child.text.isEmpty && child.replacement(for: "name") == " name",
+                "typing in an empty task adds its required separator")
+            check(
+                child.replacement(for: "one\ntwo") == " one\r\n>      two",
+                "a new continuation uses the nested list indentation and the file's line ending")
+        }
         let cases: [(String, String)] = [
             ("", ""),
             ("\n\n  \n", ""),

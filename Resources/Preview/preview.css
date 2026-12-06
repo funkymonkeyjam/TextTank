@@ -158,11 +158,22 @@ body.image-preview img {
   background: var(--editor-canvas, Canvas);
   color: var(--editor-ink, CanvasText);
 }
-.table-cell-editor input {
+.markdown-editor :is(input, textarea) {
   flex: 1;
   min-width: 0;
   font: inherit;
   color: inherit;
   background: inherit;
 }
-.table-cell-editor button { font: inherit; }
+.markdown-editor button { font: inherit; }
+
+.task-text[aria-disabled="false"] { cursor: text; }
+.task-text[aria-disabled="false"]:not([hidden]) { padding-inline-end: .4em; }
+.empty-task[aria-disabled="false"]:not([hidden]) { display: inline-block; min-width: 3ch; min-height: 1em; }
+.task-text-editor {
+  display: inline-flex;
+  width: min(40em, 90%);
+  vertical-align: middle;
+  align-items: center;
+}
+.task-text-editor textarea { resize: vertical; }

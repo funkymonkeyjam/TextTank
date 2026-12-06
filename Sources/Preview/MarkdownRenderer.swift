@@ -96,7 +96,7 @@ package enum MarkdownRenderer {
                 map = PreviewScrollMap(blocks: blocks)
                 map?.markdownReferences = parser.references
                 map?.editableTables = parser.editableTables
-                map?.taskMarkers = writer.taskMarkers
+                map?.tasks = writer.tasks
             }
             return .rendered(String(decoding: writer.output, as: UTF8.self))
         } catch PreviewStop.outputTooLarge {
@@ -114,7 +114,7 @@ private struct MarkdownHTMLWriter {
     let inline: MarkdownInlineRenderer
     let maxOutputBytes: Int
     let poll: CancellationPoll
-    private(set) var taskMarkers: [Int] = []
+    private(set) var tasks: [MarkdownTaskSource] = []
     private(set) var output: [UInt8] = []
 
     init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll) {
@@ -188,7 +188,7 @@ private struct MarkdownHTMLWriter {
         for item in list.items {
             append("<li>")
             if let isChecked = item.isChecked {
-                if let marker = item.taskMarker { taskMarkers.append(marker) }
+                if let task = item.task { tasks.append(task) }
                 // In a loose list the box goes inside the item's first paragraph.
                 let box =
                     isChecked
