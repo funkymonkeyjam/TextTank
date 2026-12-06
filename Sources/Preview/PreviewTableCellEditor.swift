@@ -11,7 +11,11 @@ import WebKit
     private var pending: (key: String, page: URL, revision: UInt, cell: MarkdownTableSource.Cell)?
     static let name = "textTankTableCell"
 
-    func invalidate() { pending = nil }
+    private var opening: UUID?
+    func invalidate() {
+        pending = nil
+        opening = nil
+    }
 
     func userContentController(
         _ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
@@ -64,12 +68,15 @@ import WebKit
             replyHandler(nil, "Unknown table cell.")
             return
         }
+        let ticket = UUID()
+        opening = ticket
         let table = tables[index]
         Task { @MainActor [weak self] in
             let cell = await Task.detached(priority: .userInitiated) {
                 table.cell(in: source, header: header, row: row, column: column)
             }.value
-            guard let self, let cell, presenter.tablePage(at: url) != nil, presenter.tableEditor?() === editor,
+            guard let self, self.opening == ticket, let cell, presenter.tablePage(at: url) != nil,
+                presenter.tableEditor?() === editor,
                 !editor.readOnly, editor.revision == revision
             else {
                 replyHandler(nil, "The table has changed.")
@@ -101,7 +108,14 @@ import WebKit
             if (first) first.tabIndex = 0;
           }
           async function open(cell) {
-            if (active || !cell) return;
+            if (!cell) return;
+            if (active) {
+              const field = active.querySelector('input');
+              field.focus();
+              field.setCustomValidity('Apply or cancel the current cell edit first.');
+              field.reportValidity();
+              return;
+            }
             const ticket = ++opening, row = cell.parentElement, table = cell.closest('table');
             let response;
             try {
@@ -110,7 +124,7 @@ import WebKit
             } catch { return; }
             if (ticket !== opening || !cell.isConnected || active) return;
             const field = document.createElement('input'), box = document.createElement('span');
-            const apply = document.createElement('button');
+            const apply = document.createElement('button'), cancel = document.createElement('button');
             box.className = 'table-cell-editor';
             field.type = 'text';
             field.value = response.text;
@@ -120,7 +134,11 @@ import WebKit
             apply.textContent = '✓';
             apply.setAttribute('aria-label','Apply cell edit');
             apply.title = 'Apply cell edit';
-            box.append(field, apply);
+            cancel.type = 'button';
+            cancel.textContent = '×';
+            cancel.setAttribute('aria-label','Cancel cell edit');
+            cancel.title = 'Cancel cell edit';
+            box.append(field, apply, cancel);
             cell.append(box);
             active = box;
             field.focus();
@@ -143,14 +161,17 @@ import WebKit
                 field.reportValidity();
               }
             }
+            box.addEventListener('pointerdown', e => { if (e.target.tagName === 'BUTTON') e.preventDefault(); });
+            field.addEventListener('input', () => field.setCustomValidity(''));
             apply.addEventListener('click', commit);
+            cancel.addEventListener('click', () => close(true));
             box.addEventListener('keydown', e => {
               if (e.isComposing) return;
               if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
               if (e.key === 'Enter' && e.target === field) { e.preventDefault(); e.stopPropagation(); commit(); }
             });
             box.addEventListener('focusout', e => {
-              if (!box.contains(e.relatedTarget) && !field.readOnly) close(false);
+              if (!box.contains(e.relatedTarget) && !field.readOnly && field.value === response.text) close(false);
             });
           }
           document.addEventListener('pointerdown', () => { opening++; }, true);

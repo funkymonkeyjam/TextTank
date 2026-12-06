@@ -149,7 +149,7 @@ body.image-preview img {
 .section-disclosure[aria-expanded="false"]::before { transform: rotate(-45deg); }
 
 .markdown :is(th, td) { position: relative; }
-.markdown :is(th, td):has(> .table-cell-editor) { min-width: 10ch; }
+.markdown :is(th, td):has(> .table-cell-editor) { min-width: 15ch; }
 .table-cell-editor {
   position: absolute;
   inset: 0;

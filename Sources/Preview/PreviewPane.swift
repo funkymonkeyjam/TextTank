@@ -3,7 +3,7 @@ import AppKit
 import EditorBridge
 import TextTankCore
 
-/// The read-only preview of one tab: a slim message row above one presenter.
+/// The preview of one tab: a slim message row above one presenter.
 ///
 /// The pane owns the three presenters and makes each on first use: a web view for Markdown,
 /// HTML and SVG, a table for delimited text, an outline for JSON. It shows whatever

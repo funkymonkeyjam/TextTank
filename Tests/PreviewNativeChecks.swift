@@ -380,6 +380,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
+        Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
@@ -814,6 +815,79 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     private static func window(of tab: EditorWindowController) -> NSWindow? { tab.hostWindow }
 
     // MARK: Markdown
+
+    private static func editMarkdownCell(root: URL) throws {
+        let text = "| Head | Price |\r\n| --- | ---: |\r\n| ☕ | **001** |\r\n"
+        let (doc, tab) = try open("Editable.md", text, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "show editable Markdown Preview")
+        waitCurrent(tab, "editable table")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "table web view")
+        let window = try requireValue(web.window, "owned preview window")
+        func click(_ selector: String) throws {
+            let js =
+                "var r=document.querySelector('\(selector)').getBoundingClientRect(); [r.left+r.width/2,r.top+r.height/2]"
+            let coord = try requireValue(script(web, js) as? [Double], "cell control coordinates")
+            let point = web.convert(
+                NSPoint(x: coord[0], y: web.isFlipped ? coord[1] : web.bounds.height - coord[1]), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try requireValue(
+                    NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "owned cell click")
+                if type == .leftMouseDown { web.mouseDown(with: event) } else { web.mouseUp(with: event) }
+            }
+        }
+        func edit(_ selector: String, spelling: String) throws {
+            try click(selector)
+            try require(
+                wait("in-place editor") { script(web, "document.activeElement.tagName") as? String == "INPUT" },
+                "click opens the cell in Preview")
+            check(
+                script(web, "document.activeElement.value") as? String == spelling, "field has original cell Markdown")
+        }
+        let editor = tab.primaryEditor
+        try edit("td:last-child", spelling: "**001**")
+        _ = script(web, "document.activeElement.value='**2|3**'; 0")
+        try click("button[title=\"Apply cell edit\"]")
+        let expected = text.replacingOccurrences(of: "**001**", with: "**2\\|3**")
+        try require(wait("cell committed") { editor.text == expected }, "apply updates just the chosen cell")
+        waitCurrent(tab, "after cell edit")
+        check(
+            tab.viewMode == .preview
+                && script(web, "document.querySelector('td strong').textContent") as? String == "2|3",
+            "Preview stays open and renders formatting and the literal pipe")
+        let onDisk = try Data(contentsOf: try requireValue(doc.fileURL, "test file URL"))
+        check(onDisk == Data(text.utf8), "Preview edit stays unsaved until Save")
+        let beforeCancel = editor.revision
+        try edit("th", spelling: "Head")
+        _ = script(
+            web,
+            "document.activeElement.value='discard'; document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape', bubbles:true})); 0"
+        )
+        check(editor.revision == beforeCancel && editor.text == expected, "Escape cancels without an Undo entry")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == text, "one source Undo restores the original Markdown bytes")
+        waitCurrent(tab, "after undo")
+        editor.readOnly = true
+        try click("td")
+        settle(0.15)
+        check(
+            script(web, "document.querySelector('.table-cell-editor') === null") as? Bool == true,
+            "read-only Markdown cannot open a cell editor")
+        editor.readOnly = false
+        try require(tab.setViewMode(.both), "show editable table in Both")
+        waitCurrent(tab, "editable table in Both")
+        try edit("td:last-child", spelling: "**001**")
+        _ = script(web, "document.activeElement.value='stale'; 0")
+        try replaceInPlace("001", with: "fresh", in: editor)
+        _ = script(web, "document.querySelector('.table-cell-editor button')?.click(); 0")
+        waitCurrent(tab, "stale cell")
+        check(
+            editor.text.contains("**fresh**") && !editor.text.contains("stale"),
+            "a stale draft cannot overwrite a newer source edit")
+    }
 
     private static func markdownSections(root: URL) throws {
         let text = "# Manual\n\nIntro\n\nOptions\n-------\n\n| Item |\n| --- |\n| 42 |\n\n# Next\n\nEnd"
