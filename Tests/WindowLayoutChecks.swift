@@ -623,7 +623,9 @@ import EditorBridge
         )
         // The fixture's Window rows are the menu as built: position, title, action, key, target.
         func rows(_ menu: NSMenu, path: [Int]) -> [[String: String]] {
-            menu.items.enumerated().flatMap { index, item -> [[String: String]] in
+            // AppKit fills Services with actions installed on this Mac when contextual menus open.
+            guard menu !== NSApp.servicesMenu else { return [] }
+            return menu.items.enumerated().flatMap { index, item -> [[String: String]] in
                 let position = path + [index]
                 let row: [String: String] = [
                     "position": position.map(String.init).joined(separator: "."), "title": item.title,

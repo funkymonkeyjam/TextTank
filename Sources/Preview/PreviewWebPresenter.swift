@@ -5,10 +5,12 @@ import TextTankCore
 import WebKit
 
 /// The web view of a preview. It differs from `WKWebView` in two ways: Undo and Redo pass on
-/// to the preview pane, which sends them to the document, and its context menu offers only Copy.
+/// to the preview pane, and its context menu keeps copy commands and Markdown table actions.
 final class PreviewWebView: WKWebView {
     private nonisolated static let passedOn: Set<String> = ["undo:", "redo:"]
     private static let keptMenuItems: Set<String> = ["WKMenuItemIdentifierCopy", "WKMenuItemIdentifierCopyLink"]
+
+    weak var markdownEditor: PreviewMarkdownEditor?
 
     nonisolated override func responds(to selector: Selector!) -> Bool {
         if let selector, Self.passedOn.contains(NSStringFromSelector(selector)) { return false }
@@ -21,6 +23,7 @@ final class PreviewWebView: WKWebView {
         for item in menu.items where !Self.keptMenuItems.contains(item.identifier?.rawValue ?? "") {
             menu.removeItem(item)
         }
+        markdownEditor?.addTableCommands(to: menu)
         super.willOpenMenu(menu, with: event)
     }
 }
@@ -451,7 +454,9 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
           function linkOf(event) {
             return event.target && event.target.closest ? event.target.closest('a, area') : null;
           }
-          document.addEventListener('mousedown', function (event) { pressed = linkOf(event); }, true);
+          document.addEventListener('mousedown', function (event) {
+            pressed = event.button === 2 || event.ctrlKey ? null : linkOf(event);
+          }, true);
           function activate(event) {
             var keyboard = event.type === 'keydown';
             if (keyboard && (event.key !== 'Enter' || event.repeat || event.metaKey || event.altKey || event.ctrlKey)) return;
@@ -765,6 +770,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             selectionReceiver: selectionReceiver, editReceiver: editReceiver)
         configuration.setURLSchemeHandler(handler, forURLScheme: PreviewScheme.name)
         let created = PreviewWebView(frame: view.bounds, configuration: configuration)
+        created.markdownEditor = editReceiver
         created.navigationDelegate = self
         created.isInspectable = false
         created.allowsBackForwardNavigationGestures = false

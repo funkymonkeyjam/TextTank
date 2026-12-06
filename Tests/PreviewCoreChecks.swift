@@ -1941,6 +1941,41 @@ private func seconds(_ work: () -> Void) -> Double {
         check(marker.hasSuffix("\n  | # Heading | b\n"), "protect a first cell that would start a heading")
         let clear = try changed(1, true, 1, "")
         check(clear.contains("- A |  |\n"), "clearing an unbounded final header retains the column")
+        func insert(_ action: MarkdownTableSource.Insertion, into table: Int, header: Bool, row: Int, column: Int)
+            throws -> String
+        {
+            let edits = try requireValue(
+                mappedTables[table].insertions(
+                    for: action, in: data, header: header, row: row,
+                    column: column, documentCells: mappedTables.reduce(0) { $0 + $1.cellCount }),
+                "physical table insertions")
+            var bytes = data
+            for edit in edits.reversed() { bytes.insert(contentsOf: edit.text.utf8, at: edit.offset) }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        check(
+            try insert(.rowAbove, into: 0, header: false, row: 0, column: 2)
+                == sample.replacingOccurrences(of: "> | α", with: "> |  |  |  |\r\n> | α"),
+            "insert above the first row, preserving quote prefixes, escaped pipes and CRLF")
+        check(
+            try insert(.rowBelow, into: 1, header: true, row: 0, column: 0)
+                == sample.replacingOccurrences(of: "  a | b", with: "  |  |  |\n  a | b"),
+            "insert below a list table's header after the alignment row with continuation indentation")
+        check(
+            try insert(.columnLeft, into: 1, header: true, row: 0, column: 0)
+                == sample.replacingOccurrences(
+                    of: "- A | B\n  --- | ---\n  a | b", with: "- |  |A | B\n  | --- |--- | ---\n  |  |a | b"),
+            "a new first column in an unbounded list table preserves its original cells")
+        check(
+            try insert(.columnRight, into: 0, header: false, row: 0, column: 2)
+                == sample.replacingOccurrences(of: " C |", with: " C |  |")
+                .replacingOccurrences(of: "--- | --- | --- |", with: "--- | --- | --- | --- |"),
+            "appending after a padded cell keeps the short body row valid")
+        check(
+            !mappedTables[0].canInsert(.rowAbove, header: true, documentCells: 6)
+                && !mappedTables[0].canInsert(
+                    .columnRight, header: false, documentCells: PreviewLimits.standard.markdownMaxTableCells),
+            "the header stays first and insertions respect the document cell budget")
         let cells = "Name\tValue\tNote\r\n**A**\t001\t\"say \"\"yes\"\"\r\nhere\"\r\nA\\|B\t\t\r\n"
         let markdown = try requireValue(DelimitedTable.markdownTable(from: cells, newline: "\r\n"), "spreadsheet paste")
         let html = try requireValue(rendered(markdown), "render the pasted table")

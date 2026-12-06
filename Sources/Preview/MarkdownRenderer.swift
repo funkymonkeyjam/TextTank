@@ -95,6 +95,7 @@ package enum MarkdownRenderer {
                 }
                 map = PreviewScrollMap(blocks: blocks)
                 map?.markdownReferences = parser.references
+                map?.tableCellCount = parser.tableCellCount
                 map?.editableTables = parser.editableTables
                 map?.tasks = writer.tasks
             }

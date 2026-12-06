@@ -5,6 +5,7 @@ import Foundation
 package struct MarkdownTableSource: Equatable, Sendable {
     let columns: Int
     let header: Range<Int>
+    let delimiter: Range<Int>
     let body: [Range<Int>]
 
     package struct Cell: Sendable {
@@ -43,8 +44,12 @@ package struct MarkdownTableSource: Equatable, Sendable {
         }
     }
 
+    package func contains(header: Bool, row: Int, column: Int) -> Bool {
+        (0..<columns).contains(column) && (header ? row == 0 : body.indices.contains(row))
+    }
+
     package func cell(in data: Data, header isHeader: Bool, row: Int, column: Int) -> Cell? {
-        guard (0..<columns).contains(column), isHeader ? row == 0 : body.indices.contains(row) else { return nil }
+        guard contains(header: isHeader, row: row, column: column) else { return nil }
         let span = isHeader ? header : body[row]
         guard span.lowerBound >= data.startIndex, span.upperBound <= data.endIndex else { return nil }
         let line = Array(data[span])[...]
@@ -75,5 +80,99 @@ package struct MarkdownTableSource: Equatable, Sendable {
         return Cell(
             range: at..<at, text: "",
             prefix: (closed ? "" : " |") + String(repeating: "  |", count: column - count) + " ", suffix: " |")
+    }
+}
+
+extension MarkdownTableSource {
+    package enum Insertion: String, CaseIterable, Sendable {
+        case rowAbove = "Add Row Above"
+        case rowBelow = "Add Row Below"
+        case columnLeft = "Add Column to the Left"
+        case columnRight = "Add Column to the Right"
+    }
+
+    package struct InsertedText: Sendable {
+        package let offset: Int
+        package let text: String
+    }
+
+    package var cellCount: Int { columns * (body.count + 1) }
+
+    /// The header always precedes the alignment line, even when it is hidden in Preview.
+    package func canInsert(_ action: Insertion, header: Bool, documentCells: Int) -> Bool {
+        let limits = PreviewLimits.standard
+        switch action {
+        case .rowAbove, .rowBelow:
+            return !(header && action == .rowAbove) && documentCells <= limits.markdownMaxTableCells - columns
+        case .columnLeft, .columnRight:
+            return columns < limits.markdownMaxTableColumns
+                && documentCells <= limits.markdownMaxTableCells - body.count - 1
+        }
+    }
+
+    package func insertions(
+        for action: Insertion, in source: Data, header isHeader: Bool, row: Int, column: Int, documentCells: Int
+    ) -> [InsertedText]? {
+        guard contains(header: isHeader, row: row, column: column),
+            canInsert(action, header: isHeader, documentCells: documentCells)
+        else { return nil }
+        switch action {
+        case .rowAbove, .rowBelow:
+            let index = isHeader ? 0 : row + (action == .rowBelow ? 1 : 0)
+            let preceding = index == 0 ? delimiter : body[index - 1]
+            let at = preceding.upperBound
+            // The alignment line is always a continuation: its prefix contains the
+            // quote markers and indentation needed here, never a list bullet.
+            let lineStart = source[..<delimiter.lowerBound].lastIndex { $0 == 10 || $0 == 13 }.map { $0 + 1 } ?? 0
+            let prefix = String(decoding: source[lineStart..<delimiter.lowerBound], as: UTF8.self)
+            let ending: Int
+            if at < source.count {
+                ending = at
+            } else if index > 1 {
+                ending = body[index - 2].upperBound
+            } else {
+                ending = index == 1 ? delimiter.upperBound : header.upperBound
+            }
+            let eol = source[ending] == 13 ? (source[ending...].dropFirst().first == 10 ? "\r\n" : "\r") : "\n"
+            let text = eol + prefix + "|" + String(repeating: "  |", count: columns)
+            return source.count + text.utf8.count <= PreviewLimits.standard.maxSourceBytes
+                ? [InsertedText(offset: at, text: text)] : nil
+        case .columnLeft, .columnRight:
+            let index = column + (action == .columnRight ? 1 : 0)
+            var edits: [InsertedText] = []
+            var size = source.count
+            for span in [header, delimiter] + body {
+                guard !Task.isCancelled else { return nil }
+                let line = Array(source[span])[...]
+                let content = MarkdownText.trimmingBlanks(line)
+                let cell = span == delimiter ? " --- " : "  "
+                var count = 0, boundary: Int?, end = content.startIndex
+                MarkdownBlockParser.visitTableCells(line) { raw in
+                    if count == index { boundary = raw.startIndex }
+                    count += 1
+                    end = raw.endIndex
+                }
+                // Missing trailing cells are already empty in the rendered row.
+                guard index <= count else { continue }
+                let insertion: String
+                let offset: Int
+                if content.elementsEqual([PreviewByte.pipe]) {
+                    // A lone pipe spells one empty cell with no closing delimiter.
+                    offset = content.endIndex
+                    insertion = "  |  |"
+                } else if let boundary {
+                    offset = boundary
+                    insertion = (index == 0 && content.first != PreviewByte.pipe ? "|" : "") + cell + "|"
+                } else {
+                    offset = content.endIndex
+                    // If there was no outer pipe, first close the previous last cell.
+                    insertion = (end == offset ? " |" : "") + cell + "|"
+                }
+                size += insertion.utf8.count
+                guard size <= PreviewLimits.standard.maxSourceBytes else { return nil }
+                edits.append(InsertedText(offset: span.lowerBound + offset, text: insertion))
+            }
+            return edits
+        }
     }
 }

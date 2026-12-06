@@ -391,6 +391,7 @@ package struct PreviewScrollMap: Sendable, Equatable {
 
     /// Source coordinates for each task in DOM order.
     package var tasks: [MarkdownTaskSource] = []
+    package var tableCellCount = 0
     package var editableTables: [MarkdownTableSource] = []
     var markdownReferences: [String: MarkdownReference] = [:]
     package private(set) var blocks: [Block]
