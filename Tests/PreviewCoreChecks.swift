@@ -376,7 +376,7 @@ private func seconds(_ work: () -> Void) -> Double {
         check(kind("markdown", "md") == .markdown, "Markdown language previews as Markdown")
         check(kind("markdown", nil) == .markdown, "untitled Markdown previews by language")
         check(kind("html", nil) == .html && kind("json", nil) == .json, "untitled HTML and JSON preview by language")
-        check(kind("normal", nil) == nil, "untitled plain text has no preview")
+        check(kind("normal", nil) == .untitledText, "untitled plain text can preview spreadsheet cells and Markdown")
         check(kind("xml", nil) == nil, "untitled XML has no preview, so SVG needs a saved name")
         check(kind("xml", "svg") == .svg && kind("xml", "SVG") == .svg, "XML named .svg previews as SVG in any case")
         check(kind("normal", "svg") == .svg, "the .svg extension alone selects SVG")

@@ -1277,14 +1277,14 @@ extension DocumentChecks {
             let shown = try requireValue(content.menu(for: click), "a right-click in the text shows a menu")
             let manage = shown.items.first { $0.title == "Manage Automations…" }
             check(
-                Array(shown.items.map(\.title).prefix(9)) == [
-                    "Undo", "Redo", "", "Cut", "Copy", "Paste", "Delete", "", "Select All"
+                Array(shown.items.map(\.title).prefix(10)) == [
+                    "Undo", "Redo", "", "Cut", "Copy", "Paste", "Paste Through", "Delete", "", "Select All"
                 ] && manage?.target === sessionDelegate.automations && manage?.action != nil
                     && manage?.isEnabled == true,
                 "a right-click in a document shows the edit commands followed by the automation items")
             let own = sessionDelegate.automations.contextMenu().items
             check(
-                shown.items.count == 10 + own.count && shown.items[9].isSeparatorItem
+                shown.items.count == 11 + own.count && shown.items[10].isSeparatorItem
                     && shown.items.suffix(own.count).map(\.title) == own.map(\.title)
                     && shown.items.suffix(own.count).map { $0.representedObject as? String }
                         == own.map { $0.representedObject as? String },

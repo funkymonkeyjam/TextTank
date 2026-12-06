@@ -266,6 +266,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             app?.noteActiveController(self)
             app?.macros?.editorDidFocus(editor)
         }
+        editor.pasteThroughMenu = { EditorServices.current?.automations?.pasteThroughMenu() }
         editor.menu = EditorServices.current?.automations?.contextMenu()
     }
     /// Reading currentEditor never creates the window's shared field editor.

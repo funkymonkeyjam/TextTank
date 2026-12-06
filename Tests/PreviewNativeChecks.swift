@@ -378,6 +378,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let allowedConnections = 1
 
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
+        Checks.section("clipboard menu and untitled spreadsheet preview") { try untitledSpreadsheet() }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
         Checks.section("Edit Markdown task text in Preview") { try editTaskText(root: root) }
@@ -633,9 +634,12 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         func states() -> [(Bool, NSControl.StateValue)] { items.map { (host.validateMenuItem($0), $0.state) } }
         var seen = states()
         check(
-            seen.map(\.0) == [false, false, false] && seen.map(\.1) == [.on, .off, .off],
-            "DS-21 a plain-text document has all three commands disabled, with Source checked")
-        check(!tab.setViewMode(.both) && tab.viewMode == .source, "a document with no preview cannot leave Source")
+            seen.map(\.0) == [true, true, true] && seen.map(\.1) == [.on, .off, .off],
+            "untitled plain text offers all three modes and starts in Source")
+        check(tab.setViewMode(.both), "new text can be previewed before its first Save")
+        waitCurrent(tab, "automatic Markdown preview")
+        check(pageText(tab).contains("Title") && document.fileURL == nil, "untitled Markdown renders in memory")
+        _ = tab.setViewMode(.source)
 
         check(document.applyLanguage("markdown", using: app.languages), "fixture: Markdown language applied")
         seen = states()
@@ -665,9 +669,11 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             "DS-70 the preview is labelled Preview of the document's name")
 
         document.usePlainTextLanguage()
+        check(tab.viewMode == .both, "untitled plain text keeps Both")
+        check(document.applyLanguage("python", using: app.languages), "fixture: language without a preview")
         check(
             tab.viewMode == .source && tab.previewCoordinator == nil && tab.viewContainer.preview == nil,
-            "changing the language back to plain text returns the tab to Source")
+            "choosing a language without a preview returns the tab to Source")
         check(
             tab.statusText == PreviewMessages.noLongerPreviewable,
             "and the status line says so quietly: \(tab.statusText)")
@@ -682,6 +688,72 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(tableTab.viewMode == .source, "a document renamed to a type with no preview returns to Source")
         document.close()
         table.close()
+    }
+
+    private static func untitledSpreadsheet() throws {
+        let document = DocumentFactory.makeUntitled()
+        let tab = try requireValue(document.presentation, "untitled tab")
+        defer { document.close() }
+        let editor = tab.activeEditor
+        let cells = "Name\tCode\r\nTea\t001"
+        editor.text = cells
+        tab.setViewMode(.both)
+        waitCurrent(tab, "raw spreadsheet rows")
+        let table = try requireValue(tab.previewCoordinator?.pane.tablePresenter?.table, "untitled TSV table")
+        check(
+            table.rowCount == 2 && table.row(1) == ["Tea", "001"] && editor.text == cells && document.fileURL == nil,
+            "ordinary tab-separated text previews as a grid in memory")
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+        board.setString(cells, forType: .tabularText)
+        let window = try requireValue(tab.hostWindow, "workspace window")
+        let content = try requireValue(
+            descendants(of: editor, as: NSView.self).first {
+                String(describing: type(of: $0)) == "TTContentView"
+            }, "source text view")
+        let click = try requireValue(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: content.convert(NSPoint(x: 40, y: 8), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1), "right click")
+        _ = editor.setSelectionAnchor(0, caret: editor.byteLength)
+        window.makeFirstResponder(tab.previewCoordinator?.pane.focusView)
+        let menu = try requireValue(content.menu(for: click), "source contextual menu")
+        let through = try requireValue(menu.item(withTitle: "Paste Through")?.submenu, "context Paste Through")
+        check(
+            window.firstResponder === content && editor.selectedText == cells
+                && menu.item(withTitle: "Cut")?.isEnabled == true && menu.item(withTitle: "Copy")?.isEnabled == true
+                && menu.item(withTitle: "Paste") != nil,
+            "right-click targets the source pane, preserves the selection and includes native Cut, Copy and Paste")
+        let items = through.items.prefix(2)
+        check(
+            items.map(\.title) == [
+                MarkdownTablePasteStyle.withHeaders.rawValue, MarkdownTablePasteStyle.withoutHeaders.rawValue
+            ],
+            "both header choices are reachable from the contextual menu")
+        for (index, item) in items.enumerated() {
+            _ = editor.setSelectionAnchor(0, caret: editor.byteLength)
+            let action = try requireValue(item.action, "table paste action")
+            try require(
+                tab.validateMenuItem(item) && NSApp.sendAction(action, to: tab, from: item), "invoke context paste")
+            try require(wait("converted cells") { editor.text.contains("| --- |") }, "table reaches source")
+            waitCurrent(tab, "untitled Markdown table")
+            let web = tab.previewCoordinator?.pane.webPresenter?.webView
+            check(
+                script(web, "document.querySelectorAll('thead').length") as? Int == (index == 0 ? 1 : 0)
+                    && script(web, "document.querySelector('tbody tr:last-child td:last-child').textContent") as? String
+                        == "001"
+                    && document.fileURL == nil, "the chosen headers and cell values render without saving")
+            _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+            check(editor.text == cells, "one Undo restores the unconverted spreadsheet")
+        }
     }
 
     // MARK: Mode round trip
@@ -2461,7 +2533,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let untitledTab = try requireValue(untitled.presentation, "untitled tab")
         let untitledID = try requireValue(untitledTab.tabID, "untitled tab identity")
         try hover(untitledTab, in: strip)
-        check(try !layout(untitledID).markShown, "an untitled plain-text tab has no mark under the pointer")
+        check(try layout(untitledID).markShown, "a new untitled tab offers Preview on hover")
         check(untitled.applyLanguage("markdown", using: app.languages), "fixture: Markdown language applied")
         check(
             try layout(untitledID).markShown && untitledTab.viewMode == .source,
@@ -2469,7 +2541,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         try markButton(untitledTab, in: strip).performClick(nil)
         try hover(nil, in: strip)
         check(try untitledTab.viewMode == .both && layout(untitledID).markShown, "fixture: the untitled tab shows Both")
-        untitled.usePlainTextLanguage()
+        check(untitled.applyLanguage("python", using: app.languages), "fixture: language with no preview")
         check(
             try untitledTab.viewMode == .source && !layout(untitledID).markShown
                 && markButton(untitledTab, in: strip).isHidden,
@@ -2611,9 +2683,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
 
         let untitled = DocumentFactory.makeUntitled()
         let plainTab = try requireValue(untitled.presentation, "untitled tab")
-        check(!host.validateMenuItem(toggle), "DS-21 Toggle Preview is disabled for a document with no preview")
+        check(host.validateMenuItem(toggle), "Toggle Preview is enabled for an untitled plain-text document")
         plainTab.toggleDocumentPreview(nil)
-        check(plainTab.viewMode == .source, "and does nothing if it is sent anyway")
+        check(plainTab.viewMode == .both, "Toggle Preview opens Both before the document is saved")
         untitled.close()
 
         let (document, tab) = try open("toggle.md", "# Toggle\n", in: root.appendingPathComponent("toggle"))

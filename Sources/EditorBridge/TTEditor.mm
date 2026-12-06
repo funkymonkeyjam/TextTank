@@ -345,18 +345,21 @@ struct TTFrameMousePhase {
     if (!self.window) return NSZeroRect;
     return [self.window convertRectToScreen:[self convertRect:self.visibleRect toView:nil]];
 }
-// A right-click in the text lands here, and the engine always answers with its own Undo, Cut,
-// Copy, Paste menu, so AppKit never asks the views above for theirs. The menu assigned to the
-// TTEditor that wraps this view is therefore added below the engine's items. The engine builds
-// a new menu for every request; its items are kept as they are and the extra items are copies,
-// because a menu item belongs to one menu. The margin keeps the engine's menu unchanged.
+// Keep Scintilla's native clipboard commands and selection validation. Paste Through
+// resolves responder-chain commands and saved automations against the clicked pane.
 - (NSMenu *)menuForEvent:(NSEvent *)event {
+    if (self.window.firstResponder != self) [self.window makeFirstResponder:self];
     NSMenu *menu = [super menuForEvent:event];
     if (!menu) return nil;
-    NSMenu *extra = nil;
-    for (NSView *view = self.superview; view; view = view.superview) {
-        if ([view isKindOfClass:TTEditor.class]) { extra = view.menu; break; }
+    TTEditor *editor = self.editor;
+    NSMenu *through = editor.pasteThroughMenu ? editor.pasteThroughMenu() : nil;
+    if (through) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:through.title action:nil keyEquivalent:@""];
+        item.submenu = through;
+        NSInteger paste = [menu indexOfItemWithTitle:@"Paste"];
+        [menu insertItem:item atIndex:paste < 0 ? menu.numberOfItems : paste + 1];
     }
+    NSMenu *extra = editor.menu;
     if (!extra) return menu;
     // The extra menu fills itself in when it is about to open; ask for that now.
     id<NSMenuDelegate> delegate = extra.delegate;
@@ -392,7 +395,17 @@ struct TTFrameMousePhase {
 - (void)deliverMouseDown:(NSEvent *)event fallback:(BOOL)fallback {
     if (_frameDown.accept(event, fallback)) TTAroundUnrecordedInteraction(^{ [super mouseDown:event]; });
 }
-- (void)mouseDown:(NSEvent *)event { [self deliverMouseDown:event fallback:NO]; }
+- (void)rightMouseDown:(NSEvent *)event {
+    NSMenu *menu = [self menuForEvent:event];
+    if (menu) [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+}
+- (void)mouseDown:(NSEvent *)event {
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        [self rightMouseDown:event];
+    } else {
+        [self deliverMouseDown:event fallback:NO];
+    }
+}
 - (void)mouseDragged:(NSEvent *)event {
     TTAroundUnrecordedInteraction(^{ [super mouseDragged:event]; });
 }

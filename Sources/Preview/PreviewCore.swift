@@ -3,6 +3,8 @@ import Foundation
 
 /// The kinds of document that have a rendered preview. See docs/preview-model.md.
 package enum PreviewKind: Sendable, Hashable {
+    /// Plain untitled text can be Markdown or clipboard rows, decided during rendering.
+    case untitledText
     case markdown
     case html
     /// Delimiter-separated values. The delimiter is a comma or a tab.
@@ -20,9 +22,9 @@ package enum PreviewKind: Sendable, Hashable {
     ///
     /// `languageID` is the document's language identifier (`markdown`, `html`, `json`, `xml`,
     /// `normal`, ...). `fileExtension` is the saved file's extension without the dot, in any case,
-    /// or nil for an untitled document. An untitled document is decided by its language alone, so
-    /// SVG and delimited text need a saved name: no language identifier selects them.
+    /// or nil for an untitled document. A saved extensionless file passes an empty string.
     package static func kind(languageID: String, fileExtension: String?) -> PreviewKind? {
+        if fileExtension == nil && languageID == LanguageProfile.plainTextID { return .untitledText }
         let fileExtension = fileExtension?.lowercased() ?? ""
         switch fileExtension {
         case "csv": return .delimited(",")
@@ -47,7 +49,7 @@ package enum PreviewKind: Sendable, Hashable {
     /// one choice.
     package var format: PreviewFormat {
         switch self {
-        case .markdown: return .markdown
+        case .untitledText, .markdown: return .markdown
         case .html: return .html
         case .delimited: return .delimited
         case .svg: return .svg

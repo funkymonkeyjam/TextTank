@@ -126,6 +126,22 @@ enum PreviewRenderer {
     static func render(_ request: PreviewRequest) -> PreviewContent? {
         if isBlank(request.source) { return .message(PreviewMessages.emptyDocument) }
         switch request.kind {
+        case .untitledText:
+            // Detect a rectangular TSV snapshot on the render worker. Markdown pasted
+            // through the table commands already includes its own column delimiters.
+            if request.source.contains(9) {
+                switch DelimitedTable.parse(request.source, delimiter: "\t") {
+                case .cancelled: return nil
+                case .limited(let limit): return .message(limit.message)
+                case .parsed(let table):
+                    if table.diagnosticCount == 0, table.columnCount > 1,
+                        (0..<table.rowCount).allSatisfy({ table.cellCount(inRow: $0) == table.columnCount })
+                    {
+                        return .table(table)
+                    }
+                }
+            }
+            return markdown(request)
         case .markdown: return markdown(request)
         case .html: return html(request)
         case .svg: return svg(request)

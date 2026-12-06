@@ -80,7 +80,7 @@ import TextTankCore
     /// The kinds whose preview follows the source.
     static func follows(_ kind: PreviewKind?) -> Bool {
         switch kind {
-        case .markdown, .delimited, .json: return true
+        case .untitledText, .markdown, .delimited, .json: return true
         case .html, .svg, nil: return false
         }
     }
