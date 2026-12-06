@@ -3716,7 +3716,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         exposedConfiguration.defaultWebpagePreferences.allowsContentJavaScript = false
         PreviewWebPresenter.installScripts(
             on: exposedConfiguration.userContentController, linkReceiver: Ignoring(), scrollReceiver: Ignoring(),
-            selectionReceiver: Ignoring(), cellReceiver: PreviewTableCellEditor(),
+            selectionReceiver: Ignoring(), editReceiver: PreviewMarkdownEditor(),
             world: .page)
         let exposed = WKWebView(frame: NSRect(x: 0, y: 0, width: 50, height: 50), configuration: exposedConfiguration)
         exposed.loadHTMLString("<p>control</p>", baseURL: nil)
