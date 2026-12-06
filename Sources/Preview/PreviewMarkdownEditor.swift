@@ -8,7 +8,39 @@ import WebKit
 @MainActor final class PreviewMarkdownEditor: NSObject, WKScriptMessageHandlerWithReply {
     weak var presenter: PreviewWebPresenter?
     private weak var sourceEditor: TTEditor?
-    private var pending: (key: String, page: URL, revision: UInt, cell: MarkdownTableSource.Cell)?
+    private enum Target: Sendable {
+        case cell(MarkdownTableSource.Cell)
+        case task(MarkdownTaskSource.Label)
+
+        var text: String {
+            switch self {
+            case .cell(let cell): cell.text
+            case .task(let label): label.text
+            }
+        }
+
+        var range: Range<Int> {
+            switch self {
+            case .cell(let cell): cell.range
+            case .task(let label): label.range
+            }
+        }
+
+        var undoName: String {
+            switch self {
+            case .cell: "Edit Table Cell"
+            case .task: "Edit Task Text"
+            }
+        }
+
+        func replacement(for draft: String) -> String? {
+            switch self {
+            case .cell(let cell): cell.replacement(for: draft)
+            case .task(let label): label.replacement(for: draft)
+            }
+        }
+    }
+    private var pending: (key: String, page: URL, revision: UInt, target: Target)?
     static let name = "textTankMarkdownEdit"
 
     // Checkbox edits preserve all byte offsets. Accept consecutive clicks on one rendering
@@ -26,10 +58,10 @@ import WebKit
 
     private func toggle(_ index: Int, checked: Bool, page: PreviewPage, url: URL, editor: TTEditor) -> Bool {
         guard canToggle(page: page, url: url, editor: editor),
-            let markers = page.scrollMap?.taskMarkers, markers.indices.contains(index),
+            let tasks = page.scrollMap?.tasks, tasks.indices.contains(index),
             let source = page.selectionSource, (try? editor.requireWritable()) != nil
         else { return false }
-        let byte = markers[index]
+        let byte = tasks[index].marker
         guard source.indices.contains(byte), [32, 88, 120].contains(source[byte]) else { return false }
         let current = (source[byte] != 32) != flipped.contains(index)
         guard checked != current else { return true }
@@ -77,7 +109,7 @@ import WebKit
             return
         }
         guard editor.revision == revision else {
-            replyHandler(nil, "The table has changed.")
+            replyHandler(nil, "The Markdown source has changed.")
             return
         }
         if let key = args["key"] as? String, let capture = pending, capture.key == key {
@@ -90,63 +122,68 @@ import WebKit
                 let draft = args["value"] as? String, draft.utf8.count <= PreviewLimits.standard.maxSourceBytes,
                 (try? editor.requireWritable()) != nil
             else {
-                replyHandler(nil, "The cell could not be updated.")
+                replyHandler(nil, "The edit could not be applied.")
                 return
             }
-            let cell = capture.cell
-            if cell.text.utf8.elementsEqual(draft.utf8) {
+            let target = capture.target
+            if target.text.utf8.elementsEqual(draft.utf8) {
                 pending = nil
                 replyHandler(true, nil)
                 return
             }
             Task { @MainActor [weak self] in
-                let replacement = await Task.detached(priority: .userInitiated) { cell.replacement(for: draft) }.value
+                let replacement = await Task.detached(priority: .userInitiated) { target.replacement(for: draft) }.value
                 guard let self, self.pending?.key == key, presenter.editablePage(at: url) != nil,
                     presenter.sourceEditorForEdits?() === editor, editor.revision == revision, !editor.readOnly,
                     let replacement
                 else {
-                    replyHandler(nil, "The cell could not be updated.")
+                    replyHandler(nil, "The edit could not be applied.")
                     return
                 }
                 self.pending = nil
                 let edit = TTTextEdit(
-                    range: TTByteRange(location: cell.range.lowerBound, length: cell.range.count), text: replacement)
+                    range: TTByteRange(location: target.range.lowerBound, length: target.range.count), text: replacement
+                )
                 let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
-                    in: editor, reason: "Editing a Preview table cell is not recorded in macros yet.")
-                let prior = editor.exchangeNextUndoName("Edit Table Cell")
+                    in: editor, reason: "Editing text in Preview is not recorded in macros yet.")
+                let prior = editor.exchangeNextUndoName(target.undoName)
                 let changed = editor.applyEdits([edit], expectedRevision: revision, expectedLength: source.count)
                 _ = editor.exchangeNextUndoName(prior)
                 finish?(changed)
-                replyHandler(changed, changed ? nil : "The table changed before the edit could be applied.")
+                replyHandler(changed, changed ? nil : "The source changed before the edit could be applied.")
             }
             return
         }
 
-        guard let index = args["table"] as? Int, let row = args["row"] as? Int,
+        let resolve: @Sendable () -> Target?
+        if let index = args["label"] as? Int, let tasks = page.scrollMap?.tasks, tasks.indices.contains(index) {
+            let task = tasks[index]
+            resolve = { task.label(in: source).map(Target.task) }
+        } else if let index = args["table"] as? Int, let row = args["row"] as? Int,
             let column = args["column"] as? Int, let header = args["header"] as? Bool,
             let tables = page.scrollMap?.editableTables, tables.indices.contains(index)
-        else {
-            replyHandler(nil, "Unknown table cell.")
+        {
+            let table = tables[index]
+            resolve = { table.cell(in: source, header: header, row: row, column: column).map(Target.cell) }
+        } else {
+            replyHandler(nil, "Unknown Markdown edit target.")
             return
         }
         let ticket = UUID()
         opening = ticket
-        let table = tables[index]
         Task { @MainActor [weak self] in
-            let cell = await Task.detached(priority: .userInitiated) {
-                table.cell(in: source, header: header, row: row, column: column)
-            }.value
-            guard let self, self.opening == ticket, let cell, presenter.editablePage(at: url) != nil,
+            let target = await Task.detached(priority: .userInitiated, operation: resolve).value
+            guard let self, self.opening == ticket, let target, presenter.editablePage(at: url) != nil,
                 presenter.sourceEditorForEdits?() === editor,
                 !editor.readOnly, editor.revision == revision
             else {
-                replyHandler(nil, "The table has changed.")
+                replyHandler(nil, "The Markdown source has changed.")
                 return
             }
             let key = UUID().uuidString
             self.sourceEditor = editor
-            self.pending = (key, url, revision, cell)
-            replyHandler(["key": key, "text": cell.text], nil)
+            self.pending = (key, url, revision, target)
+            replyHandler(["key": key, "text": target.text], nil)
         }
     }
 
@@ -155,25 +192,41 @@ import WebKit
     static let script = """
         globalThis.textTankTasks = (() => {
           let boxes;
-          function configure(count, enabled, focus) {
+          const selector = 'li > input[type=checkbox], li > p > input[type=checkbox]';
+          function wrapLabel(box) {
+            const label = document.createElement('span');
+            label.className = 'task-text';
+            box.after(label);
+            // The first paragraph of a tight item has no P wrapper. Stop at its
+            // next block, including a child list, heading or thematic break.
+            while (label.nextSibling) {
+              const n = label.nextSibling;
+              if (n.nodeType === 1 && !n.matches('a,em,strong,del,code,img,br,s')) break;
+              label.append(n);
+            }
+            return label;
+          }
+          function configure(count, enabled, focus, focusLabel) {
             if (!boxes) {
-              boxes = Array.from(document.querySelectorAll('li > input[type=checkbox], li > p > input[type=checkbox]'));
+              boxes = Array.from(document.querySelectorAll(selector));
               if (boxes.length !== count) { boxes = []; return; }
               boxes.forEach((box, index) => {
-                let label = '';
-                for (let n = box.nextSibling; n && label.length < 256; n = n.nextSibling) {
-                  if (n.nodeType === 1 && /^(UL|OL|P|BLOCKQUOTE|PRE|TABLE)$/.test(n.tagName)) break;
-                  label += n.textContent.slice(0, 256 - label.length);
-                }
-                box.setAttribute('aria-label', label.trim() || 'Task ' + (index + 1));
+                const label = wrapLabel(box);
+                label.dataset.task = index;
+                const text = label.textContent.trim();
+                label.classList.toggle('empty-task', !text && !label.querySelector('img'));
+                const name = text.slice(0,256) || 'Task ' + (index + 1);
+                box.setAttribute('aria-label', name);
+                label.setAttribute('role','group');
+                label.setAttribute('aria-label','Edit task text: ' + name);
                 let serial = 0;
                 box.addEventListener('click', async event => {
                   if (!event.isTrusted) { event.preventDefault(); return; }
-                  const draft = document.querySelector('.table-cell-editor input');
+                  const draft = document.querySelector('.markdown-editor :is(input,textarea)');
                   if (draft) {
                     event.preventDefault();
                     draft.focus();
-                    draft.setCustomValidity('Apply or cancel the current cell edit first.');
+                    draft.setCustomValidity('Apply or cancel the current edit first.');
                     draft.reportValidity();
                     return;
                   }
@@ -185,16 +238,25 @@ import WebKit
                 });
               });
             }
-            for (const box of boxes) box.disabled = !enabled;
-            if (enabled && boxes[focus]) boxes[focus].focus({preventScroll:true});
+            for (const box of boxes) {
+              box.disabled = !enabled;
+              const label = box.nextElementSibling;
+              label.tabIndex = enabled ? 0 : -1;
+              label.title = enabled ? 'Edit task text' : '';
+              label.setAttribute('aria-disabled', String(!enabled));
+            }
+            if (enabled && boxes[focus]) (focusLabel ? boxes[focus].nextElementSibling : boxes[focus]).focus({preventScroll:true});
           }
-          return {configure, focusIndex: () => boxes?.indexOf(document.activeElement) ?? -1};
+          return {configure, wrapProbe: root => root.querySelectorAll(selector).forEach(wrapLabel),
+                  focusIndex: () => document.activeElement.matches('.task-text')
+                    ? Number(document.activeElement.dataset.task) : boxes?.indexOf(document.activeElement) ?? -1};
         })();
-        globalThis.textTankEditTables = function () {
+        globalThis.textTankEditMarkdown = function () {
           const tables = Array.from(document.querySelectorAll('table'));
           let active = null, opening = 0;
           const send = args => window.webkit.messageHandlers.textTankMarkdownEdit.postMessage(args);
-          function focusCell(cell) {
+          function focusTarget(cell) {
+            if (cell.classList.contains('task-text')) { cell.focus({preventScroll:true}); return; }
             const table = cell.closest('table');
             const previous = table.querySelector('[tabindex="0"]');
             if (previous) previous.tabIndex = -1;
@@ -208,36 +270,40 @@ import WebKit
           async function open(cell) {
             if (!cell) return;
             if (active) {
-              const field = active.querySelector('input');
+              const field = active.querySelector('input,textarea');
               field.focus();
-              field.setCustomValidity('Apply or cancel the current cell edit first.');
+              field.setCustomValidity('Apply or cancel the current edit first.');
               field.reportValidity();
               return;
             }
+            const task = cell.classList.contains('task-text');
+            if (task && cell.getAttribute('aria-disabled') === 'true') return;
             const ticket = ++opening, row = cell.parentElement, table = cell.closest('table');
             let response;
             try {
-              response = await send({table:tables.indexOf(table), row:row.sectionRowIndex,
+              response = await send(task ? {label:Number(cell.dataset.task)} : {table:tables.indexOf(table), row:row.sectionRowIndex,
                                      column:cell.cellIndex, header:cell.tagName === 'TH'});
             } catch { return; }
             if (ticket !== opening || !cell.isConnected || active) return;
-            const field = document.createElement('input'), box = document.createElement('span');
+            const field = document.createElement(task ? 'textarea' : 'input'), box = document.createElement('span');
             const apply = document.createElement('button'), cancel = document.createElement('button');
-            box.className = 'table-cell-editor';
-            field.type = 'text';
+            box.className = 'markdown-editor ' + (task ? 'task-text-editor' : 'table-cell-editor');
+            if (task) field.rows = Math.min(6, response.text.split('\\n').length);
+            else field.type = 'text';
             field.value = response.text;
-            field.setAttribute('aria-label', 'Edit Markdown table cell');
-            field.title = 'Return to apply, Escape to cancel';
+            field.setAttribute('aria-label', task ? 'Edit Markdown task text' : 'Edit Markdown table cell');
+            field.title = task ? 'Return to apply, Shift-Return for a new line, Escape to cancel' : 'Return to apply, Escape to cancel';
             apply.type = 'button';
             apply.textContent = '✓';
-            apply.setAttribute('aria-label','Apply cell edit');
-            apply.title = 'Apply cell edit';
+            apply.title = task ? 'Apply task edit' : 'Apply cell edit';
+            apply.setAttribute('aria-label', apply.title);
             cancel.type = 'button';
             cancel.textContent = '×';
-            cancel.setAttribute('aria-label','Cancel cell edit');
-            cancel.title = 'Cancel cell edit';
+            cancel.title = task ? 'Cancel task edit' : 'Cancel cell edit';
+            cancel.setAttribute('aria-label', cancel.title);
             box.append(field, apply, cancel);
-            cell.append(box);
+            if (task) { cell.after(box); cell.hidden = true; }
+            else cell.append(box);
             active = box;
             field.focus();
             field.select();
@@ -246,7 +312,8 @@ import WebKit
               active = null;
               if (!applied) send({key:response.key,cancel:true}).catch(() => {});
               box.remove();
-              if (restoreFocus) focusCell(cell);
+              if (task) cell.hidden = false;
+              if (restoreFocus) focusTarget(cell);
             }
             async function commit() {
               if (active !== box || field.readOnly) return;
@@ -256,7 +323,7 @@ import WebKit
                 close(true, true);
               } catch {
                 field.readOnly = false;
-                field.setCustomValidity('The table changed or this edit could not be applied.');
+                field.setCustomValidity('The source changed or this edit could not be applied.');
                 field.reportValidity();
               }
             }
@@ -267,7 +334,7 @@ import WebKit
             box.addEventListener('keydown', e => {
               if (e.isComposing) return;
               if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-              if (e.key === 'Enter' && e.target === field) { e.preventDefault(); e.stopPropagation(); commit(); }
+              if (e.key === 'Enter' && !(task && e.shiftKey) && e.target === field) { e.preventDefault(); e.stopPropagation(); commit(); }
             });
             box.addEventListener('focusout', e => {
               if (!box.contains(e.relatedTarget) && !field.readOnly && field.value === response.text) close(false);
@@ -276,20 +343,21 @@ import WebKit
           document.addEventListener('pointerdown', () => { opening++; }, true);
           document.addEventListener('click', e => {
             if (!e.isTrusted || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ||
-                e.target.closest('a,button,input,.table-cell-editor') || !getSelection().isCollapsed) return;
-            const cell = e.target.closest('td,th');
-            if (cell) { focusCell(cell); open(cell); }
+                e.target.closest('a,button,input,textarea,.markdown-editor') || !getSelection().isCollapsed) return;
+            const cell = e.target.closest('.task-text,td,th');
+            if (cell && cell.getAttribute('aria-disabled') !== 'true') { focusTarget(cell); open(cell); }
           });
           document.addEventListener('keydown', e => {
             if (!e.isTrusted || active || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-            const cell = e.target.closest('td,th');
+            const cell = e.target.closest('.task-text,td,th');
             if (!cell || cell !== e.target) return;
             if (e.key === 'Enter') { e.preventDefault(); open(cell); return; }
+            if (cell.classList.contains('task-text')) return;
             const rows = cell.closest('table').rows;
             const row = cell.parentElement.rowIndex, col = cell.cellIndex;
             const delta = {ArrowRight:[0,1],ArrowLeft:[0,-1],ArrowDown:[1,0],ArrowUp:[-1,0]}[e.key];
             if (delta && rows[row+delta[0]]?.cells[col+delta[1]]) {
-              e.preventDefault(); focusCell(rows[row+delta[0]].cells[col+delta[1]]);
+              e.preventDefault(); focusTarget(rows[row+delta[0]].cells[col+delta[1]]);
             }
           });
         };

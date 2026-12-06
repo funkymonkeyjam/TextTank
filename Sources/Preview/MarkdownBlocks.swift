@@ -8,7 +8,7 @@ typealias MarkdownLine = ArraySlice<UInt8>
 /// A block of a Markdown document. Text is kept as unparsed bytes: inline syntax is rendered
 /// only after every block is known, because a link may use a definition that comes later.
 indirect enum MarkdownBlock {
-    case paragraph([UInt8], sourceStart: Int? = nil)
+    case paragraph([UInt8], task: MarkdownTaskSource? = nil)
     case heading(level: Int, text: [UInt8])
     case code(language: [UInt8], content: [UInt8])
     case quote([MarkdownBlock])
@@ -28,7 +28,7 @@ struct MarkdownList {
 struct MarkdownListItem {
     /// nil for an ordinary item; otherwise whether the task-list box is checked.
     var isChecked: Bool?
-    var taskMarker: Int?
+    var task: MarkdownTaskSource?
     var blocks: [MarkdownBlock]
 }
 
@@ -503,10 +503,23 @@ struct MarkdownBlockParser {
         if let headingLevel {
             blocks.append(.heading(level: headingLevel, text: text))
         } else {
-            let startByte =
-                sourceLines.isEmpty
-                ? nil : sourceLines[sourceLineOffset + start + firstTextLine].endIndex - textLines[0].count
-            blocks.append(.paragraph(text, sourceStart: startByte))
+            var task: MarkdownTaskSource?
+            if !sourceLines.isEmpty, Self.checkedState(text) != nil {
+                let physical = sourceLineOffset + start + firstTextLine
+                var spans = textLines.enumerated().map { offset, content in
+                    let end = sourceLines[physical + offset].endIndex
+                    return (end - content.count)..<end
+                }
+                let marker = spans[0].lowerBound + 1
+                let afterBox = textLines[0].dropFirst(3).drop(while: PreviewByte.isBlank)
+                spans[0] = (spans[0].upperBound - afterBox.count)..<spans[0].upperBound
+                // Keep terminal whitespace outside the edit, including a blank label's padding.
+                let last = spans.count - 1
+                let padding = textLines[last].reversed().prefix(while: PreviewByte.isBlank).count
+                spans[last] = spans[last].lowerBound..<max(spans[last].lowerBound, spans[last].upperBound - padding)
+                task = MarkdownTaskSource(marker: marker, lines: spans)
+            }
+            blocks.append(.paragraph(text, task: task))
         }
         return index
     }
@@ -677,21 +690,23 @@ struct MarkdownBlockParser {
         }
     }
 
-    /// Recognizes a task-list item: content that starts with `[ ] ` or `[x] `.
-    private static func listItem(_ blocks: [MarkdownBlock]) -> MarkdownListItem {
-        guard case .paragraph(let text, let sourceStart)? = blocks.first, text.count >= 3,
-            text[0] == PreviewByte.openBracket, text[2] == PreviewByte.closeBracket,
+    private static func checkedState(_ text: [UInt8]) -> Bool? {
+        guard text.count >= 3, text[0] == PreviewByte.openBracket, text[2] == PreviewByte.closeBracket,
             text.count == 3 || PreviewByte.isBlank(text[3]) || text[3] == PreviewByte.lineFeed
-        else { return MarkdownListItem(isChecked: nil, blocks: blocks) }
-        let isChecked: Bool
+        else { return nil }
         switch text[1] {
-        case PreviewByte.space: isChecked = false
-        case UInt8(ascii: "x"), UInt8(ascii: "X"): isChecked = true
-        default: return MarkdownListItem(isChecked: nil, blocks: blocks)
+        case PreviewByte.space: return false
+        case UInt8(ascii: "x"), UInt8(ascii: "X"): return true
+        default: return nil
         }
+    }
+
+    private static func listItem(_ blocks: [MarkdownBlock]) -> MarkdownListItem {
+        guard case .paragraph(let text, let task)? = blocks.first, let isChecked = checkedState(text)
+        else { return MarkdownListItem(isChecked: nil, blocks: blocks) }
         var remaining = blocks
         remaining[0] = .paragraph(Array(text.dropFirst(4).drop(while: PreviewByte.isBlank)))
-        return MarkdownListItem(isChecked: isChecked, taskMarker: sourceStart.map { $0 + 1 }, blocks: remaining)
+        return MarkdownListItem(isChecked: isChecked, task: task, blocks: remaining)
     }
 
     // MARK: Tables
@@ -812,5 +827,69 @@ struct MarkdownBlockParser {
         }
         blocks.append(.table(table))
         return next
+    }
+}
+
+/// The task's first paragraph. Container prefixes, nested children and subsequent blocks
+/// are outside the line spans supplied by the block parser.
+package struct MarkdownTaskSource: Equatable, Sendable {
+    package let marker: Int
+    let lines: [Range<Int>]
+
+    package struct Label: Sendable {
+        package let range: Range<Int>
+        package let text: String
+        let needsSpace: Bool
+        let separators: [String]
+        let continuation: String
+
+        package func replacement(for draft: String) -> String? {
+            let limit = PreviewLimits.standard.maxSourceBytes
+            guard !draft.utf8.contains(where: { $0 == 0 || $0 == 13 }), draft.utf8.count <= limit else { return nil }
+            var result = needsSpace && !draft.isEmpty ? " " : ""
+            var size = result.utf8.count + draft.utf8.count
+            for (index, line) in draft.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                if index > 0 {
+                    let separator = index <= separators.count ? separators[index - 1] : continuation
+                    size += separator.utf8.count - 1
+                    guard size <= limit else { return nil }
+                    result += separator
+                }
+                result += line
+            }
+            return result
+        }
+    }
+
+    package func label(in source: Data) -> Label? {
+        guard let first = lines.first, let last = lines.last,
+            marker > source.startIndex, first.lowerBound >= marker + 2, last.upperBound <= source.endIndex
+        else { return nil }
+        let separators = zip(lines, lines.dropFirst()).map { before, after in
+            String(decoding: source[before.upperBound..<after.lowerBound], as: UTF8.self)
+        }
+        var start = marker - 1
+        while start > source.startIndex, ![10, 13].contains(source[start - 1]) { start -= 1 }
+        // Continue a single-line task in the same list and quote. List punctuation
+        // occupies indentation columns on continuation lines, while quote markers repeat.
+        let indent = source[start..<(marker - 1)].map { byte in
+            byte == 62 || PreviewByte.isBlank(byte) ? byte : PreviewByte.space
+        }
+        let ending =
+            source[first.upperBound...].firstIndex { $0 == 10 || $0 == 13 }
+            ?? source[..<start].lastIndex { $0 == 10 || $0 == 13 }
+        let eol: String
+        if let ending, source[ending] == 13 {
+            eol = ending + 1 < source.endIndex && source[ending + 1] == 10 ? "\r\n" : "\r"
+        } else if let ending, ending > 0, source[ending - 1] == 13 {
+            eol = "\r\n"
+        } else {
+            eol = "\n"
+        }
+        let text = lines.map { String(decoding: source[$0], as: UTF8.self) }.joined(separator: "\n")
+        return Label(
+            range: first.lowerBound..<last.upperBound, text: text,
+            needsSpace: first.lowerBound == marker + 2, separators: separators,
+            continuation: separators.last ?? (eol + String(decoding: indent, as: UTF8.self)))
     }
 }

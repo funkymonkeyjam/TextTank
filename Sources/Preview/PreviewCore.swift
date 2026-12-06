@@ -387,8 +387,8 @@ package struct PreviewScrollMap: Sendable, Equatable {
         }
     }
 
-    /// UTF-8 offset of the byte inside each rendered task checkbox, in DOM order.
-    package var taskMarkers: [Int] = []
+    /// Source coordinates for each task in DOM order.
+    package var tasks: [MarkdownTaskSource] = []
     package var editableTables: [MarkdownTableSource] = []
     var markdownReferences: [String: MarkdownReference] = [:]
     package private(set) var blocks: [Block]
