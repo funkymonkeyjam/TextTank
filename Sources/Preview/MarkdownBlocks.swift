@@ -513,7 +513,7 @@ struct MarkdownBlockParser {
     /// not empty and, if numbered, starts at 1; this keeps a wrapped line such as "2019. A year"
     /// in its paragraph. A lazy continuation line of a block quote or list item is stricter:
     /// there every list marker starts a block.
-    private static func startsBlock(_ line: MarkdownLine, interruptingParagraph: Bool = true) -> Bool {
+    static func startsBlock(_ line: MarkdownLine, interruptingParagraph: Bool = true) -> Bool {
         guard MarkdownText.indentColumns(line) < 4 else { return false }
         if MarkdownFence(opening: line) != nil || headingContent(line) != nil { return true }
         if isThematicBreak(line) || quoteContent(line) != nil { return true }

@@ -1904,7 +1904,11 @@ private func seconds(_ work: () -> Void) -> Double {
             changedHeader == sample.replacingOccurrences(of: "Head", with: "New"),
             "header edit preserves body and alignment")
         let nested = try changed(1, false, 1, "c")
-        check(nested.hasSuffix("\n  a | c |\n"), "list-cell edit preserves indentation")
+        check(nested.hasSuffix("\n  a | c\n"), "list-cell edit preserves indentation")
+        let marker = try changed(1, false, 0, "# Heading")
+        check(marker.hasSuffix("\n  | # Heading | b\n"), "protect a first cell that would start a heading")
+        let clear = try changed(1, true, 1, "")
+        check(clear.contains("- A |  |\n"), "clearing an unbounded final header retains the column")
         let cells = "Name\tValue\tNote\r\n**A**\t001\t\"say \"\"yes\"\"\r\nhere\"\r\nA\\|B\t\t\r\n"
         let markdown = try requireValue(DelimitedTable.markdownTable(from: cells, newline: "\r\n"), "spreadsheet paste")
         let html = try requireValue(rendered(markdown), "render the pasted table")

@@ -12,12 +12,23 @@ package struct MarkdownTableSource: Equatable, Sendable {
         package let text: String
         let prefix: String
         let suffix: String
+        var openStart = false
+        var openEnd = false
 
         /// Keep inline Markdown, escaping only a pipe that would split the row, or a final
         /// backslash that could consume the next delimiter. Newlines belong to separate rows.
         package func replacement(for draft: String) -> String? {
             guard !draft.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 }) else { return nil }
+            let onlyBlanks = draft.utf8.allSatisfy(PreviewByte.isBlank)
             var bytes = Array(prefix.utf8)
+            if openStart {
+                let probe = Array((draft + " |").utf8)[...]
+                if onlyBlanks || probe.first.map(PreviewByte.isBlank) == true
+                    || MarkdownBlockParser.startsBlock(probe, interruptingParagraph: false)
+                {
+                    bytes.append(contentsOf: "| ".utf8)
+                }
+            }
             var escaping = false
             for byte in draft.utf8 {
                 if byte == 124 && !escaping { bytes.append(92) }
@@ -26,6 +37,7 @@ package struct MarkdownTableSource: Equatable, Sendable {
             }
             if escaping { bytes.append(92) }
             bytes.append(contentsOf: suffix.utf8)
+            if openEnd && onlyBlanks { bytes.append(contentsOf: " |".utf8) }
             return String(decoding: bytes, as: UTF8.self)
         }
     }
@@ -47,11 +59,10 @@ package struct MarkdownTableSource: Equatable, Sendable {
             let i = trimmed.isEmpty ? raw.startIndex + min(raw.count, 1) : trimmed.startIndex
             let end = trimmed.isEmpty ? i : trimmed.endIndex
             // Outer delimiters keep empty or newly block-like edge cells inside the table.
-            let prefix = column == 0 && content.first != 124 ? "| " : ""
-            let suffix = raw.endIndex == content.endIndex ? " |" : ""
             return Cell(
                 range: (start + i)..<(start + end), text: String(decoding: trimmed, as: UTF8.self),
-                prefix: prefix, suffix: suffix)
+                prefix: "", suffix: "", openStart: column == 0 && content.first != 124,
+                openEnd: raw.endIndex == content.endIndex)
         }
         // Short body rows render with empty cells. Materialize just the missing columns up
         // to the one being edited. A final escaped pipe belongs to the last value.
