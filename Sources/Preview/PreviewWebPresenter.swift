@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import EditorBridge
 import TextTankCore
 import WebKit
 
@@ -106,6 +107,12 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     private var startingOwnLoad = false
     private var navigating = false
     private var collapsedSections: [String] = []
+    let cellEditor = PreviewTableCellEditor()
+    var tableEditor: (() -> TTEditor?)?
+    func tablePage(at url: URL) -> PreviewPage? {
+        guard url == pageURL, settledScrollMap != nil, !view.isHidden else { return nil }
+        return handler.site?.page
+    }
     var requestedHeadingLine: Int?
     private var restoreScroll: CGPoint?
     /// The block that was at the top of the page before this one, in that page's map, and how
@@ -164,6 +171,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     /// document, which may load no local file.
     func show(_ page: PreviewPage, documentURL: URL?) {
         selectionWork?.cancel()
+        cellEditor.invalidate()
         waiting = (page, documentURL)
         PreviewContentRules.shared.whenSettled { [weak self] in self?.loadWaitingPage() }
         if case .compiling = PreviewContentRules.shared.state { onUnavailable?(PreviewMessages.notReady) }
@@ -686,10 +694,15 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     static func installScripts(
         on controller: WKUserContentController, linkReceiver: any WKScriptMessageHandler,
         scrollReceiver: any WKScriptMessageHandler, selectionReceiver: any WKScriptMessageHandler,
-        world: WKContentWorld = scriptWorld
+        cellReceiver: PreviewTableCellEditor, world: WKContentWorld = scriptWorld
     ) {
         controller.addUserScript(
             WKUserScript(source: sectionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        controller.addScriptMessageHandler(cellReceiver, contentWorld: world, name: PreviewTableCellEditor.name)
+        controller.addUserScript(
+            WKUserScript(
+                source: PreviewTableCellEditor.script, injectionTime: .atDocumentStart,
+                forMainFrameOnly: true, in: world))
         controller.add(selectionReceiver, contentWorld: world, name: selectionMessageName)
         controller.addUserScript(
             WKUserScript(source: selectionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
@@ -716,9 +729,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         receiver.presenter = self
         let scrollReceiver = PreviewScrollReceiver()
         scrollReceiver.presenter = self
+        cellEditor.presenter = self
         Self.installScripts(
             on: configuration.userContentController, linkReceiver: receiver, scrollReceiver: scrollReceiver,
-            selectionReceiver: selectionReceiver)
+            selectionReceiver: selectionReceiver, cellReceiver: cellEditor)
         configuration.setURLSchemeHandler(handler, forURLScheme: PreviewScheme.name)
         let created = PreviewWebView(frame: view.bounds, configuration: configuration)
         created.navigationDelegate = self
@@ -792,6 +806,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigating else { return }
         scrollMap = handler.site?.page.scrollMap
+        if let scrollMap, !scrollMap.editableTables.isEmpty {
+            webView.evaluateJavaScript(
+                "globalThis.textTankEditTables()", in: nil, in: .defaultClient, completionHandler: nil)
+        }
         if scrollMap != nil {
             webView.callAsyncJavaScript(
                 "globalThis.textTankSections.init(keys)", arguments: ["keys": collapsedSections],

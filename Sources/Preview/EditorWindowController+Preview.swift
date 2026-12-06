@@ -217,6 +217,13 @@ extension EditorWindowController {
             self.showTransientStatus(
                 Strings.text("preview.selection.unmapped", "TextTank couldn’t locate this selection in Source."))
         }
+        pane.tableEditor = { [weak self] in
+            guard let self, self.isPresented, self.isActiveTab, self.viewMode != .source,
+                self.previewKind == .markdown, self.previewCoordinator?.isCurrent == true,
+                !self.statusClosed, !self.isRetired, !CompareCommandScope.blocksWorkspace
+            else { return nil }
+            return self.activeEditor
+        }
         pane.onHeadingLink = { [weak self] address, block in
             guard let self, self.isPresented, self.previewCoordinator?.isCurrent == true else { return }
             self.followHeadingLink(address, from: block)

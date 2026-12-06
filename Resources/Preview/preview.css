@@ -147,3 +147,22 @@ body.image-preview img {
   transform: rotate(45deg);
 }
 .section-disclosure[aria-expanded="false"]::before { transform: rotate(-45deg); }
+
+.markdown :is(th, td) { position: relative; }
+.markdown :is(th, td):has(> .table-cell-editor) { min-width: 10ch; }
+.table-cell-editor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  background: var(--editor-canvas, Canvas);
+  color: var(--editor-ink, CanvasText);
+}
+.table-cell-editor input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: inherit;
+}
+.table-cell-editor button { font: inherit; }

@@ -29,6 +29,7 @@ struct PreviewPage: Sendable, Equatable {
     /// For rendered Markdown: the source lines of each top-level block, which is each child of
     /// the page's body. Nil for HTML and SVG, which are not followed (docs/preview-model.md).
     var scrollMap: PreviewScrollMap?
+    var sourceRevision: UInt?
     var selectionSource: Data?
 }
 
@@ -166,6 +167,7 @@ enum PreviewRenderer {
             return .page(
                 PreviewPage(
                     pagePath: pagePath(), html: Data(page.utf8), report: report, scrollMap: scrollMap,
+                    sourceRevision: request.revision,
                     selectionSource: request.source))
         }
     }

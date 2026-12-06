@@ -3618,9 +3618,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             PreviewWebPresenter.scriptWorld === WKContentWorld.defaultClient
                 && PreviewWebPresenter.scriptWorld !== WKContentWorld.page
-                && web.configuration.userContentController.userScripts.count == 4
+                && web.configuration.userContentController.userScripts.count == 5
                 && web.configuration.userContentController.userScripts.allSatisfy(\.isForMainFrameOnly),
-            "all four scripts and the message handlers are registered by one function, in the application's own world")
+            "all five scripts and the message handlers are registered by one function, in the application's own world")
         // Negative control: the same registration made in the page's world of a throwaway web
         // view, also with page JavaScript off, is seen by the same probe.
         let probe =
@@ -3633,7 +3633,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         exposedConfiguration.defaultWebpagePreferences.allowsContentJavaScript = false
         PreviewWebPresenter.installScripts(
             on: exposedConfiguration.userContentController, linkReceiver: Ignoring(), scrollReceiver: Ignoring(),
-            selectionReceiver: Ignoring(),
+            selectionReceiver: Ignoring(), cellReceiver: PreviewTableCellEditor(),
             world: .page)
         let exposed = WKWebView(frame: NSRect(x: 0, y: 0, width: 50, height: 50), configuration: exposedConfiguration)
         exposed.loadHTMLString("<p>control</p>", baseURL: nil)

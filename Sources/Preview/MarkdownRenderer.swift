@@ -76,6 +76,7 @@ package enum MarkdownRenderer {
         do {
             var parser = MarkdownBlockParser(limits: limits, poll: poll)
             let lines = MarkdownText.lines(of: bytes)
+            if wantsMap { parser.sourceLines = lines }
             let parsed = try parser.parse(lines, depth: 0)
             var writer = MarkdownHTMLWriter(
                 inline: MarkdownInlineRenderer(references: references ?? parser.references, poll: poll),
@@ -94,6 +95,7 @@ package enum MarkdownRenderer {
                 }
                 map = PreviewScrollMap(blocks: blocks)
                 map?.markdownReferences = parser.references
+                map?.editableTables = parser.editableTables
             }
             return .rendered(String(decoding: writer.output, as: UTF8.self))
         } catch PreviewStop.outputTooLarge {
