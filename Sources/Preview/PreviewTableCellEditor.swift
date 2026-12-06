@@ -198,7 +198,7 @@ import WebKit
             if (!e.isTrusted || active || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
             const cell = e.target.closest('td,th');
             if (!cell || cell !== e.target) return;
-            if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); open(cell); return; }
+            if (e.key === 'Enter') { e.preventDefault(); open(cell); return; }
             const rows = cell.closest('table').rows;
             const row = cell.parentElement.rowIndex, col = cell.cellIndex;
             const delta = {ArrowRight:[0,1],ArrowLeft:[0,-1],ArrowDown:[1,0],ArrowUp:[-1,0]}[e.key];
