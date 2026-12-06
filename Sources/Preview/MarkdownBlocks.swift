@@ -288,6 +288,9 @@ struct MarkdownBlockParser {
     private(set) var references: [String: MarkdownReference] = [:]
     /// Table cells in the document so far, counting every row as wide as its header.
     private var tableCellCount = 0
+    var sourceLines: [MarkdownLine] = []
+    private(set) var editableTables: [MarkdownTableSource] = []
+    private var sourceLineOffset = 0
 
     init(limits: PreviewLimits, poll: CancellationPoll) {
         self.maxNesting = limits.markdownMaxNesting
@@ -296,7 +299,10 @@ struct MarkdownBlockParser {
         self.poll = poll
     }
 
-    mutating func parse(_ lines: [MarkdownLine], depth: Int) throws -> Result {
+    mutating func parse(_ lines: [MarkdownLine], depth: Int, firstLine: Int = 0) throws -> Result {
+        let previousOffset = sourceLineOffset
+        sourceLineOffset = firstLine
+        defer { sourceLineOffset = previousOffset }
         var blocks: [MarkdownBlock] = []
         var index = 0
         var sawBlankLine = false
@@ -507,7 +513,7 @@ struct MarkdownBlockParser {
     /// not empty and, if numbered, starts at 1; this keeps a wrapped line such as "2019. A year"
     /// in its paragraph. A lazy continuation line of a block quote or list item is stricter:
     /// there every list marker starts a block.
-    private static func startsBlock(_ line: MarkdownLine, interruptingParagraph: Bool = true) -> Bool {
+    static func startsBlock(_ line: MarkdownLine, interruptingParagraph: Bool = true) -> Bool {
         guard MarkdownText.indentColumns(line) < 4 else { return false }
         if MarkdownFence(opening: line) != nil || headingContent(line) != nil { return true }
         if isThematicBreak(line) || quoteContent(line) != nil { return true }
@@ -601,7 +607,7 @@ struct MarkdownBlockParser {
             }
             index += 1
         }
-        blocks.append(.quote(try parse(inner, depth: depth + 1).blocks))
+        blocks.append(.quote(try parse(inner, depth: depth + 1, firstLine: sourceLineOffset + start).blocks))
         return index
     }
 
@@ -644,7 +650,7 @@ struct MarkdownBlockParser {
                 }
                 next += 1
             }
-            let content = try parse(itemLines, depth: depth + 1)
+            let content = try parse(itemLines, depth: depth + 1, firstLine: sourceLineOffset + index)
             if content.hasBlankLineBetweenBlocks { list.isTight = false }
             list.items.append(Self.listItem(content.blocks))
 
@@ -732,33 +738,43 @@ struct MarkdownBlockParser {
     /// Splits a table row at each `|` that is not escaped as `\|`. One leading and one trailing
     /// pipe are optional. Cells are trimmed, and `\|` becomes `|`.
     private static func tableCells(_ line: MarkdownLine) -> [[UInt8]] {
+        var cells: [[UInt8]] = []
+        visitTableCells(line) { raw in
+            let value = MarkdownText.trimmingBlanks(raw)
+            var result: [UInt8] = []
+            var i = value.startIndex
+            while i < value.endIndex {
+                let byte = value[i]
+                if byte == PreviewByte.backslash, i + 1 < value.endIndex {
+                    if value[i + 1] != PreviewByte.pipe { result.append(byte) }
+                    i += 1
+                }
+                result.append(value[i])
+                i += 1
+            }
+            cells.append(result)
+        }
+        return cells
+    }
+
+    /// Keep the source spelling and padding until the caller decides how to use each cell.
+    static func visitTableCells(_ line: MarkdownLine, visit: (MarkdownLine) -> Void) {
         var content = MarkdownText.trimmingBlanks(line)
         if content.first == PreviewByte.pipe { content = content.dropFirst() }
-        var cells: [[UInt8]] = []
-        var cell: [UInt8] = []
-        var endedWithPipe = false
-        var index = content.startIndex
+        var start = content.startIndex, index = start
         while index < content.endIndex {
             let byte = content[index]
-            endedWithPipe = false
             if byte == PreviewByte.backslash, index + 1 < content.endIndex {
-                let next = content[index + 1]
-                if next != PreviewByte.pipe { cell.append(byte) }
-                cell.append(next)
                 index += 2
                 continue
             }
             if byte == PreviewByte.pipe {
-                cells.append(Array(MarkdownText.trimmingBlanks(cell[...])))
-                cell = []
-                endedWithPipe = true
-            } else {
-                cell.append(byte)
+                visit(content[start..<index])
+                start = index + 1
             }
             index += 1
         }
-        if !endedWithPipe { cells.append(Array(MarkdownText.trimmingBlanks(cell[...]))) }
-        return cells
+        if start < content.endIndex || content.isEmpty { visit(content[start..<content.endIndex]) }
     }
 
     /// Rows are kept as written and never padded here: padding every short row of a wide table
@@ -776,6 +792,18 @@ struct MarkdownBlockParser {
             guard tableCellCount <= maxTableCells else { throw PreviewStop.tooManyTableCells }
             table.rows.append(Array(Self.tableCells(lines[next]).prefix(columnCount)))
             next += 1
+        }
+        if !sourceLines.isEmpty {
+            // Container parsing can turn an indenting tab into spaces. Everything after
+            // leading indentation remains an exact suffix of the original physical line.
+            func sourceRow(_ i: Int) -> Range<Int> {
+                let end = sourceLines[sourceLineOffset + i].endIndex
+                let count = MarkdownText.trimmingLeadingBlanks(lines[i]).count
+                return (end - count)..<end
+            }
+            editableTables.append(
+                MarkdownTableSource(
+                    columns: columnCount, header: sourceRow(index), body: ((index + 2)..<next).map(sourceRow)))
         }
         blocks.append(.table(table))
         return next

@@ -1877,6 +1877,38 @@ private func seconds(_ work: () -> Void) -> Double {
     // MARK: Delimited text
 
     static func checkDelimited() throws {
+        let sample =
+            "> | Head | B | C |\r\n> | --- | --- | --- |\r\n> | α\\|β | **old** |\r\n\r\n- A | B\n  --- | ---\n  a | b\n"
+        let data = Data(sample.utf8)
+        let mappedTables = try requireValue(MarkdownRenderer.renderWithScrollMap(data).map, "parsed cell sources")
+            .editableTables
+        try require(mappedTables.count == 2, "quote and list tables remain in render order")
+        func changed(_ table: Int, _ header: Bool, _ col: Int, _ value: String) throws -> String {
+            let cell = try requireValue(
+                mappedTables[table].cell(in: data, header: header, row: 0, column: col), "mapped cell")
+            var bytes = data
+            bytes.replaceSubrange(
+                cell.range, with: try requireValue(cell.replacement(for: value), "cell replacement").utf8)
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        let changedBody = try changed(0, false, 1, "漢|字")
+        check(
+            changedBody == sample.replacingOccurrences(of: "**old**", with: "漢\\|字"),
+            "one Unicode body cell changes, preserving quote markers, escaped pipes and CRLF")
+        let padded = try changed(0, false, 2, "last")
+        check(
+            padded == sample.replacingOccurrences(of: "**old** |", with: "**old** | last |"),
+            "padded cell extends just the short row")
+        let changedHeader = try changed(0, true, 0, "New")
+        check(
+            changedHeader == sample.replacingOccurrences(of: "Head", with: "New"),
+            "header edit preserves body and alignment")
+        let nested = try changed(1, false, 1, "c")
+        check(nested.hasSuffix("\n  a | c\n"), "list-cell edit preserves indentation")
+        let marker = try changed(1, false, 0, "# Heading")
+        check(marker.hasSuffix("\n  | # Heading | b\n"), "protect a first cell that would start a heading")
+        let clear = try changed(1, true, 1, "")
+        check(clear.contains("- A |  |\n"), "clearing an unbounded final header retains the column")
         let cells = "Name\tValue\tNote\r\n**A**\t001\t\"say \"\"yes\"\"\r\nhere\"\r\nA\\|B\t\t\r\n"
         let markdown = try requireValue(DelimitedTable.markdownTable(from: cells, newline: "\r\n"), "spreadsheet paste")
         let html = try requireValue(rendered(markdown), "render the pasted table")

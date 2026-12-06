@@ -323,7 +323,7 @@ locked.
 ### Source, Preview and Both
 
 Every tab shows one of three modes of its document. **Source** is the editor, and the default.
-**Preview** is the read-only preview alone. **Both** is the editor and the preview side by side
+**Preview** shows the rendered document alone. Markdown tables support explicit in-place cell edits. **Both** is the editor and the preview side by side
 with a divider that can be dragged. View > Preview has the three commands, with a checkmark on the
 one that is showing (DS-22). They have no shortcut. They are disabled for a document that
 `PreviewKind.kind` gives no preview (DS-21). The other ways to change the mode are described
@@ -726,3 +726,9 @@ Edit → Copy Link to Heading copies a Markdown link for the heading at or above
 Edit → Paste Through offers Paste as Markdown Table with Headers and Paste as Markdown Table without Headers at one writable source selection. Both accept tab-separated clipboard cells or plain text. With headers, the first copied row supplies the column names. Without headers, the command inserts an empty Markdown header and retains every copied row in the table body. Preview omits a wholly empty header when the table has data rows. Quoted cell line breaks become spaces, short rows receive empty cells, and the edit uses the source line ending and one Scintilla Undo step (DS-20, DS-21, DS-23, DS-90).
 
 In a Markdown page, keyboard-accessible disclosure buttons on document headings fold blocks up to the next heading of equal or higher rank. Fold choices belong to the open tab and survive re-rendering for a heading with the same level, rendered title and occurrence. Heading navigation reveals the destination and its ancestors. The Markdown bytes, source block indices and page script policy stay intact (DS-60, DS-73, DS-97).
+
+### Editing Markdown table cells
+
+In Preview and Both, clicking a Markdown header or body cell opens a single-line field containing the cell’s inline Markdown. Links keep their normal activation. Tab enters a table, the arrow keys choose a cell, and Return opens the field. Return or Apply commits the draft. Escape or Cancel discards it (DS-21, DS-70, DS-73, DS-90).
+
+The block parser records the source span of each table row, including rows in quotes and lists. The isolated editor sends table coordinates to the native presenter. At commit, the presenter revalidates the rendered page, active writable editor and source revision, then applies one byte-range edit through Scintilla. An inserted pipe is escaped and editing a padded cell extends that row. Other document changes invalidate the old edit. Save and Undo use the document’s existing commands.
