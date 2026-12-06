@@ -82,9 +82,13 @@ import TextTankCore
     /// True when no render is scheduled or running.
     var isIdle: Bool { debounce == nil && render == nil }
     /// True when the pane shows the document as it is now.
+    var showsCurrentDocument: Bool {
+        guard let shown else { return false }
+        return shown.kind == tab.kind() && shown.documentURL == tab.documentURL()
+    }
     var isCurrent: Bool {
-        guard let shown, let editor = tab.editor(), let kind = tab.kind() else { return false }
-        return shown.revision == editor.revision && shown.kind == kind && shown.documentURL == tab.documentURL()
+        guard let shown, let editor = tab.editor() else { return false }
+        return shown.revision == editor.revision && showsCurrentDocument
     }
 
     private static var cachedStylesheet: String?
@@ -159,6 +163,7 @@ import TextTankCore
     func documentStateChanged() {
         // The pane in use or the clone split may be what changed.
         scrollSync.refresh()
+        pane.webPresenter?.updateTaskAvailability()
         guard tab.isLive(), !isCurrent, let editor = tab.editor() else { return }
         // A caret move or another notification for text that is already on its way changes nothing.
         if !isIdle, requestedRevision == editor.revision { return }
@@ -170,6 +175,7 @@ import TextTankCore
     func tabStateChanged() {
         // A tab that is hidden, or shows Preview alone, follows nothing.
         scrollSync.refresh()
+        pane.webPresenter?.updateTaskAvailability()
         guard tab.isLive() else {
             cancelWork()
             return

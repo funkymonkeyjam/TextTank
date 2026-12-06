@@ -851,6 +851,16 @@ private func seconds(_ work: () -> Void) -> Double {
     /// Small inputs with the output the CommonMark specification gives for them, plus the
     /// documented differences.
     static func checkMarkdownConstructs() {
+        let tasks =
+            "> 1. [X] α\r\n>    - [ ] α\r\n\r\n- [ref]: /target\r\n  [x] later\r\n\r\n- [ ]\r\n\r\n```\r\n- [ ] fake\r\n```\r\nplain [x] prose"
+        let bytes = Data(tasks.utf8)
+        let markers = MarkdownRenderer.renderWithScrollMap(bytes).map?.taskMarkers
+        let wanted = ["[X] α", "[ ] α", "[x] later", "[ ]\r\n"].compactMap { text in
+            bytes.range(of: Data(text.utf8)).map { $0.lowerBound + 1 }
+        }
+        check(
+            wanted.count == 4 && markers == wanted,
+            "task positions follow rendered order across containers, definitions and empty tasks")
         let cases: [(String, String)] = [
             ("", ""),
             ("\n\n  \n", ""),

@@ -107,11 +107,30 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     private var startingOwnLoad = false
     private var navigating = false
     private var collapsedSections: [String] = []
-    let cellEditor = PreviewTableCellEditor()
-    var tableEditor: (() -> TTEditor?)?
-    func tablePage(at url: URL) -> PreviewPage? {
+    let editReceiver = PreviewMarkdownEditor()
+    var sourceEditorForEdits: (() -> TTEditor?)?
+    func editablePage(at url: URL) -> PreviewPage? {
         guard url == pageURL, settledScrollMap != nil, !view.isHidden else { return nil }
         return handler.site?.page
+    }
+    private var focusedTaskByte: Int?
+    private var taskAvailability: Bool?
+    func updateTaskAvailability() {
+        guard let page = handler.site?.page, let map = settledScrollMap, !map.taskMarkers.isEmpty,
+            let url = pageURL, let webView
+        else { return }
+        let enabled = sourceEditorForEdits?().map { editReceiver.canToggle(page: page, url: url, editor: $0) } ?? false
+        guard enabled != taskAvailability else { return }
+        taskAvailability = enabled
+        let focus = focusedTaskByte.flatMap { map.taskMarkers.firstIndex(of: $0) }
+        focusedTaskByte = nil
+        let previewHasFocus = (webView.window?.firstResponder as? NSView)?.isDescendant(of: webView) == true
+        webView.callAsyncJavaScript(
+            "globalThis.textTankTasks.configure(count, enabled, focus)",
+            arguments: [
+                "count": map.taskMarkers.count, "enabled": enabled, "focus": previewHasFocus ? focus ?? -1 : -1
+            ], in: nil, in: .defaultClient,
+            completionHandler: nil)
     }
     var requestedHeadingLine: Int?
     private var restoreScroll: CGPoint?
@@ -171,7 +190,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     /// document, which may load no local file.
     func show(_ page: PreviewPage, documentURL: URL?) {
         selectionWork?.cancel()
-        cellEditor.invalidate()
+        editReceiver.invalidate()
+        taskAvailability = nil
         waiting = (page, documentURL)
         PreviewContentRules.shared.whenSettled { [weak self] in self?.loadWaitingPage() }
         if case .compiling = PreviewContentRules.shared.state { onUnavailable?(PreviewMessages.notReady) }
@@ -201,7 +221,9 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             mapBefore == nil
             ? "[window.scrollX, window.scrollY]"
             : "[window.scrollX, window.scrollY].concat((\(Self.syncObject) && \(Self.syncObject).place()) || [])"
-        let snapshot = "[(" + source + "), (globalThis.textTankSections?.collapsed() || [])]"
+        let snapshot =
+            "[(" + source
+            + "), (globalThis.textTankSections?.collapsed() || []), globalThis.textTankTasks?.focusIndex() ?? -1]"
         webView.evaluateJavaScript(snapshot, in: nil, in: .defaultClient) {
             [weak self] result in
             MainActor.assumeIsolated {
@@ -209,10 +231,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
                 self.isReadingScroll = false
                 self.restoreScroll = nil
                 self.restoreAnchor = nil
-                if case .success(let value) = result, let snapshot = value as? [Any], snapshot.count == 2,
+                self.focusedTaskByte = nil
+                if case .success(let value) = result, let snapshot = value as? [Any], snapshot.count == 3,
                     let numbers = snapshot[0] as? [Double], numbers.count >= 2,
                     numbers.allSatisfy(\.isFinite)
                 {
+                    if let index = snapshot[2] as? Int, let mapBefore, mapBefore.taskMarkers.indices.contains(index) {
+                        self.focusedTaskByte = mapBefore.taskMarkers[index]
+                    }
                     self.collapsedSections = snapshot[1] as? [String] ?? []
                     self.restoreScroll = CGPoint(x: numbers[0], y: numbers[1])
                     // A page still at its start stays there: text typed above the first block
@@ -694,14 +720,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     static func installScripts(
         on controller: WKUserContentController, linkReceiver: any WKScriptMessageHandler,
         scrollReceiver: any WKScriptMessageHandler, selectionReceiver: any WKScriptMessageHandler,
-        cellReceiver: PreviewTableCellEditor, world: WKContentWorld = scriptWorld
+        editReceiver: PreviewMarkdownEditor, world: WKContentWorld = scriptWorld
     ) {
         controller.addUserScript(
             WKUserScript(source: sectionScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
-        controller.addScriptMessageHandler(cellReceiver, contentWorld: world, name: PreviewTableCellEditor.name)
+        controller.addScriptMessageHandler(editReceiver, contentWorld: world, name: PreviewMarkdownEditor.name)
         controller.addUserScript(
             WKUserScript(
-                source: PreviewTableCellEditor.script, injectionTime: .atDocumentStart,
+                source: PreviewMarkdownEditor.script, injectionTime: .atDocumentStart,
                 forMainFrameOnly: true, in: world))
         controller.add(selectionReceiver, contentWorld: world, name: selectionMessageName)
         controller.addUserScript(
@@ -729,10 +755,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         receiver.presenter = self
         let scrollReceiver = PreviewScrollReceiver()
         scrollReceiver.presenter = self
-        cellEditor.presenter = self
+        editReceiver.presenter = self
         Self.installScripts(
             on: configuration.userContentController, linkReceiver: receiver, scrollReceiver: scrollReceiver,
-            selectionReceiver: selectionReceiver, cellReceiver: cellEditor)
+            selectionReceiver: selectionReceiver, editReceiver: editReceiver)
         configuration.setURLSchemeHandler(handler, forURLScheme: PreviewScheme.name)
         let created = PreviewWebView(frame: view.bounds, configuration: configuration)
         created.navigationDelegate = self
@@ -834,6 +860,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         }
         armIfFollowed()
         settleNavigation()
+        updateTaskAvailability()
         onPageLoaded?(restored)
         revealRequestedHeading()
     }

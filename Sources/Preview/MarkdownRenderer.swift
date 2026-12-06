@@ -96,6 +96,7 @@ package enum MarkdownRenderer {
                 map = PreviewScrollMap(blocks: blocks)
                 map?.markdownReferences = parser.references
                 map?.editableTables = parser.editableTables
+                map?.taskMarkers = writer.taskMarkers
             }
             return .rendered(String(decoding: writer.output, as: UTF8.self))
         } catch PreviewStop.outputTooLarge {
@@ -113,6 +114,7 @@ private struct MarkdownHTMLWriter {
     let inline: MarkdownInlineRenderer
     let maxOutputBytes: Int
     let poll: CancellationPoll
+    private(set) var taskMarkers: [Int] = []
     private(set) var output: [UInt8] = []
 
     init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll) {
@@ -133,7 +135,7 @@ private struct MarkdownHTMLWriter {
 
     private mutating func write(_ block: MarkdownBlock, isTight: Bool) throws {
         switch block {
-        case .paragraph(let text):
+        case .paragraph(let text, _):
             if isTight {
                 try inline.render(text, into: &output)
             } else {
@@ -186,11 +188,12 @@ private struct MarkdownHTMLWriter {
         for item in list.items {
             append("<li>")
             if let isChecked = item.isChecked {
+                if let marker = item.taskMarker { taskMarkers.append(marker) }
                 // In a loose list the box goes inside the item's first paragraph.
                 let box =
                     isChecked
                     ? "<input type=\"checkbox\" disabled checked /> " : "<input type=\"checkbox\" disabled /> "
-                if !list.isTight, case .paragraph(let text)? = item.blocks.first {
+                if !list.isTight, case .paragraph(let text, _)? = item.blocks.first {
                     append("\n<p>" + box)
                     try inline.render(text, into: &output)
                     append("</p>\n")

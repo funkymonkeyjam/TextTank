@@ -4,17 +4,58 @@ import EditorBridge
 import TextTankCore
 import WebKit
 
-/// The browser supplies table coordinates. Only the native Markdown parse supplies an edit range.
-@MainActor final class PreviewTableCellEditor: NSObject, WKScriptMessageHandlerWithReply {
+/// The browser identifies a rendered control. Only the native Markdown parse supplies an edit range.
+@MainActor final class PreviewMarkdownEditor: NSObject, WKScriptMessageHandlerWithReply {
     weak var presenter: PreviewWebPresenter?
     private weak var sourceEditor: TTEditor?
     private var pending: (key: String, page: URL, revision: UInt, cell: MarkdownTableSource.Cell)?
-    static let name = "textTankTableCell"
+    static let name = "textTankMarkdownEdit"
+
+    // Checkbox edits preserve all byte offsets. Accept consecutive clicks on one rendering
+    // until another edit, editor or page invalidates its coordinates.
+    private weak var taskEditor: TTEditor?
+    private var taskRevision: UInt?
+    private var taskURL: URL?
+    private var flipped = Set<Int>()
+
+    func canToggle(page: PreviewPage, url: URL, editor: TTEditor) -> Bool {
+        !editor.readOnly
+            && (page.sourceRevision == editor.revision
+                || (taskEditor === editor && taskURL == url && taskRevision == editor.revision))
+    }
+
+    private func toggle(_ index: Int, checked: Bool, page: PreviewPage, url: URL, editor: TTEditor) -> Bool {
+        guard canToggle(page: page, url: url, editor: editor),
+            let markers = page.scrollMap?.taskMarkers, markers.indices.contains(index),
+            let source = page.selectionSource, (try? editor.requireWritable()) != nil
+        else { return false }
+        let byte = markers[index]
+        guard source.indices.contains(byte), [32, 88, 120].contains(source[byte]) else { return false }
+        let current = (source[byte] != 32) != flipped.contains(index)
+        guard checked != current else { return true }
+        let edit = TTTextEdit(range: TTByteRange(location: byte, length: 1), text: checked ? "x" : " ")
+        let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
+            in: editor, reason: "Changing a task in Preview is not recorded in macros yet.")
+        let prior = editor.exchangeNextUndoName(checked ? "Check Task" : "Uncheck Task")
+        let changed = editor.applyEdits([edit], expectedRevision: editor.revision, expectedLength: source.count)
+        _ = editor.exchangeNextUndoName(prior)
+        finish?(changed)
+        if changed {
+            taskEditor = editor
+            taskURL = url
+            taskRevision = editor.revision
+            if checked == (source[byte] != 32) { flipped.remove(index) } else { flipped.insert(index) }
+        }
+        return changed
+    }
 
     private var opening: UUID?
     func invalidate() {
         pending = nil
         opening = nil
+        taskRevision = nil
+        taskURL = nil
+        flipped.removeAll()
     }
 
     func userContentController(
@@ -23,14 +64,22 @@ import WebKit
     ) {
         guard let args = message.body as? [String: Any], message.frameInfo.isMainFrame,
             let url = message.frameInfo.request.url, let presenter,
-            let page = presenter.tablePage(at: url), let revision = page.sourceRevision,
-            let source = page.selectionSource, let editor = presenter.tableEditor?(),
-            editor.revision == revision, !editor.readOnly
+            let page = presenter.editablePage(at: url), let revision = page.sourceRevision,
+            let source = page.selectionSource, let editor = presenter.sourceEditorForEdits?(),
+            !editor.readOnly
         else {
-            replyHandler(nil, "This table is unavailable for editing.")
+            replyHandler(nil, "This preview is unavailable for editing.")
             return
         }
 
+        if let index = args["task"] as? Int, let checked = args["checked"] as? Bool {
+            replyHandler(toggle(index, checked: checked, page: page, url: url, editor: editor), nil)
+            return
+        }
+        guard editor.revision == revision else {
+            replyHandler(nil, "The table has changed.")
+            return
+        }
         if let key = args["key"] as? String, let capture = pending, capture.key == key {
             if args["cancel"] as? Bool == true {
                 pending = nil
@@ -52,8 +101,8 @@ import WebKit
             }
             Task { @MainActor [weak self] in
                 let replacement = await Task.detached(priority: .userInitiated) { cell.replacement(for: draft) }.value
-                guard let self, self.pending?.key == key, presenter.tablePage(at: url) != nil,
-                    presenter.tableEditor?() === editor, editor.revision == revision, !editor.readOnly,
+                guard let self, self.pending?.key == key, presenter.editablePage(at: url) != nil,
+                    presenter.sourceEditorForEdits?() === editor, editor.revision == revision, !editor.readOnly,
                     let replacement
                 else {
                     replyHandler(nil, "The cell could not be updated.")
@@ -87,8 +136,8 @@ import WebKit
             let cell = await Task.detached(priority: .userInitiated) {
                 table.cell(in: source, header: header, row: row, column: column)
             }.value
-            guard let self, self.opening == ticket, let cell, presenter.tablePage(at: url) != nil,
-                presenter.tableEditor?() === editor,
+            guard let self, self.opening == ticket, let cell, presenter.editablePage(at: url) != nil,
+                presenter.sourceEditorForEdits?() === editor,
                 !editor.readOnly, editor.revision == revision
             else {
                 replyHandler(nil, "The table has changed.")
@@ -104,10 +153,47 @@ import WebKit
     /// Installed only in the isolated application world. The native presenter activates it
     /// only after a real Markdown page loads. Static HTML never gets these controls.
     static let script = """
+        globalThis.textTankTasks = (() => {
+          let boxes;
+          function configure(count, enabled, focus) {
+            if (!boxes) {
+              boxes = Array.from(document.querySelectorAll('li > input[type=checkbox], li > p > input[type=checkbox]'));
+              if (boxes.length !== count) { boxes = []; return; }
+              boxes.forEach((box, index) => {
+                let label = '';
+                for (let n = box.nextSibling; n && label.length < 256; n = n.nextSibling) {
+                  if (n.nodeType === 1 && /^(UL|OL|P|BLOCKQUOTE|PRE|TABLE)$/.test(n.tagName)) break;
+                  label += n.textContent.slice(0, 256 - label.length);
+                }
+                box.setAttribute('aria-label', label.trim() || 'Task ' + (index + 1));
+                let serial = 0;
+                box.addEventListener('click', async event => {
+                  if (!event.isTrusted) { event.preventDefault(); return; }
+                  const draft = document.querySelector('.table-cell-editor input');
+                  if (draft) {
+                    event.preventDefault();
+                    draft.focus();
+                    draft.setCustomValidity('Apply or cancel the current cell edit first.');
+                    draft.reportValidity();
+                    return;
+                  }
+                  const desired = box.checked, request = ++serial;
+                  let applied = false;
+                  try { applied = await window.webkit.messageHandlers.textTankMarkdownEdit.postMessage({task:index, checked:desired}); }
+                  catch { /* The page was closed or replaced. */ }
+                  if (!applied && request === serial) box.checked = !desired;
+                });
+              });
+            }
+            for (const box of boxes) box.disabled = !enabled;
+            if (enabled && boxes[focus]) boxes[focus].focus({preventScroll:true});
+          }
+          return {configure, focusIndex: () => boxes?.indexOf(document.activeElement) ?? -1};
+        })();
         globalThis.textTankEditTables = function () {
           const tables = Array.from(document.querySelectorAll('table'));
           let active = null, opening = 0;
-          const send = args => window.webkit.messageHandlers.textTankTableCell.postMessage(args);
+          const send = args => window.webkit.messageHandlers.textTankMarkdownEdit.postMessage(args);
           function focusCell(cell) {
             const table = cell.closest('table');
             const previous = table.querySelector('[tabindex="0"]');

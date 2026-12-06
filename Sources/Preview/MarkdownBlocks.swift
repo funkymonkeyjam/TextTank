@@ -8,7 +8,7 @@ typealias MarkdownLine = ArraySlice<UInt8>
 /// A block of a Markdown document. Text is kept as unparsed bytes: inline syntax is rendered
 /// only after every block is known, because a link may use a definition that comes later.
 indirect enum MarkdownBlock {
-    case paragraph([UInt8])
+    case paragraph([UInt8], sourceStart: Int? = nil)
     case heading(level: Int, text: [UInt8])
     case code(language: [UInt8], content: [UInt8])
     case quote([MarkdownBlock])
@@ -28,6 +28,7 @@ struct MarkdownList {
 struct MarkdownListItem {
     /// nil for an ordinary item; otherwise whether the task-list box is checked.
     var isChecked: Bool?
+    var taskMarker: Int?
     var blocks: [MarkdownBlock]
 }
 
@@ -502,7 +503,10 @@ struct MarkdownBlockParser {
         if let headingLevel {
             blocks.append(.heading(level: headingLevel, text: text))
         } else {
-            blocks.append(.paragraph(text))
+            let startByte =
+                sourceLines.isEmpty
+                ? nil : sourceLines[sourceLineOffset + start + firstTextLine].endIndex - textLines[0].count
+            blocks.append(.paragraph(text, sourceStart: startByte))
         }
         return index
     }
@@ -675,8 +679,9 @@ struct MarkdownBlockParser {
 
     /// Recognizes a task-list item: content that starts with `[ ] ` or `[x] `.
     private static func listItem(_ blocks: [MarkdownBlock]) -> MarkdownListItem {
-        guard case .paragraph(let text)? = blocks.first, text.count > 4,
-            text[0] == PreviewByte.openBracket, text[2] == PreviewByte.closeBracket, PreviewByte.isBlank(text[3])
+        guard case .paragraph(let text, let sourceStart)? = blocks.first, text.count >= 3,
+            text[0] == PreviewByte.openBracket, text[2] == PreviewByte.closeBracket,
+            text.count == 3 || PreviewByte.isBlank(text[3]) || text[3] == PreviewByte.lineFeed
         else { return MarkdownListItem(isChecked: nil, blocks: blocks) }
         let isChecked: Bool
         switch text[1] {
@@ -686,7 +691,7 @@ struct MarkdownBlockParser {
         }
         var remaining = blocks
         remaining[0] = .paragraph(Array(text.dropFirst(4).drop(while: PreviewByte.isBlank)))
-        return MarkdownListItem(isChecked: isChecked, blocks: remaining)
+        return MarkdownListItem(isChecked: isChecked, taskMarker: sourceStart.map { $0 + 1 }, blocks: remaining)
     }
 
     // MARK: Tables
