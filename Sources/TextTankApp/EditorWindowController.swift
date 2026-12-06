@@ -2103,7 +2103,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             item.state = secondary == nil ? .off : .on
             return true
         case #selector(appendSelectionToFile(_:)): return canAppendSelection
-        case #selector(pasteAsMarkdownTable(_:)): return canPasteMarkdownTable
+        case #selector(pasteAsMarkdownTable(_:)), #selector(pasteAsMarkdownTableWithoutHeaders(_:)):
+            return canPasteMarkdownTable
         case #selector(copyLinkToHeading(_:)): return currentMarkdownHeading != nil
         case #selector(closeSplit(_:)): return secondary != nil
         case #selector(setDocumentViewMode(_:)): return validateDocumentViewMode(item)

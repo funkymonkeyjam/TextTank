@@ -346,7 +346,7 @@ import EditorBridge
             board.releaseGlobally()
         }
         let (pasteDoc, pastePane) = try open("Spreadsheet.md", "Before\r\nAfter", in: folder)
-        let paste = try item(["Edit", "Paste Through", "Paste as Markdown Table"])
+        let paste = try item(["Edit", "Paste Through", "Paste as Markdown Table with Headers"])
         let pasteEditor = pastePane.activeEditor
         _ = pasteEditor.setSelectionAnchor(8, caret: 8)
         board.clearContents()
@@ -361,6 +361,19 @@ import EditorBridge
             "table paste separates surrounding prose, preserves CRLF, leading zeroes and literal pipes")
         _ = pasteEditor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(pasteEditor.text == "Before\r\nAfter", "one Undo restores the source")
+        let withoutHeaders = try item(["Edit", "Paste Through", "Paste as Markdown Table without Headers"])
+        _ = pasteEditor.setSelectionAnchor(8, caret: 8)
+        try require(
+            pastePane.validateMenuItem(withoutHeaders)
+                && NSApp.sendAction(withoutHeaders.action!, to: pastePane, from: withoutHeaders),
+            "paste the same clipboard selection without headers")
+        _ = spinUntil(timeout: 4, "headerless table pasted") { pasteEditor.text.contains("| Item | Price |") }
+        check(
+            pasteEditor.text
+                == "Before\r\n\r\n|  |  |\r\n| --- | --- |\r\n| Item | Price |\r\n| A\\|B | 001 |\r\n\r\nAfter",
+            "both copied rows remain data in a headerless Markdown table")
+        _ = pasteEditor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(pasteEditor.text == "Before\r\nAfter", "one Undo restores the source after a headerless paste")
         pasteDoc.close()
         let content = "# _Checklist_\r\n\r\n```\r\n# Checklist\r\n```\r\n\r\n## Checklist\r\nReview\r\n"
         let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
