@@ -956,6 +956,15 @@
       "files": {
         "cocoa/ScintillaCocoa.mm": "9f9be77411bf4d1c6cec7f94b6595a3e85a43a48b4f814f5e865c811a626ffe9"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-document-case.patch",
+      "sha256": "3398721d624f0f4220ea3deca4f4260cdbd9e788b12c2ac386a62c3456d610b7",
+      "files": {
+        "src/Editor.cxx": "6d7b29b2a4a3f7564dc94ca9fea392c34a9f49375e6c3d4fda657365f2bd686e",
+        "src/Editor.h": "206bdf1f199712e1289bc37225e0e022c7ef32f4fc381f4ce7966a11621642a8"
+      }
     }
   ],
   "architecture": "arm64",

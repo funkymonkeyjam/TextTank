@@ -1,0 +1,74 @@
+--- a/src/Editor.cxx
++++ b/src/Editor.cxx
+@@ -3181,8 +3181,61 @@
+ 	}
+ }
+ 
++void Editor::ChangeCaseOfDocument(CaseMapping caseMapping) {
++	const Sci::Position length = pdoc->Length();
++	if (!length || pdoc->IsReadOnly() || RangeContainsProtected(0, length))
++		return;
++
++	// Map each caret through the same Unicode conversion as the text on its left.
++	// Splitting at line boundaries preserves line endings, bookmarks and folds.
++	auto ranges = sel.RangesCopy();
++	auto rectangle = sel.RectangularCopy();
++	std::map<Sci::Position, Sci::Position> shifts;
++	for (const SelectionRange &range : ranges)
++		shifts[range.caret.Position()] = 0;
++	if (sel.IsRectangular()) {
++		shifts[rectangle.anchor.Position()] = 0;
++		shifts[rectangle.caret.Position()] = 0;
++	}
++	shifts[length] = 0;
++	Sci::Position original = 0, position = 0;
++	for (auto &[boundary, shift] : shifts) {
++		while (original < boundary) {
++			const Sci::Position nextLine = pdoc->LineStart(pdoc->SciLineFromPosition(position) + 1);
++			const Sci::Position count = std::min(boundary - original, nextLine - position);
++			const std::string text = RangeText(position, position + count);
++			const std::string mapped = CaseMapString(text, caseMapping);
++			if (mapped != text) {
++				Range change(position, position + count);
++				std::string_view replacement = mapped;
++				pdoc->TrimReplacement(replacement, change);
++				pdoc->DeleteChars(change.start, change.end - change.start);
++				pdoc->InsertString(change.start, replacement);
++			}
++			original += count;
++			position += static_cast<Sci::Position>(mapped.size());
++		}
++		shift = position - boundary;
++	}
++	for (SelectionRange &range : ranges) {
++		const Sci::Position shift = shifts.at(range.caret.Position());
++		range.anchor.Add(shift);
++		range.caret.Add(shift);
++	}
++	sel.SetRanges(ranges);
++	if (sel.IsRectangular()) {
++		rectangle.anchor.Add(shifts.at(rectangle.anchor.Position()));
++		rectangle.caret.Add(shifts.at(rectangle.caret.Position()));
++		sel.Rectangular() = rectangle;
++	}
++}
++
+ void Editor::ChangeCaseOfSelection(CaseMapping caseMapping) {
+ 	UndoGroup ug(pdoc);
++	if (sel.Empty()) {
++		ChangeCaseOfDocument(caseMapping);
++		return;
++	}
+ 	for (size_t r=0; r<sel.Count(); r++) {
+ 		SelectionRange current = sel.Range(r);
+ 		SelectionRange currentNoVS = current;
+--- a/src/Editor.h
++++ b/src/Editor.h
+@@ -506,6 +506,7 @@
+ 	void PageMove(int direction, Selection::SelTypes selt=Selection::SelTypes::none, bool stuttered = false);
+ 	enum class CaseMapping { same, upper, lower };
+ 	virtual std::string CaseMapString(const std::string &s, CaseMapping caseMapping);
++	void ChangeCaseOfDocument(CaseMapping caseMapping);
+ 	void ChangeCaseOfSelection(CaseMapping caseMapping);
+ 	void LineDelete();
+ 	void LineTranspose();

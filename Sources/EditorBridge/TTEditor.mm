@@ -123,6 +123,9 @@ static sptr_t TTCanvas(bool dark) {
 static sptr_t TTInk(bool dark) {
     if (TTWhiteCharcoal) return dark ? 0xF6F5F3 : 0x272117;
     return dark ? 0xDFE5E5 : 0x232727; }
+static sptr_t TTActionGreen(bool dark) {
+    return dark ? 0x5BF4C7 : (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? 0x002E1C : 0x005B3A);
+}
 static sptr_t TTGutter(bool dark) {
     if (TTWhiteCharcoal) return dark ? 0x2E2924 : 0xF4F2F0;
     return dark ? 0x292927 : 0xECF0F1; }
@@ -1082,6 +1085,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
 }
 + (NSColor *)editorInkColor { return TTAppearanceColour(TTInk); }
 + (NSColor *)editorCanvasColor { return TTAppearanceColour(TTCanvas); }
++ (NSColor *)editorActionColor { return TTAppearanceColour(TTActionGreen); }
 + (NSColor *)editorMarginColor { return TTAppearanceColour(TTGutter); }
 - (void)applyPalette {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
@@ -1119,7 +1123,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [self applyIndentGuides];
     if (_comparisonPresentation) [self applyComparisonStyle];
     // The bookmark dot: brand green on the light margin, citrus on the dark one, each at least 3:1.
-    _bookmarkColour = dark ? 0x5BF4C7 : (highContrast ? 0x002E1C : 0x005B3A);
+    _bookmarkColour = TTActionGreen(dark);
     [_engine message:SCI_MARKERSETBACK wParam:TTBookmarkMarker lParam:_bookmarkColour];
     [_engine message:SCI_MARKERSETFORE wParam:TTBookmarkMarker lParam:_bookmarkColour];
     [self applyChangeBarColours];

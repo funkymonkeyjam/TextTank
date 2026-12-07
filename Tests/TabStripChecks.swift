@@ -77,6 +77,8 @@ private final class Box<Value> {
             closeAll(host)
             window.setContentSize(size)
         }
+        try newDocumentButton(root: root, host: host)
+        closeAll(host)
         try stateSymbols(root: root, app: app, host: host)
         closeAll(host)
         try mouseAndToolTip(root: root, app: app, host: host)
@@ -90,6 +92,39 @@ private final class Box<Value> {
         try reviewOnClose(root: root, app: app, host: host)
         closeAll(host)
         observers()
+    }
+
+    private static func newDocumentButton(root: URL, host: WorkspaceWindowController) throws {
+        let (existing, pane) = try open("original.txt", "keep", in: root)
+        let strip = try requireValue(host.tabStrips.first, "tab strip")
+        try resize(host, to: 1000, strip: strip)
+        let plus = try requireValue(buttons(in: strip).first { $0.identifier?.rawValue == "tabs.newDocument" }, "plus")
+        let close = try closeButton(existing, in: strip)
+        check(
+            plus.frame.minX == strip.convert(close.bounds, from: close).maxX + 12
+                && plus.frame.size == NSSize(width: 28, height: 28)
+                && plus.accessibilityLabel() == "New Document" && plus.acceptsFirstResponder,
+            "the labelled plus sits beside the last tab, even when the strip has spare space")
+        let count = NSDocumentController.shared.documents.count
+        plus.performClick(nil)
+        let created = try requireValue(host.active?.document as? TextDocument, "new document")
+        check(
+            NSDocumentController.shared.documents.count == count + 1 && created !== existing
+                && created.fileURL == nil && created.editor.text.isEmpty && existing.editor.text == "keep",
+            "one press opens one blank untitled tab and preserves the original")
+        try require(host.setEditorLayout(.twoColumns), "second group")
+        host.activate(pane)
+        let right = try requireValue(host.tabStrips.first { $0.groupSlot == .second }, "second strip")
+        right.layout()
+        let rightPlus = try requireValue(
+            buttons(in: right).first { $0.identifier?.rawValue == "tabs.newDocument" }, "second plus")
+        rightPlus.performClick(nil)
+        check(
+            host.model.focusedGroup == .second
+                && host.active?.tabID == host.model.groups.first { $0.slot == .second }?.activeTab
+                && NSDocumentController.shared.documents.count == count + 2, "plus creates in its own group")
+        closeAll(host)
+        try require(host.setEditorLayout(.single), "single group")
     }
 
     // MARK: The edited dot and the state symbols
@@ -472,25 +507,28 @@ private final class Box<Value> {
             strip.subviews.compactMap { $0 as? NSScrollView }.first?.contentView, "fixture: the strip's scrolling area")
         var tabs: [(TextDocument, EditorWindowController)] = []
         for number in 1...6 { tabs.append(try open("list\(number).txt", "text\n", in: folder)) }
-        try resize(host, to: 800, strip: strip)
+        try resize(host, to: 840, strip: strip)
         let list = strip.openTabListButton
+        let plus = try requireValue(
+            buttons(in: strip).first { $0.identifier?.rawValue == "tabs.newDocument" }, "new document button")
         func children() -> [NSView] { (strip.accessibilityChildren() ?? []).compactMap { $0 as? NSView } }
         check(
             !strip.showsOpenTabList && list.isHidden && !children().contains { $0 === list }
-                && clip.convert(clip.bounds, to: strip).maxX == strip.bounds.maxX,
-            "six tabs fit an 800-point strip at the minimum width: no list of open tabs, and the tabs have the whole strip"
+                && clip.convert(clip.bounds, to: strip).maxX + 4 == plus.frame.minX,
+            "six tabs fit an 840-point strip at the minimum width: no list of open tabs, and the plus follows the tabs"
         )
         tabs.append(try open("list7.txt", "text\n", in: folder))
-        try resize(host, to: 800, strip: strip)
+        try resize(host, to: 840, strip: strip)
         check(
             strip.showsOpenTabList && !list.isHidden,
             "a seventh tab overflows the strip, and the list of open tabs appears")
         let frame = strip.openTabListFrame, scrolling = clip.convert(clip.bounds, to: strip)
         check(
-            frame.width == 28 && frame.height == 28 && frame.minX - scrolling.maxX == 4
+            frame.width == 28 && frame.height == 28 && plus.frame.minX - scrolling.maxX == 4
+                && frame.minX >= plus.frame.maxX + 4
                 && frame.maxX <= strip.bounds.maxX
                 && list.superview === strip && !list.isDescendant(of: clip),
-            "DS-14/74 it is a 28 by 28 target at the trailing end, outside the scrolling area and four points from it")
+            "DS-14/74 it is a 28 by 28 target at the trailing end, after the new document button")
         check(
             list.accessibilityLabel() == "Open tabs in this group" && list.toolTip == "Open tabs in this group"
                 && children().last === list && list.menu?.items.first?.image != nil,
@@ -556,15 +594,15 @@ private final class Box<Value> {
             "a row kept from a tab that has since closed selects nothing")
 
         // Six tabs fit again: the list goes.
-        try resize(host, to: 800, strip: strip)
+        try resize(host, to: 840, strip: strip)
         check(
             !strip.showsOpenTabList && !children().contains { $0 === list }
-                && clip.convert(clip.bounds, to: strip).maxX == strip.bounds.maxX,
-            "when the tabs fit again the list of open tabs disappears and the tabs have the whole strip")
+                && clip.convert(clip.bounds, to: strip).maxX + 4 == plus.frame.minX,
+            "when the tabs fit again the list of open tabs disappears and the plus follows the tabs")
 
         // Each group has its own list, of its own tabs.
         tabs.append(try open("list8.txt", "text\n", in: folder))
-        try resize(host, to: 800, strip: strip)
+        try resize(host, to: 840, strip: strip)
         check(strip.showsOpenTabList, "fixture: seven tabs overflow again")
         check(host.setEditorLayout(.twoColumns), "fixture: two editor groups")
         let moved = [tabs[6].1, tabs[7].1].compactMap(\.tabID)
@@ -660,7 +698,7 @@ private final class Box<Value> {
         // The number of tabs is worked out from the strip there is, not assumed.
         var fillers: [TextDocument] = []
         try resize(host, to: 800, strip: strip)
-        let fitting = Int(strip.bounds.width / DocumentTabStrip.minimumTabWidth)
+        let fitting = Int((strip.bounds.width - DocumentTabStrip.buttonReserve) / DocumentTabStrip.minimumTabWidth)
         while documents() <= fitting && fillers.count < 40 {
             fillers.append(try open("pair\(fillers.count + 1).txt", "text\n", in: folder).0)
         }
@@ -686,17 +724,9 @@ private final class Box<Value> {
         window.contentView?.layoutSubtreeIfNeeded()
         strip.layout()
         let under = try target(at: where_, in: strip)
-        let lastTab = try requireValue(
-            host.model.groups.first { $0.slot == strip.groupSlot }?.tabs.last?.id, "fixture: the tab now last")
-        let lastClose = try requireValue(strip.tabLayout(lastTab), "fixture: its layout").close
         check(
-            !strip.showsOpenTabList && under is NSButton && documents() == count - 1
-                && lastClose.contains(
-                    strip.subviews.compactMap { $0 as? NSScrollView }.first?.documentView?.convert(where_, from: strip)
-                        ?? .zero)
-                && under.accessibilityLabel()?.hasPrefix("Close ") == true,
-            "when the list of open tabs goes, a tab is where it was: a second click there is a click on that tab, not on empty strip (\(type(of: under)) at \(where_) in a \(strip.bounds.width)-point strip, list shown \(strip.showsOpenTabList))"
-        )
+            !strip.showsOpenTabList && documents() == count - 1 && under.identifier?.rawValue == "tabs.newDocument",
+            "when the list disappears its former position is over the plus, outside the empty strip")
 
         // And the real thing still works: two clicks, both on the empty strip, close together.
         fillers.dropLast().forEach { $0.close() }
@@ -756,12 +786,13 @@ private final class Box<Value> {
         _ = right.primaryEditor.replaceSelection("x")
         spinUntil("two edited tabs") { tabs[0].0.isDocumentEdited && tabs[1].0.isDocumentEdited }
         func cross(_ tab: EditorWindowController) throws -> Bool { try !appearance(tab, in: strip).closeShowsEditedDot }
-        let still = strip.convert(NSPoint(x: 390, y: strip.bounds.midY), to: nil)
+        let secondTab = try requireValue(strip.tabLayout(ids[0]), "second tab before resize")
+        let still = strip.convert(NSPoint(x: secondTab.close.midX, y: strip.bounds.midY), to: nil)
         let location = Box<NSPoint?>(still)
         strip.pointerLocationInWindow = { location.value }
         defer { strip.pointerLocationInWindow = nil }
         strip.pointerMoved(to: strip.convert(still, from: nil))
-        check(try cross(left) && !cross(right), "fixture: at 200 points a tab, the pointer is over the second tab")
+        check(try cross(left) && !cross(right), "fixture: the pointer is over the second tab before the resize")
         try resize(host, to: 800, strip: strip)
         check(
             try cross(right) && !cross(left),

@@ -2104,6 +2104,40 @@ int main(int argc, char **argv) {
         // F252: every command name the menus, shortcuts and macros can send is executed once.
         // Expected values are Scintilla's documented behaviour for the mapped message; a wrong
         // or dropped mapping changes the text or the selection and fails here.
+        ttchecks::section("whole-document case with empty selections", [&] {
+        TTEditor *ed=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,600,400)];
+        ScintillaView *sv=(ScintillaView *)ed.subviews.firstObject;
+        NSString *original=@"aﬃx\r\nB😀c\nend";
+        ed.text=original;
+        [ed resetUndoHistory];
+        require([ed setSelectionRanges:@[S(4,4),S(12,12)]], "two empty carets on Unicode boundaries");
+        [sv message:SCI_SETMAINSELECTION wParam:1];
+        [sv message:SCI_MARKERADD wParam:1 lParam:0];
+        [ed executeCommand:@"upper"];
+        check([ed.text isEqual:@"AFFIX\r\nB😀C\nEND"] && ed.selectionCount==2
+              && [sv message:SCI_GETMAINSELECTION]==1 && ([sv message:SCI_MARKERGET wParam:1] & 1),
+              "empty carets convert every line once and keep the main caret and line marker");
+        [ed executeCommand:@"undo"];
+        check([ed.text isEqual:original] && ![sv message:SCI_CANUNDO], "one Undo restores the complete document");
+        ed.text=@"ȺZ\r\nNEXT";
+        [ed setSelectionAnchor:2 caret:2]; [ed resetUndoHistory];
+        [ed executeMacroStep:[TTMacroAction command:@"lower"]];
+        check([ed.text isEqual:@"ⱥz\r\nnext"] && ed.selectionAnchor==3 && ed.selectionCaret==3,
+              "macro playback maps an empty caret across a Unicode byte-length change");
+        [ed executeCommand:@"undo"];
+        check(ed.selectionAnchor==2 && ed.selectionCaret==2, "Undo restores the original empty caret");
+        ed.text=@"a B c";
+        require([ed setSelectionRanges:@[S(0,1),S(3,3)]], "one range and one empty caret");
+        [ed executeCommand:@"upper"];
+        check([ed.text isEqual:@"A B c"], "existing selected text takes precedence over empty carets");
+        ed.text=@"ALREADY"; [ed setSelectionAnchor:3 caret:3]; [ed resetUndoHistory];
+        const NSUInteger quiet=ed.revision;
+        [ed executeCommand:@"upper"];
+        check(ed.revision==quiet && ![sv message:SCI_CANUNDO], "an unchanged document produces no edit");
+        ed.readOnly=YES;
+        [ed executeCommand:@"lower"];
+        check([ed.text isEqual:@"ALREADY"] && ed.revision==quiet, "read-only text stays untouched");
+        });
         ttchecks::section("every editor command by name", [&] {
         TTEditor *ed=[[TTEditor alloc] initWithFrame:NSMakeRect(0,0,600,400)];
         NSWindow *host=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,400) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];

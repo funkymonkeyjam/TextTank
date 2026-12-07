@@ -297,9 +297,9 @@ final class EditorGroupSurface: NSView {
                 guard let own = controls[...index].last(where: Self.isTabTitle),
                     let at = choices.firstIndex(where: { $0 === own })
                 else { return true }
-                // The list of open tabs follows the last tab and belongs to none: Left Arrow
-                // from it reaches the last tab's title.
-                position = controls[index] is NSPopUpButton ? at + 1 : at
+                // New Document and the open-tabs list follow all tabs. Left Arrow from either
+                // returns to the last tab title.
+                position = controls[index].superview === strip ? at + 1 : at
             }
             if choices.indices.contains(position + step) { moveKeyboard(to: choices[position + step]) }
             return true

@@ -3207,7 +3207,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         fillers[0].0.close()
         fillers[1].0.close()
         fillers[2].0.close()
-        window.setContentSize(NSSize(width: 1000, height: size.height))
+        window.setContentSize(NSSize(width: 1000 + DocumentTabStrip.buttonReserve, height: size.height))
         window.contentView?.layoutSubtreeIfNeeded()
         strip.layout()
         let fifth = fillers[4].1, sixth = fillers[5].1
