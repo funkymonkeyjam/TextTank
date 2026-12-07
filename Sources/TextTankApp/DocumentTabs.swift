@@ -488,17 +488,18 @@ final class DocumentTabStrip: NSView {
     }
 
     private let scroll = NSScrollView(), row = NSView()
+    private let newButton = NSButton()
     /// The list of this group's open tabs, shown only while the tabs overflow the strip. It sits
-    /// at the trailing end, outside the scrolling area, as a 28 by 28 target four points from the
-    /// tabs (DS-14, DS-74).
+    /// at the trailing end, outside the scrolling area, after the New Document button (DS-14, DS-74).
     private let overflow = NSPopUpButton(frame: .zero, pullsDown: true)
     /// The width a tab never goes below; the strip scrolls instead.
     static let minimumTabWidth: CGFloat = 130
-    /// What the list of open tabs takes from the strip while it is shown: the 28-point button
-    /// with four points on either side.
-    static let overflowReserve: CGFloat = 36
+    /// Each trailing button has a 28-point target with four points on either side.
+    static let buttonReserve: CGFloat = 36
     /// True while the tabs do not fit at the minimum width, so the strip scrolls.
-    private var overflowing: Bool { CGFloat(order.count) * Self.minimumTabWidth > bounds.width }
+    private var overflowing: Bool {
+        CGFloat(order.count) * Self.minimumTabWidth > bounds.width - Self.buttonReserve && !order.isEmpty
+    }
     var showsOpenTabList: Bool { !overflow.isHidden }
     var openTabListFrame: NSRect { overflow.frame }
     var openTabListButton: NSPopUpButton { overflow }
@@ -616,6 +617,20 @@ final class DocumentTabStrip: NSView {
         dropIndicator.setAccessibilityElement(false)
         row.addSubview(dropIndicator)
         // DS-11: a system pull-down, drawn as its symbol alone.
+        let newLabel = Strings.text("emptyGroup.newDocument", "New Document")
+        newButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        newButton.imagePosition = .imageOnly
+        newButton.isBordered = false
+        newButton.contentTintColor = TTEditor.editorActionColor
+        newButton.toolTip = newLabel
+        newButton.identifier = NSUserInterfaceItemIdentifier("tabs.newDocument")
+        newButton.setAccessibilityElement(true)
+        newButton.setAccessibilityRole(.button)
+        newButton.setAccessibilityLabel(newLabel)
+        newButton.setAccessibilityParent(self)
+        newButton.target = self
+        newButton.action = #selector(createDocument(_:))
+        addSubview(newButton)
         overflow.isBordered = false
         overflow.imagePosition = .imageOnly
         (overflow.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
@@ -845,7 +860,7 @@ final class DocumentTabStrip: NSView {
             order.flatMap { id -> [NSView] in
                 guard let c = controls[id] else { return [] }
                 return c.mode.isHidden ? [c.select, c.close] : [c.select, c.mode, c.close]
-            } + (overflow.isHidden ? [] : [overflow])
+            } + [newButton] + (overflow.isHidden ? [] : [overflow])
         setAccessibilityChildren(accessible)
         setAccessibilityChildrenInNavigationOrder(accessible)
     }
@@ -898,14 +913,12 @@ final class DocumentTabStrip: NSView {
         let listed = overflowing
         overflow.isHidden = !listed
         overflow.frame = NSRect(x: bounds.width - 32, y: (Self.height - 28) / 2, width: 28, height: 28)
-        scroll.frame = NSRect(
-            x: 0, y: 0, width: max(0, bounds.width - (listed ? Self.overflowReserve : 0)), height: bounds.height)
-        guard !order.isEmpty else {
-            row.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.height)
-            return
-        }
-        let preferred: CGFloat = 220, minimum = Self.minimumTabWidth
-        let width = max(minimum, min(preferred, bounds.width / CGFloat(order.count)))
+        let available = max(0, bounds.width - Self.buttonReserve * (listed ? 2 : 1))
+        let width = max(Self.minimumTabWidth, min(220, available / CGFloat(max(1, order.count))))
+        let tabEnd = min(available, CGFloat(order.count) * width)
+        newButton.frame = NSRect(x: tabEnd + 4, y: (Self.height - 28) / 2, width: 28, height: 28)
+        newButton.isEnabled = allowsSelection
+        scroll.frame = NSRect(x: 0, y: 0, width: available, height: bounds.height)
         var x: CGFloat = 0, active = NSRect.zero
         for id in order {
             guard let c = controls[id] else { continue }
@@ -1159,8 +1172,12 @@ final class DocumentTabStrip: NSView {
             super.mouseUp(with: event)
             return
         }
-        if host?.model.focusedGroup != groupSlot { host?.focusGroup(groupSlot) }
-        EditorServices.current?.newDocument(self)
+        createDocument(self)
+    }
+    @objc private func createDocument(_ sender: Any?) {
+        guard allowsSelection, !isReordering, let host, !host.isMutatingGroups else { return }
+        if host.model.focusedGroup != groupSlot { host.focusGroup(groupSlot) }
+        EditorServices.current?.newDocument(sender)
     }
     /// Works out the hovered tab again from where the pointer was last seen. Called when the
     /// pointer moves and when the tabs move under it: a tab closed, tabs were reordered or the

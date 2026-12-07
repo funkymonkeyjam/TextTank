@@ -399,9 +399,11 @@ trackpad, a scroll bar is not an overlay and would take its height from the 32-p
 the tabs off. The strip scrolls with the wheel or trackpad, selecting a tab reveals it, and the list
 below reaches every tab.
 
+The New Document (+) button follows the last tab in each group. When tabs overflow, it stays visible beside the open-tabs list. It uses File → New in the clicked group and participates in keyboard and accessibility navigation (DS-14, DS-20, DS-70, DS-73, DS-74).
+
 **The list of open tabs.** When a group's tabs are at the 130-point minimum and still do not fit, so
 that its strip scrolls, a chevron pull-down appears at the trailing end of that strip, outside the
-scrolling area: a 28 by 28 target four points from the tabs, which keep their own separated close
+scrolling area beside New Document. Both controls have 28 by 28 targets; the tabs keep their own separated close
 targets (DS-14, DS-74). It is hidden whenever the tabs fit (DS-10). It lists that group's tabs in
 strip order, with a checkmark on the active one; each row's title says in words when the tab is
 pinned or edited ("notes.md, pinned, edited"), a pinned row carries the pin, and a row's tooltip is

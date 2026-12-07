@@ -335,6 +335,22 @@ import EditorBridge
         } catch { check(source.editor.text == sample + " after", "choosing the source preserves it") }
     }
 
+    private static func documentCase(in folder: URL) throws {
+        let (caseDoc, casePane) = try open("case.txt", "Two LINES\r\nécole", in: folder)
+        let caseEditor = casePane.activeEditor
+        _ = caseEditor.setSelectionAnchor(2, caret: 2)
+        for (title, expected) in [("Uppercase", "TWO LINES\r\nÉCOLE"), ("Lowercase", "two lines\r\nécole")] {
+            let command = try item(["Edit", "Convert Case", title])
+            try require(
+                casePane.validateMenuItem(command) && NSApp.sendAction(command.action!, to: casePane, from: command),
+                "run Convert Case from the Edit menu")
+            check(
+                caseEditor.text == expected && caseEditor.selectionStart == 2 && caseEditor.selectionEnd == 2,
+                "menu command converts the entire document with an empty selection")
+        }
+        caseDoc.close()
+    }
+
     private static func headingLinks(in folder: URL, host: WorkspaceWindowController) throws {
         let board = NSPasteboard.withUniqueName()
         let previous = RuntimeEnvironment.dependencies
@@ -508,6 +524,7 @@ import EditorBridge
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
         try appendSelection(in: folder.appendingPathComponent("append"), host: host)
+        try documentCase(in: folder)
         try headingLinks(in: folder.appendingPathComponent("links"), host: host)
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
@@ -842,7 +859,7 @@ import EditorBridge
         window.contentView?.layoutSubtreeIfNeeded()
         let withMark = surface.tabControls
         check(
-            withMark.count == 5 && withMark[3].accessibilityLabel() == "Show source for notes.md",
+            withMark.count == 6 && withMark[3].accessibilityLabel() == "Show source for notes.md",
             "the mark of a tab in Both is one of the strip's keyboard stops: \(withMark.map { $0.accessibilityLabel() ?? "" })"
         )
         check(notesTab.setViewMode(.source, movingFocus: false), "fixture: notes.md shows Source again")
@@ -1050,7 +1067,7 @@ import EditorBridge
         surface.keyDown(with: try key(48, "\t", in: window))
         check(
             window.firstResponder === list && current() == .tabs,
-            "Tab from the last tab's close button reaches it, still in the tab area")
+            "Tab from New Document reaches it, still in the tab area")
         surface.keyDown(with: try key(36, "\r", in: window))
         surface.keyDown(with: try key(123, left, in: window))
         let lastTitle = crowded.last {

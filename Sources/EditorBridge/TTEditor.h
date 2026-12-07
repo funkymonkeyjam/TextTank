@@ -338,6 +338,7 @@ __attribute__((objc_subclassing_restricted))
 @property(class, nonatomic, readonly) NSColor *editorInkColor;
 @property(class, nonatomic, readonly) NSColor *editorCanvasColor;
 @property(class, nonatomic, readonly) NSColor *editorMarginColor;
+@property(class, nonatomic, readonly) NSColor *editorActionColor;
 @property(nonatomic) BOOL currentLineHighlightEnabled;
 @property(nonatomic) BOOL focusLineInGutter;
 /// Show Scintilla's indentation guides, including continuation across a blank line.
