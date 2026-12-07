@@ -93,7 +93,7 @@ import WebKit
 
     private struct TableCommand {
         let hit: TableHit
-        let insertion: MarkdownTableSource.Insertion
+        let action: MarkdownTableSource.Action
     }
 
     private var menuHit: TableHit?
@@ -111,12 +111,13 @@ import WebKit
         defer { menuHit = nil }
         guard let hit = menuHit, let (_, _, table, total) = tableContext(hit) else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
-        for insertion in MarkdownTableSource.Insertion.allCases {
+        for action in MarkdownTableSource.Action.allCases {
+            if action == .deleteRow { menu.addItem(.separator()) }
             let item = menu.addItem(
-                withTitle: insertion.rawValue, action: #selector(insertInTable(_:)), keyEquivalent: "")
+                withTitle: action.rawValue, action: #selector(editTable(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = TableCommand(hit: hit, insertion: insertion)
-            item.isEnabled = table.canInsert(insertion, header: hit.header, documentCells: total)
+            item.representedObject = TableCommand(hit: hit, action: action)
+            item.isEnabled = table.canPerform(action, header: hit.header, documentCells: total)
         }
     }
 
@@ -124,30 +125,32 @@ import WebKit
         guard let command = item.representedObject as? TableCommand,
             let (_, _, table, total) = tableContext(command.hit)
         else { return false }
-        return table.canInsert(command.insertion, header: command.hit.header, documentCells: total)
+        return table.canPerform(command.action, header: command.hit.header, documentCells: total)
     }
 
-    @objc private func insertInTable(_ sender: NSMenuItem) {
+    @objc private func editTable(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? TableCommand,
             let (editor, page, table, total) = tableContext(command.hit), let source = page.selectionSource
         else { return }
-        let hit = command.hit, insertion = command.insertion
+        let hit = command.hit, action = command.action
         Task {
             let plan = await Task.detached(priority: .userInitiated) {
-                table.insertions(
-                    for: insertion, in: source, header: hit.header, row: hit.row, column: hit.column,
+                table.edits(
+                    for: action, in: source, header: hit.header, row: hit.row, column: hit.column,
                     documentCells: total)
             }.value
             guard tableContext(hit) != nil, (try? editor.requireWritable()) != nil else { return }
             guard let plan else {
                 EditorServices.current?.activePresentation?.showTransientStatus(
-                    "This insertion exceeds the Preview table limits.")
+                    "This edit exceeds the Preview table limits.")
                 return
             }
-            let edits = plan.map { TTTextEdit(range: TTByteRange(location: $0.offset, length: 0), text: $0.text) }
+            let edits = plan.map {
+                TTTextEdit(range: TTByteRange(location: $0.range.lowerBound, length: $0.range.count), text: $0.text)
+            }
             let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
                 in: editor, reason: "Changing a Preview table is not recorded in macros yet.")
-            let prior = editor.exchangeNextUndoName(insertion.rawValue)
+            let prior = editor.exchangeNextUndoName(action.rawValue)
             let changed = editor.applyEdits(edits, expectedRevision: hit.revision, expectedLength: source.count)
             _ = editor.exchangeNextUndoName(prior)
             finish?(changed)

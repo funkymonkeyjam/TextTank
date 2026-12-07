@@ -35,6 +35,7 @@ struct MarkdownListItem {
 struct MarkdownTable {
     enum Alignment { case none, left, center, right }
     var alignments: [Alignment]
+    var showsHeader: Bool { rows.isEmpty || header.contains(where: { !$0.isEmpty }) }
     var header: [[UInt8]]
     /// The cells of each row as written, at most as many as the header has. A shorter row is
     /// padded with empty cells when it is written, where the output limit applies.
@@ -823,7 +824,8 @@ struct MarkdownBlockParser {
             }
             editableTables.append(
                 MarkdownTableSource(
-                    columns: columnCount, header: sourceRow(index), delimiter: sourceRow(index + 1),
+                    columns: columnCount, showsHeader: table.showsHeader, header: sourceRow(index),
+                    delimiter: sourceRow(index + 1),
                     body: ((index + 2)..<next).map(sourceRow)))
         }
         blocks.append(.table(table))

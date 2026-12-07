@@ -4,6 +4,7 @@ import Foundation
 /// Physical UTF-8 spans from the same parse that produced the rendered tables, in DOM order.
 package struct MarkdownTableSource: Equatable, Sendable {
     let columns: Int
+    let showsHeader: Bool
     let header: Range<Int>
     let delimiter: Range<Int>
     let body: [Range<Int>]
@@ -84,24 +85,27 @@ package struct MarkdownTableSource: Equatable, Sendable {
 }
 
 extension MarkdownTableSource {
-    package enum Insertion: String, CaseIterable, Sendable {
+    package enum Action: String, CaseIterable, Sendable {
         case rowAbove = "Add Row Above"
         case rowBelow = "Add Row Below"
         case columnLeft = "Add Column to the Left"
         case columnRight = "Add Column to the Right"
+        case deleteRow = "Delete Row"
+        case deleteColumn = "Delete Column"
     }
 
-    package struct InsertedText: Sendable {
-        package let offset: Int
+    package struct SourceEdit: Sendable {
+        package let range: Range<Int>
         package let text: String
     }
 
     package var cellCount: Int { columns * (body.count + 1) }
 
     /// The header always precedes the alignment line, even when it is hidden in Preview.
-    package func canInsert(_ action: Insertion, header: Bool, documentCells: Int) -> Bool {
+    package func canPerform(_ action: Action, header: Bool, documentCells: Int) -> Bool {
         let limits = PreviewLimits.standard
         switch action {
+        case .deleteRow, .deleteColumn: return true
         case .rowAbove, .rowBelow:
             return !(header && action == .rowAbove) && documentCells <= limits.markdownMaxTableCells - columns
         case .columnLeft, .columnRight:
@@ -110,13 +114,39 @@ extension MarkdownTableSource {
         }
     }
 
-    package func insertions(
-        for action: Insertion, in source: Data, header isHeader: Bool, row: Int, column: Int, documentCells: Int
-    ) -> [InsertedText]? {
+    package func edits(
+        for action: Action, in source: Data, header isHeader: Bool, row: Int, column: Int, documentCells: Int
+    ) -> [SourceEdit]? {
         guard contains(header: isHeader, row: row, column: column),
-            canInsert(action, header: isHeader, documentCells: documentCells)
+            canPerform(action, header: isHeader, documentCells: documentCells)
         else { return nil }
         switch action {
+        case .deleteRow:
+            if isHeader {
+                if body.isEmpty { return [removeTable(in: source)] }
+                // Markdown requires a structural header. Empty cells hide it in Preview.
+                let empty = "|" + String(repeating: "  |", count: columns)
+                let text =
+                    source.count - header.count + empty.utf8.count <= PreviewLimits.standard.maxSourceBytes
+                    ? empty : String(repeating: "|", count: columns + 1)
+                return [SourceEdit(range: header, text: text)]
+            }
+            if !showsHeader && body.count == 1 { return [removeTable(in: source)] }
+            let previousEnd = row == 0 ? delimiter.upperBound : body[row - 1].upperBound
+            let end = body[row].upperBound
+            // At EOF consume the preceding newline to retain the missing final newline.
+            let range =
+                end == source.endIndex
+                ? previousEnd..<end : afterNewline(at: previousEnd, in: source)..<afterNewline(at: end, in: source)
+            return [SourceEdit(range: range, text: "")]
+        case .deleteColumn:
+            if columns == 1 { return [removeTable(in: source)] }
+            var edits: [SourceEdit] = []
+            for span in [header, delimiter] + body {
+                guard !Task.isCancelled else { return nil }
+                if let edit = removeColumn(column, from: span, in: source) { edits.append(edit) }
+            }
+            return edits
         case .rowAbove, .rowBelow:
             let index = isHeader ? 0 : row + (action == .rowBelow ? 1 : 0)
             let preceding = index == 0 ? delimiter : body[index - 1]
@@ -136,10 +166,10 @@ extension MarkdownTableSource {
             let eol = source[ending] == 13 ? (source[ending...].dropFirst().first == 10 ? "\r\n" : "\r") : "\n"
             let text = eol + prefix + "|" + String(repeating: "  |", count: columns)
             return source.count + text.utf8.count <= PreviewLimits.standard.maxSourceBytes
-                ? [InsertedText(offset: at, text: text)] : nil
+                ? [SourceEdit(range: at..<at, text: text)] : nil
         case .columnLeft, .columnRight:
             let index = column + (action == .columnRight ? 1 : 0)
-            var edits: [InsertedText] = []
+            var edits: [SourceEdit] = []
             var size = source.count
             for span in [header, delimiter] + body {
                 guard !Task.isCancelled else { return nil }
@@ -170,9 +200,52 @@ extension MarkdownTableSource {
                 }
                 size += insertion.utf8.count
                 guard size <= PreviewLimits.standard.maxSourceBytes else { return nil }
-                edits.append(InsertedText(offset: span.lowerBound + offset, text: insertion))
+                let at = span.lowerBound + offset
+                edits.append(SourceEdit(range: at..<at, text: insertion))
             }
             return edits
         }
+    }
+
+    private func afterNewline(at end: Int, in source: Data) -> Int {
+        guard end < source.endIndex else { return end }
+        return source[end] == 13 && end + 1 < source.endIndex && source[end + 1] == 10 ? end + 2 : end + 1
+    }
+
+    private func removeTable(in source: Data) -> SourceEdit {
+        let start = source[..<header.lowerBound].lastIndex { $0 == 10 || $0 == 13 }.map { $0 + 1 } ?? 0
+        let end = (body.last ?? delimiter).upperBound
+        // A list marker belongs to its item. Keep it and its newline for any following child blocks.
+        let hasListMarker = source[start..<header.lowerBound].contains {
+            !PreviewByte.isBlank($0) && $0 != PreviewByte.greaterThan
+        }
+        let range = hasListMarker ? header.lowerBound..<end : start..<afterNewline(at: end, in: source)
+        return SourceEdit(range: range, text: "")
+    }
+
+    private func removeColumn(_ column: Int, from span: Range<Int>, in source: Data) -> SourceEdit? {
+        let line = Array(source[span])[...]
+        let content = MarkdownText.trimmingBlanks(line)
+        var count = 0, selected: Range<Int>?
+        MarkdownBlockParser.visitTableCells(line) { raw in
+            if count == column { selected = raw.startIndex..<raw.endIndex }
+            count += 1
+        }
+        // Short rows have no bytes for padded cells.
+        guard let cell = selected else { return nil }
+        let base = span.lowerBound
+        if count == 1 {
+            // Keep an empty body row inside the table when its only written cell goes away.
+            return SourceEdit(range: (base + content.startIndex)..<(base + content.endIndex), text: "|")
+        }
+        var start = cell.lowerBound, end = cell.upperBound
+        if column + 1 < count {
+            // An open first cell leaves its following pipe as the new leading delimiter.
+            if column != 0 || content.first == PreviewByte.pipe { end += 1 }
+        } else if end < content.endIndex {
+            // Keep the outer pipe. For an open last cell, its preceding pipe becomes the outer pipe.
+            start -= 1
+        }
+        return SourceEdit(range: (base + start)..<(base + end), text: "")
     }
 }

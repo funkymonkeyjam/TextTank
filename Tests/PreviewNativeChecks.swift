@@ -986,7 +986,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             try trackedMenu { try click(selector, in: web, right: true) }
         }
         let commands = try menu(for: "tbody tr:first-child td:last-child")
-        func item(_ insertion: MarkdownTableSource.Insertion) throws -> NSMenuItem {
+        func item(_ insertion: MarkdownTableSource.Action) throws -> NSMenuItem {
             try requireValue(commands.item(withTitle: insertion.rawValue), "contextual command \(insertion.rawValue)")
         }
         let below = try item(.rowBelow), right = try item(.columnRight)
@@ -1008,7 +1008,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         waitCurrent(tab, "table after Undo")
         let fresh = try menu(for: "tbody tr:last-child td:first-child")
         let column = try requireValue(
-            fresh.item(withTitle: MarkdownTableSource.Insertion.columnRight.rawValue),
+            fresh.item(withTitle: MarkdownTableSource.Action.columnRight.rawValue),
             "Add Column to the Right")
         try require(invoke(column), "choose Add Column to the Right")
         let expected = "|  |  |  |\r\n| --- | --- | :---: |\r\n| café |  | 001 |\r\n| next |  | 002 |"
@@ -1029,6 +1029,46 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(after == Data(expected.utf8), "Save writes exactly the edited Markdown table")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.text == original, "Undo restores the complete column in one step")
+
+        try require(tab.setViewMode(.preview), "return to Preview for deletion")
+        waitCurrent(tab, "table ready for deletion")
+        let deleteMenu = try menu(for: "tbody tr:first-child td:last-child")
+        let deleteRow = try requireValue(deleteMenu.item(withTitle: "Delete Row"), "Delete Row")
+        let staleColumn = try requireValue(deleteMenu.item(withTitle: "Delete Column"), "Delete Column")
+        try require(deleteRow.isEnabled && invoke(deleteRow), "choose Delete Row")
+        let oneRow = "|  |  |\r\n| --- | :---: |\r\n| next | 002 |"
+        try require(wait("source row removed") { editor.text == oneRow }, "remove exactly the clicked row")
+        waitCurrent(tab, "remaining row in Preview")
+        check(
+            script(web, "document.querySelectorAll('tbody tr').length") as? Int == 1, "Preview shows one remaining row")
+        _ = invoke(staleColumn)
+        settle(0.1)
+        check(editor.text == oneRow, "the old menu cannot delete from the changed table")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        try require(editor.text == original, "one Undo restores the deleted row")
+        try require(tab.setViewMode(.both), "delete a column in Both")
+        waitCurrent(tab, "restored table in Both")
+        let bodyMenu = try menu(for: "tbody tr:last-child td:first-child")
+        let deleteColumn = try requireValue(bodyMenu.item(withTitle: "Delete Column"), "fresh Delete Column")
+        try require(deleteColumn.isEnabled && invoke(deleteColumn), "choose Delete Column")
+        let oneColumn = "|  |\r\n| :---: |\r\n| 001 |\r\n| 002 |"
+        try require(
+            wait("source column removed") { editor.text == oneColumn },
+            "remove header, alignment and clicked column from every row")
+        waitCurrent(tab, "remaining column in Both")
+        check(
+            script(web, "document.querySelector('tbody tr').cells.length") as? Int == 1,
+            "Both shows one remaining column")
+        saved.value = false
+        doc.save(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) { error in
+            check(error == nil, "save the deleted column")
+            saved.value = true
+        }
+        wait("deletion saved") { saved.value }
+        let savedColumn = try Data(contentsOf: url)
+        check(savedColumn == Data(oneColumn.utf8), "Save writes the exact remaining Markdown")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == original, "one Undo restores every deleted column cell")
     }
 
     private static func editMarkdownCell(root: URL) throws {
