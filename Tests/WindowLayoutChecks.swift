@@ -339,15 +339,38 @@ import EditorBridge
         let (caseDoc, casePane) = try open("case.txt", "Two LINES\r\nécole", in: folder)
         let caseEditor = casePane.activeEditor
         _ = caseEditor.setSelectionAnchor(2, caret: 2)
-        for (title, expected) in [("Uppercase", "TWO LINES\r\nÉCOLE"), ("Lowercase", "two lines\r\nécole")] {
+        func convert(_ title: String) throws {
             let command = try item(["Edit", "Convert Case", title])
             try require(
                 casePane.validateMenuItem(command) && NSApp.sendAction(command.action!, to: casePane, from: command),
                 "run Convert Case from the Edit menu")
+        }
+        for (title, expected) in [
+            ("Uppercase", "TWO LINES\r\nÉCOLE"), ("Lowercase", "two lines\r\nécole"),
+            ("Title Case", "Two Lines\r\nÉcole")
+        ] {
+            try convert(title)
             check(
                 caseEditor.text == expected && caseEditor.selectionStart == 2 && caseEditor.selectionEnd == 2,
                 "menu command converts the entire document with an empty selection")
         }
+        caseEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(caseEditor.text == "two lines\r\nécole", "one Undo restores the whole document after Title Case")
+
+        let prefix = "keep: ", passage = "ﬁrst ÉCOLE", suffix = " END"
+        caseEditor.text = prefix + passage + suffix
+        let start = prefix.utf8.count
+        _ = caseEditor.setSelectionAnchor(start + passage.utf8.count, caret: start)
+        try convert("Title Case")
+        check(
+            caseEditor.text == prefix + "First École" + suffix && caseEditor.selectedText == "First École"
+                && caseEditor.selectionCaret == start,
+            "only the selected words change and a backward selection follows their new UTF-8 length")
+        let afterTitle = caseEditor.revision
+        try convert("Title Case")
+        check(caseEditor.revision == afterTitle, "repeating Title Case keeps the selection and adds no edit")
+        caseEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(caseEditor.text == prefix + passage + suffix, "one Undo restores the selected passage")
         caseDoc.close()
     }
 

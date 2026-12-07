@@ -399,7 +399,7 @@ trackpad, a scroll bar is not an overlay and would take its height from the 32-p
 the tabs off. The strip scrolls with the wheel or trackpad, selecting a tab reveals it, and the list
 below reaches every tab.
 
-The New Document (+) button follows the last tab in each group. When tabs overflow, it stays visible beside the open-tabs list. It uses File → New in the clicked group and participates in keyboard and accessibility navigation (DS-14, DS-20, DS-70, DS-73, DS-74).
+The New Document (+) button follows the last tab in each group and uses the same semantic label color as the tab text (DS-60). When tabs overflow, it stays visible beside the open-tabs list. It uses File → New in the clicked group and participates in keyboard and accessibility navigation (DS-14, DS-20, DS-70, DS-73, DS-74).
 
 **The list of open tabs.** When a group's tabs are at the 130-point minimum and still do not fit, so
 that its strip scrolls, a chevron pull-down appears at the trailing end of that strip, outside the
