@@ -697,13 +697,6 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         defer { document.close() }
         let editor = tab.activeEditor
         let cells = "Name\tCode\r\nTea\t001"
-        editor.text = cells
-        tab.setViewMode(.both)
-        waitCurrent(tab, "raw spreadsheet rows")
-        let table = try requireValue(tab.previewCoordinator?.pane.tablePresenter?.table, "untitled TSV table")
-        check(
-            table.rowCount == 2 && table.row(1) == ["Tea", "001"] && editor.text == cells && document.fileURL == nil,
-            "ordinary tab-separated text previews as a grid in memory")
         let board = NSPasteboard.withUniqueName()
         let previous = RuntimeEnvironment.dependencies
         var effects = RuntimeEnvironment.current
@@ -715,6 +708,52 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         }
         board.setString(cells, forType: .tabularText)
         let window = try requireValue(tab.hostWindow, "workspace window")
+        window.contentView?.layoutSubtreeIfNeeded()
+        try require(tab.viewMode == .source && editor.byteLength == 0, "new empty document in Source")
+        // Dispatch through the window. Asking the text view for its menu directly misses
+        // an undersized document view, where blank space actually belongs to the clip view.
+        for controlClick in [false, true] {
+            let point = editor.convert(NSPoint(x: editor.bounds.width * 0.8, y: editor.bounds.midY), to: nil)
+            let down = try requireValue(
+                NSEvent.mouseEvent(
+                    with: controlClick ? .leftMouseDown : .rightMouseDown, location: point,
+                    modifierFlags: controlClick ? [.control] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+                "context click in blank source space")
+            let menu = try trackedMenu { window.sendEvent(down) }
+            let through = try requireValue(menu.item(withTitle: "Paste Through")?.submenu, "blank editor Paste Through")
+            check(
+                ["Cut", "Copy", "Paste"].allSatisfy { menu.item(withTitle: $0) != nil }
+                    && menu.item(withTitle: "Cut")?.isEnabled == false
+                    && menu.item(withTitle: "Copy")?.isEnabled == false,
+                "the blank source menu offers clipboard commands and disables Cut and Copy without a selection")
+            let style: MarkdownTablePasteStyle = controlClick ? .withoutHeaders : .withHeaders
+            let index = through.indexOfItem(withTitle: style.rawValue)
+            try require(index >= 0, "blank source offers the chosen spreadsheet paste")
+            let item = through.items[index]
+            let action = try requireValue(item.action, "spreadsheet paste action")
+            // This accessory test window may be open while another application owns the keyboard.
+            // Use its actual first responder to dispatch the command from the clicked source pane.
+            try require(
+                tab.validateMenuItem(item) && window.firstResponder?.tryToPerform(action, with: item) == true,
+                "the clicked source pane handles the spreadsheet paste")
+            try require(
+                wait("contextual paste in Source") { editor.text.contains("| --- |") },
+                "spreadsheet paste edits the new document before opening Preview")
+            let firstRow = controlClick ? "|  |  |" : "| Name | Code |"
+            check(
+                editor.text.hasPrefix(firstRow) && editor.text.contains("| Tea | 001 |") && document.fileURL == nil,
+                "the untitled document contains the chosen header and original cell values")
+            _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+            try require(editor.text.isEmpty, "one Undo restores the empty document")
+        }
+        editor.text = cells
+        tab.setViewMode(.both)
+        waitCurrent(tab, "raw spreadsheet rows")
+        let table = try requireValue(tab.previewCoordinator?.pane.tablePresenter?.table, "untitled TSV table")
+        check(
+            table.rowCount == 2 && table.row(1) == ["Tea", "001"] && editor.text == cells && document.fileURL == nil,
+            "ordinary tab-separated text previews as a grid in memory")
         let content = try requireValue(
             descendants(of: editor, as: NSView.self).first {
                 String(describing: type(of: $0)) == "TTContentView"
@@ -914,14 +953,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         }
     }
 
-    private static func insertInMarkdownTable(root: URL) throws {
-        let original = "|  |  |\r\n| --- | :---: |\r\n| café | 001 |\r\n| next | 002 |"
-        let (doc, tab) = try open("Table insertion.md", original, in: root)
-        defer { doc.close() }
-        try require(tab.setViewMode(.preview), "show a headerless Markdown table")
-        waitCurrent(tab, "table ready for insertion")
-        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "table preview")
-        let editor = tab.activeEditor
+    private static func trackedMenu(_ trigger: () throws -> Void) throws -> NSMenu {
         @MainActor final class MenuObserver: NSObject {
             var menu: NSMenu?
             @objc func began(_ note: Notification) {
@@ -932,15 +964,26 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             }
             @objc func dismiss() { menu?.cancelTrackingWithoutAnimation() }
         }
+        let observer = MenuObserver()
+        NotificationCenter.default.addObserver(
+            observer, selector: #selector(MenuObserver.began(_:)),
+            name: NSMenu.didBeginTrackingNotification, object: nil)
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try trigger()
+        wait("native contextual menu", timeout: 4) { observer.menu != nil }
+        return try requireValue(observer.menu, "tracked contextual menu")
+    }
+
+    private static func insertInMarkdownTable(root: URL) throws {
+        let original = "|  |  |\r\n| --- | :---: |\r\n| café | 001 |\r\n| next | 002 |"
+        let (doc, tab) = try open("Table insertion.md", original, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "show a headerless Markdown table")
+        waitCurrent(tab, "table ready for insertion")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "table preview")
+        let editor = tab.activeEditor
         func menu(for selector: String) throws -> NSMenu {
-            let observer = MenuObserver()
-            NotificationCenter.default.addObserver(
-                observer, selector: #selector(MenuObserver.began(_:)),
-                name: NSMenu.didBeginTrackingNotification, object: nil)
-            defer { NotificationCenter.default.removeObserver(observer) }
-            try click(selector, in: web, right: true)
-            wait("table contextual menu", timeout: 4) { observer.menu != nil }
-            return try requireValue(observer.menu, "menu opened by a native right-click")
+            try trackedMenu { try click(selector, in: web, right: true) }
         }
         let commands = try menu(for: "tbody tr:first-child td:last-child")
         func item(_ insertion: MarkdownTableSource.Insertion) throws -> NSMenuItem {

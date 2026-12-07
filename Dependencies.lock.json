@@ -948,6 +948,14 @@
         "src/Style.h": "c9ac48e8d829dcdd317f02dd83d5b267426102dd43484e19366fa1002cd26893",
         "src/ViewStyle.cxx": "0e2a77ca1994e417e50cf67ce806cf153e48d4d7505af40d10f5045a2f3e0300"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-text-viewport.patch",
+      "sha256": "8069136473cbfa41245055d392c9a33d0352cc1e5e967b131f922d67ede064b1",
+      "files": {
+        "cocoa/ScintillaCocoa.mm": "9f9be77411bf4d1c6cec7f94b6595a3e85a43a48b4f814f5e865c811a626ffe9"
+      }
     }
   ],
   "architecture": "arm64",
