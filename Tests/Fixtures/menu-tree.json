@@ -876,8 +876,17 @@
     "action" : "command:",
     "key" : "",
     "modifiers" : "1048576",
-    "object" : "transform.invertCase",
+    "object" : "transform.sentenceCase",
     "position" : "2.12.3",
+    "target" : "responder",
+    "title" : "Sentence Case"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.invertCase",
+    "position" : "2.12.4",
     "target" : "responder",
     "title" : "Invert Case"
   },

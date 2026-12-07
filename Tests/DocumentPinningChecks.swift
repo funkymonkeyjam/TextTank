@@ -102,6 +102,11 @@ extension DocumentChecks {
                     "title case capitalizes each word and keeps line endings"
                 ),
                 (
+                    .sentenceCase, "“hello, NASA!” she paid 3.14. dr. lee met iOS engineers.\r\n\r\nélan",
+                    "“Hello, NASA!” She paid 3.14. Dr. lee met iOS engineers.\r\n\r\nÉlan",
+                    "sentence starts respect opening quotes, decimals, abbreviations and paragraphs"
+                ),
+                (
                     .sortLocalized, "item 10\r\nZucchini\n\u{C9}clairs\napples\nitem 9",
                     "apples\r\n\u{C9}clairs\nitem 9\nitem 10\nZucchini",
                     "locale sort puts accents and case second, numbers by value, and keeps each separator in place"
@@ -125,6 +130,15 @@ extension DocumentChecks {
                     && same(EditorTransform.sortAscending.transform(""), "")
                     && same(EditorTransform.reverseLines.transform("only"), "only"),
                 "transforms accept empty, all-empty and single-row input")
+            let prose =
+                "an e.g. https://example.com/?page=one link\r\ncontinues. NASA agrees?! «élan»。добрый день… hello\n \nnew paragraph"
+            check(
+                same(
+                    EditorTransform.sentenceCase.transform(prose),
+                    "An e.g. https://example.com/?page=one link\r\ncontinues. NASA agrees?! «Élan»。Добрый день… Hello\n \nNew paragraph"
+                ),
+                "sentence case keeps domains, abbreviations, acronyms and wrapped lines and handles Unicode punctuation"
+            )
             // apply(to:) paths
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: .titled, backing: .buffered,
@@ -188,7 +202,7 @@ extension DocumentChecks {
         section("shared Unicode fixtures", #line) {
             let idempotent: [EditorTransform] = [
                 .sortAscending, .sortDescending, .sortCaseInsensitive, .sortLength, .uniqueLines, .removeEmptyLines,
-                .trimLeading, .trimBoth, .titleCase
+                .trimLeading, .trimBoth, .titleCase, .sentenceCase
             ]
             let reordering: [EditorTransform] = [
                 .sortAscending, .sortDescending, .sortCaseInsensitive, .sortLength, .reverseLines
@@ -235,9 +249,10 @@ extension DocumentChecks {
             // APIs also break on these characters, so a rewrite on top of them would change this.
             let single = "b" + UnicodeFixtures.nonBreakingSeparators.joined(separator: "a") + "c"
             check(
-                EditorTransform.allCases.filter { $0 != .invertCase && $0 != .titleCase }.allSatisfy {
-                    same($0.transform(single), single)
-                }, "U+2028, U+2029, U+0085, VT and FF are not line breaks for any line transform")
+                EditorTransform.allCases.filter { $0 != .invertCase && $0 != .titleCase && $0 != .sentenceCase }
+                    .allSatisfy {
+                        same($0.transform(single), single)
+                    }, "U+2028, U+2029, U+0085, VT and FF are not line breaks for any line transform")
             check(
                 rows(single).count == 1 && UnicodeFixtures.lineBreaks(in: single) == 0,
                 "fixture: the separator row has no CR or LF")
@@ -1269,6 +1284,10 @@ extension DocumentChecks {
                 ]
             ])
             accounted += identities([
+                [
+                    "action": "command:", "object": "transform.sentenceCase", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
                 [
                     "action": "appendSelectionToFile:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "responder"

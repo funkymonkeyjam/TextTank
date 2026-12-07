@@ -3,7 +3,7 @@ import Foundation
 
 package enum EditorTransform: String, CaseIterable {
     case sortAscending, sortDescending, sortCaseInsensitive, sortLength, reverseLines, uniqueLines, removeEmptyLines,
-        trimLeading, trimBoth, invertCase, titleCase
+        trimLeading, trimBoth, invertCase, titleCase, sentenceCase
     /// Locale-aware order, beside the code-point order of `sortAscending`; see `LineOrder`.
     case sortLocalized
     package var title: String {
@@ -19,11 +19,13 @@ package enum EditorTransform: String, CaseIterable {
         case .trimBoth: return "Trim Leading and Trailing Whitespace"
         case .invertCase: return "Invert Case"
         case .titleCase: return "Title Case"
+        case .sentenceCase: return "Sentence Case"
         case .sortLocalized: return "Sort Lines in Locale Order"
         }
     }
     package func transform(_ text: String) -> String {
         if self == .titleCase { return text.capitalized(with: Locale(identifier: "en_US_POSIX")) }
+        if self == .sentenceCase { return Self.capitalizingSentenceStarts(in: text) }
         if self == .invertCase {
             // One scalar in, one scalar out, so the text never changes length: a mapping that would
             // expand (sharp s to "SS", a ligature to two letters) leaves the scalar as it is, and
@@ -116,6 +118,72 @@ package enum EditorTransform: String, CaseIterable {
             output += row.content
             output += row.separator
         }
+        return output
+    }
+
+    private static let abbreviations: Set<String> = ["dr", "mr", "mrs", "ms", "prof", "sr", "jr", "vs"]
+
+    private static func endsToken(in text: String.UnicodeScalarView, at index: String.Index) -> Bool {
+        let next = text.index(after: index)
+        guard next < text.endIndex else { return true }
+        let following = text[next].properties
+        return following.isWhitespace || following.isQuotationMark || following.generalCategory == .closePunctuation
+    }
+
+    private static func followsAbbreviation(in text: String.UnicodeScalarView, at period: String.Index) -> Bool {
+        // The longest abbreviation above is four letters. Bound work and allocation for a long word.
+        let limit = text.index(period, offsetBy: -5, limitedBy: text.startIndex) ?? text.startIndex
+        var start = period
+        while start > limit {
+            let previous = text.index(before: start)
+            guard text[previous].properties.isAlphabetic else { break }
+            start = previous
+        }
+        if start < period && text.index(after: start) == period && start > text.startIndex {
+            let dot = text.index(before: start)
+            if text[dot] == "." && dot > text.startIndex && text[text.index(before: dot)].properties.isAlphabetic {
+                return true // e.g., i.e., U.S.
+            }
+        }
+        return abbreviations.contains(String(text[start..<period]).lowercased())
+    }
+
+    private static func capitalizingSentenceStarts(in text: String) -> String {
+        let scalars = text.unicodeScalars
+        var output = "", unchanged = scalars.startIndex
+        var sentenceStart = true, sawLineBreak = false
+        var inURL = false
+        for index in scalars.indices {
+            let scalar = scalars[index]
+            if scalar.properties.isWhitespace { inURL = false }
+            if scalar == "\r" || scalar == "\n" || scalar == "\u{2029}" {
+                if scalar == "\n" && index > scalars.startIndex && scalars[scalars.index(before: index)] == "\r" {
+                    continue
+                }
+                // A blank line or paragraph separator starts a paragraph. A hard-wrapped line continues it.
+                if sawLineBreak || scalar == "\u{2029}" { sentenceStart = true }
+                sawLineBreak = true
+                continue
+            }
+            let properties = scalar.properties
+            if properties.isWhitespace { continue }
+            sawLineBreak = false
+            if scalar == ":", scalars[index...].starts(with: "://".unicodeScalars) { inURL = true }
+            if properties.isSentenceTerminal || scalar == "…" {
+                if (scalar == "." || inURL) && !endsToken(in: scalars, at: index) { continue }
+                if scalar == "." && followsAbbreviation(in: scalars, at: index) { continue }
+                sentenceStart = true
+            } else if sentenceStart && (properties.isAlphabetic || properties.numericType != nil) {
+                sentenceStart = false
+                if properties.isLowercase {
+                    output.unicodeScalars.append(contentsOf: scalars[unchanged..<index])
+                    output += properties.titlecaseMapping
+                    unchanged = scalars.index(after: index)
+                }
+            }
+        }
+        guard unchanged != scalars.startIndex else { return text }
+        output.unicodeScalars.append(contentsOf: scalars[unchanged...])
         return output
     }
 }
