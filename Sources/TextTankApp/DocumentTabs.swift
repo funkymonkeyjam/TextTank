@@ -621,7 +621,7 @@ final class DocumentTabStrip: NSView {
         newButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         newButton.imagePosition = .imageOnly
         newButton.isBordered = false
-        newButton.contentTintColor = TTEditor.editorActionColor
+        newButton.contentTintColor = .labelColor
         newButton.toolTip = newLabel
         newButton.identifier = NSUserInterfaceItemIdentifier("tabs.newDocument")
         newButton.setAccessibilityElement(true)

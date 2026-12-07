@@ -1085,7 +1085,6 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
 }
 + (NSColor *)editorInkColor { return TTAppearanceColour(TTInk); }
 + (NSColor *)editorCanvasColor { return TTAppearanceColour(TTCanvas); }
-+ (NSColor *)editorActionColor { return TTAppearanceColour(TTActionGreen); }
 + (NSColor *)editorMarginColor { return TTAppearanceColour(TTGutter); }
 - (void)applyPalette {
     const BOOL dark = [self usesDarkPalette], highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;

@@ -511,6 +511,7 @@ private final class Box<Value> {
         let list = strip.openTabListButton
         let plus = try requireValue(
             buttons(in: strip).first { $0.identifier?.rawValue == "tabs.newDocument" }, "new document button")
+        check(plus.contentTintColor == .labelColor, "DS-60 the plus follows the tab label color across appearances")
         func children() -> [NSView] { (strip.accessibilityChildren() ?? []).compactMap { $0 as? NSView } }
         check(
             !strip.showsOpenTabList && list.isHidden && !children().contains { $0 === list }
