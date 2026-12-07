@@ -1941,16 +1941,16 @@ private func seconds(_ work: () -> Void) -> Double {
         check(marker.hasSuffix("\n  | # Heading | b\n"), "protect a first cell that would start a heading")
         let clear = try changed(1, true, 1, "")
         check(clear.contains("- A |  |\n"), "clearing an unbounded final header retains the column")
-        func insert(_ action: MarkdownTableSource.Insertion, into table: Int, header: Bool, row: Int, column: Int)
+        func insert(_ action: MarkdownTableSource.Action, into table: Int, header: Bool, row: Int, column: Int)
             throws -> String
         {
             let edits = try requireValue(
-                mappedTables[table].insertions(
+                mappedTables[table].edits(
                     for: action, in: data, header: header, row: row,
                     column: column, documentCells: mappedTables.reduce(0) { $0 + $1.cellCount }),
                 "physical table insertions")
             var bytes = data
-            for edit in edits.reversed() { bytes.insert(contentsOf: edit.text.utf8, at: edit.offset) }
+            for edit in edits.reversed() { bytes.replaceSubrange(edit.range, with: edit.text.utf8) }
             return String(decoding: bytes, as: UTF8.self)
         }
         check(
@@ -1972,10 +1972,60 @@ private func seconds(_ work: () -> Void) -> Double {
                 .replacingOccurrences(of: "--- | --- | --- |", with: "--- | --- | --- | --- |"),
             "appending after a padded cell keeps the short body row valid")
         check(
-            !mappedTables[0].canInsert(.rowAbove, header: true, documentCells: 6)
-                && !mappedTables[0].canInsert(
+            !mappedTables[0].canPerform(.rowAbove, header: true, documentCells: 6)
+                && !mappedTables[0].canPerform(
                     .columnRight, header: false, documentCells: PreviewLimits.standard.markdownMaxTableCells),
             "the header stays first and insertions respect the document cell budget")
+        func remove(
+            _ action: MarkdownTableSource.Action, from input: String, header: Bool = false, row: Int = 0,
+            column: Int = 0
+        ) throws -> String {
+            var bytes = Data(input.utf8)
+            let map = try requireValue(MarkdownRenderer.renderWithScrollMap(bytes).map, "table deletion map")
+            let table = try requireValue(map.editableTables.first, "table to remove from")
+            let edits = try requireValue(
+                table.edits(
+                    for: action, in: bytes, header: header, row: row, column: column, documentCells: map.tableCellCount),
+                "table deletion edits")
+            for edit in edits.reversed() { bytes.replaceSubrange(edit.range, with: edit.text.utf8) }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        check(
+            try remove(.deleteRow, from: sample)
+                == sample.replacingOccurrences(of: "> | α\\|β | **old** |\r\n", with: ""),
+            "deleting a quoted row includes its quote prefix and CRLF and leaves the next table alone")
+        let raggedMarkdown = "A | B | C\n--- | :---: | ---:\nα\\|β | # heading | z\nx\n1 | 2 | 3 | hidden"
+        let firstGone = try remove(.deleteColumn, from: raggedMarkdown)
+        check(
+            firstGone == "| B | C\n| :---: | ---:\n| # heading | z\n|\n| 2 | 3 | hidden",
+            "delete an open first column while keeping block-like text, padded rows and overflow cells inside the table"
+        )
+        let remaining = try requireValue(
+            MarkdownRenderer.renderWithScrollMap(Data(firstGone.utf8)).map?.editableTables.first, "remaining table")
+        check(remaining.columns == 2 && remaining.body.count == 3, "blank and block-like rows still render")
+        check(
+            try remove(.deleteColumn, from: raggedMarkdown, column: 1)
+                == "A | C\n--- | ---:\nα\\|β | z\nx\n1 | 3 | hidden",
+            "delete a middle column, preserving source escapes and alignment and skipping padded cells")
+        let openTable = "- A | B\r\n  --- | ---:\r\n  one | two"
+        check(
+            try remove(.deleteColumn, from: openTable, column: 1) == "- A |\r\n  --- |\r\n  one |",
+            "the final open cell leaves a one-column list table with a delimiter pipe")
+        check(
+            try remove(.deleteRow, from: openTable) == "- A | B\r\n  --- | ---:",
+            "deleting a final row at EOF retains the missing final newline")
+        check(
+            try remove(.deleteRow, from: openTable, header: true) == "- |  |  |\r\n  --- | ---:\r\n  one | two",
+            "deleting the header keeps every data row and its alignment in a headerless list table")
+        check(
+            try remove(.deleteRow, from: "| | |\n|-|-|\n|x|y|\n\nAfter") == "\nAfter",
+            "deleting the only visible row removes a headerless table")
+        check(
+            try remove(.deleteColumn, from: "Before\n\n| A |\n| --- |\n| x |\n\nAfter") == "Before\n\n\nAfter",
+            "deleting the last column removes exactly the table's lines")
+        check(
+            try remove(.deleteRow, from: "- | A |\n  | --- |\n\n  paragraph", header: true) == "- \n\n  paragraph",
+            "deleting a header-only list table preserves its list item and later paragraph")
         let cells = "Name\tValue\tNote\r\n**A**\t001\t\"say \"\"yes\"\"\r\nhere\"\r\nA\\|B\t\t\r\n"
         let markdown = try requireValue(DelimitedTable.markdownTable(from: cells, newline: "\r\n"), "spreadsheet paste")
         let html = try requireValue(rendered(markdown), "render the pasted table")

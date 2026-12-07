@@ -214,7 +214,7 @@ private struct MarkdownHTMLWriter {
     private mutating func write(_ table: MarkdownTable) throws {
         startLine()
         append("<table>\n")
-        if table.rows.isEmpty || table.header.contains(where: { !$0.isEmpty }) {
+        if table.showsHeader {
             append("<thead>\n")
             try write(row: table.header, cellTag: "th", alignments: table.alignments)
             append("</thead>\n")
