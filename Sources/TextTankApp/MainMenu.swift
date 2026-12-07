@@ -149,6 +149,7 @@ extension AppDelegate {
         letterCase.addCommand(.upper)
         letterCase.addCommand(.lower)
         letterCase.addTransform(.titleCase)
+        letterCase.addTransform(.sentenceCase)
         letterCase.addTransform(.invertCase)
         let comments = edit.addSubmenu(titled: "Comment")
         for comment in CommentCommand.allCases {
@@ -203,7 +204,7 @@ extension AppDelegate {
         assert(
             Set(EditorTransform.allCases).isSubset(of: [
                 .sortAscending, .sortDescending, .sortCaseInsensitive, .sortLocalized, .sortLength, .reverseLines,
-                .uniqueLines, .removeEmptyLines, .trimLeading, .trimBoth, .titleCase, .invertCase
+                .uniqueLines, .removeEmptyLines, .trimLeading, .trimBoth, .titleCase, .sentenceCase, .invertCase
             ]), "an EditorTransform has no Edit menu item")
         return edit
     }

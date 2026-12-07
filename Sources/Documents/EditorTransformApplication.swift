@@ -25,7 +25,7 @@ extension EditorTransform {
         guard selection ? editor.replaceSelection(output) : editor.replaceDocumentText(output) else {
             throw DocumentActionError.changeRejected
         }
-        if self == .titleCase && selection {
+        if selection && (self == .titleCase || self == .sentenceCase) {
             let newEnd = start + output.utf8.count
             _ = editor.setSelectionAnchor(reversed ? newEnd : start, caret: reversed ? start : newEnd)
         }

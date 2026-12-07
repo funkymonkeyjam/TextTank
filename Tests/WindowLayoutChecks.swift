@@ -371,6 +371,34 @@ import EditorBridge
         check(caseEditor.revision == afterTitle, "repeating Title Case keeps the selection and adds no edit")
         caseEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
         check(caseEditor.text == prefix + passage + suffix, "one Undo restores the selected passage")
+        let sample = "prefix: ﬁrst NASA? ‘élan.’ next word! suffix"
+        let excerpt = "ﬁrst NASA? ‘élan.’ next word!"
+        let converted = "First NASA? ‘Élan.’ Next word!"
+        caseEditor.text = sample
+        let offset = "prefix: ".utf8.count
+        _ = caseEditor.setSelectionAnchor(offset + excerpt.utf8.count, caret: offset)
+        try convert("Sentence Case")
+        check(
+            caseEditor.text == "prefix: " + converted + " suffix" && caseEditor.selectedText == converted
+                && caseEditor.selectionCaret == offset,
+            "Sentence Case confines the change to the backward selection and retains it after Unicode expansion")
+        caseEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(caseEditor.text == sample, "one Undo restores the selected sentences")
+        _ = caseEditor.setSelectionAnchor(4, caret: 4)
+        try convert("Sentence Case")
+        check(
+            caseEditor.text == "Prefix: ﬁrst NASA? ‘Élan.’ Next word! Suffix"
+                && caseEditor.selectionStart == caseEditor.selectionEnd,
+            "with only a caret, Sentence Case starts at the beginning of the document")
+        let revision = caseEditor.revision
+        try convert("Sentence Case")
+        check(caseEditor.revision == revision, "repeating Sentence Case adds no edit")
+        caseEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(caseEditor.text == sample, "one Undo restores the whole document after Sentence Case")
+        let command = try item(["Edit", "Convert Case", "Sentence Case"])
+        caseEditor.readOnly = true
+        check(!casePane.validateMenuItem(command), "Sentence Case is disabled for a read-only document")
+        caseEditor.readOnly = false
         caseDoc.close()
     }
 
