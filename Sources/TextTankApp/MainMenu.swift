@@ -136,8 +136,11 @@ extension AppDelegate {
         for value: EditorTransform in [
             .sortAscending, .sortDescending, .sortCaseInsensitive, .sortLocalized, .sortLength
         ] { lines.addTransform(value) }
+        lines.addTransform(.numericAscending)
+        lines.addTransform(.numericDescending)
         lines.addItem(.separator())
         for value: EditorTransform in [.reverseLines, .uniqueLines, .removeEmptyLines] { lines.addTransform(value) }
+        lines.addTransform(.unwrapParagraphs)
         let whitespace = edit.addSubmenu(titled: "Indentation and Whitespace")
         whitespace.addCommand(.indent)
         whitespace.addCommand(.unindent)
@@ -145,11 +148,18 @@ extension AppDelegate {
         whitespace.addTransform(.trimLeading)
         whitespace.addCommand(.trimTrailing)
         whitespace.addTransform(.trimBoth)
+        whitespace.addItem(.separator())
+        whitespace.addTransform(.tabsToSpaces)
+        whitespace.addTransform(.indentationToTabs)
+        whitespace.addTransform(.spacesToTabs)
+        whitespace.addItem(.separator())
+        whitespace.addTransform(.cleanPDFText)
         let letterCase = edit.addSubmenu(titled: "Convert Case")
         letterCase.addCommand(.upper)
         letterCase.addCommand(.lower)
         letterCase.addTransform(.titleCase)
         letterCase.addTransform(.sentenceCase)
+        letterCase.addTransform(.capitalizeLines)
         letterCase.addTransform(.invertCase)
         let comments = edit.addSubmenu(titled: "Comment")
         for comment in CommentCommand.allCases {
@@ -180,7 +190,12 @@ extension AppDelegate {
                 representedObject: mode)
         }
         edit.addItem(.separator())
-        edit.addSubmenu(utilities.encodeAndDecodeMenu())
+        let encodings = utilities.encodeAndDecodeMenu()
+        encodings.addItem(.separator())
+        encodings.addTransform(.htmlEncode)
+        encodings.addTransform(.htmlDecode)
+        encodings.addItem(title: "Normalize Unicode…", action: #selector(EditorWindowController.normalizeUnicode(_:)))
+        edit.addSubmenu(encodings)
         let format = edit.addSubmenu(titled: "Format Selection")
         format.addItem(utilities.menuItem(.formatJSON))
         format.addItem(utilities.menuItem(.formatXML))
@@ -204,7 +219,9 @@ extension AppDelegate {
         assert(
             Set(EditorTransform.allCases).isSubset(of: [
                 .sortAscending, .sortDescending, .sortCaseInsensitive, .sortLocalized, .sortLength, .reverseLines,
-                .uniqueLines, .removeEmptyLines, .trimLeading, .trimBoth, .titleCase, .sentenceCase, .invertCase
+                .uniqueLines, .removeEmptyLines, .trimLeading, .trimBoth, .titleCase, .sentenceCase, .invertCase,
+                .numericAscending, .numericDescending, .unwrapParagraphs, .capitalizeLines, .cleanPDFText,
+                .tabsToSpaces, .spacesToTabs, .indentationToTabs, .htmlEncode, .htmlDecode
             ]), "an EditorTransform has no Edit menu item")
         return edit
     }

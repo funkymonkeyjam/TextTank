@@ -4,6 +4,15 @@ import NativeSearch
 import AppKit
 
 extension EditorTransform {
+    private var keepsSelection: Bool {
+        switch self {
+        case .titleCase, .sentenceCase, .capitalizeLines, .cleanPDFText, .unwrapParagraphs, .tabsToSpaces,
+            .indentationToTabs, .spacesToTabs, .htmlEncode, .htmlDecode, .numericAscending, .numericDescending:
+            return true
+        default: return false
+        }
+    }
+
     @MainActor func apply(to editor: TTEditor) throws {
         try editor.requireWritable()
         guard editor.selectionCount == 1 else {
@@ -16,7 +25,15 @@ extension EditorTransform {
             throw DocumentActionError.selectionTooLarge
         }
         let source = selection ? editor.selectedText : editor.text
-        let output = transform(source)
+        let output: String
+        switch self {
+        case .tabsToSpaces, .spacesToTabs, .indentationToTabs:
+            let position = selection ? start : 0
+            output = transform(
+                source, tabWidth: editor.statusInfo.tabWidth, column: editor.historyColumn(at: position) - 1,
+                inIndentation: editor.isInIndentation(at: position))
+        default: output = transform(source)
+        }
         guard output != source else { return }
         editor.beginUndoGroup(named: title)
         defer { editor.endUndoGroup() }
@@ -25,7 +42,7 @@ extension EditorTransform {
         guard selection ? editor.replaceSelection(output) : editor.replaceDocumentText(output) else {
             throw DocumentActionError.changeRejected
         }
-        if selection && (self == .titleCase || self == .sentenceCase) {
+        if selection && keepsSelection {
             let newEnd = start + output.utf8.count
             _ = editor.setSelectionAnchor(reversed ? newEnd : start, caret: reversed ? start : newEnd)
         }

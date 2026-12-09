@@ -4,10 +4,22 @@ import Foundation
 package enum EditorTransform: String, CaseIterable {
     case sortAscending, sortDescending, sortCaseInsensitive, sortLength, reverseLines, uniqueLines, removeEmptyLines,
         trimLeading, trimBoth, invertCase, titleCase, sentenceCase
+    case cleanPDFText, unwrapParagraphs, capitalizeLines, tabsToSpaces, indentationToTabs, spacesToTabs
+    case htmlEncode, htmlDecode, numericAscending, numericDescending
     /// Locale-aware order, beside the code-point order of `sortAscending`; see `LineOrder`.
     case sortLocalized
     package var title: String {
         switch self {
+        case .cleanPDFText: return "Clean Up PDF Text"
+        case .unwrapParagraphs: return "Unwrap Paragraphs"
+        case .capitalizeLines: return "Capitalize Each Line"
+        case .tabsToSpaces: return "Tabs to Spaces"
+        case .indentationToTabs: return "Leading Spaces to Tabs"
+        case .spacesToTabs: return "Spaces to Tabs"
+        case .htmlEncode: return "HTML Entity Encode"
+        case .htmlDecode: return "HTML Entity Decode"
+        case .numericAscending: return "Sort Lines Numerically Ascending"
+        case .numericDescending: return "Sort Lines Numerically Descending"
         case .sortAscending: return "Sort Lines Ascending"
         case .sortDescending: return "Sort Lines Descending"
         case .sortCaseInsensitive: return "Sort Lines Ignoring Case"
@@ -23,7 +35,16 @@ package enum EditorTransform: String, CaseIterable {
         case .sortLocalized: return "Sort Lines in Locale Order"
         }
     }
-    package func transform(_ text: String) -> String {
+    package func transform(_ text: String, tabWidth: Int = 4, column: Int = 0, inIndentation: Bool = true) -> String {
+        switch self {
+        case .cleanPDFText: return Self.cleanPDF(text)
+        case .capitalizeLines: return Self.capitalizeLines(text)
+        case .tabsToSpaces, .spacesToTabs, .indentationToTabs:
+            return convertTabs(text, width: tabWidth, column: column, inIndentation: inIndentation)
+        case .htmlEncode: return Self.encodeHTML(text)
+        case .htmlDecode: return Self.decodeHTML(text)
+        default: break
+        }
         if self == .titleCase { return text.capitalized(with: Locale(identifier: "en_US_POSIX")) }
         if self == .sentenceCase { return Self.capitalizingSentenceStarts(in: text) }
         if self == .invertCase {
@@ -71,6 +92,30 @@ package enum EditorTransform: String, CaseIterable {
         }
         if rowStart < utf8.endIndex || rows.isEmpty { rows.append(Row(content: text[rowStart...], separator: "")) }
         switch self {
+        case .unwrapParagraphs:
+            var result = ""
+            var joining = false
+            for index in rows.indices {
+                let row = rows[index]
+                let next = index + 1
+                let join =
+                    next < rows.count && !Self.paragraphBoundary(rows[next].content)
+                    && !Self.paragraphBoundary(row.content)
+                var content = row.content
+                if joining { content = content.drop(while: Self.horizontalSpace) }
+                if join {
+                    while let last = content.last, Self.horizontalSpace(last) { content = content.dropLast() }
+                    let hyphenated = content.last == "-" || content.last == "\u{ad}"
+                    if content.last == "\u{ad}" { content = content.dropLast() }
+                    result += content
+                    if !hyphenated { result += " " }
+                } else {
+                    result += content
+                    result += row.separator
+                }
+                joining = join
+            }
+            return result
         case .trimLeading, .trimBoth:
             rows = rows.map { row in
                 var content = row.content.drop { $0 == " " || $0 == "\t" }
@@ -91,6 +136,13 @@ package enum EditorTransform: String, CaseIterable {
             var order = Array(rows.indices)
             switch self {
             case .reverseLines: order.reverse()
+            case .numericAscending, .numericDescending:
+                let keys = rows.map { NumericLineKey($0.content) }
+                order.sort { left, right in
+                    guard let a = keys[left] else { return false }
+                    guard let b = keys[right] else { return true }
+                    return self == .numericAscending ? a < b : b < a
+                }
             case .sortDescending:
                 order.sort { rows[$0].content == rows[$1].content ? $0 < $1 : rows[$0].content > rows[$1].content }
             case .sortCaseInsensitive:

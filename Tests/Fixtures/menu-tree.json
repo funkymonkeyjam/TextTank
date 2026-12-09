@@ -738,11 +738,29 @@
     "title" : "Sort Lines by Length"
   },
   {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.numericAscending",
+    "position" : "2.10.12",
+    "target" : "responder",
+    "title" : "Sort Lines Numerically Ascending"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.numericDescending",
+    "position" : "2.10.13",
+    "target" : "responder",
+    "title" : "Sort Lines Numerically Descending"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.10.12",
+    "position" : "2.10.14",
     "target" : "responder",
     "title" : ""
   },
@@ -751,7 +769,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.reverseLines",
-    "position" : "2.10.13",
+    "position" : "2.10.15",
     "target" : "responder",
     "title" : "Reverse Line Order"
   },
@@ -760,7 +778,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.uniqueLines",
-    "position" : "2.10.14",
+    "position" : "2.10.16",
     "target" : "responder",
     "title" : "Remove Duplicate Lines"
   },
@@ -769,9 +787,18 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "transform.removeEmptyLines",
-    "position" : "2.10.15",
+    "position" : "2.10.17",
     "target" : "responder",
     "title" : "Remove Empty Lines"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.unwrapParagraphs",
+    "position" : "2.10.18",
+    "target" : "responder",
+    "title" : "Unwrap Paragraphs"
   },
   {
     "action" : "submenuAction:",
@@ -837,6 +864,60 @@
     "title" : "Trim Leading and Trailing Whitespace"
   },
   {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.11.6",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.tabsToSpaces",
+    "position" : "2.11.7",
+    "target" : "responder",
+    "title" : "Tabs to Spaces"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.indentationToTabs",
+    "position" : "2.11.8",
+    "target" : "responder",
+    "title" : "Leading Spaces to Tabs"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.spacesToTabs",
+    "position" : "2.11.9",
+    "target" : "responder",
+    "title" : "Spaces to Tabs"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.11.10",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.cleanPDFText",
+    "position" : "2.11.11",
+    "target" : "responder",
+    "title" : "Clean Up PDF Text"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
@@ -885,8 +966,17 @@
     "action" : "command:",
     "key" : "",
     "modifiers" : "1048576",
-    "object" : "transform.invertCase",
+    "object" : "transform.capitalizeLines",
     "position" : "2.12.4",
+    "target" : "responder",
+    "title" : "Capitalize Each Line"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.invertCase",
+    "position" : "2.12.5",
     "target" : "responder",
     "title" : "Invert Case"
   },
@@ -1348,6 +1438,42 @@
     "position" : "2.18.8",
     "target" : "explicit",
     "title" : "UTF-8 to Hex with Options…"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.18.9",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.htmlEncode",
+    "position" : "2.18.10",
+    "target" : "responder",
+    "title" : "HTML Entity Encode"
+  },
+  {
+    "action" : "command:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "transform.htmlDecode",
+    "position" : "2.18.11",
+    "target" : "responder",
+    "title" : "HTML Entity Decode"
+  },
+  {
+    "action" : "normalizeUnicode:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.18.12",
+    "target" : "responder",
+    "title" : "Normalize Unicode…"
   },
   {
     "action" : "submenuAction:",
