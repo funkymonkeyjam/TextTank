@@ -226,7 +226,8 @@ import TextTankCore
                     let doc = try FileResidency.withoutDownloads {
                         try FileResidency.requireLocal(target.file)
                         return try DocumentFactory.openCaptured(
-                            read, from: target.file, expectedDiskURL: target.file, display: false)
+                            read, from: target.file, expectedDiskURL: TextDocument.canonicalDiskURL(target.file),
+                            display: false)
                     }
                     newlyOpened.append(doc)
                     capture = try ReviewSnapshotCapture.document(doc.editor)
