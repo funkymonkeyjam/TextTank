@@ -49,3 +49,7 @@ Move To… in the same menus chooses a folder. It never silently replaces a dest
 ### Keep Both and offline files
 
 In a supported save conflict or a dirty external reload, Keep Both opens the offered disk version as an independent, edited untitled document. The original remains edited and protected against overwriting a changed file. Compare, Cancel and destructive Reload remain distinct. Find in Folder reports incomplete coverage and counts known online-only items. Show in Finder and Retry Search require explicit actions. Retrying never replaces files. DS-36, DS-41–43, DS-50–53, DS-70–73, DS-90–92, DS-97, DS-100 and DS-107 apply.
+
+## Apple productivity actions (9 December 2026)
+
+Reviewed external actions follow DS-20–25, DS-42–45, DS-52, DS-70–74 and DS-106–107. Unchecked Markdown tasks and configured Reminders outputs share an editable review, explicit writable list choice and durable retry receipts. A Finder Quick Action reviews two saved inputs in order before Compare. Shortcuts resolve a saved text transformation by identity and refuse missing or ambiguous legacy references. No input document is modified by these routes.

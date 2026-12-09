@@ -186,6 +186,7 @@ private func seconds(_ work: () -> Void) -> Double {
                 try checkViewRegroupSettings()
             }
             Checks.section("Markdown constructs") { checkMarkdownConstructs() }
+            Checks.section("Unchecked Markdown tasks") { try checkReminderTasks() }
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
             Checks.section("Markdown bounds") { checkMarkdownBounds() }
             await Checks.section("Markdown cancellation") { await checkMarkdownCancellation() }
@@ -846,6 +847,85 @@ private func seconds(_ work: () -> Void) -> Double {
         check(
             unknown.settings.shortcuts.isEmpty && unknown.issues.map(\.reason) == [.unavailable],
             "control: a shortcut for a command that never existed is still reported as ignored")
+    }
+
+    static func checkReminderTasks() throws {
+        let many = String(repeating: "- [ ] café 🧪\r\n- [x] done\n", count: 1000)
+        let start = ProcessInfo.processInfo.systemUptime
+        let proposed = try ReminderTasks.extract(many)
+        print("Review of 2,000 checklist lines in seconds: \(ProcessInfo.processInfo.systemUptime - start)")
+        check(
+            proposed.count == 1000 && proposed.last?.line == 1999,
+            "bounded checklist traversal preserves source positions")
+
+        let text =
+            "- [ ] preamble\r\n# Work\r- [x] done\n  1. [ ] café 🧪\r\n  2. [X] done\n"
+            + "## Child\n* [ ] e\u{301} α  \ncontinuation\n\nNext\n====\n+ [ ] שלום\n"
+        let data = Data(text.utf8)
+        func range(_ fragment: String) -> Range<Int> { data.range(of: Data(fragment.utf8))! }
+        let all = try ReminderTasks.extract(text)
+        check(
+            all.map(\.title) == ["preamble", "café 🧪", "e\u{301} α", "שלום"] && all.map(\.line) == [1, 4, 7, 12],
+            "ordered children of completed tasks, mixed EOLs, original lines and first-line titles")
+        let section = try ReminderTasks.extract(text, sectionAt: range("# Work").lowerBound)
+        let child = try ReminderTasks.extract(text, sectionAt: range("continuation").lowerBound)
+        let last = try ReminderTasks.extract(text, sectionAt: data.count)
+        let preamble = try ReminderTasks.extract(text, sectionAt: 0)
+        check(
+            section.map(\.line) == [4, 7] && child.map(\.line) == [7] && last.map(\.line) == [12]
+                && preamble.map(\.line) == [1],
+            "section starts at the current heading, includes children, stops at a peer and accepts Setext headings")
+        let annotated = "# Work\n- [ ] intended\n# Other <!-- anchor -->\n- [ ] private"
+        check(
+            try ReminderTasks.extract(annotated, sectionAt: 0).map(\.title) == ["intended"],
+            "a trailing comment must not widen the selected section to include private tasks")
+        let comments = "# Work\n<!--\n# Hidden\n- [ ] example\n-->\n- [ ] expected\n# Next\n- [ ] other"
+        check(
+            try ReminderTasks.extract(comments, sectionAt: 0).map(\.title) == ["expected"],
+            "a heading inside a comment is not a section boundary")
+        let inlineTags = "Use `<pre>` or ``<code>`` for a sample.\n- [ ] visible\n- [ ] private <!-- omit -->"
+        check(
+            try ReminderTasks.extract(inlineTags).map(\.title) == ["visible"],
+            "a literal inline tag cannot hide all subsequent tasks")
+        let selected = range("[ ] café 🧪")
+        let complete = try ReminderTasks.extract(text, selection: selected)
+        let partial = try ReminderTasks.extract(text, selection: selected.lowerBound..<(selected.upperBound - 4))
+        let bare = try ReminderTasks.extract(text, selection: range("café 🧪"))
+        check(
+            complete.map(\.line) == [4] && partial.isEmpty && bare.isEmpty,
+            "only a complete selected checkbox and title can leave the selection")
+        let examples =
+            "inline `- [ ] example`\n[ ] prose\n\n    - [ ] indented\n\n> - [ ] quoted\n\n"
+            + "~~~~md\n# Fake\n- [ ] fenced\n~~~\n- [ ] still fenced\n~~~~\n"
+            + "- [ ]\n- [ ]missing space\n- \\[ ] escaped\n- [ ] real\n```\n- [ ] unclosed"
+        let fake = Data(examples.utf8).range(of: Data("- [ ] fenced".utf8))!
+        let actual = try ReminderTasks.extract(examples)
+        let fragment = try ReminderTasks.extract(examples, selection: fake)
+        check(
+            actual.map(\.title) == ["real"] && fragment.isEmpty,
+            "exclude code even when selection omits both fences, quotes, empty labels and incidental text")
+        let markup = "~~~\n<pre>\n~~~\n<!--\n- [ ] hidden\n-->\n<PRE class='sample'>\n- [ ] code\n</pre>\n- [ ] visible"
+        check(
+            try ReminderTasks.extract(markup).map(\.title) == ["visible"],
+            "exclude HTML examples outside Markdown fences")
+        let hidden =
+            "- <pre>\n  - [ ] example\n  </pre>\n\nprose <!--\n- [ ] private\n-->\n"
+            + "- [ ] public <!-- secret -->\n- [ ] visible\n- [ ] hidden <!-- one --> <!-- two\n- [ ] hidden\n-->\n"
+            + "- ```\n  <code>\n  ```\n- [ ] after"
+        check(
+            try ReminderTasks.extract(hidden).map(\.title) == ["visible", "after"],
+            "omit raw code in lists and entire commented rows, including multiple embedded comments")
+        let privateTask = Data(hidden.utf8).range(of: Data("- [ ] private".utf8))!
+        check(
+            try ReminderTasks.extract(hidden, selection: privateTask).isEmpty,
+            "preserve comment context around a selection")
+        check((try? ReminderTasks.extract(text, selection: -1..<1)) == nil, "refuse a stale byte range")
+        check((try? ReminderTasks.extract(text, sectionAt: selected.upperBound - 1)) == nil, "reject split UTF-8")
+        check((try? ReminderTasks.extract(text, sectionAt: data.count + 1)) == nil, "refuse a stale caret")
+        let overflow = String(repeating: "- [ ] x\n", count: ReminderTasks.maximumItems + 1)
+        check((try? ReminderTasks.extract(overflow)) == nil, "never silently truncate excess reminders")
+        let manyLines = String(repeating: "\n", count: 100_001)
+        check((try? ReminderTasks.extract(manyLines)) == nil, "bound line storage even when every line is blank")
     }
 
     /// Small inputs with the output the CommonMark specification gives for them, plus the

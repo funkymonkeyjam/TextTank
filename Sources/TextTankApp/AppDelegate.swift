@@ -210,6 +210,10 @@ import AppKit
         controller.commandDiscovery = { [weak self] in
             self?.commandDiscovery.show(editor: { [weak self] in self?.currentEditor })
         }
+        controller.taskSourceFocused = { [weak self] in
+            guard let source = self?.currentDocumentController else { return false }
+            return source.sourceOwnsCommandFocus && source.viewMode != .preview && !source.previewHasFocus
+        }
         controller.onQuietExportResult = { [weak self] message in
             let window = self?.currentDocumentController
             window?.showTransientStatus(

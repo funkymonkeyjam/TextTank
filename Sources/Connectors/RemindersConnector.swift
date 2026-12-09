@@ -14,16 +14,54 @@ struct ReminderDestination: Identifiable, Equatable {
 }
 enum ReminderPermission { case notDetermined, denied, authorized }
 enum ReminderRowStatus: String, Codable { case pending, confirmed, failed, uncertain }
-struct ReminderRow: Codable, Identifiable {
+/// Only reviewed fields go to EventKit. A missing hour and minute mean all day.
+/// A local return link is an explicit disclosure of the document path.
+struct ReminderDetails: Codable, Equatable, Sendable {
+    var due: DateComponents? = nil
+    var priority: Int = 0
+    var notes: String? = nil
+    var link: URL? = nil
+
+    var isValid: Bool {
+        guard [0, 1, 5, 9].contains(priority), (notes?.utf8.count ?? 0) <= SizePolicy.standard.reminderItem
+        else { return false }
+        if let link {
+            guard let target = try? TextOpenRequest(link.absoluteString), target.line != nil, target.column != nil
+            else { return false }
+        }
+        guard let due else { return true }
+        // EventKit raises an exception for a non-Gregorian calendar. Validate persisted
+        // input too, including impossible days and incomplete times, before any save.
+        guard due.calendar?.identifier == .gregorian, let year = due.year, (1...9999).contains(year),
+            let month = due.month, (1...12).contains(month), let day = due.day, (1...31).contains(day),
+            (due.hour == nil) == (due.minute == nil), (0...23).contains(due.hour ?? 0),
+            (0...59).contains(due.minute ?? 0),
+            due
+                == DateComponents(
+                    calendar: due.calendar, timeZone: due.timeZone, year: year, month: month, day: day,
+                    hour: due.hour, minute: due.minute)
+        else { return false }
+        return due.isValidDate
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.due == rhs.due && lhs.priority == rhs.priority && lhs.link == rhs.link
+            && (lhs.notes == nil) == (rhs.notes == nil)
+            && (lhs.notes ?? "").utf8.elementsEqual((rhs.notes ?? "").utf8)
+    }
+}
+
+struct ReminderRow: Codable, Identifiable, Equatable {
     let id: UUID
     let title: String
+    var details: ReminderDetails? = nil
     var status: ReminderRowStatus = .pending
     var reminderID: String?
     var message: String?
 }
-/// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
-/// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
-struct ReminderBatch: Codable, Identifiable {
+/// Normalized batch model. ReminderJournal controls the versioned envelopes and
+/// retains compatibility with title-only files. See "Reminders export journal".
+struct ReminderBatch: Codable, Identifiable, Equatable {
     var schemaVersion = 1
     let id: UUID
     let destinationID: String
@@ -35,6 +73,7 @@ struct ReminderBatch: Codable, Identifiable {
 enum ReminderConnectorError: Error, LocalizedError {
     case permissionRequired, destinationUnavailable, invalidBatch, busy, knownFailure(String), uncertain(String)
     case noRows, tooManyRows(limit: Int), invalidRow(number: Int), journalTooLarge(limit: Int), unsafeLock
+    case invalidDetails(number: Int)
 
     /// The journal could not be updated after at least one item of this export had been handed to
     /// Reminders. The batch is the in-memory outcome; the file on disk was not touched again and
@@ -46,12 +85,15 @@ enum ReminderConnectorError: Error, LocalizedError {
             return
                 "TextTank does not have access to Reminders, so nothing was sent. Access may have been declined earlier, or it may be restricted on this Mac. To allow it, open System Settings > Privacy & Security > Reminders and turn on TextTank, then send again. The rest of TextTank works without it."
         case .destinationUnavailable:
-            return "The selected Reminders list is missing or no longer writable. No items were sent."
+            return
+                "The selected Reminders list changed or is unavailable. Review the list and try again. No items were sent."
         case .invalidBatch:
             return "The export journal is invalid, unsupported, or does not match this batch. It was preserved."
         case .unsafeLock: return "The export lock is not a regular file. No items were sent."
         case .noRows: return "There are no items to send. No items were sent."
         case .tooManyRows(let limit): return "Send at most \(limit) items at once. No items were sent."
+        case .invalidDetails(let number):
+            return "Check the date, time, priority, notes and local link for item \(number). No items were sent."
         case .invalidRow(let number):
             return
                 "Item \(number) must contain text and be at most \(SizePolicy.describe(SizePolicy.standard.reminderItem)). Shorten the item before exporting."
@@ -81,6 +123,17 @@ struct ReminderJournalIssue {
     func destinations() throws -> [ReminderDestination]
     /// Throw knownFailure only when no write occurred. All other failures are uncertain.
     func save(title: String, destinationID: String) throws -> String
+    func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String
+}
+
+extension ReminderStore {
+    // Title-only adapters must never silently lose structured fields.
+    func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String {
+        guard details == nil else {
+            throw ReminderConnectorError.knownFailure("This store cannot save reminder details.")
+        }
+        return try save(title: title, destinationID: destinationID)
+    }
 }
 
 /// An isolated support directory never creates the owner's EventKit store implicitly.
@@ -114,6 +167,9 @@ struct ReminderJournalIssue {
         }
     }
     func save(title: String, destinationID: String) throws -> String {
+        try save(title: title, destinationID: destinationID, details: nil)
+    }
+    func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String {
         guard permission == .authorized else {
             throw ReminderConnectorError.knownFailure("Reminders access was revoked before this item was sent.")
         }
@@ -126,6 +182,13 @@ struct ReminderJournalIssue {
         let reminder = EKReminder(eventStore: store)
         reminder.title = title
         reminder.calendar = calendar
+        if let details {
+            guard details.isValid else { throw ReminderConnectorError.knownFailure("Invalid reminder details.") }
+            reminder.dueDateComponents = details.due
+            reminder.priority = numericCast(details.priority)
+            reminder.notes = details.notes
+            reminder.url = details.link
+        }
         do { try store.save(reminder, commit: true) } catch {
             throw ReminderConnectorError.uncertain(
                 "EventKit did not confirm whether this item was saved: \(error.localizedDescription)")
@@ -138,7 +201,7 @@ struct ReminderJournalIssue {
 /// main-actor state, so an export runs it on `ReminderJournalFile`, off the main thread.
 enum ReminderJournal {
     static let maximumBytes = SizePolicy.standard.reminderJournal
-    // The v2 schema adds only this bounded header allowance to the existing v1 size limit.
+    // An armed journal adds only this bounded header allowance to the settled size limit.
     static let maximumActiveBytes = maximumBytes + 64
     /// Bytes reserved after each row for its status, reminder identifier and message, so a row's
     /// outcome can be written in place. The barrier text and an EventKit identifier fit.
@@ -184,8 +247,22 @@ enum ReminderJournal {
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 
-    /// Strict read of one journal: a regular file within the size limit that decodes to schema
-    /// version 1 under the expected identifier. Never blocks on a FIFO and never follows a link.
+    /// v1 and v2 are title-only (settled and armed). v3 and v4 use the same layouts
+    /// with immutable details and a reader gate so older apps cannot retry just the titles.
+    private struct SettledEnvelope: Decodable {
+        enum CodingKeys: String, CodingKey { case minimumReaderVersion, intent }
+        let minimumReaderVersion: Int?
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            // A damaged active header must never make an armed row look safe to resend.
+            guard !fields.contains(.intent) else { throw ReminderConnectorError.invalidBatch }
+            minimumReaderVersion =
+                fields.contains(.minimumReaderVersion)
+                ? try fields.decode(Int.self, forKey: .minimumReaderVersion) : nil
+        }
+    }
+    /// A regular file within the size limit under the expected identifier. Never follows a link.
     static func read(_ url: URL, id: UUID) throws -> (batch: ReminderBatch, identity: Identity, wasArmed: Bool) {
         let sample: (data: Data, before: stat, after: stat?)
         do { sample = try PrivateFileStore.readSample(url, maximumBytes: maximumActiveBytes) } catch PrivateFileError
@@ -197,11 +274,15 @@ enum ReminderJournal {
         var batch = try JSONDecoder().decode(ReminderBatch.self, from: data)
         // Preserve the reader's concrete DecodingError for malformed journals; the envelope
         // gate still runs before a decoded batch can be accepted or used.
-        let wasArmed = batch.schemaVersion == 2
+        let structured = batch.rows.contains { $0.details != nil }
+        let wasArmed = batch.schemaVersion == (structured ? 4 : 2)
+        guard wasArmed || batch.schemaVersion == (structured ? 3 : 1),
+            batch.rows.allSatisfy({ $0.details?.isValid ?? true })
+        else { throw ReminderConnectorError.invalidBatch }
         if wasArmed {
             let envelope = try JSONDecoder().decode(IntentEnvelope.self, from: data)
             let values = envelope.intent
-            guard envelope.minimumReaderVersion == 2, values.count == 3,
+            guard envelope.minimumReaderVersion == (structured ? 3 : 2), values.count == 3,
                 values[0] >= 0, values[0] < values[1], values[1] <= batch.rows.count,
                 values[1] - values[0] <= Intent.maximumRows, (0...1).contains(values[2])
             else { throw ReminderConnectorError.invalidBatch }
@@ -215,13 +296,19 @@ enum ReminderJournal {
                     batch.rows[i].message = "Sending was interrupted. Check Reminders before sending this item again."
                 }
             }
-            batch.schemaVersion = 1
         } else {
             guard data.count <= maximumBytes else { throw ReminderConnectorError.invalidBatch }
-            try PersistedFormat.check(data, context: "Reminders export record")
+            let envelope = try JSONDecoder().decode(SettledEnvelope.self, from: data)
+            if structured {
+                guard envelope.minimumReaderVersion == 3 else { throw ReminderConnectorError.invalidBatch }
+            } else if envelope.minimumReaderVersion != nil {
+                try PersistedFormat.check(data, context: "Reminders export record")
+            }
         }
-        guard batch.schemaVersion == 1, batch.id == id, Set(batch.rows.map(\.id)).count == batch.rows.count,
-            batch.rows.allSatisfy({ $0.status != .confirmed || !($0.reminderID ?? "").isEmpty })
+        // Normalize the transport version. The writer chooses an envelope from the payload.
+        batch.schemaVersion = 1
+        guard batch.id == id, Set(batch.rows.map(\.id)).count == batch.rows.count,
+            batch.rows.allSatisfy({ $0.status == .confirmed ? !($0.reminderID ?? "").isEmpty : $0.reminderID == nil })
         else { throw ReminderConnectorError.invalidBatch }
         return (batch, Identity(device: info.st_dev, inode: info.st_ino), wasArmed)
     }
@@ -241,7 +328,7 @@ enum ReminderJournal {
         return data
     }
 
-    /// The journal as version 1 JSON, one row per line, each row ending in a space-padded slot.
+    /// The journal as JSON, one row per line, each row ending in a space-padded slot.
     /// JSON allows that whitespace, so the file decodes exactly like the compact form. The size is
     /// bounded while the bytes are assembled, before a complete journal is allocated.
     static func layout(_ batch: ReminderBatch, slotWidth: Int = slotWidth, intent: Intent? = nil) throws -> Layout {
@@ -257,11 +344,17 @@ enum ReminderJournal {
         }
         func add(_ text: String) throws { try add(Data(text.utf8)) }
         var intentOffset: Int?
+        let structured = batch.rows.contains { $0.details != nil }
         if let intent {
-            try add("{\"schemaVersion\":2,\"minimumReaderVersion\":2,\"intent\":")
+            try add(
+                structured
+                    ? "{\"schemaVersion\":4,\"minimumReaderVersion\":3,\"intent\":"
+                    : "{\"schemaVersion\":2,\"minimumReaderVersion\":2,\"intent\":")
             intentOffset = data.count
             try add(intent.bytes)
             try add(",\"id\":")
+        } else if structured {
+            try add("{\"schemaVersion\":3,\"minimumReaderVersion\":3,\"id\":")
         } else {
             try add("{\"schemaVersion\":\(batch.schemaVersion),\"id\":")
         }
@@ -280,6 +373,10 @@ enum ReminderJournal {
             try add(encoder.encode(row.id))
             try add(",\"title\":")
             try add(encoder.encode(row.title))
+            if let details = row.details {
+                try add(",\"details\":")
+                try add(encoder.encode(details))
+            }
             try add(",")
             let content = try slot(row, encoder: encoder)
             let width = max(slotWidth, content.count)
@@ -409,7 +506,7 @@ actor ReminderJournalFile {
     }
     func finish(_ batch: ReminderBatch) throws {
         guard intent != nil || loadedArmed else { return }
-        // Flush outstanding row acknowledgements before removing the older-reader guard.
+        // Flush outstanding row acknowledgements before retiring the active intent.
         if descriptor >= 0 { try confirmRows() }
         try replace(with: batch, armed: nil, strong: true)
     }
@@ -565,13 +662,18 @@ actor ReminderJournalFile {
         return removed
     }
     func export(
-        rows: [String], destinationID: String, batchID: UUID, retryFailed: Bool = false,
+        rows: [String], destinationID: String, batchID: UUID, details: [ReminderDetails?]? = nil,
+        retryFailed: Bool = false, reviewedBatch: ReminderBatch? = nil, reviewedDestination: ReminderDestination? = nil,
         progress: ((Int, Int) -> Void)? = nil
     ) async throws -> ReminderBatch {
         guard !busy else { throw ReminderConnectorError.busy }
         guard !rows.isEmpty else { throw ReminderConnectorError.noRows }
         guard rows.count <= 10000 else { throw ReminderConnectorError.tooManyRows(limit: 10000) }
+        guard details == nil || details?.count == rows.count else { throw ReminderConnectorError.invalidBatch }
         for (index, row) in rows.enumerated() {
+            if let details, let item = details[index], !item.isValid {
+                throw ReminderConnectorError.invalidDetails(number: index + 1)
+            }
             guard !row.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 row.utf8.count <= SizePolicy.standard.reminderItem
             else {
@@ -591,20 +693,41 @@ actor ReminderJournalFile {
         }
         let selected = try destinations().first { $0.id == destinationID && $0.writable }
         guard let selected else { throw ReminderConnectorError.destinationUnavailable }
+        if let reviewedDestination {
+            guard selected == reviewedDestination else { throw ReminderConnectorError.destinationUnavailable }
+        } else if let reviewedBatch {
+            guard reviewedBatch.destinationTitle == selected.title, reviewedBatch.destinationSource == selected.source
+            else {
+                throw ReminderConnectorError.destinationUnavailable
+            }
+        }
         // Journal reads and writes run on the journal actor, off the main thread. Each await
         // returns only after the bytes are synced, and lets the UI service Stop Sending meanwhile.
         let journal = ReminderJournalFile(directory: storageURL, id: batchID)
         var batch: ReminderBatch
         if let stored = try await journal.load() {
+            // A history review authorizes those specific row identities and outcomes.
+            // Recheck under the process lock after permission and confirmation prompts.
+            if let reviewedBatch, reviewedBatch != stored { throw ReminderConnectorError.invalidBatch }
             batch = stored
-            guard batch.destinationID == destinationID, batch.rows.map(\.title) == rows else {
+            guard batch.destinationID == destinationID, batch.rows.count == rows.count,
+                rows.indices.allSatisfy({
+                    batch.rows[$0].title.utf8.elementsEqual(rows[$0].utf8)
+                        && batch.rows[$0].details == details?[$0]
+                })
+            else {
                 throw ReminderConnectorError.invalidBatch
             }
             if batch.rows.allSatisfy({ $0.status == .confirmed }) { try await journal.confirmLoadedFile() }
         } else {
+            // If the reviewed record disappeared, creating a new one could resend confirmed items.
+            guard !retryFailed, reviewedBatch == nil else { throw ReminderConnectorError.invalidBatch }
             batch = ReminderBatch(
                 id: batchID, destinationID: destinationID, destinationTitle: selected.title,
-                destinationSource: selected.source, rows: rows.map { ReminderRow(id: UUID(), title: $0) },
+                destinationSource: selected.source,
+                rows: rows.indices.map {
+                    ReminderRow(id: UUID(), title: rows[$0], details: details?[$0])
+                },
                 createdAt: Date())
             try await journal.record(batch)
         }
@@ -645,9 +768,19 @@ actor ReminderJournalFile {
                 batch.rows[index] = before
                 throw ReminderConnectorError.journalFailed(batch, underlying: error)
             }
+            // Stop may arrive while the durable barrier is being written. Nothing
+            // was sent for this row, so restore it before publishing the final receipt.
+            if Task.isCancelled {
+                batch.rows[index] = before
+                break
+            }
             attempted = true
             do {
-                let identifier = try store.save(title: batch.rows[index].title, destinationID: destinationID)
+                let identifier = try store.save(
+                    title: before.title, destinationID: destinationID, details: before.details)
+                guard !identifier.isEmpty else {
+                    throw ReminderConnectorError.uncertain("Reminders did not return a confirmation identifier.")
+                }
                 batch.rows[index].status = .confirmed
                 batch.rows[index].reminderID = identifier
                 batch.rows[index].message = nil
@@ -725,9 +858,12 @@ actor ReminderJournalFile {
         }
         try checkDirectory()
     }
-    /// The compact encoding of a journal, as written before slotted journals. It is the same
-    /// version 1 format; persistence fixtures pin it so that old files keep loading.
+    /// Preserve the compact v1 bytes for legacy title-only batches. Structured
+    /// payloads always use the gated envelope, even without padding.
     static func encodedJournal(_ batch: ReminderBatch) throws -> Data {
+        if batch.rows.contains(where: { $0.details != nil }) {
+            return try ReminderJournal.layout(batch, slotWidth: 0).data
+        }
         // Bound aggregate row encoding before allocating a complete journal.
         let encoder = JSONEncoder()
         var rowBytes = 0

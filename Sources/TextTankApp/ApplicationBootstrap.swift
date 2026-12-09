@@ -75,3 +75,20 @@ extension TextTankApplication {
         _ = try TextOpenRequest(path: url.path, line: nil).open()
     }
 }
+
+extension TextTankApplication {
+    @MainActor package static func compareSuppliedFiles(_ files: [URL]) async throws {
+        guard let delegate = NSApp?.delegate as? AppDelegate, NSApp.modalWindow == nil else {
+            throw AutomationError.invalid("Finish opening TextTank or close its dialog, then try Compare again.")
+        }
+        do {
+            _ = try await delegate.compare.openFinderFiles(files)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as AutomationError {
+            throw error
+        } catch {
+            throw AutomationError.invalid(CompareService.message(error))
+        }
+    }
+}

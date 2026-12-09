@@ -1742,6 +1742,84 @@ final class Audit24RecoverySpy: NSObject {
         }
     }
 
+    static func reminderReviewChecks() {
+        for dark in [false, true] {
+            let review = ReminderReview(
+                [.init(title: "Tea", line: 3), .init(title: "Coffee", line: 7)],
+                file: URL(fileURLWithPath: "/tmp/Fixture ü.md"))
+            let window = review.form.window
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            var result: [ReminderReview.Draft]?
+            var finished = false
+            Task { @MainActor in
+                result = await review.present(parent: nil, scope: "Fixture — Entire Document")
+                finished = true
+            }
+            guard spinUntil("review opens", { window.isVisible }) else { return }
+            defer { review.form.close() }
+            window.setContentSize(window.contentMinSize)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let views = descendants(window.contentView!)
+            let buttons = views.compactMap { $0 as? NSButton }
+            guard let table = views.compactMap({ $0 as? NSTableView }).first,
+                let title = field("reminders.title", in: views), let notes = field("reminders.notes", in: views),
+                let next = button("reminders.next", in: views), let cancel = button("reminders.cancel", in: views),
+                let due = buttons.first(where: { $0.title == "Due" }),
+                let timed = buttons.first(where: { $0.title == "Include time" }),
+                let link = buttons.first(where: { $0.title.hasPrefix("Include the full path") }),
+                let priority = views.compactMap({ $0 as? NSPopUpButton }).first
+            else {
+                check(false, "review controls available")
+                return
+            }
+            check(
+                table.numberOfRows == 2 && table.selectedRow == 0 && link.state == .off
+                    && table.accessibilityLabel() == "Reminders to send" && !timed.isEnabled
+                    && cancel.keyEquivalent == "\u{1b}",
+                "review starts with no date, time or path disclosure and names the checklist")
+            check(
+                [title, notes, due, timed, link, priority, next, cancel].allSatisfy {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.frame.height >= 20 && $0.frame.width > 0
+                }, "review controls have usable frames at minimum size")
+            if dark {
+                cancel.performClick(nil)
+                spinUntil("cancel returns") { finished }
+                check(result == nil, "cancel produces no export")
+                continue
+            }
+            title.stringValue = ""
+            next.performClick(nil)
+            check(!review.form.validation.isHidden && window.isVisible, "invalid title stays editable")
+            window.makeFirstResponder(nil)
+            title.stringValue = "Green tea 🍵"
+            notes.stringValue = "No sugar"
+            due.performClick(nil)
+            timed.performClick(nil)
+            link.performClick(nil)
+            priority.selectItem(at: 1)
+            table.selectRowIndexes([1], byExtendingSelection: false)
+            check(
+                title.stringValue == "Coffee" && notes.stringValue.isEmpty && link.state == .off,
+                "fields belong to one row")
+            window.makeFirstResponder(table)
+            typeKeys(" ", in: window)
+            table.selectRowIndexes([0], byExtendingSelection: false)
+            check(title.stringValue == "Green tea 🍵" && notes.stringValue == "No sugar", "row edits survive navigation")
+            next.performClick(nil)
+            spinUntil("review completes") { finished }
+            let details = result?.first?.details
+            check(
+                result?.count == 1 && result?.first?.title == "Green tea 🍵" && details?.notes == "No sugar"
+                    && details?.due?.hour != nil && details?.priority == 1 && details?.link != nil,
+                "Space excludes a row and reviewed fields leave the form together")
+            let row = ReminderRow(id: UUID(), title: "Tea", details: details, status: .failed)
+            let summary = AutomationController.reminderDescription(row)
+            check(
+                summary.contains("No sugar") && summary.contains("texttank:") && summary.contains("High"),
+                "retry describes notes, priority and actual file link")
+        }
+    }
+
     static func main() {
         Checks.run("AutomationControllerChecks") {
             let isolatedSupport = try IsolatedSupportDirectory("TextTankAutomationControllerChecks"),
@@ -1750,6 +1828,7 @@ final class Audit24RecoverySpy: NSObject {
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            Checks.section("editable reminder review") { reminderReviewChecks() }
             Checks.section("horizontal dialog actions") { try horizontalDialogChecks() }
             Checks.section("legacy automation close review") { try legacyManagerCloseChecks() }
             Checks.section("modeless Unicode controller conflict") { try staleModelessJSONCheck() }
@@ -1771,6 +1850,68 @@ final class Audit24RecoverySpy: NSObject {
             // The app ships no recipe automation; the checks below run a user's own strict cleanup.
             saved = AutomationLibrary(workflows: [.recipeFixture, .remindersExample])
             try controller.persistLibrary(saved)
+            Checks.section("Markdown review command") {
+                let original = "- [ ] Tea 🍵\r\n- [x] Done\r\n"
+                editor.text = original
+                let revision = editor.revision
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(editor)
+                defer { window.orderOut(nil) }
+                guard
+                    let command = controller.menu().items.first(where: { $0.title.hasPrefix("Send Unchecked Markdown") }
+                    ),
+                    let action = command.action
+                else {
+                    check(false, "Markdown command installed")
+                    return
+                }
+                controller.taskSourceFocused = { false }
+                check(!controller.validateMenuItem(command), "other fields cannot send editor tasks")
+                controller.taskSourceFocused = { true }
+                check(controller.validateMenuItem(command), "source command enabled")
+                let response = drivingModal(
+                    timeout: 4,
+                    { _, views in
+                        guard
+                            let entire = views.compactMap({ $0 as? NSButton }).first(where: {
+                                $0.title == "Entire Document"
+                            })
+                        else { return false }
+                        entire.performClick(nil)
+                        return true
+                    }
+                ) { NSApp.sendAction(action, to: controller, from: command) }
+                check(response.value && response.acted && !response.timedOut, "choose scope from the actual menu")
+                guard spinUntil("a task review is attached", { window.attachedSheet != nil }),
+                    let sheet = window.attachedSheet, let content = sheet.contentView
+                else { return }
+                let controls = descendants(content)
+                check(
+                    field("reminders.title", in: controls)?.stringValue == "Tea 🍵"
+                        && controls.compactMap { $0 as? NSTableView }.first?.numberOfRows == 1
+                        && !controller.validateMenuItem(command), "only open tasks, no reentry")
+                sheet.cancelOperation(nil)
+                spinUntil("Escape ends review without requesting access") { !controller.exportInProgress }
+                check(
+                    editor.text == original && editor.revision == revision && window.attachedSheet == nil,
+                    "cancelling a task export preserves the exact source revision")
+            }
+            Checks.section("local Shortcut migration") {
+                var sample = AutomationDefinition(
+                    id: UUID(), name: "Old name", input: .selection, steps: [.init(kind: .removeBlankLines)],
+                    output: .editor)
+                try controller.persistLibrary(.init(workflows: saved.workflows + [sample]))
+                sample.name = "New name"
+                try controller.persistLibrary(.init(workflows: saved.workflows + [sample]))
+                let before = try Data(contentsOf: path)
+                let reopened = try AutomationLibrary.forSuppliedText(at: path)
+                check(
+                    try reopened.legacyShortcut("Old name").id == sample.id
+                        && reopened.suppliedTextAutomation(id: sample.id).name == "New name"
+                        && Data(contentsOf: path) == before,
+                    "manager save preserves old names and stable identities on disk")
+                try controller.persistLibrary(saved)
+            }
             Checks.section("direct cleanup, toolbar and recipe safety") {
                 check(
                     saved.workflows[0].output == .editor && saved.workflows[1].output == .reminders,
@@ -2139,6 +2280,21 @@ final class Audit24RecoverySpy: NSObject {
                     precheck(["3 eggs"], [confirmed], []) == "clear" && precheck(["3 eggs"], [], []) == "clear",
                     "a readable history without a match lets the export proceed")
                 check(precheck(["2 eggs"], [], [issue]) == "confirm [\"notes.json\"]", "only unreadable history asks")
+                check(
+                    AutomationController.overlapsExport(
+                        rows: ["tea", "2 eggs"], destinationID: "list-a", batches: [uncertain])
+                        && !AutomationController.overlapsExport(
+                            rows: ["2 eggs"], destinationID: "list-b", batches: [confirmed]),
+                    "subsets and reordered items still warn on the same list")
+                var priorFailure = uncertain
+                priorFailure.rows[0].status = .failed
+                check(
+                    AutomationController.resumeWarning(priorFailure, batches: [priorFailure, confirmed], issues: [])
+                        != nil
+                        && AutomationController.resumeWarning(priorFailure, batches: [priorFailure], issues: [issue])
+                            != nil
+                        && AutomationController.resumeWarning(priorFailure, batches: [priorFailure], issues: []) == nil,
+                    "retry warns about another send or unreadable records")
                 let older = ReminderBatch(
                     id: UUID(), destinationID: "list-a", destinationTitle: "Shopping", destinationSource: "Local",
                     rows: [

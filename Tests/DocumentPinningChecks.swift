@@ -1376,6 +1376,9 @@ extension DocumentChecks {
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })
+            accounted += identities([
+                ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+            ])
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {

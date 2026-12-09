@@ -102,6 +102,18 @@ In Both, the two sides scroll together for Markdown, CSV, TSV and JSON: scroll t
 Automations and macros
 Tools → Automations lists saved automations. Read the input and destination before running one. A new installation includes one automation, Add to Reminders, which asks you to choose a Reminders list and sends nothing until you choose Send. Add your own in Tools → Automations → Manage Automations…; the Welcome document walks through a first one. Tools → Macros can record supported editing commands for replay. Stop recording before saving a macro. Edit → Undo reverses a change in the active document.
 
+Reminders
+In the source editor, choose Tools → Automations → Send Unchecked Markdown Tasks to Reminders… and pick Selection, Current Section or Entire Document. Include the checkbox and its complete first line in a selection. Use a single selection or caret. Current Section includes subheadings, or just the introduction before the first heading. TextTank skips checked items, code blocks, quoted lists and blank titles. It keeps inline Markdown and leaves your document alone.
+
+Review Reminders also opens for automations that send to Reminders. Use the arrow keys to select a row and Space to include or exclude it. Edit the title, notes, due date, time and priority for that row. For a Markdown task in a saved file, you can include a link back to its line. Anyone with access to that reminder can see the full path. The link depends on this Mac and can go stale after a move or edit.
+
+Choose List… lets TextTank ask for Reminders access. Check the account, list and count before choosing Send. Export History stores the details locally. Editor Undo cannot remove reminders. If sending stops, use Tools → Automations → Review Reminder Export History… and inspect the results. Resume only sends failed or unsent items. Check any uncertain result in Reminders before creating another copy. Clearing a confirmed record removes its duplicate warning.
+
+Finder and Apple Shortcuts
+In Shortcuts, create a shortcut with Compare Two Files in TextTank. Set Files to Shortcut Input and configure the shortcut to receive files. In Details, select Use as Quick Action and Finder. Enable the shortcut in Finder extensions if prompted. In Finder, select two local text files and choose your shortcut from Quick Actions. Check the left and right paths, choose Swap if needed, then Compare. TextTank reads the saved versions. Download online-only files in Finder first. Each file and its decoded text must fit within 16 MiB.
+
+For a reusable text transformation, choose Run a Saved TextTank Automation on Text in Shortcuts. Select an editor automation without prompts or preview and supply the text. Renaming the automation in TextTank keeps the connection. Old name-based actions still work when TextTank knows a single owner of the name. Replace ambiguous or broken actions with the saved action, then select the intended automation again.
+
 Command review
 Tools → Run Commands lists configured commands. On first use or after a configuration changes, inspect the executable, arguments and working directory. A shell-mode entry passes the displayed script to the shell. Cancel leaves the command unstarted.
 

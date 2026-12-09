@@ -367,6 +367,7 @@ struct CommandRecents: Equatable {
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
+        case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
         case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)

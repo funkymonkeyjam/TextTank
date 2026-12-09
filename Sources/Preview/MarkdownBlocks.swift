@@ -131,7 +131,7 @@ enum MarkdownText {
     }
 
     /// Splits source text into lines at LF, CRLF and CR.
-    static func lines(of source: [UInt8]) -> [MarkdownLine] {
+    static func lines(of source: [UInt8], stoppingAfter limit: Int = .max) -> [MarkdownLine] {
         var lines: [MarkdownLine] = []
         var lineStart = 0
         var index = 0
@@ -139,6 +139,7 @@ enum MarkdownText {
             let byte = source[index]
             if byte == PreviewByte.lineFeed || byte == PreviewByte.carriageReturn {
                 lines.append(source[lineStart..<index])
+                if lines.count > limit { return lines }
                 let isCRLF =
                     byte == PreviewByte.carriageReturn && index + 1 < source.count
                     && source[index + 1] == PreviewByte.lineFeed
@@ -291,6 +292,8 @@ struct MarkdownBlockParser {
     /// Table cells in the document so far, counting every row as wide as its header.
     private(set) var tableCellCount = 0
     var sourceLines: [MarkdownLine] = []
+    /// Opt in only during task extraction, so literal HTML in nested code cannot hide later tasks.
+    var codeLines: IndexSet?
     private(set) var editableTables: [MarkdownTableSource] = []
     private var sourceLineOffset = 0
 
@@ -323,6 +326,9 @@ struct MarkdownBlockParser {
             if blocks.count > blockCountBefore {
                 if sawBlankLine && blockCountBefore > 0 { hasBlankLineBetweenBlocks = true }
                 sawBlankLine = false
+                if codeLines != nil, case .code = blocks[blockCountBefore] {
+                    codeLines?.insert(integersIn: (sourceLineOffset + firstLine)..<(sourceLineOffset + index))
+                }
                 // A block is made of at least the line it starts on.
                 if depth == 0 { lineRanges.append(firstLine..<max(firstLine + 1, index)) }
             }
@@ -894,5 +900,160 @@ package struct MarkdownTaskSource: Equatable, Sendable {
             range: first.lowerBound..<last.upperBound, text: text,
             needsSpace: first.lowerBound == marker + 2, separators: separators,
             continuation: separators.last ?? (eol + String(decoding: indent, as: UTF8.self)))
+    }
+}
+
+/// Read only the first physical label line. A Markdown paragraph can include unrelated
+/// unindented prose as a lazy continuation. Never include it in a proposed external action.
+package enum ReminderTasks {
+    package struct Item: Sendable {
+        package let title: String
+        package let line: Int
+    }
+
+    package static let maximumBytes = PreviewLimits.standard.maxSourceBytes
+    package static let maximumItems = 10_000
+    private static let maximumLines = 100_000
+
+    /// Scopes are UTF-8 offsets in the original document. Parse before narrowing the range:
+    /// the selection can start in a code block or inside a list with its own indentation.
+    package static func extract(
+        _ text: String, selection: Range<Int>? = nil, sectionAt: Int? = nil
+    ) throws -> [Item] {
+        try Task.checkCancellation()
+        guard text.utf8.count <= maximumBytes else {
+            throw AutomationError.invalid("To review tasks, use a document up to \(SizePolicy.describe(maximumBytes)).")
+        }
+        let bytes = Array(text.utf8)
+        let scope = selection ?? bytes.indices
+        func isBoundary(_ offset: Int) -> Bool {
+            offset == bytes.count || (bytes.indices.contains(offset) && bytes[offset] & 0xC0 != 0x80)
+        }
+        guard isBoundary(scope.lowerBound), isBoundary(scope.upperBound),
+            sectionAt.map({ selection == nil && isBoundary($0) }) ?? true
+        else { throw AutomationError.invalid("The task range changed. Select the text again.") }
+
+        let lines = MarkdownText.lines(of: bytes, stoppingAfter: maximumLines)
+        guard lines.count <= maximumLines else {
+            throw AutomationError.invalid("To review tasks, use a document with up to 100,000 lines.")
+        }
+        let poll = CancellationPoll { Task.isCancelled }
+        var parser = MarkdownBlockParser(limits: .standard, poll: poll)
+        parser.sourceLines = lines
+        parser.codeLines = IndexSet()
+        let parsed: MarkdownBlockParser.Result
+        do {
+            parsed = try parser.parse(lines, depth: 0)
+        } catch PreviewStop.cancelled {
+            throw CancellationError()
+        } catch PreviewStop.tooManyTableCells {
+            throw AutomationError.invalid(
+                "This document has too many table cells to review tasks. Use a smaller document.")
+        }
+
+        let examples = try rawExamples(in: lines, codeLines: parser.codeLines ?? [])
+        var blocks = parsed.blocks.indices
+        if let sectionAt {
+            // Include child sections. Before the first heading, limit review to the preamble.
+            var level = Int.max
+            for index in parsed.blocks.indices {
+                guard case .heading(let depth, _) = parsed.blocks[index] else { continue }
+                let start = parsed.lineRanges[index].lowerBound
+                guard !examples.insideAtStart.contains(start) else { continue }
+                if lines[start].startIndex <= sectionAt {
+                    blocks = index..<parsed.blocks.endIndex
+                    level = depth
+                } else if depth <= level {
+                    blocks = blocks.lowerBound..<index
+                    break
+                }
+            }
+        }
+        var items: [Item] = []
+        var line = 0
+        func collect(_ block: MarkdownBlock) throws {
+            // Quoted checklists are examples, not tasks belonging to this document.
+            guard case .list(let list) = block else { return }
+            for item in list.items {
+                try Task.checkCancellation()
+                if item.isChecked == false, let task = item.task, let first = task.lines.first {
+                    let label = MarkdownText.trimmingBlanks(bytes[first])
+                    // Source order is depth first. Advance just once over the physical lines.
+                    while lines[line].endIndex <= task.marker { line += 1 }
+                    if !examples.touched.contains(line), !label.isEmpty, scope.lowerBound <= task.marker - 1,
+                        label.endIndex <= scope.upperBound
+                    {
+                        guard items.count < maximumItems else {
+                            throw AutomationError.invalid("Choose a smaller section or select up to 10,000 tasks.")
+                        }
+                        guard label.count <= SizePolicy.standard.reminderItem, !label.contains(0) else {
+                            throw AutomationError.invalid("Use task titles up to 1 MiB without null characters.")
+                        }
+                        let title = String(decoding: label, as: UTF8.self)
+                        if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            items.append(Item(title: title, line: line + 1))
+                        }
+                    }
+                }
+                for child in item.blocks { try collect(child) }
+            }
+        }
+        for block in parsed.blocks[blocks] { try collect(block) }
+        try Task.checkCancellation()
+        return items
+    }
+
+    /// Preview escapes raw HTML. For export, omit every line touched by a comment or
+    /// code example, including a comment in a task title or an opening tag after a bullet.
+    private static func rawExamples(
+        in lines: [MarkdownLine], codeLines: IndexSet
+    ) throws -> (touched: IndexSet, insideAtStart: IndexSet) {
+        let tags = ["pre", "code", "script", "style", "textarea"].map { (Array("<\($0)".utf8), Array("</\($0)>".utf8)) }
+        // A heading with a trailing HTML comment still ends the previous section.
+        // Ignore heading syntax only if the line began inside a raw block.
+        var touched = IndexSet(), insideAtStart = IndexSet()
+        var closing: [UInt8]?
+        for index in lines.indices {
+            try Task.checkCancellation()
+            if closing == nil, codeLines.contains(index) { continue }
+            var line = lines[index]
+            if closing != nil {
+                insideAtStart.insert(index)
+                touched.insert(index)
+            }
+            while let start = line.firstIndex(of: closing?.first ?? PreviewByte.lessThan) {
+                let rest = line[start...]
+                line = rest.dropFirst()
+                if let end = closing {
+                    if rest.starts(with: end, by: { PreviewByte.lowercased($0) == $1 }) {
+                        closing = nil
+                        line = rest.dropFirst(end.count)
+                    }
+                } else if rest.starts(with: "<!--".utf8) {
+                    closing = Array("-->".utf8)
+                    line = rest.dropFirst(4)
+                } else {
+                    for (open, end) in tags where rest.starts(with: open, by: { PreviewByte.lowercased($0) == $1 }) {
+                        let tail = rest.dropFirst(open.count)
+                        if let next = tail.first, next != PreviewByte.greaterThan && !PreviewByte.isBlank(next) {
+                            continue
+                        }
+                        // A literal tag such as `<pre>` in prose does not open an HTML block.
+                        if tail.first == PreviewByte.greaterThan, start > lines[index].startIndex,
+                            lines[index][start - 1] == PreviewByte.backtick
+                        {
+                            let before = lines[index][..<start].reversed().prefix { $0 == PreviewByte.backtick }
+                            let after = tail.dropFirst().prefix { $0 == PreviewByte.backtick }
+                            if before.count == after.count { break }
+                        }
+                        closing = end
+                        line = tail
+                        break
+                    }
+                }
+                if closing != nil { touched.insert(index) }
+            }
+        }
+        return (touched, insideAtStart)
     }
 }

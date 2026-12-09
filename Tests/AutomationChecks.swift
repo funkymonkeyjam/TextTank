@@ -42,6 +42,45 @@ import Darwin
         rejects("duplicate automation names do not select an arbitrary workflow") {
             _ = try AutomationLibrary(workflows: [wf, other]).namedForSuppliedText("Clean")
         }
+        var renamed = wf
+        renamed.name = "Tidy"
+        let changed = AutomationLibrary(workflows: [renamed]).preservingShortcutNames(from: value)
+        let local = try changed.localBytes()
+        try local.write(to: url)
+        let reopened = try AutomationLibrary.forSuppliedText(at: url)
+        check(
+            try reopened.legacyShortcut("Clean").id == wf.id
+                && reopened.suppliedTextAutomation(id: wf.id).name == "Tidy" && Data(contentsOf: url) == local,
+            "saved and legacy Shortcuts follow a rename without rewriting the library")
+        rejects("import cannot inject historical shortcuts") {
+            _ = try AutomationLibrary.decode(local).legacyShortcut("Clean")
+        }
+        let reused = AutomationLibrary(workflows: [renamed, other]).preservingShortcutNames(from: reopened)
+        rejects("a reused legacy name cannot run either operation") { _ = try reused.legacyShortcut("Clean") }
+        check(
+            try reused.suppliedTextAutomation(id: wf.id).name == "Tidy", "name reuse never redirects a stable Shortcut")
+        let removed = changed.preservingShortcutNames(from: reused)
+        rejects("removing one name owner does not erase ambiguity") { _ = try removed.legacyShortcut("Clean") }
+        let deleted = AutomationLibrary(workflows: [other]).preservingShortcutNames(from: changed)
+        rejects("a missing identity does not fall back to the old name") {
+            _ = try deleted.suppliedTextAutomation(id: wf.id)
+        }
+        rejects("a deleted legacy owner is unavailable") { _ = try deleted.legacyShortcut("Tidy") }
+        renamed.output = .reminders
+        rejects("saved shortcut checks live eligibility after editing") {
+            _ = try AutomationLibrary(workflows: [renamed]).suppliedTextAutomation(id: wf.id)
+        }
+        var corrupted = try JSONSerialization.jsonObject(with: local) as! [String: Any]
+        corrupted["shortcutNames"] = NSNull()
+        try JSONSerialization.data(withJSONObject: corrupted).write(to: url)
+        rejects("an explicit null cannot erase legacy name ownership") {
+            _ = try AutomationLibrary.forSuppliedText(at: url)
+        }
+        corrupted["shortcutNames"] = ["version": 99]
+        try JSONSerialization.data(withJSONObject: corrupted).write(to: url)
+        rejects("damaged history cannot silently redirect a legacy shortcut") {
+            _ = try AutomationLibrary.forSuppliedText(at: url)
+        }
         for output in [AutomationDefinition.Output.clipboard, .file, .reminders, .newDocument] {
             other.output = output
             rejects("headless read refuses interactive and external outputs") { try other.requireSuppliedText() }

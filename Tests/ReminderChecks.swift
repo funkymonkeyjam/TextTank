@@ -13,6 +13,7 @@ import Darwin
         ReminderDestination(id: "locked", title: "Archive", source: "Local", writable: false)
     ]
     var saves: [(String, String)] = []
+    var payloads: [ReminderDetails?] = []
     var failAt: [Int: Error] = [:]
     var beforeSave: ((Int) -> Void)?
     func requestAccess() async throws {
@@ -21,6 +22,9 @@ import Darwin
     }
     func destinations() throws -> [ReminderDestination] { lists }
     func save(title: String, destinationID: String) throws -> String {
+        try save(title: title, destinationID: destinationID, details: nil)
+    }
+    func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String {
         let index = saves.count
         beforeSave?(index)
         guard permission == .authorized else { throw ReminderConnectorError.knownFailure("revoked") }
@@ -28,6 +32,7 @@ import Darwin
             throw ReminderConnectorError.knownFailure("deleted")
         }
         saves.append((title, destinationID))
+        payloads.append(details)
         if let error = failAt[index] { throw error }
         return "fake-\(saves.count)"
     }
@@ -117,6 +122,156 @@ import Darwin
                 }
                 check(fake.saves.count == 3, "mismatch writes nothing")
 
+            }
+            await Checks.section("reviewed reminder details survive partial sends and restart") {
+                let directory = root.appendingPathComponent("structured")
+                let id = UUID(), titles = ["All day", "Timed", "Uncertain", "Title only"]
+                let file = directory.appendingPathComponent(id.uuidString + ".json")
+                let store = FakeReminderStore()
+                store.failAt = [
+                    1: ReminderConnectorError.knownFailure("not saved"), 2: ReminderConnectorError.uncertain("unknown")
+                ]
+                let allDay = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2028, month: 2, day: 29)
+                var timed = allDay
+                timed.timeZone = TimeZone(secondsFromGMT: 3600)
+                timed.hour = 0
+                timed.minute = 5
+                let local = try requireValue(
+                    TextOpenRequest.link(to: root.appendingPathComponent("📎 #.md"), line: 7, column: 1),
+                    "local link fixture")
+                let url = try requireValue(URL(string: local), "local URL fixture")
+                let fields: [ReminderDetails?] = [
+                    .init(due: allDay, priority: 9), .init(due: timed, priority: 1, notes: "e\u{301}\n📋", link: url),
+                    .init(priority: 5), nil
+                ]
+                let initial = RemindersConnector(storageURL: directory, store: store)
+                var armed: Data?
+                store.beforeSave = { if $0 == 1 { armed = try? Data(contentsOf: file) } }
+                let sent = try await initial.export(rows: titles, destinationID: "b", batchID: id, details: fields)
+                check(
+                    store.payloads == fields && store.saves.allSatisfy { $0.1 == "b" }, "store gets reviewed payloads")
+                check(sent.rows.map(\.status) == [.confirmed, .failed, .uncertain, .confirmed], "per-row receipt")
+                let image = try requireValue(armed, "captured active structured journal")
+                let settled = try Data(contentsOf: file)
+                for data in [image, settled] {
+                    rejects(
+                        "a title-only reader cannot drop details on retry",
+                        where: {
+                            if case PersistedFormatError.needsReader(3) = $0 { return true }
+                            return false
+                        }
+                    ) { try PersistedFormat.check(data, context: "old reader") }
+                }
+                let copy = root.appendingPathComponent("interrupted.json")
+                try image.write(to: copy)
+                let cold = try ReminderJournal.read(copy, id: id)
+                check(
+                    cold.wasArmed && cold.batch.rows.map(\.details) == fields
+                        && cold.batch.rows[1].status == .uncertain,
+                    "cold structured receipt preserves fields and the uncertainty barrier")
+                // A single wrong version digit cannot demote an intent to an ordinary receipt.
+                var interrupted = sent
+                interrupted.rows[1].status = .pending
+                let armedData = try ReminderJournal.layout(
+                    interrupted, intent: .init(range: 1..<2, retryingFailed: false)
+                ).data
+                try armedData.write(to: copy)
+                check(
+                    try ReminderJournal.read(copy, id: id).batch.rows[1].status == .uncertain,
+                    "an armed pending row requires manual inspection")
+                let damaged = String(decoding: armedData, as: UTF8.self)
+                    .replacingOccurrences(of: "\"schemaVersion\":4", with: "\"schemaVersion\":3")
+                try Data(damaged.utf8).write(to: copy)
+                rejects("a v4 receipt relabeled v3 retains an intent and is rejected", where: invalidBatch) {
+                    _ = try ReminderJournal.read(copy, id: id)
+                }
+                var unconfirmed = sent
+                unconfirmed.rows[0].status = .pending
+                try ReminderJournal.layout(unconfirmed).data.write(to: copy)
+                rejects("a pending row cannot carry an earlier confirmation ID", where: invalidBatch) {
+                    _ = try ReminderJournal.read(copy, id: id)
+                }
+                let next = FakeReminderStore()
+                let restarted = RemindersConnector(storageURL: directory, store: next)
+                let receipt = try requireValue(try restarted.storedBatches().first, "receipt after restart")
+                check(receipt.rows.map(\.details) == fields, "all-day, timed, notes and opt-in link survive restart")
+                var changed = fields
+                changed[1]?.notes = "é\n📋"
+                for payload in [nil, changed, Array(fields.dropLast())] as [[ReminderDetails?]?] {
+                    await rejects("missing, byte-changed or misaligned details prevent retry", where: invalidBatch) {
+                        _ = try await restarted.export(
+                            rows: titles, destinationID: "b", batchID: id,
+                            details: payload, retryFailed: true)
+                    }
+                }
+                var alteredStatus = receipt, alteredIdentity = receipt
+                alteredStatus.rows[2].status = .pending
+                alteredIdentity.rows[1] = ReminderRow(
+                    id: UUID(), title: titles[1], details: fields[1],
+                    status: .failed, message: receipt.rows[1].message)
+                for altered in [alteredStatus, alteredIdentity] {
+                    try ReminderJournal.layout(altered).data.write(to: file)
+                    await rejects("a change to the reviewed row status or identity blocks resume", where: invalidBatch)
+                    {
+                        _ = try await restarted.export(
+                            rows: titles, destinationID: "b", batchID: id,
+                            details: fields, retryFailed: true, reviewedBatch: receipt)
+                    }
+                }
+                try settled.write(to: file)
+                let reviewedList = next.lists[1]
+                next.lists[1] = ReminderDestination(id: "b", title: "Shared", source: "Other", writable: true)
+                await rejects("a renamed list requires renewed review", where: unavailable) {
+                    _ = try await restarted.export(
+                        rows: titles, destinationID: "b", batchID: id, details: fields,
+                        retryFailed: true, reviewedBatch: receipt, reviewedDestination: reviewedList)
+                }
+                next.lists[1] = reviewedList
+                check(next.saves.isEmpty, "rejected requests never reach the store")
+                let retried = try await restarted.export(
+                    rows: titles, destinationID: "b", batchID: id,
+                    details: receipt.rows.map(\.details), retryFailed: true, reviewedBatch: receipt)
+                check(
+                    next.payloads == [fields[1]] && next.saves.map(\.0) == ["Timed"]
+                        && retried.rows.map(\.status) == [.confirmed, .confirmed, .uncertain, .confirmed],
+                    "only known failure retries, with the original notes, link, priority and due time")
+                try FileManager.default.removeItem(at: file)
+                await rejects("a missing receipt cannot become a fresh send", where: invalidBatch) {
+                    _ = try await restarted.export(
+                        rows: titles, destinationID: "b", batchID: id,
+                        details: fields, retryFailed: true)
+                }
+                check(next.saves.count == 1, "receipt disappearance never resends the batch")
+            }
+            await Checks.section("reject invalid structured rows before any store write") {
+                let store = FakeReminderStore()
+                let service = RemindersConnector(
+                    storageURL: root.appendingPathComponent("invalid-details"), store: store)
+                let invalid: [ReminderDetails] = [
+                    .init(due: DateComponents(calendar: Calendar(identifier: .hebrew), year: 2026, month: 3, day: 1)),
+                    .init(
+                        due: DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 2, day: 29)),
+                    .init(
+                        due: DateComponents(
+                            calendar: Calendar(identifier: .gregorian), year: 2026, month: 1, day: 1, hour: 4)),
+                    .init(priority: -1),
+                    .init(notes: String(repeating: "a", count: SizePolicy.standard.reminderItem + 1)),
+                    .init(link: URL(fileURLWithPath: "/tmp/test.md"))
+                ]
+                for item in invalid {
+                    await rejects(
+                        "invalid reminder details",
+                        where: {
+                            if case ReminderConnectorError.invalidDetails(number: 2) = $0 { return true }
+                            return false
+                        }
+                    ) {
+                        _ = try await service.export(
+                            rows: ["First", "Invalid"], destinationID: "a", batchID: UUID(),
+                            details: [nil, item])
+                    }
+                }
+                check(store.saves.isEmpty, "invalid dates, priority, notes and foreign links send nothing")
             }
             await Checks.section("per-item outcomes") {
                 let partialFake = FakeReminderStore()

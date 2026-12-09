@@ -126,7 +126,7 @@ private struct AutomationCheckboxEdits {
                     // file can be rewritten now. A failed write leaves the file as it was and is
                     // not reported: Manage Automations, the next save and the next launch repeat it.
                     do { try persistLibrary(retired) } catch {
-                        library = retired
+                        library = retired.preservingShortcutNames(from: existing)
                         installError = error
                         installErrorReported = true
                     }
@@ -343,6 +343,11 @@ private struct AutomationCheckboxEdits {
         let manage = NSMenuItem(title: "Manage Automations…", action: #selector(manageAction), keyEquivalent: "")
         manage.target = self
         automationMenu.addItem(manage)
+        let tasks = NSMenuItem(
+            title: "Send Unchecked Markdown Tasks to Reminders…", action: #selector(sendMarkdownTasks),
+            keyEquivalent: "")
+        tasks.target = self
+        automationMenu.addItem(tasks)
         let history = NSMenuItem(
             title: "Review Reminder Export History…", action: #selector(reminderHistory), keyEquivalent: "")
         history.target = self
@@ -376,6 +381,7 @@ private struct AutomationCheckboxEdits {
     }
     @objc private func restoreDefaultsAction() { restoreDefaultAutomations() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(sendMarkdownTasks) { return taskEditor != nil }
         if menuItem.action == #selector(restoreDefaultsAction) { return !busy && !exportInProgress }
         if menuItem.action == #selector(pasteAction(_:)) {
             guard !busy, !exportInProgress, let editor = editorProvider(), !editor.readOnly,
@@ -738,7 +744,8 @@ private struct AutomationCheckboxEdits {
         if proposed.workflows.contains(where: { $0.shortcut.map { !assigned.contains($0) } ?? false }) {
             try checkShortcutCollisions(proposed)
         }
-        let data = try proposed.encoded()
+        let local = proposed.preservingShortcutNames(from: library)
+        let data = try local.localBytes()
         let directory = storage.deletingLastPathComponent()
         if FileManager.default.fileExists(atPath: directory.path) {
             let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
@@ -760,7 +767,7 @@ private struct AutomationCheckboxEdits {
         try PrivateFileStore.write(
             data, to: storage, maximumBytes: AutomationLibrary.maximumBytes, temporaryPrefix: ".automations-")
         installError = nil
-        library = proposed
+        library = local
         rebuild()
         NotificationCenter.default.post(name: .textTankAutomationsDidChange, object: self)
         palette?.refresh()
@@ -957,7 +964,7 @@ private struct AutomationCheckboxEdits {
             }
         case .newDocument: newDocument(output)
         case .reminders:
-            beginReminderExport(output, workflow: workflow)
+            beginReminderExport(output, workflow: workflow, validate: revalidateSource)
         case .file:
             let panel = NSSavePanel()
             panel.nameFieldStringValue = "Automation-output.txt"
@@ -1108,12 +1115,86 @@ private struct AutomationCheckboxEdits {
         }
         return try result.get()
     }
-    private func beginReminderExport(_ text: String, workflow: AutomationDefinition) {
-        let rows = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard !rows.isEmpty else {
-            showError(AutomationError.invalid("There are no nonblank reminder rows to send."))
+    var taskSourceFocused: () -> Bool = { true }
+    private var taskEditor: TTEditor? {
+        guard !busy, !exportInProgress, taskSourceFocused(), let editor = editorProvider(),
+            EditorLifetime.isOpen(editor), editor.selectionCount == 1, !editor.selectionIsRectangular,
+            editor.byteLength > 0, editor.window?.attachedSheet == nil
+        else { return nil }
+        return editor
+    }
+
+    @objc private func sendMarkdownTasks() {
+        guard let editor = taskEditor, let window = editor.window else { return }
+        guard editor.byteLength <= ReminderTasks.maximumBytes else {
+            showError(
+                AutomationError.invalid(
+                    "To review tasks, use a document up to \(SizePolicy.describe(ReminderTasks.maximumBytes))."))
             return
         }
+        guard let target = AutomationDocumentTarget(editor), let range = target.selections.first else { return }
+        let file = EditorLifetime.document(for: editor)?.diskURL
+        let selection = editor.selectionStart..<editor.selectionEnd
+        let choice = TTAlert()
+        choice.messageText = "Which unchecked Markdown tasks do you want to review?"
+        choice.informativeText =
+            "Review the first line of each task before choosing a Reminders list. Your document stays unchanged."
+        enum Scope: String {
+            case selection = "Selection", section = "Current Section", document = "Entire Document", cancel = "Cancel"
+        }
+        let scopes: [Scope] =
+            selection.isEmpty ? [.section, .document, .cancel] : [.selection, .section, .document, .cancel]
+        for scope in scopes { choice.addButton(withTitle: scope.rawValue, role: scope == .cancel ? .cancel : .action) }
+        guard let scope = choice.choice(scopes), scope != .cancel, !exportInProgress, !busy else { return }
+        let selected = scope == .selection ? selection : nil
+        let section = scope == .section ? range.caretByte : nil
+        let source = target.text
+        reviewReminders(
+            workflow: nil, parent: window, file: file, scope: "\(target.name) — \(scope.rawValue)",
+            validate: { [weak editor, weak self] in
+                guard let editor, self?.editorProvider() === editor, EditorLifetime.isOpen(editor),
+                    editor.window === window,
+                    EditorLifetime.document(for: editor)?.diskURL == file
+                else { throw FormFailure.documentChanged }
+                try target.validateSource(checkSelection: true)
+            }
+        ) {
+            try await Task.detached(priority: .userInitiated) {
+                try ReminderTasks.extract(source, selection: selected, sectionAt: section).map {
+                    ReminderReview.Draft(title: $0.title, line: $0.line)
+                }
+            }.value
+        }
+    }
+
+    private func beginReminderExport(
+        _ text: String, workflow: AutomationDefinition, validate: @escaping () throws -> Void
+    ) {
+        reviewReminders(
+            workflow: workflow, parent: editorProvider()?.window, file: nil, scope: workflow.name, validate: validate
+        ) {
+            try await Task.detached(priority: .userInitiated) {
+                var drafts = [ReminderReview.Draft]()
+                var start = text.startIndex
+                while start < text.endIndex {
+                    let end = text[start...].firstIndex(where: { $0.isNewline }) ?? text.endIndex
+                    let line = text[start..<end]
+                    if !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                        guard drafts.count < 10000 else { throw ReminderConnectorError.tooManyRows(limit: 10000) }
+                        drafts.append(.init(title: String(line)))
+                    }
+                    if end == text.endIndex { break }
+                    start = text.index(after: end)
+                }
+                return drafts
+            }.value
+        }
+    }
+
+    private func reviewReminders(
+        workflow: AutomationDefinition?, parent: NSWindow?, file: URL?, scope: String,
+        validate: @escaping () throws -> Void, prepare: @escaping () async throws -> [ReminderReview.Draft]
+    ) {
         guard !exportInProgress else { return }
         exportInProgress = true // Acquire before scheduling, so double-clicks cannot queue two exports.
         exportTask = Task { @MainActor in
@@ -1122,6 +1203,23 @@ private struct AutomationCheckboxEdits {
                 self.exportTask = nil
             }
             do {
+                try validate()
+                let drafts = try await prepare()
+                try validate()
+                guard !drafts.isEmpty else {
+                    throw AutomationError.invalid(
+                        workflow == nil
+                            ? "No unchecked tasks were found. Include the checkbox and its first line, or choose a different scope."
+                            : "There are no nonblank reminder rows to send.")
+                }
+                try Task.checkCancellation()
+                guard workflow != nil || self.taskSourceFocused() else { throw FormFailure.documentChanged }
+                guard let reviewed = await ReminderReview(drafts, file: file).present(parent: parent, scope: scope)
+                else { return }
+                try validate()
+                try Task.checkCancellation()
+                let rows = reviewed.map(\.title)
+                let details = reviewed.map(\.details)
                 let connector = RemindersConnector(
                     storageURL: AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
                 try await connector.requestAccess()
@@ -1137,7 +1235,7 @@ private struct AutomationCheckboxEdits {
                         : Strings.text("reminders.send.title.other", "Send %@ Reminder Items"),
                     Strings.number(rows.count))
                 alert.informativeText =
-                    "Choose the Reminders list to add these items to. Nothing is sent until you choose Send. Each item's result is recorded, and an item whose result is uncertain is never sent again automatically."
+                    "Choose the Reminders list to add these items to. Send adds the selected items and records their details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
                 alert.addButton(
                     withTitle: String(
                         format: rows.count == 1
@@ -1158,22 +1256,29 @@ private struct AutomationCheckboxEdits {
                     choice.addItem(withTitle: "\(destination.title) — \(destination.source)\(ordinal)")
                     choice.lastItem?.representedObject = destination.id
                 }
-                if let saved = workflow.destinationID, let index = writable.firstIndex(where: { $0.id == saved }) {
+                if let saved = workflow?.destinationID, let index = writable.firstIndex(where: { $0.id == saved }) {
                     choice.selectItem(at: index)
-                } else if workflow.destinationID != nil {
+                } else if workflow?.destinationID != nil {
                     alert.informativeText +=
                         " The previously saved list is unavailable. Explicitly choose a new destination."
                     choice.select(nil)
                 }
                 alert.accessoryView = choice
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
-                guard let destinationID = choice.selectedItem?.representedObject as? String else {
-                    throw AutomationError.invalid("Choose a writable list before sending.")
-                }
+                repeat {
+                    guard alert.runModal() == .alertFirstButtonReturn else { return }
+                    if choice.selectedItem == nil {
+                        alert.showValidation(
+                            AutomationError.invalid("Choose a writable list before sending."), field: choice)
+                    }
+                } while choice.selectedItem == nil
+                guard let destinationID = choice.selectedItem?.representedObject as? String,
+                    let reviewedDestination = writable.first(where: { $0.id == destinationID })
+                else { return }
+                try validate()
                 // Read the history first: if the journal folder itself cannot be read, nothing is saved or sent.
                 let history = try connector.scanBatches()
                 // Persist chosen default only after explicit Send intent. Failure prevents send.
-                if let index = self.library.workflows.firstIndex(where: { $0.id == workflow.id }) {
+                if let workflow, let index = self.library.workflows.firstIndex(where: { $0.id == workflow.id }) {
                     var proposed = self.library
                     proposed.workflows[index].destinationID = destinationID
                     try self.persistLibrary(proposed)
@@ -1181,7 +1286,16 @@ private struct AutomationCheckboxEdits {
                 switch Self.exportPrecheck(
                     rows: rows, destinationID: destinationID, batches: history.batches, issues: history.issues)
                 {
-                case .clear: break
+                case .clear:
+                    if Self.overlapsExport(rows: rows, destinationID: destinationID, batches: history.batches) {
+                        let overlap = TTAlert()
+                        overlap.messageText = "Some titles may already be in this list"
+                        overlap.informativeText =
+                            "A previous export confirmed these titles or couldn’t verify the result. Check Export History before sending possible duplicates."
+                        overlap.addButton(withTitle: "Cancel", role: .cancel)
+                        overlap.addButton(withTitle: "Send Anyway")
+                        guard overlap.run() == .button(1) else { return }
+                    }
                 case .needsConfirmation(let issues):
                     // An unreadable record may be an earlier export of these very items, so the
                     // duplicate check cannot vouch for this send. Cancel is the default.
@@ -1213,10 +1327,13 @@ private struct AutomationCheckboxEdits {
                         return
                     }
                 }
+                try validate()
                 let progress = self.exportProgressPanel(total: rows.count)
                 defer { progress.panel.orderOut(nil) }
                 let batch = try await connector.export(
-                    rows: rows, destinationID: destinationID, batchID: UUID(), progress: progress.update)
+                    rows: rows, destinationID: destinationID, batchID: UUID(), details: details,
+                    reviewedDestination: reviewedDestination,
+                    progress: progress.update)
                 self.showReminderResults(batch, quietOnSuccess: true)
             } catch ReminderConnectorError.journalFailed(let batch, let underlying) {
                 self.showReminderResults(batch, header: Self.journalFailureHeader(underlying))
@@ -1252,6 +1369,16 @@ private struct AutomationCheckboxEdits {
             }
         )
     }
+    nonisolated static func overlapsExport(rows: [String], destinationID: String, batches: [ReminderBatch]) -> Bool {
+        let titles = Set(rows)
+        return batches.contains { batch in
+            batch.destinationID == destinationID
+                && batch.rows.contains {
+                    ($0.status == .confirmed || $0.status == .uncertain) && titles.contains($0.title)
+                }
+        }
+    }
+
     nonisolated static func matchingExport(rows: [String], destinationID: String, batches: [ReminderBatch])
         -> ReminderBatch?
     {
@@ -1318,12 +1445,68 @@ private struct AutomationCheckboxEdits {
         text.editor.isEditable = false
         text.editor.string =
             "List: \(batch.destinationTitle) — \(batch.destinationSource)\n\n"
-            + batch.rows.map { row in "[\(row.status.rawValue)] \(row.title)\(row.message.map { " — " + $0 } ?? "")" }
-            .joined(separator: "\n")
+            + batch.rows.map(Self.reminderDescription).joined(separator: "\n")
         alert.accessoryView = text.scroll
         alert.addButton(withTitle: "Done")
         alert.runModal()
     }
+    static func reminderDescription(_ row: ReminderRow) -> String {
+        var parts = ["[\(row.status.rawValue)] \(row.title)"]
+        if let fields = row.details {
+            if let due = fields.due, let day = due.date {
+                let zone = due.timeZone ?? due.calendar?.timeZone ?? .current
+                let style = Date.FormatStyle(
+                    date: .abbreviated, time: due.hour == nil ? .omitted : .shortened,
+                    calendar: Calendar(identifier: .gregorian), timeZone: zone)
+                parts.append(day.formatted(style) + (due.hour == nil ? "" : " (\(zone.identifier))"))
+            }
+            if let priority = [1: "High", 5: "Medium", 9: "Low"][fields.priority] {
+                parts.append("\(priority) priority")
+            }
+            if let notes = fields.notes { parts.append("Notes: \(notes)") }
+            if let link = fields.link { parts.append(link.absoluteString) }
+        }
+        if let message = row.message { parts.append(message) }
+        return parts.joined(separator: " — ")
+    }
+
+    static func resumeWarning(_ batch: ReminderBatch, batches: [ReminderBatch], issues: [ReminderJournalIssue])
+        -> String?
+    {
+        let titles = batch.rows.filter { $0.status == .pending || $0.status == .failed }.map(\.title)
+        if overlapsExport(
+            rows: titles, destinationID: batch.destinationID, batches: batches.filter { $0.id != batch.id })
+        {
+            return
+                "Another export may already have added some of these titles. Check Reminders before resuming to avoid duplicates."
+        }
+        return issues.isEmpty ? nil : "Some records can’t be read. Check Reminders before resuming to avoid duplicates."
+    }
+
+    private func confirmResume(_ batch: ReminderBatch, batches: [ReminderBatch], issues: [ReminderJournalIssue]) -> Bool
+    {
+        let unsent = batch.rows.filter { $0.status == .pending || $0.status == .failed }
+        guard !unsent.isEmpty else {
+            showReminderResults(batch)
+            return false
+        }
+        let alert = TTAlert()
+        alert.messageText = unsent.count == 1 ? "Resume 1 unsent reminder?" : "Resume \(unsent.count) unsent reminders?"
+        alert.informativeText =
+            "Send to \(batch.destinationTitle) — \(batch.destinationSource). Links disclose local paths. Editor Undo can’t remove these reminders."
+        if let warning = Self.resumeWarning(batch, batches: batches, issues: issues) {
+            alert.informativeText += "\n\n" + warning
+        }
+        let text = makeTextView(height: 260)
+        text.editor.isEditable = false
+        text.editor.setAccessibilityLabel("Unsent reminders and details")
+        text.editor.string = unsent.map(Self.reminderDescription).joined(separator: "\n")
+        alert.accessoryView = text.scroll
+        alert.addButton(withTitle: "Cancel", role: .cancel)
+        alert.addButton(withTitle: "Resume Sending")
+        return alert.run() == .button(1)
+    }
+
     @objc private func reminderHistory() {
         guard idleOrExplain() else { return }
         exportInProgress = true
@@ -1411,13 +1594,32 @@ private struct AutomationCheckboxEdits {
                     let batch = batches.first(where: { $0.id.uuidString == id })
                 else { return }
                 if response == .resume {
+                    guard self.confirmResume(batch, batches: batches, issues: history.issues) else { return }
                     // The explicit retry choice authorizes a new access request, never a new batch ID.
                     try await connector.requestAccess()
+                    guard
+                        let list = try connector.destinations().first(where: {
+                            $0.id == batch.destinationID && $0.writable
+                        })
+                    else {
+                        throw ReminderConnectorError.destinationUnavailable
+                    }
+                    if list.title != batch.destinationTitle || list.source != batch.destinationSource {
+                        let change = TTAlert()
+                        change.messageText = "The Reminders list changed"
+                        change.informativeText =
+                            "The list was “\(batch.destinationTitle)” in \(batch.destinationSource). Resume will send the reviewed items to “\(list.title)” in \(list.source)."
+                        change.addButton(withTitle: "Cancel", role: .cancel)
+                        change.addButton(withTitle: "Resume Sending")
+                        guard change.run() == .button(1) else { return }
+                    }
                     let progress = self.exportProgressPanel(total: batch.rows.count)
                     defer { progress.panel.orderOut(nil) }
                     let retried = try await connector.export(
                         rows: batch.rows.map(\.title), destinationID: batch.destinationID, batchID: batch.id,
-                        retryFailed: true, progress: progress.update)
+                        details: batch.rows.map(\.details), retryFailed: true, reviewedBatch: batch,
+                        reviewedDestination: list,
+                        progress: progress.update)
                     self.showReminderResults(retried)
                 } else {
                     self.showReminderResults(batch)

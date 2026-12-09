@@ -3879,11 +3879,20 @@
     "title" : "Manage Automations…"
   },
   {
-    "action" : "reminderHistory",
+    "action" : "sendMarkdownTasks",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "6.1.2",
+    "target" : "explicit",
+    "title" : "Send Unchecked Markdown Tasks to Reminders…"
+  },
+  {
+    "action" : "reminderHistory",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "6.1.3",
     "target" : "explicit",
     "title" : "Review Reminder Export History…"
   },
@@ -3892,7 +3901,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.3",
+    "position" : "6.1.4",
     "target" : "explicit",
     "title" : "Restore Default Automations…"
   },
@@ -3901,7 +3910,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.4",
+    "position" : "6.1.5",
     "target" : "responder",
     "title" : ""
   },
@@ -3910,7 +3919,7 @@
     "key" : "",
     "modifiers" : "1572864",
     "object" : "AE932D35-4371-4D64-9091-95780DCD2441",
-    "position" : "6.1.5",
+    "position" : "6.1.6",
     "target" : "explicit",
     "title" : "Add to Reminders"
   },
