@@ -20,6 +20,7 @@ final class WorkspaceSidebarView: NSView {
 /// Arrow keys and type-select are the outline view's own.
 final class WorkspaceBrowserOutline: NSOutlineView {
     var onReturn: (() -> Void)?
+    var onQuickLook: (() -> Void)?
     var onEscape: (() -> Void)?
     var onTab: (() -> Bool)?
     var menuForRow: ((Int) -> NSMenu?)?
@@ -40,6 +41,8 @@ final class WorkspaceBrowserOutline: NSOutlineView {
             _ = accessibilityPerformShowMenu()
         } else if event.keyCode == 48 && (plain || flags == .shift), onTab?() == true {
             return
+        } else if plain, event.keyCode == 49, let onQuickLook {
+            if !event.isARepeat { onQuickLook() }
         } else if plain, [36, 76].contains(event.keyCode), let onReturn {
             onReturn()
         } else if plain, event.keyCode == 53, let onEscape {
@@ -57,6 +60,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
 {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
+        if item.action == #selector(quickLookSelected(_:)) { return savedFile(actionRow(item)) != nil }
         if item.action == #selector(openSelected(_:)) { return actionRow(item) != nil }
         if item.action == #selector(toggleGitMarks(_:)) {
             guard let root = removableRoot(for: item) else { return false }
@@ -99,6 +103,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     let outline = WorkspaceBrowserOutline()
     let fileChooser = WorkspaceQuickOpen()
+    let quickLook = WorkspaceQuickLook()
     /// Shift-Command-O: free in the menu bar, in Scintilla's key map and in the reserved set.
     /// It is a default that gives way to a shortcut the person assigned to the same key in
     /// Settings, as Toggle Preview's does (DS-25 is not involved: no system shortcut has this key).
@@ -107,6 +112,15 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         guard !CompareCommandScope.blocksWorkspace else { return }
         fileChooser.show(
             roots: store.state.folders, documents: quickOpenDocuments(), recent: recentURLs(),
+            allowsPreview: { [weak self] entry in
+                guard let self, !CompareCommandScope.blocksWorkspace else { return false }
+                if let root = entry.root { return store.contains(root) }
+                if entry.kind != .open { return true }
+                return NSDocumentController.shared.documents.contains { item in
+                    guard let document = item as? TextDocument, document.isOpen else { return false }
+                    return "open:" + document.runtimeID.rawValue.uuidString == entry.id && document.fileURL == entry.url
+                }
+            },
             select: { [weak self] id in
                 guard let self, !CompareCommandScope.blocksWorkspace else { return false }
                 return try selectOpenDocument(id)
@@ -343,6 +357,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func sidebarDidShow() { refresh(nil) }
     /// Do not keep documents alive behind a hidden sidebar.
     func sidebarDidHide() {
+        quickLook.dismiss()
         documents = []
         outline.reloadItem(openFiles, reloadChildren: true)
     }
@@ -365,6 +380,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         outline.target = self
         outline.doubleAction = #selector(openSelected(_:))
         outline.onReturn = { [weak self] in self?.openSelected(nil) }
+        outline.onQuickLook = { [weak self] in self?.quickLookSelected(nil) }
         outline.onEscape = escape
         outline.allowsTypeSelect = true
         outline.setAccessibilityLabel("Workspace files")
@@ -376,7 +392,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
         outline.menuForRow = { [weak self] row in self?.contextMenu(forRow: row) }
-        outline.setAccessibilityHelp("Press Control-Return for workspace actions.")
+        outline.setAccessibilityHelp("Press Space for Quick Look or Control-Return for workspace actions.")
         status.setAccessibilityIdentifier("workspace.status")
         monitorStatus.setAccessibilityIdentifier("workspace.monitorStatus")
         for label in [status, monitorStatus] {
@@ -416,6 +432,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return sidebar
     }
     @objc func refresh(_ sender: Any?) {
+        quickLook.dismiss()
         refreshGitMarks()
         reloading = true
         documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
@@ -522,6 +539,25 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             }
         }
     }
+    private func savedFile(_ item: Any?) -> URL? {
+        if let document = item as? TextDocument, document.isOpen { return document.fileURL }
+        guard let node = item as? WorkspaceBrowserNode, !node.entry.directory else { return nil }
+        return node.entry.url
+    }
+    @objc private func quickLookSelected(_ sender: Any?) {
+        guard !CompareCommandScope.blocksWorkspace, let item = actionRow(sender), savedFile(item) != nil else {
+            status.stringValue = "Select a saved file for Quick Look."
+            return
+        }
+        let row = outline.row(forItem: item)
+        guard row >= 0 else { return }
+        outline.selectRowIndexes([row], byExtendingSelection: false)
+        outline.window?.makeFirstResponder(outline)
+        quickLook.show(in: outline) { [weak self] row in
+            guard let self, !CompareCommandScope.blocksWorkspace else { return nil }
+            return savedFile(outline.item(atRow: row))
+        }
+    }
     private func actionRow(_ sender: Any?) -> Any? {
         if let menuRow = (sender as? NSMenuItem)?.representedObject as? MenuRow {
             guard let item = menuRow.item, outline.row(forItem: item) >= 0 else { return nil }
@@ -567,6 +603,14 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = targetRow
+        }
+        if savedFile(targetRow.item) != nil {
+            let item = NSMenuItem(
+                title: "Quick Look Saved File", action: #selector(quickLookSelected(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = targetRow
+            item.toolTip = "Preview the file on disk without unsaved edits. Press Space in the list."
+            menu.insertItem(item, at: 1)
         }
         if let node = outline.item(atRow: row) as? WorkspaceBrowserNode, nodes.contains(where: { $0 === node }) {
             let item = menu.addItem(

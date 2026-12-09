@@ -1363,6 +1363,13 @@ extension DocumentChecks {
                         "target": "responder"
                     ]
                 })
+            accounted += identities(
+                [
+                    "duplicateAsUntitled:", "shareSelection:", "shareDocumentCopy:", "copyForThisMacOnly:",
+                    "copyLinkToThisLine:"
+                ].map {
+                    ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
+                })
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {

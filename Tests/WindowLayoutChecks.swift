@@ -260,6 +260,74 @@ import EditorBridge
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
+    static func sharing(in folder: URL) throws {
+        let sample = "🧭 cafe\u{301}\r\nשלום\n"
+        let (source, tab) = try open("A #1.txt", "saved\r\n", in: folder)
+        defer { source.close() }
+        let editor = source.editor
+        let selection = try item(["File", "Share", "Share Selection…"])
+        let whole = try item(["File", "Share", "Share Document…"])
+        check(!tab.validateMenuItem(selection) && tab.validateMenuItem(whole), "share scope with no selection")
+        _ = editor.setSelectionAnchor(0, caret: editor.byteLength)
+        editor.replaceSelection(sample + "private tail")
+        _ = editor.setSelectionAnchor(sample.utf8.count, caret: 0)
+        let revision = editor.revision, ranges = editor.selectionSnapshot
+        editor.readOnly = true
+        check(
+            tab.validateMenuItem(selection) && tab.selectionForSharing()?.utf8.elementsEqual(sample.utf8) == true,
+            "only the backward multiline selection is shared from read-only source")
+        tab.shareSelection(nil)
+        let window = try requireValue(tab.hostWindow, "sharing window")
+        let sheet = try requireValue(window.attachedSheet, "share review")
+        window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        _ = spinUntil(timeout: 4, "cancel selection review") { window.attachedSheet == nil }
+        check(
+            editor.revision == revision && editor.selectionSnapshot == ranges && source.isDocumentEdited,
+            "cancelling Share preserves edits and selection")
+        _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 4), TTSelectionRange(anchor: 5, caret: 6)])
+        check(
+            !tab.validateMenuItem(selection) && tab.selectionForSharing() == nil,
+            "multiple ranges never broaden share scope")
+        let disk = try requireValue(source.diskURL, "saved path")
+        let digest = try requireValue(source.originalDiskFingerprint, "saved fingerprint")
+        let format = FileFormat(encoding: .utf16LE, bom: true)
+        let encoded = try FileCodec.encode(editor.text, format: format)
+        let current = try ShareFile.prepare(.current(Data(editor.text.utf8), format), name: "Untitled.txt")
+        let saved = try ShareFile.prepare(.saved(disk, digest), name: disk.lastPathComponent)
+        defer {
+            current.remove()
+            saved.remove()
+        }
+        let mode = try FileManager.default.attributesOfItem(atPath: current.url.path)[.posixPermissions] as? NSNumber
+        let directory = current.url.deletingLastPathComponent()
+        let parentMode =
+            try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber
+        check(mode?.intValue == 0o600 && parentMode?.intValue == 0o700, "private share file and folder")
+        check(
+            (try? Data(contentsOf: current.url)) == encoded
+                && (try? Data(contentsOf: saved.url)) == Data("saved\r\n".utf8)
+                && saved.url != disk && saved.url.lastPathComponent == disk.lastPathComponent,
+            "current strict UTF-16 BOM and saved CRLF copies have independent exact bytes")
+        let session = ShareSession(item: current.url, temporaryFile: current, tab: tab)
+        session.sharingServicePicker(NSSharingServicePicker(items: [current.url]), didChoose: nil)
+        _ = spinUntil(timeout: 4, "picker cancellation retires only its own folder") {
+            !FileManager.default.fileExists(atPath: directory.path)
+        }
+        check(
+            (try? Data(contentsOf: disk)) == Data("saved\r\n".utf8)
+                && FileManager.default.fileExists(atPath: saved.url.path),
+            "the original and another active copy survive picker dismissal")
+        try Data("changed".utf8).write(to: disk)
+        do {
+            let wrong = try ShareFile.prepare(.saved(disk, digest), name: "Wrong.txt")
+            wrong.remove()
+            check(false, "refuse changed saved contents")
+        } catch WorkspaceError.invalid { check(true, "refuse changed saved contents") }
+        editor.readOnly = false
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == "saved\r\n", "one Undo still undoes the original edit")
+    }
+
     private static func appendSelection(in folder: URL, host: WorkspaceWindowController) throws {
         let sample = "🧭 café"
         let (source, tab) = try open("Source.txt", sample + " after", in: folder)

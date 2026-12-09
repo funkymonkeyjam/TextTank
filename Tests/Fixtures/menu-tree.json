@@ -189,11 +189,20 @@
     "title" : "Save As…"
   },
   {
-    "action" : "saveCopy:",
+    "action" : "duplicateAsUntitled:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8",
+    "target" : "responder",
+    "title" : "Duplicate Document"
+  },
+  {
+    "action" : "saveCopy:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.9",
     "target" : "responder",
     "title" : "Save Copy…"
   },
@@ -202,7 +211,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.9",
+    "position" : "1.10",
     "target" : "responder",
     "title" : "Append Selection to File…"
   },
@@ -211,7 +220,7 @@
     "key" : "s",
     "modifiers" : "1572864",
     "object" : "",
-    "position" : "1.10",
+    "position" : "1.11",
     "target" : "responder",
     "title" : "Save All"
   },
@@ -220,7 +229,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.11",
+    "position" : "1.12",
     "target" : "responder",
     "title" : "Revert to Saved…"
   },
@@ -229,63 +238,9 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.12",
+    "position" : "1.13",
     "target" : "responder",
     "title" : ""
-  },
-  {
-    "action" : "submenuAction:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "1.13",
-    "target" : "explicit",
-    "title" : "Reload with Encoding"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf8",
-    "position" : "1.13.0",
-    "target" : "responder",
-    "title" : "UTF-8…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf16LE",
-    "position" : "1.13.1",
-    "target" : "responder",
-    "title" : "UTF-16 LE…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "utf16BE",
-    "position" : "1.13.2",
-    "target" : "responder",
-    "title" : "UTF-16 BE…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "windows1252",
-    "position" : "1.13.3",
-    "target" : "responder",
-    "title" : "Windows-1252…"
-  },
-  {
-    "action" : "reloadEncoding:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "latin1",
-    "position" : "1.13.4",
-    "target" : "responder",
-    "title" : "ISO-8859-1…"
   },
   {
     "action" : "submenuAction:",
@@ -294,6 +249,60 @@
     "object" : "",
     "position" : "1.14",
     "target" : "explicit",
+    "title" : "Reload with Encoding"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf8",
+    "position" : "1.14.0",
+    "target" : "responder",
+    "title" : "UTF-8…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf16LE",
+    "position" : "1.14.1",
+    "target" : "responder",
+    "title" : "UTF-16 LE…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "utf16BE",
+    "position" : "1.14.2",
+    "target" : "responder",
+    "title" : "UTF-16 BE…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "windows1252",
+    "position" : "1.14.3",
+    "target" : "responder",
+    "title" : "Windows-1252…"
+  },
+  {
+    "action" : "reloadEncoding:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "latin1",
+    "position" : "1.14.4",
+    "target" : "responder",
+    "title" : "ISO-8859-1…"
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.15",
+    "target" : "explicit",
     "title" : "Convert to Encoding"
   },
   {
@@ -301,7 +310,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf8",
-    "position" : "1.14.0",
+    "position" : "1.15.0",
     "target" : "responder",
     "title" : "UTF-8"
   },
@@ -310,7 +319,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf8bom",
-    "position" : "1.14.1",
+    "position" : "1.15.1",
     "target" : "responder",
     "title" : "UTF-8 with BOM"
   },
@@ -319,7 +328,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf16LE",
-    "position" : "1.14.2",
+    "position" : "1.15.2",
     "target" : "responder",
     "title" : "UTF-16 LE with BOM"
   },
@@ -328,7 +337,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "utf16BE",
-    "position" : "1.14.3",
+    "position" : "1.15.3",
     "target" : "responder",
     "title" : "UTF-16 BE with BOM"
   },
@@ -337,7 +346,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "windows1252",
-    "position" : "1.14.4",
+    "position" : "1.15.4",
     "target" : "responder",
     "title" : "Windows-1252"
   },
@@ -346,7 +355,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "latin1",
-    "position" : "1.14.5",
+    "position" : "1.15.5",
     "target" : "responder",
     "title" : "ISO-8859-1"
   },
@@ -355,7 +364,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.15",
+    "position" : "1.16",
     "target" : "responder",
     "title" : ""
   },
@@ -364,16 +373,25 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.16",
+    "position" : "1.17",
     "target" : "responder",
     "title" : "Read Only"
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.18",
+    "target" : "explicit",
+    "title" : "External Changes"
   },
   {
     "action" : "checkExternalChanges:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.17",
+    "position" : "1.18.0",
     "target" : "responder",
     "title" : "Check for External Changes"
   },
@@ -382,7 +400,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.18",
+    "position" : "1.18.1",
     "target" : "explicit",
     "title" : "Monitor Current File"
   },
@@ -391,9 +409,36 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.19",
+    "position" : "1.18.2",
     "target" : "explicit",
     "title" : "Reload Monitored File…"
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19",
+    "target" : "explicit",
+    "title" : "Share"
+  },
+  {
+    "action" : "shareSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.0",
+    "target" : "responder",
+    "title" : "Share Selection…"
+  },
+  {
+    "action" : "shareDocumentCopy:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.1",
+    "target" : "responder",
+    "title" : "Share Document…"
   },
   {
     "action" : "",
@@ -991,7 +1036,7 @@
   },
   {
     "action" : "comment:",
-    "key" : "/",
+    "key" : "\/",
     "modifiers" : "1048576",
     "object" : "toggleLine",
     "position" : "2.13.0",
@@ -1125,13 +1170,40 @@
     "title" : ""
   },
   {
-    "action" : "columnInsert:",
+    "action" : "copyForThisMacOnly:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.14.9",
     "target" : "responder",
-    "title" : "Column Insert / Number…"
+    "title" : "Copy for This Mac Only"
+  },
+  {
+    "action" : "copyLinkToThisLine:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.10",
+    "target" : "responder",
+    "title" : "Copy Link to This Line"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "columnInsert:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.12",
+    "target" : "responder",
+    "title" : "Column Insert \/ Number…"
   },
   {
     "action" : "submenuAction:",

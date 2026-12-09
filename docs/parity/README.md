@@ -21,3 +21,7 @@ These commands check metadata, actual mapped paths/symbols and local documentati
 ## Current dated examples
 
 The map connects external-save conflict and untitled recovery to document/file checks; empty-line removal, EOL conversion, folder search and macro recording to their native mechanisms/checks; and automation rename/Undo to their controller checks. These examples document existing implementation evidence without marking the remaining catalog complete. Read each entry's limits and the snapshot identity before using it.
+
+## Native additions (8 December 2026)
+
+The Apple catalog is separate from the Windows reference rows. Source and focused checks for 001/002 are Sharing.swift, WindowLayoutChecks and ToolbarChecks. For 024 see WorkspaceQuickLook, WorkspaceBrowserChecks and WorkspaceSidebarChecks. For 023 see DuplicateDocument and TextDocument, and for 071/011 see LocalCopy and DocumentOpening. DocumentOpenSaveChecks covers these three. DocumentPinningChecks and DocumentWindowMenuChecks cover the menu inventory. These links add no reference parity or live service claim.

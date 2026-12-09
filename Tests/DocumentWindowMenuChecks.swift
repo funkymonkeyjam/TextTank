@@ -1286,7 +1286,11 @@ extension DocumentChecks {
                 "a right-click in a document shows the edit commands followed by the automation items")
             let own = sessionDelegate.automations.contextMenu().items
             check(
-                shown.items.count == 11 + own.count && shown.items[10].isSeparatorItem
+                shown.items.count == 15 + own.count && shown.items[10].isSeparatorItem
+                    && shown.items[11...13].map(\.title) == [
+                        "Share Selection…", "Copy for This Mac Only", "Copy Link to This Line"
+                    ]
+                    && !shown.items[11].isEnabled && shown.items[14].isSeparatorItem
                     && shown.items.suffix(own.count).map(\.title) == own.map(\.title)
                     && shown.items.suffix(own.count).map { $0.representedObject as? String }
                         == own.map { $0.representedObject as? String },

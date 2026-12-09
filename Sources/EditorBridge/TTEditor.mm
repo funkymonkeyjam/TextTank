@@ -362,6 +362,10 @@ struct TTFrameMousePhase {
         NSInteger paste = [menu indexOfItemWithTitle:@"Paste"];
         [menu insertItem:item atIndex:paste < 0 ? menu.numberOfItems : paste + 1];
     }
+    if (editor.sourceActions) {
+        [menu addItem:NSMenuItem.separatorItem];
+        for (NSMenuItem *action in editor.sourceActions()) [menu addItem:action];
+    }
     NSMenu *extra = editor.menu;
     if (!extra) return menu;
     // The extra menu fills itself in when it is about to open; ask for that now.

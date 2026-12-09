@@ -85,8 +85,8 @@ struct CommandRecents: Equatable {
         (["File", "Quick Open…"], "Workspace"),
         (["File", "Reload with Encoding"], "Encoding › Reload as"),
         (["File", "Convert to Encoding"], "Encoding › Convert to"),
-        (["File", "Monitor Current File"], "Workspace"),
-        (["File", "Reload Monitored File…"], "Workspace"),
+        (["File", "External Changes", "Monitor Current File"], "Workspace"),
+        (["File", "External Changes", "Reload Monitored File…"], "Workspace"),
         (["File", "Workspace", "Add Folder to Workspace…"], "Workspace"),
         (["File", "Workspace"], "File"),
         (["Edit", "Encode and Decode"], "Text Utilities"),
@@ -303,7 +303,9 @@ struct CommandRecents: Equatable {
                 }
                 let pathLabel = route.joined(separator: " › ")
                 let object = item.representedObject as? String ?? ""
-                let fields = route + [selector, object, String(item.tag)]
+                // Keep the existing recents keys when grouping the three disk commands.
+                let identity = route.starts(with: ["File", "External Changes"]) ? ["File", item.title] : route
+                let fields = identity + [selector, object, String(item.tag)]
                 let id = fields.map { "\($0.utf8.count):\($0)" }.joined()
                 guard seen.insert(id).inserted else { continue }
                 let (scope, destination) = Self.scope(item, menu: route.first ?? "", selector: selector)
@@ -351,6 +353,11 @@ struct CommandRecents: Equatable {
             }
         }
         switch selector {
+        case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
+        case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
+        case "shareSelection:": return ("Reviews the selection before choosing a destination", nil)
+        case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
+        case "duplicateAsUntitled:": return ("Creates an independent untitled copy with current edits", nil)
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)
         case "copy:": return ("Reads selection • Writes clipboard", nil)
         case "paste:": return ("Reads clipboard • Changes editor text", nil)

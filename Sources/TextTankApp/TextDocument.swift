@@ -1449,20 +1449,55 @@ import UniformTypeIdentifiers
         try super.revert(toContentsOf: url, ofType: typeName)
         flushRecovery()
     }
+    var isDuplicating = false
+
+    /// The detached loader already holds the exact editor bytes. Publish only after the new
+    /// document has its own Undo boundary, insertion mode and language. No file URL is adopted.
+    func openDuplicate(from loader: TTInitialUTF8Load) throws {
+        let copy = try DocumentFactory.makeUntitled(prepare: { copy in
+            guard
+                copy.loadUnsavedSnapshot(
+                    format: format, ending: editor.statusInfo.eol,
+                    load: {
+                        copy.editor.adoptInitialUTF8Load(loader)
+                    })
+            else { throw CocoaError(.fileReadUnknown) }
+            copy.choseLineEnding = choseLineEnding
+            if deferredLargeFileLanguage != nil
+                || copy.editor.hasLineLongerThan(UInt(SizePolicy.standard.largeLineThreshold))
+            {
+                copy.deferredLargeFileLanguage = deferredLargeFileLanguage ?? languageIdentifier
+            } else if languageIdentifier != LanguageProfile.plainTextID {
+                guard copy.applyLanguage(languageIdentifier, using: EditorServices.current?.languages) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+            }
+            copy.restoreStructureChoice(savedStructureChoice, originalURL: fileURL)
+        })
+        copy.enqueueRecovery()
+    }
+
     /// Loads recovered or session text as a new unsaved document. Undo cannot cross this
     /// boundary (as for open and revert), and the document stays edited until a real save:
     /// the engine's save point is this text, which is not a disk state.
     @discardableResult func loadUnsavedSnapshot(text: String, format snapshotFormat: FileFormat) -> Bool {
+        loadUnsavedSnapshot(format: snapshotFormat, ending: LineEnding.detect(in: text).nativeMode) {
+            editor.loadDocumentText(text)
+        }
+    }
+    private func loadUnsavedSnapshot(format snapshotFormat: FileFormat, ending: TTLineEndingMode, load: () -> Bool)
+        -> Bool
+    {
         bulkReceipt = nil
         languageDocument?.close()
         loadEpoch &+= 1
         loading = true
-        guard editor.loadDocumentText(text) else {
+        guard load() else {
             loading = false
             return false
         }
         format = snapshotFormat
-        editor.setLineEndingMode(LineEnding.detect(in: text).nativeMode)
+        editor.setLineEndingMode(ending)
         editor.resetUndoHistory()
         savepointMatchesDisk = false
         loading = false

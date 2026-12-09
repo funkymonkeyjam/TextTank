@@ -782,3 +782,9 @@ The optional `languageTools` dictionary in WorkspaceBrowser.json maps a saved fo
 The default editor uses Menlo at 14 points, six points of left padding, and one extra point above and below each line. Line numbers inherit the editor face at one point smaller, with a minimum of six points. Explicit style sizes take precedence. The current line uses a light tint beneath the text; Increase Contrast uses a two-point frame. Plain-text Focus keeps the margin tick.
 
 The single status row uses small system text for descriptions and fixed-width digits for the changing cursor position and counts. The controls keep their 28-point height. Fields that do not fit remain available from More.
+
+## Explicit sharing and file navigation
+
+The source context menu asks the clicked editor for freshly validated commands. MainMenu and EditorToolbar share responder selectors with the palette. Sharing.swift revalidates the source after review. ShareFile prepares strict current bytes or verifies the previous disk digest off the main actor. A uniquely named private folder holds a 0600 copy. ShareSession retains AppKit’s weak delegates through dismissal or service completion. An abnormal process exit or a service that never replies can leave a copy in system temporary storage. The application never passes the original file to the service.
+
+DuplicateDocument.swift transfers a bounded immutable capture to a single loader worker, then revalidates the tab, revision, reload epoch and metadata before adopting it in a fresh untitled document. Share, Duplicate and local selection copy use 16 MiB limits. LocalCopy.swift sets currentHostOnly on a single write. DocumentOpening.swift parses a bounded local URL using the existing tab-expanded coordinates. WorkspaceQuickLook.swift validates one saved file on a worker and supplies only that URL to Quick Look. Provider metadata can change or be incomplete. No new menu validation reads document text or scans files.
