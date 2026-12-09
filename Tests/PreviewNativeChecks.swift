@@ -3467,7 +3467,15 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             layout: host.captureSessionLayout())
         kept.close()
         check(host.active != nil, "fixture: the workspace still has a tab, so the session's layout is not applied")
-        let result = AutomaticSession(url: folder.appendingPathComponent("last-session.json")).reopen(session, in: host)
+        let restorer = AutomaticSession(url: folder.appendingPathComponent("last-session.json"))
+        let activeBeforeSkip = host.active
+        let skipped = restorer.reopen(
+            session, in: host, requireResident: { _ in throw FileResidency.Failure.onlineOnly })
+        check(
+            skipped.files.isEmpty && skipped.notices.count == 1 && skipped.notices[0].contains("kept.md")
+                && skipped.notices[0].contains("Finder") && host.active === activeBeforeSkip,
+            "automatic restore skips a placeholder and names the manual retry without replacing the active tab")
+        let result = restorer.reopen(session, in: host)
         let restored = try requireValue(result.files.values.first, "fixture: kept.md reopened")
         check(
             restored.presentation?.viewMode == .source && restored.presentation?.previewCoordinator == nil,

@@ -26,6 +26,7 @@ struct WorkspaceSymbolIndex: Sendable {
     }
     var hits: [Hit] = []
     var skipped = 0
+    var onlineOnly = 0
     var limited = false
 
     static func digest(_ text: String) -> Data {
@@ -34,11 +35,12 @@ struct WorkspaceSymbolIndex: Sendable {
 
     static func scan(
         roots: [URL], open: [String: WorkspaceSymbolBuffer], excluded: Set<String>, catalog: LanguageCatalog,
-        customized: Set<String>, csvHeadings: Bool, progress: Progress, cancellation: FolderSearchCancellation
+        customized: Set<String>, csvHeadings: Bool, progress: Progress, cancellation: FolderSearchCancellation,
+        requireResident: (URL) throws -> Void = FileResidency.requireLocal
     ) throws -> Self {
         let end = ProcessInfo.processInfo.systemUptime + 30
         let files = WorkspaceFileIndex.scan(roots)
-        var result = Self(skipped: files.unreadable, limited: files.limited)
+        var result = Self(skipped: files.unreadable, onlineOnly: files.onlineOnly, limited: files.limited)
         var remaining = SizePolicy.standard.folderInspection
         var known: [URL: (fd: Int32, path: String)] = [:]
         defer { for root in known.values { close(root.fd) } }
@@ -72,7 +74,8 @@ struct WorkspaceSymbolIndex: Sendable {
                     let bytes = try FolderSearch.readFile(
                         file.url, root: file.root, rootFD: root.fd,
                         maximumBytes: SizePolicy.standard.functionNavigation,
-                        inspectionRemaining: remaining, deadline: end, cancellation: cancellation
+                        inspectionRemaining: remaining, deadline: end, cancellation: cancellation,
+                        requireResident: requireResident
                     ) { remaining -= $0 }
                     text = try FileCodec.decode(bytes).text
                     profileID =
@@ -103,7 +106,9 @@ struct WorkspaceSymbolIndex: Sendable {
                     result.hits.append(
                         .init(root: file.root, url: file.url, path: file.relative, symbol: symbol, digest: digest))
                 }
-            } catch is CancellationError { throw CancellationError() } catch { result.skipped += 1 }
+            } catch is CancellationError { throw CancellationError() } catch FileResidency.Failure.onlineOnly {
+                result.onlineOnly += 1
+            } catch { result.skipped += 1 }
         }
         return result
     }
@@ -153,6 +158,14 @@ struct WorkspaceSymbolIndex: Sendable {
                 let total = result.hits.count
                 var message =
                     total == 1 ? "\(rows.count) of 1 symbol shown." : "\(rows.count) of \(total) symbols shown."
+                if result.skipped > 0 || result.onlineOnly > 0 || result.limited { message += " Partial results." }
+                if result.onlineOnly > 0 {
+                    message +=
+                        result.onlineOnly == 1
+                        ? " One online-only item skipped."
+                        : " \(result.onlineOnly) online-only items skipped."
+                    message += " Download in Finder and reopen Workspace Symbols."
+                }
                 if result.skipped == 1 {
                     message += " One entry could not be read."
                 } else if result.skipped > 1 {

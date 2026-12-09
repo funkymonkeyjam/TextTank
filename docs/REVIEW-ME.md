@@ -111,3 +111,15 @@ Synthetic native performance checks covered 1/10/100 MiB loading, literal find, 
 - Live connector failure/retry verification needs a designated scratch Reminders list. User-confirmed success closes only that observed happy path. IME/dead keys, VoiceOver, complete keyboard/light/dark/high-contrast checks and an actual macOS 27.0 host remain unverified; earlier systems and Intel are not supported.
 
 This walkthrough and local checks do not imply a merge, tagged release, public-release certification or full-parity claim. Running-app GUI, VoiceOver and real connector failure scenarios still need explicitly authorized observation.
+
+## Saved document location
+
+With two views of a synthetic edited file, choose File → Document → Rename…. Try Escape, an invalid name, an existing name and a changed extension. Check the path bar, both views, Undo and the original saved bytes. A file opened via a symbolic link or a known online-only placeholder needs a direct local file first. Earlier links still contain the old path.
+
+Choose Move To… on the same file. Cancel, then choose a synthetic folder with a conflicting name. Confirm both files survive. Retry in an empty local folder and verify both views, subsequent Save and recovery. Live cloud transitions, failing hardware and every filesystem’s metadata behavior need separate testing.
+
+## Competing versions and online-only items
+
+Edit a saved scratch file and change it outside the editor. Choose Save, then Keep Both. Check the Disk Copy tab, independent Undo, original edits and unchanged external bytes. Repeat from the external Reload notice. The action uses the 16 MiB comparison and duplication bounds and requires strict decoding. An unreadable or stale version must leave the original intact.
+
+In Find in Folder, check that an unreadable file produces partial results. For an online-only item, use Show in Finder, choose the provider’s download action, then Retry Search. Explicit retry uses the current fields and never repeats a replacement. Verify provider-specific behavior separately. Native automated checks simulate offline state and do not certify a live sync service.

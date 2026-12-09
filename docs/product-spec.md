@@ -36,6 +36,16 @@ File → Append Selection to File… collects one source selection in an existin
 
 ### Sharing, copies and file navigation
 
-File → Share opens the system picker for a single nonrectangular selection or a document copy. Only edited documents with a saved version need a choice first. Current Copy uses strict encoding without save-time transformations. Last Saved File requires the saved fingerprint. File → Duplicate Document creates an edited, independent untitled document with its own recovery and Undo. The Share Document toolbar item is optional. File → External Changes groups existing monitoring commands.
+File → Share opens the system picker for a single nonrectangular selection or a document copy. Only edited documents with a saved version need a choice first. Current Copy uses strict encoding without save-time transformations. Last Saved File requires the saved fingerprint. File → Document → Duplicate Document creates an edited, independent untitled document with its own recovery and Undo. The Share Document toolbar item is optional. File → External Changes groups existing monitoring commands.
 
 Edit → Copy Options and the source menu offer a host-only copy and a local path link with one-based line and column. Ordinary Copy and Markdown heading links keep their behavior. File → Workspace → Quick Look Saved File or Space in Workspace Browser or Quick Open results requests a saved-file Quick Look preview. Arrow navigation changes the selected row without opening a tab. Space and Escape dismiss. These actions follow DS-D1, DS-D4, DS-D9, DS-D11, DS-15, DS-20–24, DS-30, DS-42, DS-52, DS-70, DS-72, DS-73, DS-90, DS-97, DS-100 and DS-106.
+
+### Saved file location
+
+File → Document → Rename… and the filename menu in the path bar act on one saved document. A changed extension requires explicit review. The file keeps its saved bytes and all views keep their edits, selections and shared Undo. Existing destinations and externally changed originals are refused. DS-D1, DS-D9, DS-15, DS-20–24, DS-42–45, DS-50–53, DS-70–73, DS-90–92, DS-97, DS-100, DS-105 and DS-107 apply.
+
+Move To… in the same menus chooses a folder. It never silently replaces a destination or saves unsaved edits. Moving to a synced folder may upload the saved file through its provider. A failed transfer leaves the original in place. The same location and privacy rules apply.
+
+### Keep Both and offline files
+
+In a supported save conflict or a dirty external reload, Keep Both opens the offered disk version as an independent, edited untitled document. The original remains edited and protected against overwriting a changed file. Compare, Cancel and destructive Reload remain distinct. Find in Folder reports incomplete coverage and counts known online-only items. Show in Finder and Retry Search require explicit actions. Retrying never replaces files. DS-36, DS-41–43, DS-50–53, DS-70–73, DS-90–92, DS-97, DS-100 and DS-107 apply.

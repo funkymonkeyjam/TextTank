@@ -284,6 +284,7 @@ import EditorBridge
     @objc private func chooseFile(_ sender: NSButton) {
         guard !busy, filePanel == nil, let window else { return }
         let panel = makeFilePanel()
+        panel.canDownloadUbiquitousContents = false
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"

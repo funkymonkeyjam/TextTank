@@ -24,6 +24,33 @@ import Darwin
         options.query = "needle"
         options.mode = .regularExpression
         options.replacement = "fixed"
+        var offline = FolderReplacement.OperationBudget()
+        offline.requireResident = { _ in throw FileResidency.Failure.onlineOnly }
+        let skipped = FolderReplacement.replaceSelected(
+            fallbackDirectory: folders[0], matches: rows, options: options, budget: offline)
+        check(
+            try skipped.count == files.count
+                && skipped.allSatisfy {
+                    $0.status == .skipped && $0.backup == nil && $0.message.contains("Finder")
+                } && files.allSatisfy { try Data(contentsOf: $0) == initial },
+            "eviction after search skips each replacement without changing any source")
+        do {
+            _ = try await FolderReplacement.preview(
+                fallbackDirectory: folders[0], matches: rows,
+                options: options, budget: offline)
+            check(false, "an evicted file cannot produce an apparently complete preview")
+        } catch FileResidency.Failure.onlineOnly { check(true, "preview reports an evicted source") }
+        let evicted = Clock()
+        var delayed = FolderReplacement.OperationBudget()
+        delayed.requireResident = { _ in
+            if evicted.read() > 0 { throw FileOperationFailure(EDEADLK, operation: "read", path: "owned.txt") }
+        }
+        let late = FolderReplacement.replaceSelected(
+            fallbackDirectory: folders[0], matches: Array(rows.prefix(1)), options: options, budget: delayed
+        ) { _ in evicted.expire() }
+        check(
+            try late.first?.status == .skipped && late.first?.backup == nil
+                && Data(contentsOf: files[0]) == initial, "recheck residency after staging and before commit")
         let clock = Clock()
         let partial = FolderReplacement.replaceSelected(
             fallbackDirectory: folders[0], matches: rows, options: options, budget: .init(clock: { clock.read() })

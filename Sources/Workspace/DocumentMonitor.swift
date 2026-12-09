@@ -93,30 +93,34 @@ enum DocumentMonitorStatus: Equatable, Sendable {
         -> Inspection
     {
         do {
-            let identity = try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: Int.max)
-            if let known, known.signature == identity {
+            return try FileResidency.withoutDownloads {
+                try FileResidency.requireLocal(url)
+                let identity = try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: Int.max)
+                if let known, known.signature == identity {
+                    return Inspection(
+                        status: known.digest == expected ? .unchanged : .changed, sample: known, readFile: false,
+                        digest: known.digest, identity: identity)
+                }
+                let contentLimit = authorized == identity ? Int(clamping: identity.size) : maximumBytes
+                if identity.size > contentLimit {
+                    let message =
+                        known?.signature == nil
+                        ? Self.unmonitoredNotice
+                        : "Disk metadata changed. The file exceeds the \(SizePolicy.describe(Self.maximumBytes)) content check limit. Review the file before reloading."
+                    return Inspection(status: .unavailable(message), sample: nil, readFile: false, identity: identity)
+                }
+                let sample = try WorkspaceStore.sample(
+                    ofRegularFileAt: url, maximumBytes: contentLimit, now: now, matching: identity)
+                guard try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: Int.max) == identity else {
+                    return Inspection(
+                        status: .unavailable("The file changed while it was being checked."), sample: nil,
+                        readFile: true)
+                }
                 return Inspection(
-                    status: known.digest == expected ? .unchanged : .changed, sample: known, readFile: false,
-                    digest: known.digest, identity: identity)
+                    status: sample.digest == expected ? .unchanged : .changed,
+                    sample: sample.signature == nil ? nil : sample, readFile: true, digest: sample.digest,
+                    identity: identity)
             }
-            let contentLimit = authorized == identity ? Int(clamping: identity.size) : maximumBytes
-            if identity.size > contentLimit {
-                let message =
-                    known?.signature == nil
-                    ? Self.unmonitoredNotice
-                    : "Disk metadata changed. The file exceeds the \(SizePolicy.describe(Self.maximumBytes)) content check limit. Review the file before reloading."
-                return Inspection(status: .unavailable(message), sample: nil, readFile: false, identity: identity)
-            }
-            let sample = try WorkspaceStore.sample(
-                ofRegularFileAt: url, maximumBytes: contentLimit, now: now, matching: identity)
-            guard try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: Int.max) == identity else {
-                return Inspection(
-                    status: .unavailable("The file changed while it was being checked."), sample: nil, readFile: true)
-            }
-            return Inspection(
-                status: sample.digest == expected ? .unchanged : .changed,
-                sample: sample.signature == nil ? nil : sample, readFile: true, digest: sample.digest,
-                identity: identity)
         } catch  where error.isFileNotFound {
             return Inspection(status: .missing, sample: nil, readFile: false)
         } catch WorkspaceError.fileTooLarge {

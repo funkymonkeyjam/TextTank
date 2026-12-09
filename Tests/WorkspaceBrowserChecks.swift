@@ -34,6 +34,16 @@ import os
                 roots: [root], open: [first.path: source], excluded: excluded, catalog: catalog, customized: [],
                 csvHeadings: csvHeadings, progress: progress, cancellation: FolderSearchCancellation())
         }
+        let offline = try WorkspaceSymbolIndex.scan(
+            roots: [root], open: [first.path: source], excluded: [], catalog: catalog, customized: [],
+            csvHeadings: false, progress: Progress(totalUnitCount: 1), cancellation: FolderSearchCancellation(),
+            requireResident: { url in
+                if url.pathExtension == "py" { throw FileResidency.Failure.onlineOnly }
+                try FileResidency.requireLocal(url)
+            })
+        check(
+            offline.onlineOnly == 1 && offline.hits.map(\.path) == ["First.py"],
+            "skip online-only disk symbols while preserving unsaved open symbols")
         let index = try scan(csvHeadings: true)
         let hits = index.hits.filter { $0.symbol.name == "live_name" }
         check(
@@ -611,6 +621,13 @@ import os
             let listing = try WorkspaceBrowserStore.list(folder)
             check(listing.entries.count == 2 && listing.skipped == 3, "listing skips hidden symlink FIFO")
             check(listing.entries.first?.directory == true, "directories before files")
+            var partialListing = listing
+            partialListing.skipMetadataFailure(EDEADLK)
+            partialListing.skipMetadataFailure(EACCES)
+            check(
+                partialListing.onlineOnly == 1 && partialListing.skipped == 4
+                    && partialListing.entries.map(\.url) == listing.entries.map(\.url),
+                "blocked child metadata preserves listed siblings and separate skip counts")
             check(
                 try WorkspaceBrowserStore.list(folder, showHidden: true).entries.count == 3, "explicit hidden listing")
             check(try WorkspaceBrowserStore.list(folder, limit: 1).truncated, "listing cap visible")

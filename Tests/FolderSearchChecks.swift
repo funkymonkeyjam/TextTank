@@ -90,6 +90,66 @@ import Darwin
             cancelled.wasCancelled && cancelled.reachedLimit == nil,
             "explicit cancellation stays distinct from elapsed time")
     }
+    static func residency(in root: URL) async throws {
+        let opened = try FolderSearch.openCanonicalDirectory(root)
+        close(opened.fd)
+        let scope = URL(fileURLWithPath: opened.path, isDirectory: true).appendingPathComponent(
+            "residency", isDirectory: true)
+        let folder = scope.appendingPathComponent("offline", isDirectory: true)
+        let nested = scope.appendingPathComponent("nested", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scope) }
+        for dir in [folder, nested] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let local = scope.appendingPathComponent("local.txt")
+        let remote = nested.appendingPathComponent("remote.txt")
+        let hidden = folder.appendingPathComponent("not-enumerated.txt")
+        for url in [local, remote, hidden] { try Data("needle".utf8).write(to: url) }
+
+        let type = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, thread = IOPOL_SCOPE_THREAD
+        let previous = getiopolicy_np(type, thread)
+        do {
+            try FileResidency.withoutDownloads {
+                try FileResidency.withoutDownloads {
+                    check(
+                        getiopolicy_np(type, thread) & IOPOL_MATERIALIZE_DATALESS_FILES_BASIC_MASK
+                            == IOPOL_MATERIALIZE_DATALESS_FILES_OFF, "nested scope prevents hydration")
+                    throw POSIXError(.EDEADLK)
+                }
+            }
+            check(false, "blocked read must not succeed")
+        } catch FileResidency.Failure.onlineOnly {
+            check(getiopolicy_np(type, thread) == previous, "restore I/O policy after blocked reads")
+        }
+        try FileResidency.withoutDownloads { try FileResidency.requireLocal(local) }
+        check(getiopolicy_np(type, thread) == previous, "restore I/O policy after local reads")
+        rejects("dataless files override a stale iCloud status") {
+            try FileResidency.check(flags: UInt32(SF_DATALESS), ubiquitous: true, download: .current)
+        }
+        rejects("unknown iCloud residency is not permission to read") {
+            try FileResidency.check(flags: 0, ubiquitous: true, download: nil)
+        }
+        try FileResidency.check(flags: 0, ubiquitous: true, download: .downloaded)
+        var request = FolderSearchRequest(directory: scope, query: "needle")
+        request.requireResident = { url in
+            if url.lastPathComponent == "offline" || url.lastPathComponent == "remote.txt" {
+                throw FileResidency.Failure.onlineOnly
+            }
+            try FileResidency.requireLocal(url)
+        }
+        let result = try await FolderSearch.searchAcross(request, directories: [scope, nested])
+        check(
+            result.matches.map(\.url.path) == [local.path] && result.bytesRead == 6
+                && result.inspectionBytes == 0 && !result.isComplete, "skip before sampling and report partial results")
+        check(
+            result.notSearched.count == 2 && result.notSearched.allSatisfy { $0.reason == .onlineOnly }
+                && Set(result.notSearched.map(\.url.path)) == [remote.path, folder.path],
+            "overlapping roots report each skipped file or folder once without inspecting its descendants")
+        let retry = try await FolderSearch.search(FolderSearchRequest(directory: scope, query: "needle"))
+        check(
+            retry.isComplete && retry.filesSearched == 3 && retry.matches.count == 3,
+            "a fresh search rechecks availability and includes newly local items")
+    }
     static func main() async {
         await Checks.run("FolderSearchChecks") {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -102,6 +162,7 @@ import Darwin
                 try? FileManager.default.removeItem(at: root)
                 try? FileManager.default.removeItem(at: outside)
             }
+            try await residency(in: root)
             try await inspectBeforeBudget(in: root)
             try await operationLimits(in: root)
             let displayRoot = root.appendingPathComponent("display-columns")

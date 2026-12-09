@@ -10,16 +10,27 @@ When a large text file takes time to open, the editor’s status row shows progr
 Collecting passages in a file
 Select a passage and choose File → Append Selection to File…. Pick an existing text file, such as Research Notes.md. TextTank adds the passage on a new line at the end and keeps your place in the source. A clean destination is saved immediately. If its tab already has unsaved edits, the passage joins those edits. Use Command-S in that tab when you are ready. Undo in the destination removes the append in one step.
 
+When another app changes the file
+If you have edits and the file changed on disk, choose Keep Both in the Save conflict or Reload review. The original tab keeps your edits and Undo history. The Disk Copy tab contains the version from disk and has its own Undo. Neither action writes a file. Use Save As to give your edits a separate name. Keep Both requires a readable version within the 16 MiB comparison and copy limits.
+
+Searching without unexpected downloads
+Find in Folder reports partial results if it cannot check every requested item. The details list up to 200 problems. For online-only items, choose Show in Finder to locate the first one. In Finder, use Download Now or your provider’s download command. When the files are available, return to TextTank and choose Retry Search. The search uses the current fields. It never repeats a replacement. Run other searches and comparisons again after downloading their files.
+
 Saving a workspace search
 Choose Find → Find in Folder…, select Workspace Folders or Chosen Folder, and enter your search and filters. Choose Saved Searches → Save Current Search… and give it a name. To run it later, open Saved Searches and choose that name. Workspace Folders uses the folders currently in your workspace. Chosen Folder remembers the folder you picked. Each run reads the current files on disk. To remove a definition, choose Saved Searches → Delete Saved Search.
 
 Finding a command or file
 Press Shift-Command-P, or choose Help → Command Palette…, to search commands. Type the words of a command in any order, or the menu you remember it in. The best match for the name comes first. Each row shows the menu that holds the command and its keyboard shortcut, if it has one. Before you type, the five commands you ran from the palette most recently are listed first. Unavailable actions depend on the current document or comparison. Use File → Quick Open… (Shift-Command-O) to find a document by name: open documents are listed first, then recent files, then the files under the folders you selected for your workspace. Choosing an open document shows its tab; it is never opened a second time.
 
+Rename or move a saved document
+Choose File → Document → Rename… or use the filename in the path bar. Type the new name and press Return. If you change the extension, check it and choose Change Extension. Escape cancels. The file on disk keeps its saved contents. Your edits stay in the same tabs. Undo still changes the text. To change the name back, use Rename again.
+
+Choose File → Document → Move To… to pick another folder. A synced folder may upload the saved file. Download online-only files in Finder first. TextTank leaves your edits open and won’t replace a file with the same name. If it reports a copy left at the destination, check both files before trying again.
+
 Share and duplicate
 File → Share → Share Selection… opens the Mac share picker for just the selected text. Choose a destination in the Mac share picker or press Escape to cancel. File → Share → Share Document… shares a copy. If a saved document has edits, choose Current Copy to include your edits or Last Saved File to leave them out. If the file changed elsewhere, review it first. Neither choice saves your edits. To add Share Document to the toolbar, choose View → Customize Toolbar….
 
-File → Duplicate Document opens your current text in an independent untitled tab with its own Undo history. Split Tab View shows the same document in two panes. Save Copy writes a separate file. Sharing and duplication accept up to 16 MiB of source text for the chosen operation.
+File → Document → Duplicate Document opens your current text in an independent untitled tab with its own Undo history. Split Tab View shows the same document in two panes. Save Copy writes a separate file. Sharing and duplication accept up to 16 MiB of source text for the chosen operation.
 
 Copy and return
 Right-click in the source editor to share the selection, copy it for this Mac only or copy a link to the numbered line containing the caret. Only available actions appear. You can also find the copy commands under Edit → Copy Options. Copy for This Mac Only keeps one selection of up to 16 MiB off Universal Clipboard for this copy. Other apps on this Mac can still read it. Ordinary Copy is unchanged.

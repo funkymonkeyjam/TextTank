@@ -25,3 +25,11 @@ The map connects external-save conflict and untitled recovery to document/file c
 ## Native additions (8 December 2026)
 
 The Apple catalog is separate from the Windows reference rows. Source and focused checks for 001/002 are Sharing.swift, WindowLayoutChecks and ToolbarChecks. For 024 see WorkspaceQuickLook, WorkspaceBrowserChecks and WorkspaceSidebarChecks. For 023 see DuplicateDocument and TextDocument, and for 071/011 see LocalCopy and DocumentOpening. DocumentOpenSaveChecks covers these three. DocumentPinningChecks and DocumentWindowMenuChecks cover the menu inventory. PreviewNativeChecks and WorkspaceSidebarChecks cover contextual availability and focus. WorkspaceBrowserController routes File → Workspace → Quick Look Saved File to the focused file list. These links add no reference parity or live service claim.
+
+## Native document safety (9 December 2026)
+
+Catalog 021 uses DocumentLocationCommands, DocumentRenameSheet, DocumentRelocation and TextDocument. DocumentOpenSaveChecks covers saved bytes, case-only and Unicode names, stale identity, collision, cancellation, shared Undo, both editor groups and recovery. DocumentPinningChecks and the complete menu fixture retain command coverage. These are native additions, with no change to the reference disposition counts.
+
+Catalog 022 shares 021’s document and menu checks. DocumentRelocation also has a verified-copy path exercised with an injected device boundary in DocumentOpenSaveChecks. The test uses real files and does not claim coverage of every volume.
+
+032 uses SavedVersionDecision, ExternalFileObservation, DuplicateDocument and RecoveryStore. SavedVersionChecks and FileChecks cover the native conflict choices, encoding, stale captures and recovery metadata. 121 uses FileResidency, FolderSearch, FolderReplacement, WorkspaceFileIndex and ReviewSnapshotCapture. FolderSearchChecks and FolderSearchControllerChecks exercise omission reporting and explicit retry. Native provider transitions remain outside the fixture coverage.

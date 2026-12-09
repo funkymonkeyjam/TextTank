@@ -50,7 +50,12 @@ import TextTankCore
         return largeFile != nil ? "Check Contents…" : nil
     }
     typealias Reader = @Sendable (URL, Int) throws -> CapturedFileRead
-    var readCandidate: Reader = { try WorkspaceStore.captureRegularFile($0, maximumBytes: $1) }
+    var readCandidate: Reader = { url, limit in
+        try FileResidency.withoutDownloads {
+            try FileResidency.requireLocal(url)
+            return try WorkspaceStore.captureRegularFile(url, maximumBytes: limit)
+        }
+    }
     typealias Inspector = @Sendable (URL, String, FileSample?) -> DocumentMonitor.Inspection
     var inspect: Inspector = { DocumentMonitor.inspect($0, expected: $1, known: $2) }
     init(document: TextDocument) {
@@ -207,9 +212,19 @@ import TextTankCore
             alert.informativeText = "Reload replaces the editor contents and clears this document’s Undo history."
             alert.addButton(withTitle: "Keep Editing", role: .cancel)
             alert.addButton(withTitle: "Discard and Reload").hasDestructiveAction = true
+            let decision = SavedVersionDecision(
+                document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest)
+            if decision.allowsKeepingBoth {
+                alert.informativeText =
+                    "Reload replaces your edits and clears Undo. Keep Both opens the version on disk as a separate unsaved document and leaves your edits here."
+                alert.addButton(withTitle: "Keep Both")
+            }
             alert.beginSheetModal(for: window) { [weak self] response in
-                guard response == .alertSecondButtonReturn else { return }
-                self?.read(candidate)
+                switch response {
+                case .alertSecondButtonReturn: self?.read(candidate)
+                case .alertThirdButtonReturn: decision.keepBothAfterDismissal()
+                default: break
+                }
             }
         } else {
             read(candidate)

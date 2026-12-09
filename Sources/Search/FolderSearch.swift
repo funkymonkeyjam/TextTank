@@ -47,6 +47,8 @@ package struct FolderSearchRequest: Sendable {
         self.listsPolicyExclusions = listsPolicyExclusions
     }
 
+    /// Additional metadata check, injectable for synthetic placeholder fixtures.
+    package var requireResident: @Sendable (URL) throws -> Void = { try FileResidency.requireOnDisk($0) }
     package var directory: URL
     package let query: String
     package var matchCase: Bool
@@ -114,7 +116,7 @@ package struct FolderSearchMatch: Equatable, Sendable {
 package enum FolderSearchSkipReason: Hashable, Sendable {
     case symbolicLink, hidden, nonRecursiveDirectory, extensionFiltered, filenameFiltered, folderFiltered,
         duplicateScope, notRegularFile
-    case fileTooLarge(Int)
+    case onlineOnly, fileTooLarge(Int)
     /// A recovery copy, journal or temporary file written by folder replacement.
     case recoveryArtifact, binaryFormat
     case invalidEncoding(String), unreadable(String)
@@ -122,7 +124,7 @@ package enum FolderSearchSkipReason: Hashable, Sendable {
     /// Every other reason is a policy exclusion the request asked for.
     package var affectsCoverage: Bool {
         switch self {
-        case .invalidEncoding, .unreadable, .fileTooLarge: return true
+        case .onlineOnly, .invalidEncoding, .unreadable, .fileTooLarge: return true
         default: return false
         }
     }
@@ -144,6 +146,7 @@ package enum FolderSearchSkipReason: Hashable, Sendable {
         case .notRegularFile: return "not a regular file"
         case .recoveryArtifact: return "TextTank recovery copy"
         case .binaryFormat: return "binary file"
+        case .onlineOnly: return "Download this item in Finder, then search again."
         case .fileTooLarge(let limit):
             return "exceeds the \(SizePolicy.describe(limit)) per-file limit; search a smaller file"
         case .invalidEncoding(let detail): return "not valid text: \(detail)"
@@ -301,6 +304,7 @@ package enum FolderSearch {
         let deadline = ProcessInfo.processInfo.systemUptime + template.maximumDuration
         let filters = try await Task.detached(priority: .userInitiated) { try validate(template) }.value
         var report = FolderSearchReport(), roots: [URL] = []
+        var unavailable = Set<String>()
         for directory in directories {
             if cancellation.isCancelled || Task.isCancelled {
                 report.wasCancelled = true
@@ -315,9 +319,17 @@ package enum FolderSearch {
             else { throw FolderSearchError.invalidRequest("Workspace search roots must be local directories.") }
             let canonical: URL
             do {
-                let opened = try openCanonicalDirectory(directory)
+                let opened = try FileResidency.withoutDownloads {
+                    try template.requireResident(directory)
+                    return try openCanonicalDirectory(directory)
+                }
                 close(opened.fd)
                 canonical = URL(fileURLWithPath: opened.path, isDirectory: true)
+            } catch FileResidency.Failure.onlineOnly {
+                if unavailable.insert(directory.standardizedFileURL.path).inserted {
+                    report.skipped.append(.init(url: directory, reason: .onlineOnly))
+                }
+                continue
             } catch CanonicalDirectoryFailure.unresolved {
                 report.skipped.append(
                     .init(url: directory, reason: .unreadable("Workspace root could not be resolved.")))
@@ -344,6 +356,7 @@ package enum FolderSearch {
             var request = template
             request.directory = root
             request.excludingSearchedFiles.formUnion(report.searchedFiles)
+            request.excludingSearchedFiles.formUnion(unavailable)
             request.maximumFiles = template.maximumFiles - report.filesConsidered
             request.maximumEntries = template.maximumEntries - report.entriesVisited
             request.maximumTotalBytes = template.maximumTotalBytes - report.bytesRead
@@ -370,7 +383,10 @@ package enum FolderSearch {
                                 matches: baseline.matches.count + p.matches, currentURL: p.currentURL))
                     })
                 report.matches += part.matches
-                report.skipped += part.skipped
+                for skip in part.skipped {
+                    if skip.reason == .onlineOnly && !unavailable.insert(skip.url.path).inserted { continue }
+                    report.skipped.append(skip)
+                }
                 report.excludedCounts.merge(part.excludedCounts, uniquingKeysWith: +)
                 report.entriesVisited += part.entriesVisited
                 report.filesConsidered += part.filesConsidered
@@ -402,7 +418,14 @@ package enum FolderSearch {
     /// for its canonical path. The caller closes the descriptor. Search, workspace search and
     /// replacement all anchor their descriptor walks to this one result.
     static package func openCanonicalDirectory(_ directory: URL) throws -> (fd: Int32, path: String) {
+        try FileResidency.withoutDownloads {
+            try FileResidency.requireLocal(directory)
+            return try openRoot(directory)
+        }
+    }
+    private static func openRoot(_ directory: URL) throws -> (fd: Int32, path: String) {
         let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+        if fd < 0 && errno == EDEADLK { throw FileResidency.Failure.onlineOnly }
         guard fd >= 0 else { throw CanonicalDirectoryFailure.unavailable(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(fd, F_GETPATH, &path) == 0 else {
@@ -503,6 +526,21 @@ package enum FolderSearch {
         _ request: FolderSearchRequest, filters: FolderSearchFilters, cancellation: FolderSearchCancellation,
         deadline: Double, priorTimeouts: Int, progress: (@Sendable (FolderSearchProgress) -> Void)?
     ) throws -> FolderSearchReport {
+        try FileResidency.withoutDownloads {
+            do {
+                try request.requireResident(request.directory)
+                return try scan(
+                    request, filters: filters, cancellation: cancellation, deadline: deadline,
+                    priorTimeouts: priorTimeouts, progress: progress)
+            } catch FileResidency.Failure.onlineOnly {
+                return FolderSearchReport(skipped: [.init(url: request.directory, reason: .onlineOnly)])
+            }
+        }
+    }
+    private static func scan(
+        _ request: FolderSearchRequest, filters: FolderSearchFilters, cancellation: FolderSearchCancellation,
+        deadline: Double, priorTimeouts: Int, progress: (@Sendable (FolderSearchProgress) -> Void)?
+    ) throws -> FolderSearchReport {
         // Normalize platform aliases only after rejecting a symlink root itself.
         let rootFD: Int32, root: URL
         do {
@@ -536,7 +574,10 @@ package enum FolderSearch {
                 at: root, includingPropertiesForKeys: Array(keys), options: [],
                 errorHandler: { url, error in
                     enumerationErrors.append(
-                        FolderSearchSkipped(url: url, reason: .unreadable(error.localizedDescription)))
+                        FolderSearchSkipped(
+                            url: url,
+                            reason: FileResidency.blocked(error)
+                                ? .onlineOnly : .unreadable(error.localizedDescription)))
                     return !cancellation.isCancelled
                 })
         else { throw FolderSearchError.invalidRequest("The selected directory could not be enumerated.") }
@@ -562,7 +603,10 @@ package enum FolderSearch {
             }
             let values: URLResourceValues
             do { values = try url.resourceValues(forKeys: keys) } catch {
-                report.skip(url, .unreadable(error.localizedDescription), listing: listing)
+                iterator.skipDescendants()
+                report.skip(
+                    url, FileResidency.blocked(error) ? .onlineOnly : .unreadable(error.localizedDescription),
+                    listing: listing)
                 continue
             }
             if values.isSymbolicLink == true {
@@ -588,6 +632,13 @@ package enum FolderSearch {
                 if !request.recursive {
                     iterator.skipDescendants()
                     report.skip(url, .nonRecursiveDirectory, listing: listing)
+                } else {
+                    do { try request.requireResident(url) } catch {
+                        iterator.skipDescendants()
+                        report.skip(
+                            url, FileResidency.blocked(error) ? .onlineOnly : .unreadable(error.localizedDescription),
+                            listing: listing)
+                    }
                 }
                 continue
             }
@@ -619,11 +670,13 @@ package enum FolderSearch {
                 bytes = try readFile(
                     url, root: root, rootFD: rootFD, maximumBytes: request.maximumFileBytes,
                     inspectionRemaining: inspection, deadline: deadline,
-                    cancellation: cancellation, onBytes: { consumed += $0 })
+                    cancellation: cancellation, requireResident: request.requireResident,
+                    onBytes: { consumed += $0 })
                 decoded = try FileCodec.decode(bytes)
             } catch {
                 report.inspectionBytes += consumed
                 switch error {
+                case FileResidency.Failure.onlineOnly: report.skip(url, .onlineOnly, listing: listing)
                 case ReadFailure.cancelled:
                     report.wasCancelled = true
                     break searchLoop
@@ -764,7 +817,19 @@ package enum FolderSearch {
     package static func readFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
         cancellation: FolderSearchCancellation,
+        requireResident: (URL) throws -> Void = FileResidency.requireLocal,
         onBytes: (Int) -> Void
+    ) throws -> Data {
+        try FileResidency.withoutDownloads {
+            try readLocalFile(
+                url, root: root, rootFD: rootFD, maximumBytes: maximumBytes,
+                inspectionRemaining: inspectionRemaining, deadline: deadline, cancellation: cancellation,
+                requireResident: requireResident, onBytes: onBytes)
+        }
+    }
+    private static func readLocalFile(
+        _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
+        cancellation: FolderSearchCancellation, requireResident: (URL) throws -> Void, onBytes: (Int) -> Void
     ) throws -> Data {
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         guard let components = relativeComponents(of: url.path, under: prefix) else {
@@ -779,6 +844,7 @@ package enum FolderSearch {
             close(directoryFD)
             directoryFD = next
         }
+        try requireResident(url)
         let fd = openat(directoryFD, components.last!, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -786,6 +852,7 @@ package enum FolderSearch {
         var info = stat()
         guard fstat(fd, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         guard (info.st_mode & S_IFMT) == S_IFREG else { throw ReadFailure.notRegular }
+        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
         guard info.st_size >= 0 else { throw ReadFailure.tooLarge }
         if cancellation.isCancelled { throw ReadFailure.cancelled }
         let sampleSize = min(1024, inspectionRemaining, Int(info.st_size))

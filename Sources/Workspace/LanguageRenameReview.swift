@@ -29,6 +29,22 @@ import TextTankCore
         let edits: [ReviewEdit]
         let summary: String
     }
+    // DS-52, DS-97. A language server can name unopened files without the user
+    // choosing them. Refuse the entire rename if any target is unavailable,
+    // both before presenting a proposal and before applying it.
+    nonisolated static func readClosedFile(
+        _ file: URL, requireResident: (URL) throws -> Void = FileResidency.requireLocal
+    ) throws -> CapturedFileRead {
+        do {
+            return try FileResidency.withoutDownloads {
+                try requireResident(file)
+                return try WorkspaceStore.captureRegularFile(file, maximumBytes: SizePolicy.standard.functionNavigation)
+            }
+        } catch FileResidency.Failure.onlineOnly {
+            throw WorkspaceError.invalid("Download “\(file.lastPathComponent)” in Finder, then try the rename again.")
+        }
+    }
+
     let targets: [Target]
     let actions: LanguageDocumentActions
     static func openStates(for actions: LanguageDocumentActions) -> [URL: OpenState] {
@@ -68,8 +84,7 @@ import TextTankCore
                 }
                 capture = nil
                 let prepared = try await Task.detached(priority: .userInitiated) {
-                    let read = try WorkspaceStore.captureRegularFile(
-                        file, maximumBytes: SizePolicy.standard.functionNavigation)
+                    let read = try Self.readClosedFile(file)
                     let decoded = try FileCodec.decode(read.data)
                     let content = try TextSnapshot(
                         bytes: Data(decoded.text.utf8), source: .file(UUID()), label: file.lastPathComponent,
@@ -179,8 +194,7 @@ import TextTankCore
         let fresh = try await Task.detached(priority: .userInitiated) {
             var result: [URL: CapturedFileRead] = [:]
             for (file, previous) in closed {
-                let read = try WorkspaceStore.captureRegularFile(
-                    file, maximumBytes: SizePolicy.standard.functionNavigation)
+                let read = try Self.readClosedFile(file)
                 guard read.data == previous.data, read.modificationDate == previous.modificationDate,
                     (previous.sample.signature == nil || read.sample.signature == previous.sample.signature)
                 else { throw ReviewRejection.bytesChanged }
@@ -209,9 +223,12 @@ import TextTankCore
                     capture = existing
                 } else {
                     guard let read = fresh[target.file] else { throw FormFailure.changed }
-                    let doc = try DocumentFactory.openCaptured(
-                        read, from: target.file,
-                        expectedDiskURL: TextDocument.canonicalDiskURL(target.file), display: false)
+                    let doc = try FileResidency.withoutDownloads {
+                        try FileResidency.requireLocal(target.file)
+                        return try DocumentFactory.openCaptured(
+                            read, from: target.file, expectedDiskURL: TextDocument.canonicalDiskURL(target.file),
+                            display: false)
+                    }
                     newlyOpened.append(doc)
                     capture = try ReviewSnapshotCapture.document(doc.editor)
                 }

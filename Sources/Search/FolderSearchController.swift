@@ -98,9 +98,29 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     private var statusOperation: UUID?
     private var work: Task<Void, Never>?
     private var searchButton: NSButton!, cancelButton: NSButton!
+    // DS-36, DS-52, DS-70–73, DS-97. Reveal one item only on request. Finder
+    // owns provider-specific download controls. A retry is always a new search.
+    var requireResident: @Sendable (URL) throws -> Void = { try FileResidency.requireOnDisk($0) }
+    var revealSkipped: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    let showSkipped = NSButton(title: "Show in Finder", target: nil, action: nil)
+    private var firstOnlineItem: URL?
+    private var partialSearch = false
+
+    private func offerRetry(for item: URL?) {
+        firstOnlineItem = item
+        showSkipped.isHidden = item == nil
+        showSkipped.toolTip = item.map { "Show “\($0.lastPathComponent)” in Finder to download it." }
+        searchButton.title = item == nil ? "Search" : "Retry Search"
+    }
+
+    @objc private func revealOnlineItem(_ sender: Any?) {
+        guard !isSearching, let firstOnlineItem else { return }
+        revealSkipped(firstOnlineItem)
+    }
     /// True while a search or a replacement is running.
     private(set) var isSearching = false {
         didSet {
+            showSkipped.isEnabled = !isSearching
             savedSearches.isEnabled = !isSearching
             previewButton?.isEnabled = !isSearching && replaceButton.isEnabled
             exportButton?.isEnabled = !isSearching && activePatch != nil
@@ -178,7 +198,11 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         previewButton.isEnabled = false
         exportButton.isEnabled = false
         let replacements = NSStackView(views: [replacementField, replaceButton, previewButton, exportButton])
-        let recoveryActions = NSStackView(views: [history, undo, review])
+        showSkipped.isHidden = true
+        showSkipped.target = self
+        showSkipped.action = #selector(revealOnlineItem(_:))
+        showSkipped.setAccessibilityLabel("Show the first online-only item in Finder")
+        let recoveryActions = NSStackView(views: [history, undo, review, showSkipped])
         for (id, title, width) in [
             ("file", "File", 300.0), ("line", "Line:Column", 100.0), ("preview", "Preview", 500.0)
         ] {
@@ -258,6 +282,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     }
     @objc private func chooseFolder(_ sender: Any?) {
         let panel = NSOpenPanel()
+        panel.canDownloadUbiquitousContents = false
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
@@ -357,7 +382,9 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             lastOutcome = .needsInput
             return
         }
-        let request = currentSettings().request(in: folder, displayTabWidth: displayTabWidth())
+        var configured = currentSettings().request(in: folder, displayTabWidth: displayTabWidth())
+        configured.requireResident = requireResident
+        let request = configured
         do {
             _ = try FolderSearchFilters(request.filenameFilters)
         } catch {
@@ -381,6 +408,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         activePatch = nil
         replaceButton.isEnabled = false
         searchedFolder = folder
+        offerRetry(for: nil)
+        partialSearch = false
         table.reloadData()
         details.string =
             String(
@@ -421,6 +450,9 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 self.replaceButton.isEnabled =
                     !report.wasCancelled && report.reachedLimit == nil && !report.matches.isEmpty
                 let problems = report.notSearched, excluded = report.excludedTotal
+                self.partialSearch = !report.isComplete
+                let online = problems.first { $0.reason == .onlineOnly }
+                self.offerRetry(for: online?.url)
                 let state: String
                 if report.wasCancelled {
                     state = Strings.text("folder.cancelled", "Cancelled; partial results")
@@ -430,7 +462,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                     state = String(
                         format: Strings.text("folder.limited", "Limit reached: %@; partial results"), limit.displayName)
                 } else {
-                    state = Strings.text("folder.complete", "Complete")
+                    state = problems.isEmpty ? Strings.text("folder.complete", "Complete") : "Partial results"
                 }
                 self.status.stringValue = Strings.folderSummary(
                     matches: report.matches.count, files: report.filesSearched,
@@ -446,7 +478,13 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                     self.status.stringValue +=
                         " The \(SizePolicy.describe(limit)) budget was reached. Select fewer folders or narrow the filename filters."
                 }
-                self.details.string += "\n" + Self.skipDetails(report)
+                let summary = Self.skipDetails(report)
+                if online != nil {
+                    self.details.string = summary + "\n" + self.details.string
+                    self.details.scrollRangeToVisible(NSRange(location: 0, length: 0))
+                } else {
+                    self.details.string += "\n" + summary
+                }
                 self.finish()
             } catch {
                 guard let self, self.generation == token else { return }
@@ -481,7 +519,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             confirmReplacement(
                 Self.replacementExplanation(
                     query: searchedOptions.query, replacement: replacementField.stringValue, matches: matches.count,
-                    files: Set(matches.map(\.url)).count, folders: grouped.count))
+                    files: Set(matches.map(\.url)).count, folders: grouped.count)
+                    + (partialSearch ? "\n\nSearch results are partial. Only the listed matches will change." : ""))
         else { return }
         // The confirmation is modal; nothing may have started meanwhile.
         guard cancellation == nil, !matches.isEmpty else { return }
@@ -548,12 +587,14 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                         separator: "\n") + "\n\n"
                     : ""
                 self.details.string =
-                    mapping + excerpt
+                    (self.partialSearch ? "Partial search results. This patch covers only the listed matches.\n\n" : "")
+                    + mapping + excerpt
                     + (count > SizePolicy.standard.folderPatchExcerpt
                         ? "\n… Preview limited to \(SizePolicy.describe(SizePolicy.standard.folderPatchExcerpt)). Export writes the complete patch."
                         : "")
                 self.status.stringValue =
-                    "Preview: \(patch.changedFiles) changed files; \(patch.skippedOpenFiles) open files skipped. Source files untouched."
+                    (self.partialSearch ? "Partial results. " : "")
+                    + "Preview: \(patch.changedFiles) changed files; \(patch.skippedOpenFiles) open files skipped. Source files untouched."
                     + (patch.textConversions > 0
                         ? " \(patch.textConversions) source files are represented as UTF-8 text." : "")
             } catch {
@@ -623,7 +664,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 try validate()
                 try staged.commit()
                 self.status.stringValue =
-                    "Exported the previewed replacement patch to " + destination.lastPathComponent + "."
+                    (self.partialSearch ? "Partial results. " : "")
+                    + "Exported the previewed replacement patch to " + destination.lastPathComponent + "."
             } catch {
                 guard self.generation == token else { return }
                 self.status.stringValue = "Could not export the replacement patch. " + error.localizedDescription
@@ -762,6 +804,13 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     static func skipDetails(_ report: FolderSearchReport) -> String {
         var lines: [String] = []
         let problems = report.notSearched
+        let onlineCount = problems.lazy.filter { $0.reason == .onlineOnly }.count
+        if onlineCount > 0 {
+            lines.append(onlineCount == 1 ? "Skipped 1 online-only item." : "Skipped \(onlineCount) online-only items.")
+            lines.append(
+                "Show in Finder reveals the first item. Download the items you want in Finder, then choose Retry Search."
+            )
+        }
         if !problems.isEmpty {
             lines.append("Not searched (\(problems.count)):")
             lines += problems.prefix(maximumListedProblems).map { "\($0.url.path): \($0.reason.explanation)" }
@@ -952,6 +1001,7 @@ extension FolderSearchController: NSMenuDelegate {
             // Even a scope that is now empty must retire the previous results and replacement actions.
             matches = []
             searchedFolder = nil
+            offerRetry(for: nil)
             activePatch = nil
             replaceButton.isEnabled = false
             previewButton.isEnabled = false

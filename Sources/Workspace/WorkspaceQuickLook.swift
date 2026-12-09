@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import QuickLookUI
+import TextTankCore
 
 /// DS-15, DS-70, DS-73, DS-97, DS-100. Preview a single selected disk URL. Quick Look
 /// never receives a list of neighbours to prefetch, or the contents of an open editor.
@@ -19,24 +20,28 @@ import QuickLookUI
     nonisolated static func available(flags: UInt32, ubiquitous: Bool, download: URLUbiquitousItemDownloadingStatus?)
         -> Bool
     {
-        flags & UInt32(SF_DATALESS) == 0 && (!ubiquitous || download == .current || download == .downloaded)
+        (try? FileResidency.check(flags: flags, ubiquitous: ubiquitous, download: download)) != nil
     }
 
     /// As with Quick Open, a stalled volume cannot hold the UI or create unlimited workers.
     /// Use fresh metadata rather than values cached by the folder listing. No content reads.
     nonisolated static let probe: FileProbePool.Probe = { file in
-        var info = stat()
-        guard file.isFileURL, lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-            info.st_flags & UInt32(SF_DATALESS) == 0, access(file.path, R_OK) == 0,
-            let values = try? URL(fileURLWithPath: file.path, isDirectory: false).resourceValues(
-                forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isAliasFileKey, .volumeIsLocalKey]
-            ),
-            values.volumeIsLocal == true, values.isAliasFile != true,
-            available(
-                flags: info.st_flags, ubiquitous: values.isUbiquitousItem == true,
-                download: values.ubiquitousItemDownloadingStatus)
-        else { return nil }
-        return file.path
+        try? FileResidency.withoutDownloads { () -> String? in
+            var info = stat()
+            guard file.isFileURL, lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                info.st_flags & UInt32(SF_DATALESS) == 0, access(file.path, R_OK) == 0,
+                let values = try? URL(fileURLWithPath: file.path, isDirectory: false).resourceValues(
+                    forKeys: [
+                        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isAliasFileKey, .volumeIsLocalKey
+                    ]
+                ),
+                values.volumeIsLocal == true, values.isAliasFile != true,
+                available(
+                    flags: info.st_flags, ubiquitous: values.isUbiquitousItem == true,
+                    download: values.ubiquitousItemDownloadingStatus)
+            else { return nil }
+            return file.path
+        }
     }
 
     func show(in list: NSTableView, file: @escaping (Int) -> URL?) {

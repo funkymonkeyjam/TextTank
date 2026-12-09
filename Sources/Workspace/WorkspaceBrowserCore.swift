@@ -84,6 +84,10 @@ package struct WorkspaceDirectoryListing {
 
     package var entries: [WorkspaceBrowserEntry]
     package var skipped: Int
+    package var onlineOnly = 0
+    package mutating func skipMetadataFailure(_ code: Int32) {
+        if code == EDEADLK { onlineOnly += 1 } else { skipped += 1 }
+    }
     package var truncated: Bool
 }
 
@@ -123,9 +127,12 @@ final package class WorkspaceBrowserStore {
         loadError = nil
     }
     package func addFolder(_ folder: URL) throws {
-        try WorkspaceStore.validateLocalURL(folder)
-        // Only checks that the folder can be listed; nothing is enumerated.
-        closedir(try Self.openDirectory(folder).stream)
+        try FileResidency.withoutDownloads {
+            try WorkspaceStore.validateLocalURL(folder)
+            try FileResidency.requireLocal(folder)
+            // Only checks that the folder can be listed; nothing is enumerated.
+            closedir(try Self.openDirectory(folder).stream)
+        }
         let path = folder.standardizedFileURL
         if contains(folder) { return }
         var next = state
@@ -162,11 +169,15 @@ final package class WorkspaceBrowserStore {
         next.folders.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder) }
         try save(next)
     }
-    package func noteRecent(_ file: URL) throws {
+    package func noteRecent(_ file: URL, replacing old: URL? = nil) throws {
         try WorkspaceStore.validateLocalURL(file)
         var next = state
         let file = file.standardizedFileURL
-        next.recent.removeAll { WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(file) }
+        let previous = old.map(WorkspaceBrowserState.identity)
+        next.recent.removeAll {
+            let key = WorkspaceBrowserState.identity($0)
+            return key == previous || key == WorkspaceBrowserState.identity(file)
+        }
         next.recent.insert(file, at: 0)
         next.recent = Array(next.recent.prefix(100))
         try save(next)
@@ -207,7 +218,13 @@ final package class WorkspaceBrowserStore {
     static package func list(_ folder: URL, limit: Int = defaultListingLimit, showHidden: Bool = false) throws
         -> WorkspaceDirectoryListing
     {
-        try WorkspaceStore.validateLocalURL(folder)
+        try FileResidency.withoutDownloads {
+            try WorkspaceStore.validateLocalURL(folder)
+            try FileResidency.requireLocal(folder)
+            return try listLocal(folder, limit: limit, showHidden: showHidden)
+        }
+    }
+    private static func listLocal(_ folder: URL, limit: Int, showHidden: Bool) throws -> WorkspaceDirectoryListing {
         guard limit > 0 && limit <= 10000 else { throw WorkspaceError.invalid("Invalid directory listing limit.") }
         let (dir, fd) = try openDirectory(folder)
         defer { closedir(dir) }
@@ -237,7 +254,7 @@ final package class WorkspaceBrowserStore {
             }
             var info = stat()
             guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-                result.skipped += 1
+                result.skipMetadataFailure(errno)
                 continue
             }
             let type = info.st_mode & S_IFMT

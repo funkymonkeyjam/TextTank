@@ -377,13 +377,48 @@ import NativeSearch
             @MainActor func pressReturn() -> Bool {
                 NSApp.sendAction(busy.queryField.action!, to: busy.queryField.target, from: busy.queryField)
             }
+            // A preflight rejects one synthetic file. No real provider, Finder or network request.
+            busy.requireResident = { url in
+                if url.lastPathComponent == "b.txt" { throw FileResidency.Failure.onlineOnly }
+                try FileResidency.requireLocal(url)
+            }
+            var revealed: [URL] = []
+            busy.revealSkipped = { revealed.append($0) }
+            try require(pressReturn(), "search with an offline file")
+            await waitUntil("partial cloud results") { !busy.isSearching }
+            check(
+                busy.numberOfRows(in: busy.table) == 2 && busy.status.stringValue.contains("Partial results")
+                    && busy.details.string.contains("Skipped 1 online-only item.")
+                    && busy.details.string.contains("b.txt")
+                    && busy.details.string.contains("Retry Search") && !busy.showSkipped.isHidden && revealed.isEmpty,
+                "online-only omissions are counted, listed and never automatically downloaded")
+            busy.showSkipped.performClick(nil)
+            check(
+                revealed.count == 1 && revealed.first?.lastPathComponent == "b.txt" && !busy.isSearching,
+                "explicit Finder action reveals only the first skipped item without starting another read")
+            busy.previewFolderPatch(nil)
+            await waitUntil("partial patch preview") { !busy.isSearching }
+            check(
+                busy.details.string.hasPrefix("Partial search results.")
+                    && busy.status.stringValue.hasPrefix("Partial results.")
+                    && !busy.showSkipped.isHidden && confirmations.isEmpty,
+                "preview keeps the incomplete scope and explicit retry available without writing")
+            busy.requireResident = { try FileResidency.requireLocal($0) }
+            let retry = try requireValue(
+                everyView(busy.window!.contentView!).compactMap { $0 as? NSButton }
+                    .first { $0.title == "Retry Search" }, "retry action")
+            retry.performClick(nil)
+            await waitUntil("explicit retry") { !busy.isSearching }
+            check(
+                busy.showSkipped.isHidden && retry.title == "Search" && busy.numberOfRows(in: busy.table) == 3
+                    && confirmations.isEmpty, "resident item returns on retry without replacing any text")
             try require(pressReturn(), "fixture: busy-flow search dispatched")
             await waitUntil("the busy-flow search to finish") { !busy.isSearching }
             try require(busy.numberOfRows(in: busy.table) == 3, "fixture: three files matched on disk")
             // F42: what the filters left out is counted; only the file that could not be read is listed.
             check(
                 busy.status.stringValue
-                    == "3 matches in 3 files searched. Not searched: 1. Excluded: 3. Status: Complete.",
+                    == "3 matches in 3 files searched. Not searched: 1. Excluded: 3. Status: Partial results.",
                 "the status separates files that could not be searched from files the filters left out")
             check(
                 busy.details.string.contains("Not searched (1):")

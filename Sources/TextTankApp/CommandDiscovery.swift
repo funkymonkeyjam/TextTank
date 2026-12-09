@@ -308,7 +308,7 @@ struct CommandRecents: Equatable {
                 let object = item.representedObject as? String ?? ""
                 // Preserve recent command IDs across menu moves.
                 let identity: [String]
-                if route.starts(with: ["File", "External Changes"]) {
+                if route.starts(with: ["File", "External Changes"]) || selector == "duplicateAsUntitled:" {
                     identity = ["File", item.title]
                 } else if route.starts(with: ["Edit", "Copy Options"]) {
                     identity =
@@ -369,6 +369,8 @@ struct CommandRecents: Equatable {
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
+        case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)
+        case "renameOpenDocument:": return ("Renames the saved file without saving edits", nil)
         case "duplicateAsUntitled:": return ("Creates an independent untitled copy with current edits", nil)
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)
         case "copy:": return ("Reads selection • Writes clipboard", nil)
