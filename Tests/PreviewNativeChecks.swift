@@ -434,6 +434,11 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Move Focus between window areas") {
             try WindowLayoutChecks.focusAreas(root: root, app: app, host: host)
         }
+        // A native review sheet makes AppKit validate the toolbar toggle against the key
+        // window. Exercise it after checking the entire menu in its initial, unvalidated state.
+        Checks.section("sharing selection and document copies") {
+            try WindowLayoutChecks.sharing(in: root.appendingPathComponent("sharing"))
+        }
         Checks.section("sticky function headings") { try WindowLayoutChecks.stickyHeading(root: root) }
         Checks.section("empty-group hint") { try WindowLayoutChecks.emptyGroupHint(root: root, app: app, host: host) }
         settle(0.5)

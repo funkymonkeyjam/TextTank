@@ -260,7 +260,7 @@ import EditorBridge
     private static let left = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
     private static let right = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
 
-    private static func sharing(in folder: URL) throws {
+    static func sharing(in folder: URL) throws {
         let sample = "🧭 cafe\u{301}\r\nשלום\n"
         let (source, tab) = try open("A #1.txt", "saved\r\n", in: folder)
         defer { source.close() }
@@ -748,7 +748,6 @@ import EditorBridge
             window.setContentSize(originalSize)
         }
         check(host.setEditorLayout(.single), "fixture: one editor group")
-        try sharing(in: folder.appendingPathComponent("sharing"))
         try appendSelection(in: folder.appendingPathComponent("append"), host: host)
         try documentCase(in: folder)
         try textConversions(in: folder)
