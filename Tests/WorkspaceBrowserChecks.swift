@@ -72,6 +72,63 @@ import os
         }
     }
 
+    @MainActor static func quickLookChecks(
+        _ chooser: WorkspaceQuickOpen, panel: ChoicePanel, folder: URL, first: URL, recent: URL, missing: URL
+    ) throws {
+        let link = folder.appendingPathComponent("quick-look-link.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: first)
+        defer { try? FileManager.default.removeItem(at: link) }
+        check(
+            WorkspaceQuickLook.probe(first) == first.path && WorkspaceQuickLook.probe(link) == nil
+                && WorkspaceQuickLook.probe(folder) == nil && WorkspaceQuickLook.probe(missing) == nil,
+            "Quick Look admits a local regular file, refusing a link, folder and missing file")
+        check(
+            !WorkspaceQuickLook.available(flags: UInt32(SF_DATALESS), ubiquitous: false, download: nil)
+                && !WorkspaceQuickLook.available(flags: 0, ubiquitous: true, download: .notDownloaded)
+                && !WorkspaceQuickLook.available(flags: 0, ubiquitous: true, download: nil)
+                && WorkspaceQuickLook.available(flags: 0, ubiquitous: true, download: .current),
+            "Quick Look refuses dataless files and unknown or unavailable iCloud downloads")
+        let owner = panel.form.window
+        func key(_ code: UInt16, _ text: String, in window: NSWindow) throws -> NSEvent {
+            try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: text,
+                    charactersIgnoringModifiers: text,
+                    isARepeat: false, keyCode: code), "fixture: Quick Look key")
+        }
+        let space = try key(49, " ", in: owner)
+        owner.makeFirstResponder(panel.filter)
+        check(owner.localKeyDown?(space) == false, "Space still types a space in the Quick Open search field")
+        let firstRow = try requireValue(
+            panel.displayedRows.firstIndex { $0.title == first.lastPathComponent }, "fixture: first saved file")
+        let lastRow = try requireValue(
+            panel.displayedRows.firstIndex { $0.title == recent.lastPathComponent }, "fixture: recent file")
+        let count = NSDocumentController.shared.documents.count
+        panel.table.selectRowIndexes([firstRow], byExtendingSelection: false)
+        owner.makeFirstResponder(panel.table)
+        owner.sendEvent(space)
+        let preview = try requireValue(chooser.quickLook.window, "Space from Quick Open results opens Quick Look")
+        spinUntil("Quick Look to display a saved file") { chooser.quickLook.presentedURL == first }
+        check(preview.title.contains("Saved File"), "Quick Look identifies the version on disk")
+        let down = try key(125, String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!), in: preview)
+        let up = try key(126, String(UnicodeScalar(UInt32(NSUpArrowFunctionKey))!), in: preview)
+        preview.sendEvent(down)
+        preview.sendEvent(up)
+        check(panel.table.selectedRow == firstRow, "Up Arrow reverses Down Arrow while previewing files")
+        for _ in panel.displayedRows.indices where panel.table.selectedRow != lastRow {
+            preview.sendEvent(down)
+        }
+        spinUntil("Quick Look to discard superseded requests and preview the recent file") {
+            chooser.quickLook.presentedURL == recent
+        }
+        preview.sendEvent(try key(49, " ", in: preview))
+        check(
+            chooser.quickLook.window == nil && chooser.panel === panel && panel.table.selectedRow == lastRow
+                && owner.firstResponder === panel.table && NSDocumentController.shared.documents.count == count,
+            "Space returns to the selected Quick Open result with the same keyboard focus and no new document")
+    }
+
     /// Quick Open over open documents, recent files and workspace files.
     @MainActor static func quickOpenChecks(in root: URL) throws {
         let manager = FileManager.default
@@ -152,6 +209,8 @@ import os
         check(
             descendants(cell).compactMap { ($0 as? NSTextField)?.stringValue }.last == "Open",
             "a row carries a small label for its kind")
+
+        try quickLookChecks(chooser, panel: panel, folder: folder, first: alphaURL, recent: betaURL, missing: goneURL)
 
         // Choosing an open document shows its tab; it never opens a second copy.
         let openBefore = NSDocumentController.shared.documents.count, tabsBefore = host.presentations.count

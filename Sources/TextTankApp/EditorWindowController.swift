@@ -23,6 +23,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// What this tab shows of its document. Every tab starts with Source.
     var viewMode = DocumentViewMode.source
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
+    var preparingShare = false
     var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
     let findField = NSSearchField()
@@ -265,6 +266,15 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             let app = EditorServices.current
             app?.noteActiveController(self)
             app?.macros?.editorDidFocus(editor)
+        }
+        editor.sourceActions = { [weak self, weak editor] in
+            guard let self, let editor, self.activeEditor === editor else { return [] }
+            return SourceAction.allCases.map { command in
+                let item = command.item()
+                item.target = self
+                item.isEnabled = self.validateMenuItem(item)
+                return item
+            }
         }
         editor.pasteThroughMenu = { EditorServices.current?.automations?.pasteThroughMenu() }
         editor.menu = EditorServices.current?.automations?.contextMenu()
@@ -2104,6 +2114,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             item.state = secondary == nil ? .off : .on
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
+        case #selector(shareSelection(_:)): return canShareSelection
+        case #selector(shareDocumentCopy(_:)): return canShareDocument
+        case #selector(copyForThisMacOnly(_:)): return canCopyForThisMacOnly
+        case #selector(copyLinkToThisLine(_:)): return canCopyLinkToThisLine
+        case #selector(duplicateAsUntitled(_:)): return canDuplicateDocument
         case #selector(appendSelectionToFile(_:)): return canAppendSelection
         case #selector(pasteAsMarkdownTable(_:)), #selector(pasteAsMarkdownTableWithoutHeaders(_:)):
             return canPasteMarkdownTable

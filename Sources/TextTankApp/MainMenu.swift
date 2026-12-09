@@ -60,6 +60,7 @@ extension AppDelegate {
         file.addItem(
             title: EditorToolbarCommand.save.title, action: EditorToolbarCommand.save.action, keyEquivalent: "s")
         file.addItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "S")
+        file.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
@@ -82,9 +83,13 @@ extension AppDelegate {
         }
         file.addItem(.separator())
         file.addItem(title: "Read Only", action: #selector(TextDocument.toggleReadOnly(_:)))
-        file.addItem(title: "Check for External Changes", action: #selector(TextDocument.checkExternalChanges(_:)))
-        file.addItem(workspaceBrowser.menuItem(.monitor))
-        file.addItem(workspaceBrowser.menuItem(.reloadMonitored))
+        let external = file.addSubmenu(titled: "External Changes")
+        external.addItem(title: "Check for External Changes", action: #selector(TextDocument.checkExternalChanges(_:)))
+        external.addItem(workspaceBrowser.menuItem(.monitor))
+        external.addItem(workspaceBrowser.menuItem(.reloadMonitored))
+        let share = file.addSubmenu(titled: "Share")
+        share.addItem(SourceAction.share.item())
+        share.addItem(title: EditorToolbarCommand.share.title, action: EditorToolbarCommand.share.action)
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
         workspaceFiles.addItem(workspaceBrowser.menuItem(.addFolder))
@@ -177,6 +182,9 @@ extension AppDelegate {
                 title: command.title, action: #selector(EditorWindowController.changeStructureSelection(_:)),
                 keyEquivalent: "", representedObject: command.rawValue)
         }
+        selection.addItem(.separator())
+        selection.addItem(SourceAction.localCopy.item())
+        selection.addItem(SourceAction.lineLink.item())
         selection.addItem(.separator())
         selection.addItem(title: "Column Insert / Number…", action: #selector(EditorWindowController.columnInsert(_:)))
         let deletion = edit.addSubmenu(titled: "Delete")
@@ -491,5 +499,30 @@ extension NSMenu {
         let item = addItem(title: title, action: action, fallback: key, target: target, representedObject: object)
         item.isHidden = true
         item.allowsKeyEquivalentWhenHidden = true
+    }
+}
+
+@MainActor enum SourceAction: CaseIterable {
+    case share, localCopy, lineLink
+
+    func item() -> NSMenuItem {
+        let title: String, action: Selector, help: String
+        switch self {
+        case .share:
+            title = "Share Selection…"
+            action = #selector(EditorWindowController.shareSelection(_:))
+            help = "Review one selection and choose a sharing destination."
+        case .localCopy:
+            title = "Copy for This Mac Only"
+            action = #selector(EditorWindowController.copyForThisMacOnly(_:))
+            help = "Other apps on this Mac can still read the clipboard."
+        case .lineLink:
+            title = "Copy Link to This Line"
+            action = #selector(EditorWindowController.copyLinkToThisLine(_:))
+            help = "The link includes this Mac’s full file path. Moving the file breaks the link."
+        }
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.toolTip = help
+        return item
     }
 }

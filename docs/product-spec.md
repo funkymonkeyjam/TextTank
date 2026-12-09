@@ -33,3 +33,9 @@ In the path bar's File path menu, the current filename offers Git Blame for Curr
 ### Append a selection to a file
 
 File → Append Selection to File… collects one source selection in an existing text file, including a file outside the workspace. The picker starts in the source file’s folder. The destination keeps its encoding and existing whitespace. A separator uses its line ending when the selection would otherwise join the last line. A clean destination is saved through the document’s conflict-checked save path. A dirty destination stays edited until explicitly saved. The source keeps its selection and focus. The destination has one Undo step. The command and status follow DS-D4, DS-20, DS-21, DS-50, DS-73 and DS-90.
+
+### Sharing, copies and file navigation
+
+File → Share reviews a single nonrectangular selection or a document copy before handing it to the system picker. Current Copy uses strict encoding without save-time transformations. Last Saved File requires the saved fingerprint. File → Duplicate Document creates an edited, independent untitled document with its own recovery and Undo. The Share Document toolbar item is optional. File → External Changes groups existing monitoring commands.
+
+Edit → Selection and the source menu offer a host-only copy and a local path link with one-based line and column. Ordinary Copy and Markdown heading links keep their behavior. Space in Workspace Browser or Quick Open results requests a saved-file Quick Look preview. Arrow navigation changes the selected row without opening a tab. Space and Escape dismiss. These actions follow DS-D1, DS-D4, DS-D9, DS-D11, DS-15, DS-20–24, DS-30, DS-42, DS-52, DS-70, DS-72, DS-73, DS-90, DS-97, DS-100 and DS-106.

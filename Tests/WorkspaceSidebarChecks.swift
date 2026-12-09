@@ -7,7 +7,7 @@ import EditorBridge
 /// The docked Workspace Browser (owner decision DS-D11): the View menu toggle and its checkmark,
 /// the keyboard, the saved width and visibility, and the layout at the smallest window. Driven
 /// through the application's own menu, workspace window and browser. Nothing here needs the
-/// window to be key, and no panel, sheet or alert is presented.
+/// window to be key. Quick Look uses an owned panel with synthetic local files.
 @MainActor enum WorkspaceSidebarChecks {
     private static func key(
         _ code: UInt16, _ characters: String, in window: NSWindow, flags: NSEvent.ModifierFlags = []
@@ -410,7 +410,7 @@ import EditorBridge
             keyboard(in: plainTab.activeEditor, of: host) && NSApp.windows.count == windowsBefore,
             "without moving the keyboard and without a panel")
         browser.hide()
-        let monitor = try item(["File", "Monitor Current File"])
+        let monitor = try item(["File", "External Changes", "Monitor Current File"])
         check(choose(monitor) && browser.monitor.document === plain, "fixture: Monitor Current File starts")
         check(
             host.isSidebarShown && keyboard(in: plainTab.activeEditor, of: host)
@@ -473,6 +473,22 @@ import EditorBridge
             !browser.validateMenuItem(childRemove) && browser.validateMenuItem(rootRemove),
             "Remove applies to the original root even when a child is selected")
         let documentsBefore = NSDocumentController.shared.documents.count
+        let previewCommand = try requireValue(
+            childMenu.item(withTitle: "Quick Look Saved File"), "Quick Look on a file")
+        check(
+            browser.validateMenuItem(previewCommand) && rootMenu.item(withTitle: previewCommand.title) == nil,
+            "Quick Look applies only to saved file rows")
+        outline.keyDown(with: try key(49, " ", in: window))
+        let savedPreview = try requireValue(browser.quickLook.window, "Space opens Quick Look in the sidebar")
+        spinUntil("Quick Look to receive the saved URL") {
+            browser.quickLook.presentedURL?.lastPathComponent == "other.txt"
+        }
+        savedPreview.sendEvent(try key(53, "\u{1B}", in: savedPreview))
+        let savedRow = try row("other.txt")
+        check(
+            browser.quickLook.window == nil && outline.selectedRow == savedRow && window.firstResponder === outline
+                && NSDocumentController.shared.documents.count == documentsBefore,
+            "Escape from Quick Look leaves focus and selection on the same file without opening a tab")
         outline.keyDown(with: try key(36, "\r", in: window))
         let other = try requireValue(
             NSDocumentController.shared.documents.first { $0.fileURL?.lastPathComponent == "other.txt" }

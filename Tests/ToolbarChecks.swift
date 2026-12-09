@@ -167,7 +167,7 @@ import NativeSearch
                 $0.image != nil && !$0.label.isEmpty && !($0.toolTip ?? "").isEmpty && $0.view == nil
             }, "DT-R1/R5 native action items have symbols, labels and tooltips without custom views")
         // Exercise File commands through the same items a person can add with Customize Toolbar.
-        for command in [EditorToolbarCommand.new, .open, .save] {
+        for command in [EditorToolbarCommand.new, .open, .save, .share] {
             check(
                 controller.toolbarAllowedItemIdentifiers(toolbar).contains(command.identifier),
                 "DS-30 Customize Toolbar still offers " + command.title)

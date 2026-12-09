@@ -5,12 +5,14 @@ import AppKit
 
 /// The same selectors and responder-chain targets used by the menu bar.
 enum EditorToolbarCommand: String, CaseIterable {
+    case share = "TextTank.ShareDocument"
     case new = "TextTank.New", open = "TextTank.Open", save = "TextTank.Save"
     case find = "TextTank.Find", split = "TextTank.Split", wrap = "TextTank.Wrap"
     case workspace = "TextTank.WorkspaceBrowser", preview = "TextTank.TogglePreview"
     var identifier: NSToolbarItem.Identifier { .init(rawValue) }
     var title: String {
         switch self {
+        case .share: return Strings.text("toolbar.share", "Share Document…")
         case .new: return Strings.text("toolbar.new", "New")
         case .workspace: return Strings.text("toolbar.workspace", "Workspace Browser")
         case .preview: return Strings.text("view.mode.toggle", "Toggle Preview")
@@ -23,6 +25,7 @@ enum EditorToolbarCommand: String, CaseIterable {
     }
     var action: Selector {
         switch self {
+        case .share: return #selector(EditorWindowController.shareDocumentCopy(_:))
         case .new: return #selector(AppDelegate.newDocument(_:))
         case .workspace: return #selector(WorkspaceBrowserController.show(_:))
         case .preview: return #selector(EditorWindowController.toggleDocumentPreview(_:))
@@ -35,6 +38,7 @@ enum EditorToolbarCommand: String, CaseIterable {
     }
     var symbol: String {
         switch self {
+        case .share: return "square.and.arrow.up"
         case .new: return "doc.badge.plus"
         case .workspace: return "sidebar.left"
         case .preview: return "eye"
@@ -47,6 +51,7 @@ enum EditorToolbarCommand: String, CaseIterable {
     }
     var scope: String {
         switch self {
+        case .share: return Strings.text("toolbar.share.help", "Share a copy without saving the document.")
         case .new: return Strings.text("toolbar.new.help", "Create a new document.")
         case .workspace: return Strings.text("toolbar.workspace.help", "Show or hide the Workspace Browser.")
         case .preview: return Strings.text("toolbar.preview.help", "Show or hide the preview of this document.")

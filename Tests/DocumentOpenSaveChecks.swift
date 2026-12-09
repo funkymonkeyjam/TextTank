@@ -57,6 +57,123 @@ extension DocumentChecks {
             document.editor.replaceSelection(text)
         }
 
+        section("Duplicate Document keeps independent untitled state and Undo", #line) {
+            let url = area.appendingPathComponent("duplicate.py")
+            let original = Data("saved\n".utf8)
+            let source = try loaded(url, original)
+            documents.addDocument(source)
+            defer { source.close() }
+            source.makeWindowControllers()
+            let tab = try requireValue(source.presentation, "source tab for Duplicate Document")
+            tab.host.activate(tab, focus: false)
+            let text = "\u{feff}cafe\u{301} 👩🏽‍💻\r\nשלום\0\nend\r"
+            edit(source, text)
+            source.format = .init(encoding: .utf16LE, bom: true)
+            try require(source.applyLanguage("python", using: EditorServices.current?.languages), "Python language")
+            try require(source.editor.setLineEndingMode(.cr), "different insertion ending")
+            source.choseLineEnding = true
+            source.editor.readOnly = true
+            _ = source.editor.setSelectionAnchor(source.editor.byteLength, caret: 3)
+            let selection = source.editor.selectionSnapshot, revision = source.editor.revision
+            try require(tab.canDuplicateDocument, "a read-only file can be duplicated")
+            tab.duplicateAsUntitled(nil)
+            check(!tab.canDuplicateDocument, "another Duplicate waits for this one")
+            guard spinUntil("duplicate of the edited file", { !source.isDuplicating }) else { return }
+            let copy = try requireValue(documents.documents.first { $0 !== source } as? TextDocument, "new document")
+            defer { copy.close() }
+            check(
+                copy.fileURL == nil && copy.diskURL == nil && copy.isDocumentEdited && !copy.editor.readOnly
+                    && copy.runtimeID != source.runtimeID && copy.recoveryID != source.recoveryID
+                    && !copy.editor.sharesDocument(with: source.editor) && tab.host.active?.document === copy,
+                "Duplicate opens an editable untitled document in the workspace with independent identities")
+            check(
+                copy.editor.checkedUTF8Data == Data(text.utf8) && copy.format == source.format
+                    && copy.editor.statusInfo.eol == .cr && copy.choseLineEnding && copy.languageIdentifier == "python",
+                "Duplicate preserves edited bytes, encoding, BOM, language and the chosen insertion ending")
+            spinUntil("independent recovery for Duplicate") {
+                let snapshot = try TextDocument.recovery.load(id: copy.recoveryID)
+                return snapshot.originalURL == nil && snapshot.text.utf8.elementsEqual(text.utf8)
+            }
+            let undo = TTEditorCommandIdentifier(rawValue: "undo")
+            copy.editor.executeCommand(undo)
+            check(copy.editor.checkedUTF8Data == Data(text.utf8), "no source Undo step travels with the copy")
+            edit(copy, "new copy contents")
+            check(copy.editor.text == "new copy contents", "the copy can be edited")
+            copy.editor.executeCommand(undo)
+            check(
+                copy.editor.checkedUTF8Data == Data(text.utf8) && copy.isDocumentEdited,
+                "Undo restores the independent copy and still requires Save")
+            check(
+                try Data(contentsOf: url) == original && source.editor.checkedUTF8Data == Data(text.utf8)
+                    && source.editor.revision == revision && source.editor.selectionSnapshot == selection
+                    && source.isDocumentEdited && source.editor.readOnly,
+                "Duplicate and its Undo leave the original file, selection and edited state alone")
+            source.editor.readOnly = false
+            source.editor.executeCommand(undo)
+            check(source.editor.checkedUTF8Data == original, "the original still has its own Undo history")
+        }
+
+        section("Duplicate cancellation and stale document guards", #line) {
+            let source = DocumentFactory.makeUntitled(display: false)
+            defer { source.close() }
+            let tab = try requireValue(source.presentation, "untitled source")
+            tab.host.activate(tab, focus: false)
+            tab.duplicateAsUntitled(nil)
+            let status = try requireValue(StatusOperationCenter.shared.operations.last, "cancel Duplicate")
+            StatusOperationCenter.shared.cancel(status.id)
+            guard spinUntil("cancelled duplicate", { !source.isDuplicating }) else { return }
+            check(documents.documents.count == 1 && !source.isDocumentEdited, "Cancel creates no empty tab")
+            tab.duplicateAsUntitled(nil)
+            source.format = .init(encoding: .utf16BE, bom: true)
+            guard spinUntil("metadata change during duplicate", { !source.isDuplicating }) else { return }
+            check(documents.documents.count == 1, "changing only the encoding invalidates a pending duplicate")
+            tab.duplicateAsUntitled(nil)
+            edit(source, "changed while duplicating")
+            guard spinUntil("stale duplicate", { !source.isDuplicating }) else { return }
+            check(
+                documents.documents.count == 1 && source.editor.text == "changed while duplicating",
+                "an intervening edit rejects stale duplicate contents")
+            edit(source, "")
+            tab.duplicateAsUntitled(nil)
+            guard spinUntil("empty duplicate", { !source.isDuplicating }) else { return }
+            let copy = try requireValue(documents.documents.first { $0 !== source } as? TextDocument, "empty copy")
+            defer { copy.close() }
+            check(
+                copy.editor.byteLength == 0 && copy.fileURL == nil && copy.isDocumentEdited,
+                "even an empty untitled document can be duplicated")
+        }
+
+        section("Duplicate respects size and long-line safeguards", #line) {
+            let line = String(repeating: "x", count: SizePolicy.standard.largeLineThreshold + 1)
+            let source = try loaded(area.appendingPathComponent("long-copy.py"), Data(line.utf8))
+            documents.addDocument(source)
+            defer { source.close() }
+            source.makeWindowControllers()
+            let tab = try requireValue(source.presentation, "long-line source")
+            tab.host.activate(tab, focus: false)
+            let start = ProcessInfo.processInfo.systemUptime
+            tab.duplicateAsUntitled(nil)
+            let returned = ProcessInfo.processInfo.systemUptime
+            guard spinUntil("long-line duplicate", { !source.isDuplicating }) else { return }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            print(
+                "OBSERVED Duplicate bytes=\(line.utf8.count) dispatchSeconds=\(returned - start) elapsedSeconds=\(elapsed)"
+            )
+            let copy = try requireValue(documents.documents.first { $0 !== source } as? TextDocument, "long-line copy")
+            defer { copy.close() }
+            check(
+                copy.editor.checkedUTF8Data == Data(line.utf8) && copy.deferredLargeFileLanguage != nil
+                    && copy.deferredLargeFileLanguage == source.deferredLargeFileLanguage && !copy.editor.wrap,
+                "a long line retains large-file protections and the deferred language")
+            let copyTab = try requireValue(copy.presentation, "long-line duplicate tab")
+            try require(
+                copy.editor.loadDocumentText(String(repeating: "x", count: SizePolicy.standard.editorTransform + 1)),
+                "load above Duplicate limit")
+            check(!copyTab.canDuplicateDocument, "oversized duplication is disabled before capture")
+            copyTab.duplicateAsUntitled(nil)
+            check(!copy.isDuplicating && documents.documents.count == 2, "direct dispatch also enforces the limit")
+        }
+
         section("project whitespace cleanup on a successful Save", #line) {
             let project = area.appendingPathComponent("save-style", isDirectory: true)
             try files.createDirectory(at: project, withIntermediateDirectories: true)
@@ -1207,8 +1324,70 @@ extension DocumentChecks {
             check(try WorkspaceStore.load(from: renamed) == session, "a snapshot saved under any name still loads")
         }
     }
+    @MainActor private static func checkSourceCopy(_ doc: TextDocument, disk: Data) throws {
+        let pane = try requireValue(doc.presentation, "fixture: open source for clipboard commands")
+        let editor = pane.activeEditor
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+
+        let linkItem = SourceAction.lineLink.item(), copyItem = SourceAction.localCopy.item()
+        let initial = editor.selectionSnapshot
+        check(pane.validateMenuItem(linkItem) && !pane.validateMenuItem(copyItem), "a caret has a line but no passage")
+        check(NSApp.sendAction(linkItem.action!, to: pane, from: linkItem), "dispatch the line link command")
+        let link = try requireValue(board.string(forType: .string), "line link as plain text")
+        let request = try TextOpenRequest(link)
+        let fields = URLComponents(string: link)?.queryItems
+        check(
+            board.string(forType: .URL) == link && fields?.count == 3
+                && fields?.first(where: { $0.name == "path" })?.value == doc.diskURL?.path
+                && link.contains("%23") && link.contains("%2B") && link.contains("%26") && link.contains("%25")
+                && link.contains("%3F") && !link.contains("first"),
+            "line link carries only the encoded local path and caret coordinates in text and URL forms")
+        // URL standardization can spell /private/var as /var. Compare the resolved file.
+        check(
+            TextDocument.canonicalDiskURL(request.file) == doc.diskURL && request.line == 2 && request.column == 6
+                && editor.selectionSnapshot == initial,
+            "line link resolves to the original saved file without changing the caret")
+        let generation = board.changeCount
+        pane.copyForThisMacOnly(nil)
+        _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: 2, caret: 3)])
+        pane.copyForThisMacOnly(nil)
+        check(
+            !pane.validateMenuItem(copyItem) && board.changeCount == generation,
+            "empty and disjoint local copy leave the clipboard alone")
+        editor.show(line: 1, column: 1)
+        check(
+            try request.open() === doc && editor.selectionSnapshot == initial,
+            "copied link returns to the same tab-expanded column after an emoji")
+
+        let extra = "e\u{301}\0 שלום"
+        _ = editor.setSelectionAnchor(editor.byteLength, caret: editor.byteLength)
+        editor.replaceSelection(extra)
+        let revision = editor.revision
+        _ = editor.setSelectionAnchor(editor.byteLength, caret: 5)
+        let selection = editor.selectionSnapshot
+        editor.readOnly = true
+        check(pane.validateMenuItem(copyItem), "local copy is available for read-only text")
+        check(NSApp.sendAction(copyItem.action!, to: pane, from: copyItem), "dispatch the local copy command")
+        editor.readOnly = false
+        check(
+            board.string(forType: .string).map { Data($0.utf8) } == disk.dropFirst(5) + Data(extra.utf8)
+                && board.string(forType: .URL) == nil && editor.revision == revision
+                && editor.selectionSnapshot == selection && doc.isDocumentEdited,
+            "local copy keeps exact multiline Unicode, source selection, revision and edited state")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.checkedUTF8Data == disk, "one Undo still reaches the edit preceding local copy")
+    }
+
     @MainActor static func checkTextURL(in root: URL, delegate: AppDelegate) throws {
-        let name = "space # +&% and 雪.txt", file = root.appendingPathComponent(name)
+        let name = "space # +&%? and 雪.txt", file = root.appendingPathComponent(name)
         let disk = Data("first\r\n甲\t🍋é\r\nlast".utf8)
         try disk.write(to: file)
         func address(_ url: URL, _ line: String?, _ column: String?) -> String {
@@ -1242,6 +1421,7 @@ extension DocumentChecks {
             again === doc && docs.documents.count == count + 1 && !doc.isDocumentEdited
                 && doc.editor.statusInfo.line == 2 && doc.editor.statusInfo.column == 6,
             "one-based line and tab-expanded column reuse the same native document")
+        try checkSourceCopy(doc, disk: disk)
         let end = try TextOpenRequest(address(file, "1000", "99999")).open()
         check(end === doc && doc.editor.selectionCaret == disk.count, "coordinates past EOF clamp to last line end")
         doc.editor.replaceSelection(" unsaved")
@@ -1256,6 +1436,10 @@ extension DocumentChecks {
             "texttank://run?path=/owned", "texttank://open?path=relative", "texttank://open?path=/a&path=/b",
             "texttank://open?path=//server/share", "texttank://open?path=/a&command=no",
             "texttank://open?path=/a&line=-1", "texttank://open?path=/a&column=0", "texttank://open?path=/a#x",
+            "texttank://open?path=//%CC%81server/share", "texttank://open?path=/%2F%CC%81server/share",
+            "texttank://open:?path=/a", "texttank://open?path=/a&line=1&%6cine=2", "texttank://open?path=/%FF",
+            "texttank://open?path=/a%00b", "texttank://open?path=/a&line=999999999999999999999999999",
+            "texttank://open?path=/" + String(repeating: "a", count: 16384),
             "texttank://user@open?path=/a", "texttank://open?path=%00", "https://open?path=/a"
         ] {
             rejects("invalid open request is refused") { _ = try TextOpenRequest(invalid) }

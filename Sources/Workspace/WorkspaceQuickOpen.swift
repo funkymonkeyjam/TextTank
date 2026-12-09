@@ -467,6 +467,7 @@ struct QuickOpenList: Sendable {
 
 @MainActor final class WorkspaceQuickOpen {
     private(set) var panel: ChoicePanel?
+    let quickLook = WorkspaceQuickLook()
     /// The list the panel shows now. It starts with the open documents alone and is replaced
     /// when the recent files have been checked and again when the workspace has been read.
     private(set) var list = QuickOpenList()
@@ -485,6 +486,7 @@ struct QuickOpenList: Sendable {
     ///   - addFolder: the workspace's own Add Folder command, offered while it has no folder.
     func show(
         roots: [URL], documents: [QuickOpenList.OpenDocument], recent: [URL],
+        allowsPreview: @escaping (QuickOpenList.Entry) -> Bool = { _ in true },
         select: @escaping (String) throws -> Bool, open: @escaping (URL?, URL) throws -> Bool,
         addFolder: @escaping () -> Void
     ) {
@@ -532,7 +534,40 @@ struct QuickOpenList: Sendable {
             let inventory = WorkspaceFileIndex.scan(roots)
             return (inventory, QuickOpenList.files(of: inventory.files, pool: pool, probe: probe))
         }
+        var displayed: [QuickOpenList.Entry] = []
+        panel.table.setAccessibilityHelp("Press Space to preview the saved file without unsaved edits.")
+        panel.filter.setAccessibilityHelp("Press Down Arrow to move to the results, then Space for Quick Look.")
+        panel.form.window.localKeyDown = { [weak self, weak panel] event in
+            guard let self, let panel, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            else {
+                return false
+            }
+            let window = panel.form.window
+            if event.keyCode == 125, let editor = panel.filter.currentEditor(), window.firstResponder === editor,
+                (editor as? NSTextView)?.hasMarkedText() != true, !displayed.isEmpty
+            {
+                return window.makeFirstResponder(panel.table)
+            }
+            guard event.keyCode == 49, window.firstResponder === panel.table else { return false }
+            if event.isARepeat { return true }
+            let file: (Int) -> URL? = { row in
+                guard displayed.indices.contains(row), let url = displayed[row].url, allowsPreview(displayed[row])
+                else {
+                    return nil
+                }
+                return url
+            }
+            if file(panel.table.selectedRow) != nil {
+                quickLook.show(in: panel.table, file: file)
+            } else {
+                status.stringValue = "Select a saved file for Quick Look."
+                Announce.say(status.stringValue, from: status)
+            }
+            return true
+        }
         panel.onClose = { [weak self] in
+            self?.quickLook.dismiss()
+            displayed = []
             identified.cancel()
             checked.cancel()
             scanned.cancel()
@@ -542,6 +577,7 @@ struct QuickOpenList: Sendable {
         panel.filteredRows = { [weak self] text in
             guard let self else { return [] }
             let visible = list.matches(text)
+            displayed = visible
             var message = String(
                 format: "Open documents: %@. Recent files: %@. Workspace files: %@. Showing %@.",
                 Strings.number(list.count(.open)), Strings.number(list.count(.recent)),
@@ -554,6 +590,7 @@ struct QuickOpenList: Sendable {
             if let unreadable = workspace?.index.unreadable, unreadable > 0 {
                 message += " Unreadable folders: \(Strings.number(unreadable))."
             }
+            message += " Press Down Arrow for results, then Space for Quick Look."
             if roots.isEmpty { message += " Add a folder to the workspace to find its files here too." }
             status.stringValue = message
             return visible.map(QuickOpenList.row)

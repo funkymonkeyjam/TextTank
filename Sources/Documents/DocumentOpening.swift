@@ -325,11 +325,33 @@ struct TextOpenRequest {
     let file: URL
     let line: Int?
     let column: Int?
+    // Bound untrusted Apple event input before parsing or allocating query fields.
+    private static let maximumLinkBytes = 16 * 1024
+    private static let openPrefix = "texttank://open?"
+
+    // Check path delimiters as bytes. A combining mark can join the preceding slash
+    // into one Character and hide a second leading slash from String.hasPrefix.
+    private static func validPath(_ path: String) -> Bool {
+        path.utf8.starts(with: "/".utf8) && !path.utf8.starts(with: "//".utf8) && !path.utf8.contains(0)
+    }
+
+    static func link(to file: URL, line: Int, column: Int) -> String? {
+        // Escape even "+" and "?" so the URL is unambiguous in other apps and query parsers.
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/")
+        guard file.isFileURL, (file.host ?? "").isEmpty, line > 0, column > 0,
+            validPath(file.path), let path = file.path.addingPercentEncoding(withAllowedCharacters: allowed)
+        else { return nil }
+        let link = "\(openPrefix)path=\(path)&line=\(line)&column=\(column)"
+        return link.utf8.count <= maximumLinkBytes ? link : nil
+    }
+
     init(_ raw: String) throws {
-        guard let parts = URLComponents(string: raw, encodingInvalidCharacters: false),
+        guard raw.utf8.count <= Self.maximumLinkBytes,
+            raw.prefix(Self.openPrefix.count).lowercased() == Self.openPrefix,
+            let parts = URLComponents(string: raw, encodingInvalidCharacters: false),
             parts.scheme?.lowercased() == "texttank", parts.percentEncodedHost?.lowercased() == "open",
             parts.user == nil, parts.password == nil, parts.port == nil, parts.path.isEmpty, parts.fragment == nil,
-            let items = parts.queryItems
+            let items = parts.queryItems, items.count <= 3
         else { throw Self.invalidURL }
         var fields = [String: String]()
         for item in items {
@@ -338,7 +360,7 @@ struct TextOpenRequest {
             else { throw Self.invalidURL }
             fields[item.name] = value
         }
-        guard let path = fields["path"], path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\0") else {
+        guard let path = fields["path"], Self.validPath(path) else {
             throw Self.invalidURL
         }
         func coordinate(_ key: String) throws -> Int? {
@@ -353,7 +375,7 @@ struct TextOpenRequest {
         column = try coordinate("column")
     }
     init(path: String, line: Int?) throws {
-        guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\0"), line.map({ $0 > 0 }) ?? true else {
+        guard Self.validPath(path), line.map({ $0 > 0 }) ?? true else {
             throw Self.invalidURL
         }
         self.file = URL(fileURLWithPath: path).standardizedFileURL
