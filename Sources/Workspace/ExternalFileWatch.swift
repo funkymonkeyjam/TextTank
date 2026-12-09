@@ -54,7 +54,10 @@ final class ExternalFileWatch: @unchecked Sendable {
     }
     private func attach(_ target: URL) -> Bool {
         guard Self.isLocalMount(target), Self.hasDescriptorRoom(),
-            let opened = try? PrivateFileStore.openRegularFile(target, maximumBytes: Int.max)
+            let opened = try? FileResidency.withoutDownloads({
+                try FileResidency.requireLocal(target)
+                return try PrivateFileStore.openRegularFile(target, maximumBytes: Int.max)
+            })
         else { return false }
         let fd = opened.descriptor
         var volume = statfs()

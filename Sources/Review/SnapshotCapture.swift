@@ -54,8 +54,11 @@ import EditorBridge
         try await Task.detached {
             // The same bounded descriptor-anchored no-follow reader, retaining its actual
             // opened-file identity even when unsettled metadata cannot stand in for bytes.
-            let captured = try PrivateFileStore.readSample(
-                url, maximumBytes: inputScope.maximumBytes, parent: .selectedInput)
+            let captured = try FileResidency.withoutDownloads {
+                try FileResidency.requireLocal(url)
+                return try PrivateFileStore.readSample(
+                    url, maximumBytes: inputScope.maximumBytes, parent: .selectedInput)
+            }
             let decoded =
                 try encoding.map { try FileCodec.decode(captured.data, encoding: $0) }
                 ?? FileCodec.decode(captured.data)

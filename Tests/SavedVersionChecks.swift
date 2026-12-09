@@ -116,7 +116,12 @@ actor CompareFileGate {
             host.attachedSheet?.contentView.map(descendants)?.compactMap { $0 as? NSButton }
                 .first { $0.title == title }
         }
-        for choice in ["Cancel", "Compare…"] {
+        func diskCopy() -> TextDocument? {
+            NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }.first {
+                $0.fileURL == nil && $0.displayName == "Disk Copy — " + doc.displayName
+            }
+        }
+        for choice in ["Cancel", "Compare…", "Keep Both"] {
             doc.save(nil)
             _ = await waitUntil("native Save conflict sheet") { host.attachedSheet != nil }
             print(
@@ -127,6 +132,9 @@ actor CompareFileGate {
                 sheetButton("Save") == nil && sheetButton("Don’t Save") == nil,
                 "File Save offers conflict review directly")
             _ = await waitUntil("native save conflict decision " + choice) { sheetButton(choice) != nil }
+            check(
+                sheetButton("Cancel") != nil && sheetButton("Compare…") != nil && sheetButton("Keep Both") != nil,
+                "conflict offers cancellation, comparison and an independent disk copy")
             try requireValue(sheetButton(choice), "save conflict offers " + choice).performClick(nil)
             _ = await waitUntil("save conflict sheet dismisses") { host.attachedSheet == nil }
             if choice == "Compare…" {
@@ -137,6 +145,37 @@ actor CompareFileGate {
                         && result.modified?.snapshot.bytes == Data("€3".utf8),
                     "save conflict compares the actual external and pending versions")
                 result.window?.close()
+            } else if choice == "Keep Both" {
+                _ = await waitUntil("save conflict opens a labelled disk copy") { diskCopy() != nil }
+                let copy = try requireValue(diskCopy(), "independent disk copy")
+                check(
+                    copy.isDocumentEdited && copy.format.encoding == .windows1252 && copy.editor.text == "€3"
+                        && copy.runtimeID != doc.runtimeID && copy.recoveryID != doc.recoveryID
+                        && !copy.editor.sharesDocument(with: doc.editor) && copy.presentation?.host === view.host,
+                    "disk copy keeps strict decoding and has independent identity in the same workspace")
+                _ = await waitUntil("disk copy has its own automatic recovery") {
+                    let saved = try TextDocument.recovery.load(id: copy.recoveryID)
+                    return saved.text == "€3" && saved.originalURL == nil && saved.format == copy.format
+                        && saved.diskCopyName == doc.displayName
+                }
+                let undo = TTEditorCommandIdentifier(rawValue: "undo")
+                _ = copy.editor.executeCommand(undo)
+                check(copy.editor.text == "€3" && copy.isDocumentEdited, "Undo cannot cross the disk copy boundary")
+                _ = copy.editor.replaceSelection("changed")
+                _ = copy.editor.executeCommand(undo)
+                check(
+                    try copy.editor.text == "€3" && doc.editor.revision == info.1 && doc.diskState() == .changed,
+                    "disk copy Undo leaves the edited original and its conflict protection intact")
+                let recovery = try TextDocument.recovery.load(id: copy.recoveryID)
+                let label = copy.displayName
+                copy.close()
+                let restored = try TextDocument.openKeptUntitled(recovery)
+                check(
+                    restored.fileURL == nil && restored.displayName == label && restored.editor.text == "€3"
+                        && restored.isDocumentEdited,
+                    "untitled restoration keeps the disk copy labelled without linking it")
+                restored.close()
+                view.host.activate(view, focus: false)
             } else {
                 check(service.windows.isEmpty, "Cancel on a save conflict leaves no comparison")
             }
@@ -147,6 +186,40 @@ actor CompareFileGate {
                     && disk == Data([0x80, 0x33]),
                 "save conflict choice preserves source, external file, dirty state and selections")
         }
+        // Reload offers the same action, and a second replacement after capture must
+        // not enter the document list under the first notice's identity.
+        doc.externalFile.check()
+        _ = await waitUntil("fresh dirty notice before Keep Both") {
+            !doc.externalFile.checking && doc.externalFile.actionTitle == "Reload…"
+        }
+        let originalCapture = service.fileSnapshot
+        let suspended = CompareFileGate()
+        service.fileSnapshot = { url, encoding in
+            let snapshot = try await originalCapture(url, encoding)
+            await suspended.wait()
+            return snapshot
+        }
+        doc.externalFile.reload(nil)
+        _ = await waitUntil("dirty reload offers Keep Both") { sheetButton("Keep Both") != nil }
+        check(
+            sheetButton("Keep Editing") != nil && sheetButton("Discard and Reload")?.hasDestructiveAction == true,
+            "existing cancellation and explicit destructive reload remain available")
+        try requireValue(sheetButton("Keep Both"), "Keep Both from reload notice").performClick(nil)
+        let deadlineForCopy = ProcessInfo.processInfo.systemUptime + 5
+        while !(await suspended.started) && ProcessInfo.processInfo.systemUptime < deadlineForCopy {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let startedCopy = await suspended.started
+        check(startedCopy, "Keep Both uses the comparison decoder before publication")
+        try Data([0x80, 0x34]).write(to: url, options: .atomic)
+        await suspended.release()
+        service.fileSnapshot = originalCapture
+        _ = await waitUntil("replaced file rejects old disk copy") { !doc.isDuplicating && host.attachedSheet == nil }
+        check(
+            try diskCopy() == nil && doc.isDocumentEdited && doc.editor.revision == info.1
+                && Data(contentsOf: url) == Data([0x80, 0x34]),
+            "a stale disk copy cannot open or overwrite either version")
+        try Data([0x80, 0x33]).write(to: url, options: .atomic)
         // Other native save entry points can still reach writeSafely directly.
         var failure: Error?
         do { try doc.writeSafely(to: url, ofType: TextDocument.plainTextType, for: .saveOperation) } catch {
@@ -155,8 +228,14 @@ actor CompareFileGate {
         let rejected = try requireValue(failure, "actual downstream safe-write refusal")
         let decorated = doc.willPresentError(rejected) as NSError
         check(
-            decorated.localizedRecoveryOptions == ["Cancel", "Compare…"],
+            decorated.localizedRecoveryOptions == ["Cancel", "Compare…", "Keep Both"],
             "downstream safe write retains native Compare recovery")
+        doc.isDuplicating = true
+        let repeated = doc.willPresentError(rejected) as NSError
+        doc.isDuplicating = false
+        check(
+            repeated.localizedRecoveryOptions == decorated.localizedRecoveryOptions,
+            "repeated error presentation cannot renumber the actions already shown")
         let stale = try requireValue(decorated.recoveryAttempter as? NSObject, "bound conflict recovery attempter")
         _ = doc.editor.setSelectionAnchor(doc.editor.byteLength, caret: doc.editor.byteLength)
         _ = doc.editor.replaceSelection("!")

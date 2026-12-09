@@ -373,6 +373,7 @@ final class SessionCheckCancellation: @unchecked Sendable {
     /// review still sees whatever is in the folder.
     func reopen(
         _ state: LastSessionLayout, in host: WorkspaceWindowController,
+        requireResident: (URL) throws -> Void = FileResidency.requireLocal,
         restoreFile: @escaping (LastSessionLayout.File, TextDocument) -> Void = { _, _ in },
         untitled: (LastSessionLayout.Untitled) -> TextDocument? = { _ in nil }
     ) -> (files: [URL: TextDocument], notices: [String]) {
@@ -382,22 +383,33 @@ final class SessionCheckCancellation: @unchecked Sendable {
             if let doc = untitled(item) { mapping[item.id] = doc }
         }
         for item in state.files {
-            let url = item.url, disk = TextDocument.canonicalDiskURL(url)
+            let url = item.url
             do {
-                if let doc = NSDocumentController.shared.documents.compactMap({ $0 as? TextDocument }).first(where: {
-                    $0.fileURL?.standardizedFileURL == url || $0.diskURL == disk
-                }) {
-                    mapping[item.id] = doc
-                } else {
+                // A launch restore is a bulk operation. Guard alias resolution and the
+                // document factory’s second path check too. Existing tabs need no read.
+                let document = try FileResidency.withoutDownloads {
+                    let disk = TextDocument.canonicalDiskURL(url)
+                    if let doc = NSDocumentController.shared.documents.compactMap({ $0 as? TextDocument }).first(
+                        where: {
+                            $0.fileURL?.standardizedFileURL == url || $0.diskURL == disk
+                        })
+                    {
+                        return doc
+                    }
+                    try requireResident(disk)
                     let read = try WorkspaceStore.captureRegularFile(disk, maximumBytes: Int.max)
                     // The session's own record of Source, Preview or Both is applied below.
-                    mapping[item.id] = try PreviewOpenDefault.suspended {
+                    return try PreviewOpenDefault.suspended {
                         try DocumentFactory.openCaptured(
                             read, from: url, expectedDiskURL: disk,
                             as: item.encoding, display: false, restore: { restoreFile(item, $0) })
                     }
                 }
-                originals[url] = mapping[item.id]
+                mapping[item.id] = document
+                originals[url] = document
+            } catch FileResidency.Failure.onlineOnly {
+                // DS-52, DS-97. The recovery copy, if any, still goes to recovery review.
+                notices.append(url.path + " — Download in Finder, then use File → Open.")
             } catch { notices.append(url.path + " — " + error.localizedDescription) }
         }
         let available = LastSessionLayout.filter(state.layout, retaining: Set(mapping.keys))

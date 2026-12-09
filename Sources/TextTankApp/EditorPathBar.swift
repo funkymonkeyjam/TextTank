@@ -67,8 +67,8 @@ import TextTankCore
 /// Coordinates use the same one-based lines and columns as Go to Line.
 @MainActor struct VisitedPlace: @MainActor Equatable {
     let tab: TabID
-    let url: URL?
-    let title: String
+    var url: URL?
+    var title: String
     let line: Int
     let column: Int
     let position: HistoryPosition
@@ -107,6 +107,16 @@ import TextTankCore
     private(set) var back: [VisitedPlace] = []
     private(set) var forward: [VisitedPlace] = []
     private(set) var navigating = false
+    func relocated(from old: URL, to new: URL) {
+        for i in back.indices where back[i].url == old {
+            back[i].url = new
+            back[i].title = new.lastPathComponent
+        }
+        for i in forward.indices where forward[i].url == old {
+            forward[i].url = new
+            forward[i].title = new.lastPathComponent
+        }
+    }
     func depart(_ place: VisitedPlace?) {
         guard !navigating, let place else { return }
         if back.last != place { back.append(place) }
@@ -261,6 +271,16 @@ import TextTankCore
                     }
                 }
                 if component == url {
+                    if pane.canRelocateDocument {
+                        add("Rename…", to: options) { [weak pane, weak doc] in
+                            guard let pane, let doc, pane.document === doc, doc.fileURL == url else { return }
+                            pane.renameOpenDocument(nil)
+                        }
+                        add("Move To…", to: options) { [weak pane, weak doc] in
+                            guard let pane, let doc, pane.document === doc, doc.fileURL == url else { return }
+                            pane.moveOpenDocument(nil)
+                        }
+                    }
                     if let actions = LanguageDocumentActions.available(for: url) {
                         if actions.supports("renameProvider") {
                             add("Rename Symbol…", to: options) { [weak pane] in

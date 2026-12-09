@@ -8,13 +8,14 @@ import os
 package struct RecoverySnapshot: Codable, Equatable, Sendable {
     package init(
         schemaVersion: Int = 1, id: UUID, text: String, format: FileFormat, originalURL: String?, revision: UInt64,
-        savedAt: Date = Date()
+        savedAt: Date = Date(), diskCopyName: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
         self.text = text
         self.format = format
         self.originalURL = originalURL
+        self.diskCopyName = diskCopyName
         self.revision = revision
         self.savedAt = savedAt
     }
@@ -25,6 +26,14 @@ package struct RecoverySnapshot: Codable, Equatable, Sendable {
     package let format: FileFormat
     /// Informational identity only. RecoveryStore never opens or writes this path.
     package let originalURL: String?
+    /// Optional display-only filename for Keep Both. This remains an untitled
+    /// document, without a path that could be opened or used for a save.
+    package let diskCopyName: String?
+    package static func validDiskCopyName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 1024 && !name.utf8.contains(47)
+            && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
+            && name.rangeOfCharacter(from: .newlines) == nil
+    }
     package let revision: UInt64
     package var savedAt: Date
 }
@@ -36,6 +45,7 @@ package struct RecoveryHeader: Codable, Equatable, Sendable {
     package let id: UUID
     package let format: FileFormat
     package let originalURL: String?
+    package let diskCopyName: String?
     package let revision: UInt64
     package let savedAt: Date
     let generation: UUID?
@@ -51,6 +61,7 @@ package struct RecoveryHeader: Codable, Equatable, Sendable {
         id = snapshot.id
         format = snapshot.format
         originalURL = snapshot.originalURL
+        diskCopyName = snapshot.diskCopyName
         revision = snapshot.revision
         savedAt = snapshot.savedAt
         self.generation = generation
@@ -59,7 +70,9 @@ package struct RecoveryHeader: Codable, Equatable, Sendable {
         sha256 = bytes.map(WorkspaceStore.fingerprint) ?? legacyDigest
     }
     fileprivate func snapshot(with text: String) -> RecoverySnapshot {
-        .init(id: id, text: text, format: format, originalURL: originalURL, revision: revision, savedAt: savedAt)
+        .init(
+            id: id, text: text, format: format, originalURL: originalURL, revision: revision, savedAt: savedAt,
+            diskCopyName: diskCopyName)
     }
 }
 package struct RecoveryInventory: Sendable {
@@ -330,7 +343,8 @@ final package class RecoveryStore: @unchecked Sendable {
             guard existing.revision <= snapshot.revision else { throw RecoveryError.staleRevision }
             if existing.revision == snapshot.revision {
                 guard existing.text.utf8.elementsEqual(snapshot.text.utf8), existing.format == snapshot.format,
-                    existing.originalURL.map({ Data($0.utf8) }) == snapshot.originalURL.map({ Data($0.utf8) })
+                    existing.originalURL.map({ Data($0.utf8) }) == snapshot.originalURL.map({ Data($0.utf8) }),
+                    existing.diskCopyName.map({ Data($0.utf8) }) == snapshot.diskCopyName.map({ Data($0.utf8) })
                 else { throw RecoveryError.staleRevision }
                 if cached == nil {
                     if let body = payloadURL(for: record.header) { try PrivateFileStore.confirmExistingWrite(at: body) }
@@ -379,7 +393,8 @@ final package class RecoveryStore: @unchecked Sendable {
             }
             let stored = try materialize(record)
             guard stored.revision == snapshot.revision, stored.format == snapshot.format,
-                stored.originalURL == snapshot.originalURL, Data(stored.text.utf8) == expected
+                stored.originalURL == snapshot.originalURL, Data(stored.text.utf8) == expected,
+                stored.diskCopyName.map({ Data($0.utf8) }) == snapshot.diskCopyName.map({ Data($0.utf8) })
             else { throw RecoveryError.staleRevision }
         }
     }
@@ -687,6 +702,11 @@ final package class RecoveryStore: @unchecked Sendable {
         // exact edits for recovery rather than refusing to protect them. Validate only metadata.
         if snapshot.format.bom && [.latin1, .windows1252].contains(snapshot.format.encoding) {
             throw RecoveryError.invalidSnapshot
+        }
+        if let name = snapshot.diskCopyName {
+            guard snapshot.originalURL == nil, RecoverySnapshot.validDiskCopyName(name) else {
+                throw RecoveryError.invalidSnapshot
+            }
         }
         if let original = snapshot.originalURL {
             guard let url = URL(string: original), url.isFileURL else { throw RecoveryError.invalidSnapshot }

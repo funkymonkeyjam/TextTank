@@ -273,6 +273,35 @@ import os
                 "TextTankFileChecks-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            do {
+                let labels = root.appendingPathComponent("disk-copy-labels")
+                let store = RecoveryStore(directory: labels)
+                let id = UUID()
+                func labelled(_ name: String, original: String? = nil) -> RecoverySnapshot {
+                    RecoverySnapshot(
+                        id: id, text: "disk", format: .init(), originalURL: original, revision: 1,
+                        diskCopyName: name)
+                }
+                let copy = labelled("Cafe\u{301} 🐈.txt")
+                try store.save(copy)
+                let restored = try RecoveryStore(directory: labels).load(id: id)
+                check(
+                    restored.originalURL == nil
+                        && restored.diskCopyName?.utf8.elementsEqual("Cafe\u{301} 🐈.txt".utf8) == true,
+                    "disk copy name survives storage without a save destination")
+                try store.confirm(copy)
+                rejects("a different name cannot confirm the same revision", expecting: RecoveryError.staleRevision) {
+                    try store.confirm(labelled("Café 🐈.txt"))
+                }
+                for value in [
+                    labelled("/tmp/x"), labelled("a\nb"), labelled(String(repeating: "a", count: 1025)),
+                    labelled("x", original: "file:///tmp/x")
+                ] {
+                    rejects("invalid disk copy metadata", expecting: RecoveryError.invalidSnapshot) {
+                        try store.save(value)
+                    }
+                }
+            }
             let original = root.appendingPathComponent("original.txt")
             let originalBytes = Data("original\r\n".utf8)
             try originalBytes.write(to: original)

@@ -1043,6 +1043,15 @@ import EditorBridge
         let closedFile = folder.appendingPathComponent("Closed.c")
         let originalClosed = try FileCodec.encode("int number;\r\n", format: FileFormat(encoding: .utf16LE, bom: true))
         try originalClosed.write(to: closedFile)
+        do {
+            _ = try LanguageRenameReview.readClosedFile(closedFile) { _ in throw FileResidency.Failure.onlineOnly }
+            check(false, "a language rename must refuse an online-only target")
+        } catch {
+            check(
+                error.localizedDescription.contains("Closed.c") && error.localizedDescription.contains("Finder")
+                    && NSDocumentController.shared.document(for: closedFile) == nil,
+                "the rename review names the skipped target and leaves it closed for a deliberate retry")
+        }
         defer { (NSDocumentController.shared.document(for: closedFile) as? TextDocument)?.close() }
         source.showWindows()
         editor.setSelectionAnchor(15, caret: 15)

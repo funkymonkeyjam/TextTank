@@ -786,6 +786,11 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if NSDocumentController.shared.documents.contains(where: { ($0 as? TextDocument)?.hasPendingRelocation == true }
+        ) {
+            knownWorkspace?.showTabMessage("Wait for the file to finish moving or cancel the move, then quit again.")
+            return .terminateCancel
+        }
         launchReviewSuspended = true
         // AppKit's own review may already have been accepted, with every close noted. A held
         // document whose text changed since and cannot be written and verified again, or no

@@ -58,6 +58,7 @@ package enum FolderReplacement {
         private let perFile: TimeInterval
         private var consecutiveTimeouts = 0
         private var exhausted = false
+        package var requireResident: @Sendable (URL) throws -> Void = { try FileResidency.requireLocal($0) }
 
         package init(
             seconds: TimeInterval = 30, perFile: TimeInterval = SearchCore.defaultTimeLimit,
@@ -133,11 +134,19 @@ package enum FolderReplacement {
             let parent = try openParent(root: root, parts: parts)
             let source = openat(parent, parts.last!, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
             var info = stat()
-            guard source >= 0, fstat(source, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-                info.st_nlink == 1, info.st_mode & 0o222 != 0, info.st_uid == getuid()
-            else {
+            guard source >= 0, fstat(source, &info) == 0 else {
+                let code = errno
                 close(parent)
                 if source >= 0 { close(source) }
+                if code == EDEADLK { throw FileResidency.Failure.onlineOnly }
+                throw Failure.unsafe
+            }
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                info.st_mode & 0o222 != 0, info.st_uid == getuid(), info.st_flags & UInt32(SF_DATALESS) == 0
+            else {
+                close(source)
+                close(parent)
+                if info.st_flags & UInt32(SF_DATALESS) != 0 { throw FileResidency.Failure.onlineOnly }
                 throw Failure.unsafe
             }
             self.parts = parts
@@ -219,6 +228,12 @@ package enum FolderReplacement {
     }
 
     private static func problem(_ error: Error, url: URL, backup: URL?, report: URL?) -> FolderReplacementOutcome {
+        if FileResidency.blocked(error) {
+            return .init(
+                url: url, status: .skipped,
+                message: "Download the file in Finder, then search again before replacing.",
+                backup: backup, recoveryReport: report)
+        }
         let status: FolderReplacementOutcome.Status
         switch error {
         case Failure.cancelled, is CancellationError: status = .cancelled
@@ -235,12 +250,26 @@ package enum FolderReplacement {
         cancellation: FolderSearchCancellation, batch: FolderReplacementBatch, budget: inout OperationBudget,
         beforeCommit: ((URL) -> Void)?
     ) throws -> [FolderReplacementOutcome] {
+        try FileResidency.withoutDownloads {
+            try replaceLocal(
+                directory: directory, matches: matches, options: options, excluding: excluding,
+                cancellation: cancellation, batch: batch, budget: &budget, beforeCommit: beforeCommit)
+        }
+    }
+    private static func replaceLocal(
+        directory: URL, matches: [FolderSearchMatch], options: SearchOptions, excluding: Set<URL>,
+        cancellation: FolderSearchCancellation, batch: FolderReplacementBatch, budget: inout OperationBudget,
+        beforeCommit: ((URL) -> Void)?
+    ) throws -> [FolderReplacementOutcome] {
         do { _ = try budget.remaining(cancellation) } catch {
             return Set(matches.map(\.url)).sorted(by: { $0.path < $1.path }).map {
                 problem(error, url: $0, backup: nil, report: nil)
             }
         }
-        guard let opened = try? FolderSearch.openCanonicalDirectory(directory) else { throw Failure.unsafe }
+        let opened: (fd: Int32, path: String)
+        do { opened = try FolderSearch.openCanonicalDirectory(directory) } catch is FolderSearch
+            .CanonicalDirectoryFailure
+        { throw Failure.unsafe }
         let root = opened.fd, rootPath = opened.path, prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
         defer { close(root) }
         let privateRoot = FolderReplacementBatch.canonicalPath(of: batch.directory.deletingLastPathComponent())
@@ -270,6 +299,7 @@ package enum FolderReplacement {
             }
             var backup: URL?, reportURL: URL?
             do {
+                try budget.requireResident(url)
                 let file = try SelectedFile(root: root, prefix: prefix, url: url, privateRoot: privateRoot)
                 defer { file.closeDescriptors() }
                 let parent = file.parent, source = file.source, initial = file.info, name = file.parts.last!
@@ -396,9 +426,13 @@ package enum FolderReplacement {
     ) async throws -> PatchPreview {
         let grouped = Dictionary(grouping: matches, by: { $0.sourceRoot ?? fallbackDirectory })
         let roots = grouped.keys.sorted { $0.path < $1.path }
-        let excluded = Set(excluding.map { $0.standardizedFileURL.resolvingSymlinksInPath().path })
-        let privateRoot = FolderReplacementBatch.canonicalPath(of: AppStorage.url(.folderReplacements))
-        let sourcePaths = Set(matches.map { $0.url.standardizedFileURL.resolvingSymlinksInPath().path })
+        let (excluded, privateRoot, sourcePaths) = try FileResidency.withoutDownloads {
+            (
+                Set(excluding.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }),
+                FolderReplacementBatch.canonicalPath(of: AppStorage.url(.folderReplacements)),
+                Set(matches.map { $0.url.standardizedFileURL.resolvingSymlinksInPath().path })
+            )
+        }
         var patch = Data(), identities: [FileSignature] = []
         var changed = 0, skipped = 0, conversions = 0
         let limit = max(0, min(maximumBytes, SizePolicy.standard.folderPatchOutput))
@@ -411,7 +445,10 @@ package enum FolderReplacement {
             for url in byFile.keys.sorted(by: { $0.path < $1.path }) {
                 guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
                 _ = try budget.remaining(cancellation)
-                if excluded.contains(url.standardizedFileURL.resolvingSymlinksInPath().path) {
+                let isOpen = try FileResidency.withoutDownloads {
+                    excluded.contains(url.standardizedFileURL.resolvingSymlinksInPath().path)
+                }
+                if isOpen {
                     skipped += 1
                     continue
                 }
@@ -419,11 +456,16 @@ package enum FolderReplacement {
                 guard let expected = rows.first?.sourceSHA256,
                     rows.allSatisfy({ $0.sourceSHA256 == expected })
                 else { throw Failure.changed }
-                let file = try SelectedFile(root: opened.fd, prefix: prefix, url: url, privateRoot: privateRoot)
-                defer { file.closeDescriptors() }
-                let p = try file.project(
-                    url: url, expected: expected, options: options, cancellation: cancellation, budget: &budget)
-                identities.append(FileSignature(file.info))
+                // Restore the thread policy and close both descriptors before awaiting the diff.
+                let (p, relative) = try FileResidency.withoutDownloads {
+                    try budget.requireResident(url)
+                    let file = try SelectedFile(root: opened.fd, prefix: prefix, url: url, privateRoot: privateRoot)
+                    defer { file.closeDescriptors() }
+                    let projection = try file.project(
+                        url: url, expected: expected, options: options, cancellation: cancellation, budget: &budget)
+                    identities.append(FileSignature(file.info))
+                    return (projection, file.parts)
+                }
                 guard p.original != p.encoded else { continue }
                 let utf8 = p.format.encoding == .utf8
                 let oldBytes = utf8 ? p.original.count : p.oldText.utf8.count
@@ -442,7 +484,7 @@ package enum FolderReplacement {
                 policy.seconds = min(policy.seconds, try budget.remaining(cancellation))
                 let delta = await ReviewDiffEngine.compare(a, b, policy: policy)
                 guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
-                let parts = roots.count == 1 ? file.parts : ["folder-\(index + 1)"] + file.parts
+                let parts = roots.count == 1 ? relative : ["folder-\(index + 1)"] + relative
                 _ = try budget.remaining(cancellation)
                 switch delta.completeness {
                 case .complete: break
@@ -492,6 +534,16 @@ package enum FolderReplacement {
         manifest: URL, reviewed: FolderReplacementBatch.Snapshot? = nil, excluding openFiles: Set<URL> = [],
         cancellation: FolderSearchCancellation = FolderSearchCancellation(), beforeCommit: ((URL) -> Void)? = nil
     ) throws -> [UndoOutcome] {
+        try FileResidency.withoutDownloads {
+            try undoLocal(
+                manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: cancellation,
+                beforeCommit: beforeCommit)
+        }
+    }
+    private static func undoLocal(
+        manifest: URL, reviewed: FolderReplacementBatch.Snapshot?, excluding openFiles: Set<URL>,
+        cancellation: FolderSearchCancellation, beforeCommit: ((URL) -> Void)?
+    ) throws -> [UndoOutcome] {
         let batch = try FolderReplacementBatch(reopening: manifest)
         let snapshot = try batch.snapshotForUndo(reviewed: reviewed)
         let excluded = Set(openFiles.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
@@ -507,7 +559,12 @@ package enum FolderReplacement {
                 return .init(url: url, status: .skipped, message: "File is open in TextTank.")
             }
             do {
+                try FileResidency.requireLocal(url)
                 return try restore(entry: entry, batch: batch, cancellation: cancellation, beforeCommit: beforeCommit)
+            } catch  where FileResidency.blocked(error) {
+                return .init(
+                    url: url, status: .skipped,
+                    message: "Download the file in Finder, then review Undo again.")
             } catch Failure.changed {
                 return .init(
                     url: url, status: .changed,
@@ -538,10 +595,15 @@ package enum FolderReplacement {
         guard current >= 0 else { throw FileOperationFailure(errno, operation: "open file for Undo", path: url.path) }
         defer { close(current) }
         var initial = stat()
-        guard fstat(current, &initial) == 0, initial.st_mode & S_IFMT == S_IFREG, initial.st_nlink == 1,
+        guard fstat(current, &initial) == 0 else {
+            if errno == EDEADLK { throw FileResidency.Failure.onlineOnly }
+            throw Failure.unsafe
+        }
+        guard initial.st_mode & S_IFMT == S_IFREG, initial.st_nlink == 1,
             initial.st_uid == getuid(), initial.st_mode & 0o222 != 0,
             initial.st_size >= 0, initial.st_size <= SizePolicy.standard.folderReplacementOutput
         else { throw Failure.unsafe }
+        guard initial.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
         let currentBytes = try read(current, size: Int(initial.st_size), cancellation: cancellation, path: url.path)
         let currentDigest = sha(currentBytes)
         guard currentDigest == entry.replacementSHA256 || currentDigest == entry.originalSHA256 else {
@@ -641,7 +703,9 @@ package enum FolderReplacement {
         for part in parts.dropLast() {
             let next = openat(parent, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             guard next >= 0 else {
+                let code = errno
                 close(parent)
+                if code == EDEADLK { throw FileResidency.Failure.onlineOnly }
                 throw Failure.unsafe
             }
             close(parent)
@@ -653,11 +717,21 @@ package enum FolderReplacement {
         parent: Int32, name: String, initial: stat, bytes: Data,
         cancellation: FolderSearchCancellation, path: String, budget: OperationBudget? = nil
     ) throws {
+        let url = URL(fileURLWithPath: path, isDirectory: false)
+        if let budget { try budget.requireResident(url) } else { try FileResidency.requireLocal(url) }
         let current = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard current >= 0 else { throw Failure.changed }
+        guard current >= 0 else {
+            if errno == EDEADLK { throw FileResidency.Failure.onlineOnly }
+            throw Failure.changed
+        }
         defer { close(current) }
         var latest = stat()
-        guard fstat(current, &latest) == 0, latest.st_mode & S_IFMT == S_IFREG,
+        guard fstat(current, &latest) == 0 else {
+            if errno == EDEADLK { throw FileResidency.Failure.onlineOnly }
+            throw Failure.changed
+        }
+        guard latest.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
+        guard latest.st_mode & S_IFMT == S_IFREG,
             latest.st_ino == initial.st_ino, latest.st_dev == initial.st_dev,
             latest.st_size == initial.st_size, latest.st_mtimespec.tv_sec == initial.st_mtimespec.tv_sec,
             latest.st_mtimespec.tv_nsec == initial.st_mtimespec.tv_nsec, latest.st_nlink == 1,

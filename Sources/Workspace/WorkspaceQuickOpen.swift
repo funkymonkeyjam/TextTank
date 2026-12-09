@@ -11,6 +11,7 @@ struct WorkspaceFileIndex: Sendable {
     let files: [File]
     let limited: Bool
     let unreadable: Int
+    var onlineOnly = 0
 
     static func scan(
         _ roots: [URL], limit: Int = 5_000, directoryLimit: Int = 512,
@@ -19,7 +20,7 @@ struct WorkspaceFileIndex: Sendable {
         var files: [File] = []
         var pending = roots.map { (root: $0, directory: $0, relative: "") }
         var seenDirectories = Set<String>(), seenFiles = Set<String>()
-        var offset = 0, unreadable = 0, limited = false
+        var offset = 0, unreadable = 0, onlineOnly = 0, limited = false
         while offset < pending.count && !Task.isCancelled {
             guard files.count < limit, offset < directoryLimit, ProcessInfo.processInfo.systemUptime < deadline else {
                 limited = true
@@ -31,6 +32,7 @@ struct WorkspaceFileIndex: Sendable {
             do {
                 let listing = try WorkspaceBrowserStore.list(next.directory)
                 limited = limited || listing.truncated
+                onlineOnly += listing.onlineOnly
                 for entry in listing.entries {
                     if Task.isCancelled { break }
                     let name = entry.url.lastPathComponent
@@ -52,9 +54,11 @@ struct WorkspaceFileIndex: Sendable {
                                 nameKey: key(name), pathKey: key(path)))
                     }
                 }
+            } catch FileResidency.Failure.onlineOnly {
+                onlineOnly += 1
             } catch { unreadable += 1 }
         }
-        return Self(files: files, limited: limited, unreadable: unreadable)
+        return Self(files: files, limited: limited, unreadable: unreadable, onlineOnly: onlineOnly)
     }
 
     private static func key(_ text: String) -> String {
@@ -334,9 +338,11 @@ struct QuickOpenList: Sendable {
     }
     /// The file a path names: its volume and file number. Nil if it is missing or not a regular file.
     static let inspect: FileProbePool.Probe = { url in
-        var info = stat()
-        guard url.isFileURL, stat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-        return "file:\(info.st_dev):\(info.st_ino)"
+        try? FileResidency.withoutDownloads { () -> String? in
+            var info = stat()
+            guard url.isFileURL, stat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+            return "file:\(info.st_dev):\(info.st_ino)"
+        }
     }
     /// Records the names of a file and says whether none of them was listed before.
     private mutating func claim(_ url: URL, file: String?) -> Bool {
@@ -600,6 +606,13 @@ struct QuickOpenList: Sendable {
             if let unreadable = workspace?.index.unreadable, unreadable > 0 {
                 message += " Unreadable folders: \(Strings.number(unreadable))."
             }
+            if let count = workspace?.index.onlineOnly, count > 0 {
+                message +=
+                    count == 1
+                    ? " Partial results. One online-only item skipped."
+                    : " Partial results. \(count) online-only items skipped."
+                message += " Download in Finder and reopen Quick Open."
+            }
             message += " Press Down Arrow for results, then Space for Quick Look."
             if roots.isEmpty { message += " Add a folder to the workspace to find its files here too." }
             status.stringValue = message
@@ -637,6 +650,7 @@ struct QuickOpenList: Sendable {
             workspace = found
             rebuild()
             panel.refresh()
+            if found.0.onlineOnly > 0 { Announce.say(status.stringValue, from: status) }
         }
     }
 }

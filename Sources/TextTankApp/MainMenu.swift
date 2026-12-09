@@ -60,7 +60,10 @@ extension AppDelegate {
         file.addItem(
             title: EditorToolbarCommand.save.title, action: EditorToolbarCommand.save.action, keyEquivalent: "s")
         file.addItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "S")
-        file.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
+        let document = file.addSubmenu(titled: "Document")
+        document.addItem(title: "Rename…", action: #selector(EditorWindowController.renameOpenDocument(_:)))
+        document.addItem(title: "Move To…", action: #selector(EditorWindowController.moveOpenDocument(_:)))
+        document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))

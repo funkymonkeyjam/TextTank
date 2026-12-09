@@ -176,8 +176,13 @@ package struct WorkspaceSession: Codable, Equatable, Identifiable, Sendable {
                 return SessionFileInspection(documentID: document.id, status: .untitled)
             }
             do {
-                let fingerprint = try WorkspaceStore.fingerprint(
-                    ofRegularFileAt: url, maximumBytes: WorkspaceStore.maximumSessionBytes, isCancelled: isCancelled)
+                let fingerprint = try FileResidency.withoutDownloads {
+                    if isCancelled() { throw CancellationError() }
+                    try FileResidency.requireLocal(url)
+                    return try WorkspaceStore.fingerprint(
+                        ofRegularFileAt: url, maximumBytes: WorkspaceStore.maximumSessionBytes, isCancelled: isCancelled
+                    )
+                }
                 guard let expected = document.originalSHA256 else {
                     return SessionFileInspection(documentID: document.id, status: .unverified)
                 }

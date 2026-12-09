@@ -11,14 +11,18 @@ package struct EditorConfig: Equatable, Sendable {
     package var insertFinalNewline = false
 
     package init() {}
-    package static func read(for url: URL) -> Self {
+    package static func read(for url: URL, requireResident: (URL) throws -> Void = FileResidency.requireLocal) -> Self {
         guard url.isFileURL else { return Self() }
         let file = url.standardizedFileURL
         var directory = file.deletingLastPathComponent()
         var matches = [[String: String]](), remaining = 1024 * 1024
         while !Task.isCancelled {
             let config = directory.appendingPathComponent(".editorconfig")
-            if let bytes = try? WorkspaceStore.readRegularFile(config, maximumBytes: 256 * 1024) {
+            let local = try? FileResidency.withoutDownloads {
+                try requireResident(config)
+                return try WorkspaceStore.readRegularFile(config, maximumBytes: 256 * 1024)
+            }
+            if let bytes = local {
                 remaining -= bytes.count
                 guard remaining >= 0 else { return Self() }
                 if let text = String(data: bytes, encoding: .utf8) {

@@ -186,6 +186,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// disk, can expand them again.
     private var expanded = Set<String>()
     private var reloading = false
+    private var refreshOmissions: (online: Int, incomplete: Bool)?
     private let recordsSystemRecent: Bool
     init(storeURL: URL? = nil, recordsSystemRecent: Bool = true) {
         self.recordsSystemRecent = recordsSystemRecent
@@ -436,6 +437,35 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         }
         return sidebar
     }
+    /// Patch only cached rows. Keep expanded directory identities and avoid rescanning on main.
+    func relocated(_ document: TextDocument, from old: URL, to new: URL) {
+        if outline.row(forItem: document) >= 0 { outline.reloadItem(document) }
+        let oldParent = old.deletingLastPathComponent().path, newParent = new.deletingLastPathComponent().path
+        func update(_ node: WorkspaceBrowserNode) {
+            guard var children = node.children else { return }
+            let path = node.entry.url.path
+            if path == oldParent || path == newParent {
+                children.removeAll {
+                    !$0.entry.directory && ($0.entry.url.path == old.path || $0.entry.url.path == new.path)
+                }
+                if path == newParent && !new.lastPathComponent.hasPrefix(".") {
+                    let index =
+                        children.firstIndex {
+                            !$0.entry.directory
+                                && $0.entry.url.lastPathComponent.localizedStandardCompare(new.lastPathComponent)
+                                    == .orderedDescending
+                        } ?? children.count
+                    children.insert(WorkspaceBrowserNode(WorkspaceBrowserEntry(url: new, directory: false)), at: index)
+                    if children.count > WorkspaceBrowserStore.defaultListingLimit { children.removeLast() }
+                }
+                node.children = children
+                if outline.isItemExpanded(node) { outline.reloadItem(node, reloadChildren: true) }
+            }
+            for child in children where child.entry.directory && child.children != nil { update(child) }
+        }
+        nodes.forEach(update)
+    }
+
     @objc func refresh(_ sender: Any?) {
         quickLook.dismiss()
         refreshGitMarks()
@@ -443,16 +473,24 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
         // Fresh nodes every time: a node caches its listing, so this is what re-reads the disk.
         nodes = store.state.folders.map { WorkspaceBrowserNode(WorkspaceBrowserEntry(url: $0, directory: true)) }
+        refreshOmissions = (0, false)
         outline.reloadData()
         for section in [openFiles, folders] {
             if section.expanded { outline.expandItem(section) } else { outline.collapseItem(section) }
         }
         if folders.expanded { restoreExpansion() }
-        reloading = false
-        status.stringValue =
+        let counts =
             String(
                 format: Strings.text("workspace.counts", "Open documents: %@. Saved folders: %@. Recent files: %@."),
                 Strings.number(documents.count), Strings.number(nodes.count), Strings.number(recentURLs().count))
+        let omissions = refreshOmissions
+        refreshOmissions = nil
+        if let online = omissions?.online, online > 0 {
+            status.stringValue = Self.downloadNotice(online) + " " + counts
+        } else {
+            status.stringValue = (omissions?.incomplete == true ? "Partial listing. " : "") + counts
+        }
+        reloading = false
     }
     /// Expands again the folders that were expanded before the nodes were rebuilt, parents
     /// before children. A folder that is gone, or sits under one that is, is forgotten.
@@ -498,6 +536,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             return
         }
         let panel = NSOpenPanel()
+        panel.canDownloadUbiquitousContents = false
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -682,19 +721,37 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         }
         return document
     }
+    private static func downloadNotice(_ count: Int) -> String {
+        (count == 1 ? "One online-only item skipped." : "\(count) online-only items skipped.")
+            + " Download in Finder, then choose Refresh."
+    }
     private func children(_ node: WorkspaceBrowserNode) -> [WorkspaceBrowserNode] {
         if let children = node.children { return children }
         do {
             let listing = try WorkspaceBrowserStore.list(node.entry.url)
             node.children = listing.entries.map(WorkspaceBrowserNode.init)
+            var messages: [String] = []
             if listing.truncated || listing.skipped > 0 {
-                status.stringValue = Strings.workspaceSkipped(
-                    listing.skipped, truncated: listing.truncated,
-                    limit: WorkspaceBrowserStore.defaultListingLimit)
+                messages.append(
+                    Strings.workspaceSkipped(
+                        listing.skipped, truncated: listing.truncated,
+                        limit: WorkspaceBrowserStore.defaultListingLimit))
+            }
+            if refreshOmissions != nil {
+                refreshOmissions?.online += listing.onlineOnly
+                if listing.truncated { refreshOmissions?.incomplete = true }
+            } else {
+                if listing.onlineOnly > 0 { messages.append(Self.downloadNotice(listing.onlineOnly)) }
+                if !messages.isEmpty { status.stringValue = messages.joined(separator: " ") }
             }
         } catch {
             node.children = []
-            status.stringValue = error.localizedDescription
+            if refreshOmissions != nil {
+                refreshOmissions?.incomplete = true
+                if FileResidency.blocked(error) { refreshOmissions?.online += 1 }
+            } else {
+                status.stringValue = error.localizedDescription
+            }
         }
         return node.children ?? []
     }

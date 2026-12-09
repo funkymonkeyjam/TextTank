@@ -116,13 +116,18 @@ import UniformTypeIdentifiers
     }
     override func willPresentError(_ error: Error) -> Error {
         let presented = super.willPresentError(error) as NSError
-        guard let conflict = lastSaveConflict, conflict.allowsComparison,
+        guard let conflict = lastSaveConflict,
             (error as NSError).userInfo[DocumentActionError.saveConflictAttemptKey] as? String == conflict.id.uuidString
         else { return presented }
+        let options = conflict.recoveryOptions()
+        guard options.count > 1 else { return presented }
         var info = presented.userInfo
-        info[NSLocalizedRecoveryOptionsErrorKey] = ["Cancel", "Compare…"]
+        info[NSLocalizedDescriptionKey] = "The file changed outside TextTank."
+        info[NSLocalizedRecoveryOptionsErrorKey] = options
         info[NSLocalizedRecoverySuggestionErrorKey] =
-            "The file changed outside TextTank. Compare it with your edits, or use Save As to keep a separate copy."
+            conflict.offeredKeepBoth
+            ? "Keep Both opens the version on disk as a separate unsaved document. Your edits stay here. The file on disk stays unchanged."
+            : "Compare the file with your edits, or use Save As to keep a separate copy."
         info[NSRecoveryAttempterErrorKey] = conflict
         return NSError(domain: presented.domain, code: presented.code, userInfo: info)
     }
@@ -140,7 +145,7 @@ import UniformTypeIdentifiers
     private func conflictForSaveCommand() -> DocumentActionError? {
         guard isDocumentEdited, let url = diskURL, let diskDigest,
             presentation?.host.tabCommands.isBusy != true,
-            EditorServices.current?.compare?.canCompareSaved(self) == true
+            EditorServices.current?.compare?.hasSavedSource(self) == true
         else { return nil }
         let limit = SizePolicy.standard.comparisonText
         guard let identity = try? WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: limit),
@@ -151,10 +156,10 @@ import UniformTypeIdentifiers
             diskSignature = sample.signature
             return nil
         }
-        return saveConflict(at: url, identity: identity)
+        return saveConflict(at: url, sample: sample)
     }
-    private func saveConflict(at url: URL, identity: FileSignature? = nil) -> DocumentActionError {
-        let decision = SavedVersionDecision(self, at: url, observed: identity)
+    private func saveConflict(at url: URL, sample: FileSample?) -> DocumentActionError {
+        let decision = SavedVersionDecision(self, at: url, observed: sample?.readIdentity, digest: sample?.digest)
         lastSaveConflict = decision
         return .diskChanged(decision.id)
     }
@@ -310,6 +315,7 @@ import UniformTypeIdentifiers
     var format = FileFormat(encoding: .utf8, bom: false) {
         didSet {
             if !loading && format != oldValue {
+                cancelRelocation()
                 recoveryBase += 1
                 updateChangeCount(hasUnsavedState ? .changeDone : .changeCleared)
             }
@@ -318,6 +324,65 @@ import UniformTypeIdentifiers
     /// SHA-256 of the bytes last read or saved. No copy of the file is kept.
     private var diskDigest: String?
     private var diskReadIdentity: FileSignature?
+    private var relocation: DocumentRelocation?
+    private var adoptingLocation: URL?
+    var hasPendingRelocation: Bool { relocation != nil }
+    var canChangeLocation: Bool {
+        isOpen && fileURL?.isFileURL == true && diskURL != nil && diskReadIdentity != nil && diskDigest != nil
+            && !isHeldForQuit && !quitCloseDeferred && !Self.quitIsCertain && !tabClosePending
+            && EditorServices.current?.reviewingTermination() != true
+            && preparingSave == nil && savePayload == nil && relocation == nil
+            && (NSDocumentController.shared as? TextDocumentController)?.isReviewingOpenDocuments != true
+    }
+    func cancelRelocation() { relocation?.cancel() }
+
+    func changeLocation(from old: URL, to destination: URL, completion: @escaping (String?) -> Void) {
+        guard canChangeLocation, let original = fileURL, diskURL == old, let diskReadIdentity, let diskDigest else {
+            completion("The document is busy. Try again when it finishes.")
+            return
+        }
+        let job = DocumentRelocation(
+            document: self, source: old, destination: destination, identity: diskReadIdentity, digest: diskDigest)
+        relocation = job
+        Task { @MainActor in
+            defer { relocation = nil }
+            do {
+                let identity = try await job.run()
+                // Once the exclusive move commits, cancellation can no longer undo it.
+                guard isOpen, diskURL == old || diskURL == destination else {
+                    completion("The file moved to “\(destination.path)”. Check its location in Finder.")
+                    return
+                }
+                self.diskReadIdentity = identity
+                diskSignature = nil
+                adoptingLocation = destination
+                fileURL = destination
+                adoptingLocation = nil
+                rescheduleRecovery()
+                refreshGitChanges()
+                let host = presentation?.host
+                host?.visitHistory.relocated(from: original, to: destination)
+                host?.metadataChanged()
+                presentations.forEach { $0.refreshStatusDetails(for: self) }
+                if AppStorage.permitsLegacyDefaults {
+                    NSDocumentController.shared.noteNewRecentDocumentURL(destination)
+                }
+                let browser = EditorServices.current?.workspaceBrowser
+                do {
+                    try browser?.store.noteRecent(destination, replacing: original)
+                    presentation?.showTransientStatus("File moved to “\(destination.path)”.")
+                } catch {
+                    presentation?.showTransientStatus("The file moved, but Recent Files couldn’t be updated.")
+                }
+                browser?.relocated(self, from: old, to: destination)
+                completion(nil)
+            } catch is CancellationError {
+                completion("Move cancelled. The file stayed in its original folder.")
+            } catch {
+                completion(error.localizedDescription)
+            }
+        }
+    }
     /// Settled metadata of a file known to hold those bytes, when there is one. While the file
     /// still has exactly this metadata it need not be read again; nil means read and hash.
     private var diskSignature: FileSignature?
@@ -462,7 +527,8 @@ import UniformTypeIdentifiers
         do {
             let snapshot = try RecoverySnapshot(
                 id: recoveryID, text: Self.capturedText(from: editor.checkedUTF8Data), format: format,
-                originalURL: fileURL?.absoluteString ?? recoveredOriginalURL, revision: revision)
+                originalURL: fileURL?.absoluteString ?? recoveredOriginalURL, revision: revision,
+                diskCopyName: fileURL == nil ? diskCopyName : nil)
             try recoveryWriter.finish {
                 if !currentHold {
                     try fault?()
@@ -608,6 +674,12 @@ import UniformTypeIdentifiers
     /// Cleared when the draft is saved under a name of its own.
     private(set) var recoveredOrigin: String?
     private var recoveredOriginalURL: String?
+    private var diskCopyName: String?
+    private func labelDiskCopy(_ name: String) {
+        let label = RecoverySnapshot.validDiskCopyName(name) ? name : "Document"
+        diskCopyName = label
+        displayName = "Disk Copy — " + label
+    }
     /// Suppresses ordinary edit/recovery callbacks while a read or restore establishes its checkpoints.
     private var loading = false
     /// A transient decoder override for one read; nil keeps automatic detection.
@@ -638,7 +710,13 @@ import UniformTypeIdentifiers
             super.fileURL = newValue
             guard newValue != oldValue else { return }
             let movedFrom = diskLocation.get()
-            diskLocation.set(newValue.map(Self.canonicalDiskURL))
+            // A coordinated destination is already canonical. Do not follow a replacement
+            // symlink installed between the worker's commit and this main-actor adoption.
+            if Thread.isMainThread, let newValue, MainActor.assumeIsolated({ adoptingLocation == newValue }) {
+                diskLocation.set(newValue)
+            } else {
+                diskLocation.set(newValue.map(Self.canonicalDiskURL))
+            }
             let movedTo = diskLocation.get()
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
@@ -651,6 +729,7 @@ import UniformTypeIdentifiers
                     // Only the existing main-thread setter route clears the recovered label.
                     recoveredOrigin = nil
                     recoveredOriginalURL = nil
+                    diskCopyName = nil
                     refreshStructure()
                     // So does the file's extension, and its folder decides what a page may load.
                     presentations.forEach { $0.previewKindMayHaveChanged() }
@@ -727,7 +806,8 @@ import UniformTypeIdentifiers
     /// hashes the file, in steps, without holding it in memory. A save may instead trust settled
     /// metadata that is unchanged since the bytes were last read: that is the file last read.
     /// Right after a save the metadata is too new to rely on, so the hash still runs.
-    private func diskState(trustingSettledMetadata: Bool) throws -> DiskState {
+    private func diskState(trustingSettledMetadata: Bool, changed: (FileSample) -> Void = { _ in }) throws -> DiskState
+    {
         guard fileURL != nil, let diskDigest else { return .unchanged }
         do {
             return try onDiskFile { url -> DiskState in
@@ -737,7 +817,10 @@ import UniformTypeIdentifiers
                     return .unchanged
                 }
                 let sample = try WorkspaceStore.sample(ofRegularFileAt: url, maximumBytes: Int.max)
-                guard sample.digest == diskDigest else { return .changed }
+                guard sample.digest == diskDigest else {
+                    changed(sample)
+                    return .changed
+                }
                 diskSignature = sample.signature
                 return .unchanged
             }
@@ -841,6 +924,7 @@ import UniformTypeIdentifiers
         }
         editor.onChange = { [weak self] in
             guard let self, !self.loading else { return }
+            self.cancelRelocation()
             self.languageDocument?.changed()
             self.updateChangeCount(self.hasUnsavedState ? .changeDone : .changeCleared)
             self.showSaveState(recoveryCopyKept: false)
@@ -910,11 +994,11 @@ import UniformTypeIdentifiers
         if shouldKeepRecoveryCopy {
             let bytes = editor.checkedUTF8Data, capturedFormat = format,
                 originalURL = fileURL?.absoluteString ?? recoveredOriginalURL
-            let capturedAt = Date()
+            let capturedAt = Date(), label = fileURL == nil ? diskCopyName : nil
             return {
                 let snapshot = try RecoverySnapshot(
                     id: id, text: Self.capturedText(from: bytes), format: capturedFormat,
-                    originalURL: originalURL, revision: revision, savedAt: capturedAt)
+                    originalURL: originalURL, revision: revision, savedAt: capturedAt, diskCopyName: label)
                 return { try store.save(snapshot) }
             }
         }
@@ -1082,6 +1166,7 @@ import UniformTypeIdentifiers
         editor.applyStructureFolds(nil)
         structure.stop()
         projectStyleRead?.cancel()
+        cancelRelocation()
         preparingSave?.cancel()
         refreshSaveProgressPanel()
         bulkReceipt = nil
@@ -1135,6 +1220,7 @@ import UniformTypeIdentifiers
         try MainActor.assumeIsolated { try readURLOnMain(from: url, ofType: typeName) }
     }
     private func readURLOnMain(from url: URL, ofType typeName: String) throws {
+        guard relocation == nil else { throw FormFailure.busy }
         if let staged = Self.preparedForNativeOpen,
             staged.requestURL == url.standardizedFileURL || staged.diskURL == url.standardizedFileURL
         {
@@ -1453,16 +1539,23 @@ import UniformTypeIdentifiers
 
     /// The detached loader already holds the exact editor bytes. Publish only after the new
     /// document has its own Undo boundary, insertion mode and language. No file URL is adopted.
-    func openDuplicate(from loader: TTInitialUTF8Load) throws {
+    @discardableResult func openDuplicate(
+        from loader: TTInitialUTF8Load, diskVersion: (format: FileFormat, ending: LineEnding)? = nil
+    ) throws -> TextDocument {
         let copy = try DocumentFactory.makeUntitled(prepare: { copy in
             guard
                 copy.loadUnsavedSnapshot(
-                    format: format, ending: editor.statusInfo.eol,
+                    format: diskVersion?.format ?? format,
+                    ending: diskVersion?.ending.nativeMode ?? editor.statusInfo.eol,
                     load: {
                         copy.editor.adoptInitialUTF8Load(loader)
                     })
             else { throw CocoaError(.fileReadUnknown) }
-            copy.choseLineEnding = choseLineEnding
+            if diskVersion != nil {
+                copy.labelDiskCopy(displayName)
+            } else {
+                copy.choseLineEnding = choseLineEnding
+            }
             if deferredLargeFileLanguage != nil
                 || copy.editor.hasLineLongerThan(UInt(SizePolicy.standard.largeLineThreshold))
             {
@@ -1475,6 +1568,7 @@ import UniformTypeIdentifiers
             copy.restoreStructureChoice(savedStructureChoice, originalURL: fileURL)
         })
         copy.enqueueRecovery()
+        return copy
     }
 
     /// Loads recovered or session text as a new unsaved document. Undo cannot cross this
@@ -1541,6 +1635,7 @@ import UniformTypeIdentifiers
             populate: { document in
                 document.loadUnsavedSnapshot(text: snapshot.text, format: snapshot.format)
                 if let lineEnding { document.editor.setLineEndingMode(lineEnding.nativeMode) }
+                if let name = snapshot.diskCopyName { document.labelDiskCopy(name) }
                 // A draft of a file that was recovered earlier keeps saying which file it was.
                 if SnapshotLabel.origin(of: snapshot) != nil {
                     document.recoveredOrigin = SnapshotLabel.status(for: snapshot)
@@ -1570,6 +1665,7 @@ import UniformTypeIdentifiers
             },
             populate: { document in
                 document.loadUnsavedSnapshot(text: snapshot.text, format: snapshot.format)
+                if let name = snapshot.diskCopyName { document.labelDiskCopy(name) }
                 // Display only: recovery never opens or writes the original path.
                 document.recoveredOrigin =
                     SnapshotLabel.status(for: snapshot)
@@ -1618,6 +1714,7 @@ import UniformTypeIdentifiers
         _ source: Data, as selected: FileEncoding?, sample: @autoclosure () -> FileSample,
         explicitEncoding: FileEncoding?
     ) throws {
+        guard relocation == nil else { throw FormFailure.busy }
         let encoding = try selected ?? FileCodec.detectedEncoding(source)
         let content: FileContent, diskFormat: FileFormat
         if encoding == .utf8 {
@@ -1881,7 +1978,7 @@ import UniformTypeIdentifiers
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
         preserveWhitespace: Bool, completionHandler: @escaping (Error?) -> Void
     ) {
-        guard preparingSave == nil else {
+        guard preparingSave == nil, relocation == nil else {
             completionHandler(FormFailure.busy)
             return
         }
@@ -1944,6 +2041,7 @@ import UniformTypeIdentifiers
     private func writeSafelyOnMain(
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType
     ) throws {
+        guard relocation == nil else { throw FormFailure.busy }
         // A write to the document's own file goes to its resolved location, so the bytes checked
         // and the bytes replaced are the same file and a link in the path stays a link.
         let inPlace = fileURL != nil && url == fileURL
@@ -1951,8 +2049,11 @@ import UniformTypeIdentifiers
         // A missing file is simply written again. A changed one is refused, except for Save As:
         // there the save panel has already asked the person to replace that file. Any other
         // failure (the path became a link, a folder or unreadable) still stops the save.
-        let changedOnDisk = try inPlace && diskDigest != nil && diskState(trustingSettledMetadata: true) == .changed
-        if changedOnDisk, saveOperation != .saveAsOperation { throw saveConflict(at: destination) }
+        var observed: FileSample?
+        let changedOnDisk =
+            try inPlace && diskDigest != nil
+            && diskState(trustingSettledMetadata: true, changed: { observed = $0 }) == .changed
+        if changedOnDisk, saveOperation != .saveAsOperation { throw saveConflict(at: destination, sample: observed) }
         let source = saveSource(url, for: saveOperation)
         let contents: SaveContents
         if let preparedSave {
@@ -2059,8 +2160,8 @@ enum EditorCaptureError: LocalizedError, Equatable {
 }
 
 /// A native sheet can outlive the document state it described. Only a fresh, explicit
-/// decision may compare those inputs; it never resumes a failed save or closes a document.
-@MainActor private final class SavedVersionDecision: NSObject {
+/// decision may compare or copy those inputs. It never resumes a failed save or closes a document.
+@MainActor final class SavedVersionDecision: NSObject {
     let id = UUID()
     private weak var document: TextDocument?
     private let url: URL
@@ -2069,9 +2170,16 @@ enum EditorCaptureError: LocalizedError, Equatable {
     private let format: FileFormat
     private let baseline: String?
     private let identity: FileSignature?
+    private let digest: String?
+    private weak var pane: EditorWindowController?
     private var handled = false
-    init(_ document: TextDocument, at url: URL, observed: FileSignature? = nil) {
+    private enum Choice: String { case cancel = "Cancel", compare = "Compare…", keepBoth = "Keep Both" }
+    private var choices: [Choice] = []
+    var offeredKeepBoth: Bool { choices.contains(.keepBoth) }
+    init(_ document: TextDocument, at url: URL, observed: FileSignature? = nil, digest: String? = nil) {
         self.document = document
+        pane = document.presentation
+        self.digest = observed == nil ? nil : digest
         self.url = url
         epoch = document.loadEpoch
         revision = document.editor.revision
@@ -2098,6 +2206,37 @@ enum EditorCaptureError: LocalizedError, Equatable {
         else { return false }
         return EditorServices.current?.compare?.canCompareSaved(document) == true
     }
+    var allowsKeepingBoth: Bool {
+        guard let document, let identity, identity.size <= SizePolicy.standard.comparisonText,
+            digest != nil, isCurrent, !document.hasPendingRelocation,
+            EditorServices.current?.reviewingTermination() != true, pane?.document === document
+        else { return false }
+        return pane?.canDuplicateDocument == true
+    }
+
+    func recoveryOptions() -> [String] {
+        // AppKit can decorate the same error more than once. Never reinterpret
+        // an earlier sheet's index when the comparison window limit changes.
+        if choices.isEmpty {
+            choices.append(.cancel)
+            if allowsComparison { choices.append(.compare) }
+            if allowsKeepingBoth { choices.append(.keepBoth) }
+        }
+        return choices.map(\.rawValue)
+    }
+
+    func keepBothAfterDismissal() {
+        guard !handled else { return }
+        handled = true
+        DispatchQueue.main.async { [self] in
+            guard allowsKeepingBoth, let pane, let identity, let digest else {
+                document?.presentation?.showTransientStatus("The document changed. Check the file again.")
+                return
+            }
+            pane.keepDiskCopy(at: url, identity: identity, digest: digest) { [self] in allowsKeepingBoth }
+        }
+    }
+
     func compareAfterDismissal() {
         guard !handled else { return }
         handled = true
@@ -2109,7 +2248,11 @@ enum EditorCaptureError: LocalizedError, Equatable {
     override func attemptRecovery(fromError error: Error, optionIndex index: Int) -> Bool {
         precondition(Thread.isMainThread)
         MainActor.assumeIsolated {
-            if index == 1 { compareAfterDismissal() } else { handled = true }
+            switch choices.indices.contains(index) ? choices[index] : .cancel {
+            case .keepBoth: keepBothAfterDismissal()
+            case .compare: compareAfterDismissal()
+            case .cancel: handled = true
+            }
         }
         return false
     }

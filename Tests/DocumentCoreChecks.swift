@@ -31,6 +31,13 @@ enum DocumentCoreChecks {
         check(
             style.useTabs == false && style.indentSize == 2 && style.tabWidth == nil && style.lineEnding == .crlf,
             "nearer sections override or unset matching ancestor rules")
+        let localStyle = EditorConfig.read(for: nested.appendingPathComponent("part2.swift")) { candidate in
+            if candidate.deletingLastPathComponent().path == nested.path { throw FileResidency.Failure.onlineOnly }
+            try FileResidency.requireLocal(candidate)
+        }
+        check(
+            localStyle.useTabs == true && localStyle.tabWidth == 8,
+            "offline configuration is skipped while local ancestor rules apply")
         let unmatched = EditorConfig.read(for: nested.appendingPathComponent("part2.txt"))
         check(unmatched == EditorConfig(), "unmatched project sections leave editor defaults intact")
         var cleanup = EditorConfig()

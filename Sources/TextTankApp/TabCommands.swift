@@ -160,7 +160,9 @@ import EditorBridge
         if CompareCommandScope.blocksWorkspace {
             return "Close or leave the comparison window before managing document tabs."
         }
-        if host.isMutatingGroups || isBusy || isReopening || host.window?.attachedSheet != nil {
+        if host.isMutatingGroups || isBusy || isReopening || host.window?.attachedSheet != nil
+            || host.presentations.contains(where: { ($0.document as? TextDocument)?.hasPendingRelocation == true })
+        {
             return "Wait for the current tab operation to finish."
         }
         return nil

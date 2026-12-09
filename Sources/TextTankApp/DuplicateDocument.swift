@@ -51,6 +51,70 @@ extension EditorWindowController {
             }
         }
     }
+    /// DS-D9, DS-42, DS-52, DS-90, DS-100. Copy the competing file, never the
+    /// editor or its save point. The same decoder and limits serve Compare.
+    func keepDiskCopy(at url: URL, identity: FileSignature, digest: String, isCurrent: @escaping () -> Bool) {
+        guard let source = document as? TextDocument, let compare = EditorServices.current?.compare,
+            isCurrent()
+        else { return }
+        let encoding = source.revertEncoding, capture = compare.fileSnapshot
+        source.isDuplicating = true
+        let work = Task.detached(priority: .userInitiated) {
+            () async throws -> (DuplicateBuffer, FileFormat, LineEnding) in
+            guard WorkspaceQuickLook.probe(url) != nil,
+                try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: SizePolicy.standard.comparisonText)
+                    == identity
+            else { throw ReviewRejection.bytesChanged }
+            try Task.checkCancellation()
+            let snapshot = try await capture(url, encoding)
+            try Task.checkCancellation()
+            guard snapshot.capturedFileIdentity == identity, let format = snapshot.format else {
+                throw ReviewRejection.bytesChanged
+            }
+            // Unsettled filesystem timestamps cannot prove that these are the
+            // bytes the person was offered. Compare the exact original encoding.
+            let text = String(decoding: snapshot.bytes, as: UTF8.self)
+            guard try WorkspaceStore.fingerprint(FileCodec.encode(text, format: format)) == digest else {
+                throw ReviewRejection.bytesChanged
+            }
+            let ending = LineEnding.detect(inUTF8: snapshot.bytes)
+            try Task.checkCancellation()
+            guard let buffer = await DuplicateBuffer(count: snapshot.bytes.count), buffer.fill(with: snapshot.bytes)
+            else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            guard
+                try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: SizePolicy.standard.comparisonText)
+                    == identity
+            else { throw ReviewRejection.bytesChanged }
+            return (buffer, format, ending)
+        }
+        let status = StatusOperationCenter.shared.begin(
+            "Copying the version on disk", in: source.editor, cancelLabel: "Cancel copying the version on disk"
+        ) { work.cancel() }
+        Task { @MainActor in
+            let result = await work.result
+            StatusOperationCenter.shared.end(status)
+            source.isDuplicating = false
+            guard !work.isCancelled, source.isOpen else { return }
+            do {
+                let (buffer, format, ending) = try result.get()
+                var current = stat()
+                guard isCurrent(), document === source, lstat(url.path, &current) == 0,
+                    FileSignature(current) == identity
+                else { throw ReviewRejection.bytesChanged }
+                let copy = try source.openDuplicate(from: buffer.loader, diskVersion: (format, ending))
+                copy.presentation?.showTransientStatus(
+                    "This is an unsaved copy of the file on disk. Your edits remain in “\(source.displayName ?? "the original document")”."
+                )
+            } catch {
+                source.presentation?.showTransientStatus(
+                    "Couldn’t keep a separate copy. Your edits are unchanged. Check the file on disk and try again.")
+                source.externalFile.check(prioritized: true)
+            }
+        }
+    }
+
 }
 
 /// Construct the private loader on main, then let one worker fill it. Only after that

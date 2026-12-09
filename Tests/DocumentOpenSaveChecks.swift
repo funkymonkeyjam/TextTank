@@ -57,6 +57,145 @@ extension DocumentChecks {
             document.editor.replaceSelection(text)
         }
 
+        section("Rename preserves every view, recovery and the conflict baseline", #line) {
+            for invalid in [
+                "", " ", ".", "..", "a/b", "a/\u{301}b", "a:b", "a\0b", "name.txt", String(repeating: "z", count: 256)
+            ] {
+                check(
+                    DocumentRenameSheet.validationError(invalid, original: "name.txt") != nil,
+                    "reject invalid and unchanged names")
+            }
+            let folder = area.appendingPathComponent("relocation", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let original = folder.appendingPathComponent("name.txt")
+            let saved = Data("saved\r\nsecond\r".utf8)
+            try saved.write(to: original)
+            let doc = try DocumentFactory.openCaptured(
+                WorkspaceStore.captureRegularFile(original), from: original,
+                display: false)
+            defer { doc.close() }
+            let pane = try requireValue(doc.presentation, "file-backed presentation")
+            let host = pane.host
+            host.activate(pane, focus: false)
+            let tab = try requireValue(pane.tabID, "first tab")
+            try require(host.setEditorLayout(.twoColumns), "split workspace")
+            defer { _ = host.setEditorLayout(.single) }
+            let second = try requireValue(host.openView(tab, in: .second), "second view")
+            let clone = try requireValue(host.presentation(for: second), "second presentation")
+            host.activate(pane, focus: false)
+            let stale = try requireValue(DocumentLocationTarget(pane), "capture before editing")
+            let text = "שלום 👩🏽‍💻\r\ncafe\u{301}\n"
+            edit(doc, text)
+            _ = pane.activeEditor.setSelectionAnchor(1, caret: 0)
+            _ = clone.activeEditor.setSelectionAnchor(0, caret: clone.activeEditor.byteLength)
+            let firstSelection = pane.activeEditor.selectionSnapshot,
+                secondSelection = clone.activeEditor.selectionSnapshot
+            let revision = doc.editor.revision, recovery = doc.recoveryID, id = doc.runtimeID
+            let base = try requireValue(doc.diskURL, "saved source").deletingLastPathComponent()
+            @MainActor func attempt(_ destination: URL, target: DocumentLocationTarget? = nil, cancel: Bool = false)
+                throws
+                -> String?
+            {
+                let captured = try requireValue(target ?? DocumentLocationTarget(pane), "capture open document")
+                var finished = false, failure: String?
+                captured.submit(destination) {
+                    failure = $0
+                    finished = true
+                }
+                if cancel { doc.cancelRelocation() }
+                try require(spinUntil("location result") { finished }, "location completed")
+                return failure
+            }
+            let renamed = base.appendingPathComponent("新しい 👩🏽‍💻.md")
+            let collision = base.appendingPathComponent("taken.txt")
+            try Data("other".utf8).write(to: collision)
+            check(try attempt(renamed, target: stale) != nil, "stale revision cannot move the file")
+            check(try attempt(collision) != nil && Data(contentsOf: collision) == Data("other".utf8), "no replacement")
+            check(
+                try attempt(renamed, cancel: true) != nil && Data(contentsOf: original) == saved, "cancel before commit"
+            )
+            let changeCase = base.appendingPathComponent("NAME.txt")
+            let result = try attempt(changeCase)
+            try require(result == nil, "case-only rename: \(result ?? "")")
+            check(
+                try files.contentsOfDirectory(atPath: base.path).contains("NAME.txt"),
+                "actual directory spelling changed")
+            let failure = try attempt(renamed)
+            try require(failure == nil, "rename succeeds: \(failure ?? "")")
+            check(
+                try doc.diskURL == renamed && Data(contentsOf: renamed) == saved && doc.diskState() == .unchanged
+                    && !files.fileExists(atPath: changeCase.path), "saved bytes and baseline follow the file")
+            check(
+                host.presentation(for: tab) === pane && host.presentation(for: second) === clone
+                    && pane.activeEditor.selectionSnapshot == firstSelection
+                    && clone.activeEditor.selectionSnapshot == secondSelection
+                    && doc.editor.revision == revision && doc.runtimeID == id && doc.recoveryID == recovery
+                    && doc.isDocumentEdited
+                    && doc.editor.checkedUTF8Data == Data(text.utf8),
+                "views, selections, identities and edited bytes survive")
+            spinUntil("recovery follows the new path") {
+                let copy = try TextDocument.recovery.load(id: recovery)
+                return copy.originalURL == renamed.absoluteString && copy.text.utf8.elementsEqual(text.utf8)
+            }
+            let folder2 = base.appendingPathComponent("moved", isDirectory: true)
+            let destination = folder2.appendingPathComponent(renamed.lastPathComponent)
+            check(
+                try attempt(destination) != nil && Data(contentsOf: renamed) == saved,
+                "unavailable folder preserves original")
+            try files.createDirectory(at: folder2, withIntermediateDirectories: false)
+            let moving = try requireValue(DocumentLocationTarget(pane), "move capture")
+            moving.move(to: folder2)
+            try require(
+                spinUntil("move to folder") { doc.canChangeLocation && doc.diskURL == destination }, "file moved")
+            check(
+                try Data(contentsOf: destination) == saved && !files.fileExists(atPath: renamed.path)
+                    && doc.editor.revision == revision && doc.isDocumentEdited && doc.recoveryID == recovery
+                    && pane.activeEditor.selectionSnapshot == firstSelection
+                    && clone.activeEditor.selectionSnapshot == secondSelection,
+                "Move transfers saved bytes while both views keep unsaved edits and selections")
+            spinUntil("recovery follows Move") {
+                let copy = try TextDocument.recovery.load(id: recovery)
+                return copy.originalURL == destination.absoluteString && copy.text.utf8.elementsEqual(text.utf8)
+            }
+            try require(try attempt(renamed) == nil, "move back before Undo")
+            clone.activeEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+            check(doc.editor.checkedUTF8Data == saved, "the original Undo stack survives in both views")
+            try saved.write(to: renamed, options: .atomic)
+            check(
+                try attempt(changeCase) != nil && Data(contentsOf: renamed) == saved,
+                "refuse same-byte inode replacement")
+        }
+
+        section("Cross-volume transfer verifies a private copy before retiring the source", #line) {
+            let folder = area.appendingPathComponent("volumes", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("source.txt")
+            let bytes = Data(repeating: 65, count: 1_048_577)
+            try bytes.write(to: url)
+            let read = try WorkspaceStore.captureRegularFile(url)
+            let doc = try DocumentFactory.openCaptured(read, from: url, display: false)
+            defer { doc.close() }
+            let source = try requireValue(doc.diskURL, "canonical source")
+            let destination = source.deletingLastPathComponent().appendingPathComponent("copy.txt")
+            let job = DocumentRelocation(
+                document: doc, source: source, destination: destination,
+                identity: try requireValue(read.sample.readIdentity, "file identity"), digest: read.sample.digest,
+                forceCopy: true)
+            var transferred: Result<FileSignature, Error>?
+            let start = ProcessInfo.processInfo.systemUptime
+            Task { @MainActor in
+                do { transferred = .success(try await job.run()) } catch { transferred = .failure(error) }
+            }
+            try require(spinUntil("verified copy") { transferred != nil }, "transfer completed")
+            let result = try requireValue(transferred, "result").get()
+            print("MEASURE verified transfer 1048577 bytes seconds", ProcessInfo.processInfo.systemUptime - start)
+            check(
+                try Data(contentsOf: destination) == bytes && !files.fileExists(atPath: source.path)
+                    && WorkspaceStore.signature(ofRegularFileAt: destination).inode == result.inode
+                    && result.inode != read.sample.readIdentity?.inode, "verified new inode and exact bytes")
+            check(try files.contentsOfDirectory(atPath: folder.path) == ["copy.txt"], "no transfer residue")
+        }
+
         section("Duplicate Document keeps independent untitled state and Undo", #line) {
             let url = area.appendingPathComponent("duplicate.py")
             let original = Data("saved\n".utf8)

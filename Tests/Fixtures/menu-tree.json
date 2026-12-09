@@ -189,11 +189,38 @@
     "title" : "Save As…"
   },
   {
-    "action" : "duplicateAsUntitled:",
+    "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8",
+    "target" : "explicit",
+    "title" : "Document"
+  },
+  {
+    "action" : "renameOpenDocument:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.0",
+    "target" : "responder",
+    "title" : "Rename…"
+  },
+  {
+    "action" : "moveOpenDocument:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.1",
+    "target" : "responder",
+    "title" : "Move To…"
+  },
+  {
+    "action" : "duplicateAsUntitled:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.2",
     "target" : "responder",
     "title" : "Duplicate Document"
   },

@@ -1369,7 +1369,9 @@ extension DocumentChecks {
                 })
             accounted += identities(
                 [
-                    "duplicateAsUntitled:", "shareSelection:", "shareDocumentCopy:", "copyForThisMacOnly:",
+                    "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
+                    "shareDocumentCopy:",
+                    "copyForThisMacOnly:",
                     "copyLinkToThisLine:"
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
