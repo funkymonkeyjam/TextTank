@@ -1771,6 +1771,16 @@
         }
       }
     },
+    "toolbar.share": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Document…"
+          }
+        }
+      }
+    },
     "toolbar.save": {
       "localizations": {
         "en": {
@@ -1877,6 +1887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose a document to open."
+          }
+        }
+      }
+    },
+    "toolbar.share.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share a copy without saving the document."
           }
         }
       }
