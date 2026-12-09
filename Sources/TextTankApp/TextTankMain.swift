@@ -29,29 +29,83 @@ struct TextTankAutomationNames: DynamicOptionsProvider {
     func results() async throws -> [String] {
         let library = try AutomationLibrary.forSuppliedText()
         return library.workflows.compactMap { workflow in
-            guard (try? library.namedForSuppliedText(workflow.name)) != nil else { return nil }
+            guard (try? library.legacyShortcut(workflow.name)) != nil else { return nil }
             return workflow.name
         }
     }
 }
 
-struct RunTextTankAutomationIntent: AppIntent {
+struct SavedTextAutomation: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "TextTank Automation" }
+    static var defaultQuery: SavedTextAutomationQuery { .init() }
+    let id: UUID
+    let name: String
+    let subtitle: String
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(subtitle)")
+    }
+}
+
+struct SavedTextAutomationQuery: EntityQuery {
+    func entities(for identifiers: [UUID]) async throws -> [SavedTextAutomation] {
+        let options = try await suggestedEntities()
+        let byID = Dictionary(uniqueKeysWithValues: options.map { ($0.id, $0) })
+        return identifiers.compactMap { byID[$0] }
+    }
+
+    func suggestedEntities() async throws -> [SavedTextAutomation] {
+        let library = try AutomationLibrary.forSuppliedText()
+        let groups = Dictionary(grouping: library.workflows, by: \.name)
+        return library.workflows.compactMap { workflow in
+            guard (try? workflow.requireSuppliedText()) != nil else { return nil }
+            let peers = groups[workflow.name] ?? []
+            let position = peers.firstIndex { $0.id == workflow.id } ?? 0
+            let label =
+                peers.count > 1
+                ? "\(workflow.input.displayName) · \(position + 1) of \(peers.count) with this name"
+                : workflow.input.displayName
+            return SavedTextAutomation(id: workflow.id, name: workflow.name, subtitle: label)
+        }
+    }
+}
+
+private func applyAutomation(_ workflow: AutomationDefinition, to text: String) async throws -> String {
+    let control = AutomationRunControl()
+    return try await withTaskCancellationHandler {
+        try Task.checkCancellation()
+        return try workflow.transform(text, control: control)
+    } onCancel: {
+        control.cancel()
+    }
+}
+
+struct RunSavedTextTankAutomationIntent: AppIntent {
+    static var title: LocalizedStringResource { "Run a Saved TextTank Automation on Text" }
+    static var openAppWhenRun: Bool { false }
+    @Parameter(title: "Automation") var automation: SavedTextAutomation
+    @Parameter(title: "Text") var text: String
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let workflow = try AutomationLibrary.forSuppliedText().suppliedTextAutomation(id: automation.id)
+        return .result(value: try await applyAutomation(workflow, to: text))
+    }
+}
+
+struct RunTextTankAutomationIntent: DeprecatedAppIntent {
     static var title: LocalizedStringResource { "Run a TextTank Automation on Text" }
     static var openAppWhenRun: Bool { false }
+    static var deprecation: IntentDeprecation<RunSavedTextTankAutomationIntent> {
+        .init(
+            message: "Choose the saved automation to keep it connected after a rename.",
+            replacedBy: RunSavedTextTankAutomationIntent.self)
+    }
 
     @Parameter(title: "Automation", optionsProvider: TextTankAutomationNames()) var name: String
     @Parameter(title: "Text") var text: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let workflow = try AutomationLibrary.forSuppliedText().namedForSuppliedText(name)
-        let control = AutomationRunControl()
-        let output = try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            return try workflow.transform(text, control: control)
-        } onCancel: {
-            control.cancel()
-        }
-        return .result(value: output)
+        let workflow = try AutomationLibrary.forSuppliedText().legacyShortcut(name)
+        return .result(value: try await applyAutomation(workflow, to: text))
     }
 }
 
@@ -72,5 +126,29 @@ struct RunTextTankUtilityIntent: AppIntent {
         }
         try Task.checkCancellation()
         return .result(value: try operation.apply(text))
+    }
+}
+
+/// A Finder Quick Action supplies Shortcut Input as Files. Never ask Shortcuts to
+/// convert the selection to text or materialize an in-memory representation.
+struct CompareTextTankFilesIntent: AppIntent {
+    static var title: LocalizedStringResource { "Compare Two Files in TextTank" }
+    static var supportedModes: IntentModes { .foreground }
+
+    @Parameter(title: "Files", supportedContentTypes: [.data])
+    var files: [IntentFile]
+
+    @MainActor func perform() async throws -> some IntentResult {
+        guard files.count == 2 else {
+            throw AutomationError.invalid("Select exactly two text files in Finder and try again.")
+        }
+        let urls = try files.map { file in
+            guard let url = file.fileURL, !file.removedOnCompletion else {
+                throw AutomationError.invalid("Choose two saved files on this Mac instead of temporary input.")
+            }
+            return url
+        }
+        try await TextTankApplication.compareSuppliedFiles(urls)
+        return .result()
     }
 }

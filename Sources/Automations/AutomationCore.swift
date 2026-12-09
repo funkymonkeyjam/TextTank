@@ -942,6 +942,28 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     static package let maximumBytes = SizePolicy.standard.automationLibrary
     package var version: Int
     package var workflows: [AutomationDefinition]
+
+    // Advanced JSON, imports and exports contain only the portable configuration.
+    private enum CodingKeys: CodingKey { case version, workflows }
+    private var history = ShortcutNameHistory()
+    private struct LocalMetadata: Codable {
+        let shortcutNames: ShortcutNameHistory?
+        init(shortcutNames: ShortcutNameHistory) { self.shortcutNames = shortcutNames }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            shortcutNames =
+                container.contains(.shortcutNames)
+                ? try container.decode(ShortcutNameHistory.self, forKey: .shortcutNames) : nil
+        }
+    }
+    private struct LocalLibrary: Encodable {
+        let value: AutomationLibrary
+        func encode(to encoder: Encoder) throws {
+            try value.encode(to: encoder)
+            try LocalMetadata(shortcutNames: value.history).encode(to: encoder)
+        }
+    }
+
     /// Reads existing versioned bytes through the same private-parent policy as the manager.
     /// A missing library is distinct from an unreadable or unsupported existing one.
     static package func readIfPresent(at url: URL) throws -> Self? {
@@ -950,7 +972,13 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
             if errno == ENOENT { return nil }
             throw FileOperationFailure(errno, operation: "inspect saved automations", path: url.path)
         }
-        return try decode(AutomationFileInput.readData(url, limit: maximumBytes, parent: .strict))
+        let bytes = try AutomationFileInput.readData(url, limit: maximumBytes, parent: .strict)
+        var value = try decode(bytes)
+        if let history = try JSONDecoder().decode(LocalMetadata.self, from: bytes).shortcutNames {
+            try history.validate()
+            value.history = history
+        }
+        return value
     }
 
     /// The library without the untouched retired factory automation, or nil when it holds none.
@@ -964,6 +992,51 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     /// External text consumers do not install the presets, create a configuration, or write back decoded data.
     static package func forSuppliedText(at url: URL = AppStorage.url(.automations)) throws -> Self {
         try readIfPresent(at: url) ?? Self(workflows: AutomationDefinition.firstRunPresets)
+    }
+
+    /// UUIDs from Shortcuts never fall back to a display name.
+    package func suppliedTextAutomation(id: UUID) throws -> AutomationDefinition {
+        let matches = workflows.filter { $0.id == id }
+        guard matches.count == 1, let workflow = matches.first else {
+            throw AutomationError.invalid("This automation is no longer available. Choose it again in Shortcuts.")
+        }
+        try workflow.requireSuppliedText()
+        return workflow
+    }
+
+    /// History and workflows change in one private atomic replacement. Only a
+    /// previously loaded local library can supply history, never imported JSON.
+    package func preservingShortcutNames(from previous: Self) -> Self {
+        var result = self
+        result.history = previous.history
+        let current = Dictionary(workflows.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        for item in previous.workflows where current[item.id] != item.name {
+            result.history.record(item)
+        }
+        return result
+    }
+
+    package func localBytes() throws -> Data {
+        if history.isEmpty { return try encoded() }
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = Self.libraryEncodingOptions
+        let data = try encoder.encode(LocalLibrary(value: self))
+        guard data.count <= Self.maximumBytes else { throw Self.librarySizeError }
+        return data
+    }
+
+    package func legacyShortcut(_ name: String) throws -> AutomationDefinition {
+        guard !name.isEmpty, name.utf8.count <= Self.maximumBytes, name.count <= 120 else {
+            throw AutomationError.invalid("Choose a saved automation in Shortcuts.")
+        }
+        let owners = try history.owners(name).union(workflows.lazy.filter { $0.name == name }.map(\.id))
+        guard owners.count == 1, let id = owners.first else {
+            throw AutomationError.invalid(
+                "This name is missing or has referred to different automations. Choose a saved automation in Shortcuts."
+            )
+        }
+        return try suppliedTextAutomation(id: id)
     }
 
     package func namedForSuppliedText(_ name: String) throws -> AutomationDefinition {
@@ -1310,5 +1383,49 @@ package enum AutomationHTMLText {
             }
         }
         return hasText ? String(out) : nil
+    }
+}
+
+/// A name with more than one owner stays ambiguous even after deletion. Never evict a
+/// tombstone and accidentally route a legacy shortcut to a different automation.
+private struct ShortcutNameHistory: Codable, Equatable {
+    private var version = 1
+    private var entries = [String: [UUID]]()
+    private var exhausted = false
+    private static let limit = 4096
+    var isEmpty: Bool { entries.isEmpty && !exhausted }
+
+    private static func key(_ name: String) -> String {
+        WorkspaceStore.fingerprint(Data(name.precomposedStringWithCanonicalMapping.utf8))
+    }
+
+    mutating func record(_ item: AutomationDefinition) {
+        guard !exhausted else { return }
+        let key = Self.key(item.name)
+        var owners = entries[key] ?? []
+        guard owners.count < 2, !owners.contains(item.id) else { return }
+        if owners.isEmpty && entries.count >= Self.limit {
+            exhausted = true
+            return
+        }
+        owners.append(item.id)
+        entries[key] = owners
+    }
+
+    func owners(_ name: String) throws -> Set<UUID> {
+        guard !exhausted else {
+            throw AutomationError.invalid(
+                "The old name history is full. Choose the saved automation again in Shortcuts.")
+        }
+        return Set(entries[Self.key(name)] ?? [])
+    }
+
+    func validate() throws {
+        guard version == 1, entries.count <= Self.limit,
+            entries.allSatisfy({ key, ids in
+                key.utf8.count == 64 && key.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+                    && (1...2).contains(ids.count) && Set(ids).count == ids.count
+            })
+        else { throw AutomationError.invalid("The saved Shortcut name history is invalid. It was preserved.") }
     }
 }

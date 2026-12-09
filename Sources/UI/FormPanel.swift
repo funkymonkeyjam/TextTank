@@ -96,7 +96,11 @@ import AppKit
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
             guard event.keyCode == 48, flags.isEmpty || flags == .shift, let window else { return false }
             let visible = controls.filter { !$0.isHiddenOrHasHiddenAncestor && ($0 as? NSControl)?.isEnabled != false }
-            guard let index = visible.firstIndex(where: { $0 === window.firstResponder }) else { return false }
+            guard let responder = window.firstResponder,
+                let index = visible.firstIndex(where: {
+                    $0 === responder || ($0 as? NSTextField)?.currentEditor() === responder
+                })
+            else { return false }
             let step = flags.isEmpty ? 1 : visible.count - 1
             return window.makeFirstResponder(visible[(index + step) % visible.count])
         }

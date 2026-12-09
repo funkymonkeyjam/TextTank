@@ -78,7 +78,8 @@ import NativeSearch
             (
                 composition.automations,
                 [
-                    "pasteAction:", "manageAction", "paletteAction", "reminderHistory", "restoreDefaultsAction",
+                    "pasteAction:", "manageAction", "paletteAction", "sendMarkdownTasks", "reminderHistory",
+                    "restoreDefaultsAction",
                     "showPalette", "runAction:"
                 ]
             ),

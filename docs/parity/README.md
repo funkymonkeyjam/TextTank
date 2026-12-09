@@ -33,3 +33,7 @@ Catalog 021 uses DocumentLocationCommands, DocumentRenameSheet, DocumentRelocati
 Catalog 022 shares 021’s document and menu checks. DocumentRelocation also has a verified-copy path exercised with an injected device boundary in DocumentOpenSaveChecks. The test uses real files and does not claim coverage of every volume.
 
 032 uses SavedVersionDecision, ExternalFileObservation, DuplicateDocument and RecoveryStore. SavedVersionChecks and FileChecks cover the native conflict choices, encoding, stale captures and recovery metadata. 121 uses FileResidency, FolderSearch, FolderReplacement, WorkspaceFileIndex and ReviewSnapshotCapture. FolderSearchChecks and FolderSearchControllerChecks exercise omission reporting and explicit retry. Native provider transitions remain outside the fixture coverage.
+
+## Apple productivity actions (9 December 2026)
+
+Apple catalog 061 maps to MarkdownBlocks, ReminderReview, AutomationController and PreviewCoreChecks. 062 adds RemindersConnector, ReminderChecks and AutomationControllerChecks. 052 maps to TextTankMain, ApplicationBootstrap, CompareService, MergeController and CompareControllerChecks. 051 maps to TextTankMain, AutomationCore, AutomationController, AutomationChecks and AutomationControllerChecks. The Tools menu fixture, Audit29IntentChecks and DocumentPinningChecks retain command identities. DS-107 requires separate review of each native workflow. These native additions leave reference dispositions unchanged.

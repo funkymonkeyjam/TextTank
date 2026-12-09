@@ -129,6 +129,7 @@ import EditorBridge
     case formatterResult(TextSnapshot)
     case document(CompareDocumentInput)
     case file(URL, encoding: FileEncoding? = nil)
+    case finderFile(URL)
     case savedFile(CompareSavedFileInput)
     case clipboard
     var boundDocument: DocumentID? {
@@ -162,7 +163,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         switch input {
         case .snapshot, .automationResult, .formatterResult: return false
         case .document(let d): return d.canRefresh
-        case .file, .clipboard: return true
+        case .file, .finderFile, .clipboard: return true
         case .savedFile(let source): return (try? source.parent.capture.resolve()) != nil
         }
     }
@@ -191,13 +192,18 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         return input
     }
     var displayName: String {
+        // Keep the parent visible to distinguish identically named Finder inputs.
+        // Patch headers still come from the short snapshot label.
+        if case .finderFile(let url) = input {
+            return "\(url.lastPathComponent) — \(url.deletingLastPathComponent().path)"
+        }
         if case .document(let source) = input, let (doc, _) = try? source.capture.resolve() {
             return doc.displayName + (source.selection == nil ? "" : " selection")
         }
         return snapshot.label
     }
     var label: String {
-        var title = snapshot.label
+        var title = displayName
         if case .document(let source) = input {
             if let (doc, editor) = try? source.capture.resolve() {
                 title = doc.displayName + (source.selection == nil ? "" : " selection")
@@ -266,6 +272,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     private var auxiliary: [AuxiliaryJob] = []
     private(set) var marked: CompareDocumentInput?
     private var picker: CompareSourcePicker?
+    private var finderReview: FinderComparisonReview?
     private var savedPickers: [DocumentID: CompareSourcePicker] = [:]
     var currentEditor: () -> TTEditor? = { nil }
     var visibleEditors: () -> (TTEditor, TTEditor)? = { nil }
@@ -367,6 +374,9 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             }
             try doc.capture.validateCurrent()
             change = nil
+        case .finderFile(let url):
+            snapshot = try await Self.finderSnapshot(url)
+            change = nil
         case .file(let url, let encoding):
             snapshot = try await fileSnapshot(url, encoding)
             change = nil
@@ -392,10 +402,58 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     ) {
         if let a = original.boundDocument, a == modified.boundDocument { throw CompareOpenFailure.sameDocument }
         let a = try await capture(original, token: token), b = try await capture(modified, token: token)
+        if case .finderFile = original, case .finderFile = modified {
+            guard let left = a.snapshot.capturedFileIdentity, let right = b.snapshot.capturedFileIdentity,
+                left.device != right.device || left.inode != right.inode
+            else { throw AutomationError.invalid("Choose two different text files in Finder.") }
+        }
         try a.validate()
         try b.validate()
         return (a, b)
     }
+    /// Keep both the original URL and Finder's stricter text policy on explicit Refresh.
+    /// A URL may already be accessible without a sandbox extension. The read is authoritative.
+    nonisolated private static func finderSnapshot(_ url: URL) async throws -> TextSnapshot {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        try FileResidency.withoutDownloads {
+            try FileResidency.requireLocal(url)
+            _ = try TextOpenRequest.localFile(url)
+        }
+        try Task.checkCancellation()
+        let snapshot = try await ReviewSnapshotCapture.file(url, inputScope: .comparison)
+        try Task.checkCancellation()
+        // Check decoded UTF-8, so UTF-16's zero padding is never mistaken for binary data.
+        let binary = snapshot.bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            raw.contains { $0 < 32 && !(9...13).contains($0) }
+        }
+        guard !binary else { throw AutomationError.invalid("Choose text files without binary control characters.") }
+        return snapshot
+    }
+
+    func openFinderFiles(_ urls: [URL]) async throws -> CompareController {
+        try Task.checkCancellation()
+        guard urls.count == 2 else { throw AutomationError.invalid("Select exactly two text files in Finder.") }
+        for url in urls {
+            try PrivateFileStore.validateLocalURL(url)
+            guard !url.path.utf8.contains(0), !url.path.utf8.starts(with: "//".utf8) else {
+                throw PrivateFileError.unsafeLocation
+            }
+        }
+        guard !urls[0].path.utf8.elementsEqual(urls[1].path.utf8) else {
+            throw AutomationError.invalid("Choose two different text files in Finder.")
+        }
+        guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
+        guard finderReview == nil else {
+            throw AutomationError.invalid("Finish choosing the order of the other Finder comparison first.")
+        }
+        let review = FinderComparisonReview(left: urls[0], right: urls[1])
+        finderReview = review
+        defer { finderReview = nil }
+        let (left, right) = try await review.choose()
+        return try await open(original: .finderFile(left), modified: .finderFile(right))
+    }
+
     /// The sole comparison-opening entry. Caller document inputs are already captured before awaits.
     func open(original: CompareInput, modified: CompareInput, destination: CompareSide? = nil) async throws
         -> CompareController
@@ -695,5 +753,76 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             return state.0
         default: return CompareController.key?.validateMenuItem(item) ?? false
         }
+    }
+}
+
+/// Finder selection order is not a statement of which file came first. Keep
+/// the decision inside Compare command scope. DS-42–44, DS-70–74, DS-106–107.
+@MainActor private final class FinderComparisonReview: NSWindowController, CompareWindowScope {
+    private let form: FormPanel
+    private let original = NSTextField(labelWithString: "")
+    private let modified = NSTextField(labelWithString: "")
+    private var left: URL
+    private var right: URL
+    private var accepted = false
+
+    init(left: URL, right: URL) {
+        self.left = left
+        self.right = right
+        let panel = FormPanel(
+            title: "Compare Finder Files", identifier: "compare.finder", size: NSSize(width: 610, height: 246))
+        form = panel
+        super.init(window: panel.window)
+        panel.window.delegate = panel
+        panel.window.contentMinSize = NSSize(width: 460, height: 230)
+        panel.window.listedInWindowMenu = true
+        panel.note("Compare the saved text on disk. Neither file nor any unsaved edits will change.")
+        for (label, side) in [(original, "Left (Original)"), (modified, "Right (Modified)")] {
+            panel.add(NSTextField(labelWithString: side))
+            label.usesSingleLineMode = true
+            label.lineBreakMode = .byTruncatingMiddle
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            panel.add(label)
+        }
+        updateLabels()
+        let swap = panel.button("Swap", identifier: "compare.finder.swap") { [weak self] in
+            guard let self else { return }
+            (self.left, self.right) = (self.right, self.left)
+            self.updateLabels()
+            Announce.say("Swapped files. Left is \(self.left.path). Right is \(self.right.path).", from: self.window)
+        }
+        let cancel = panel.button("Cancel", identifier: "compare.finder.cancel", cancel: true) { [weak self] in
+            self?.form.close()
+        }
+        let compare = panel.button("Compare", identifier: "compare.finder.compare") { [weak self] in
+            self?.accepted = true
+            self?.form.close()
+        }
+        compare.keyEquivalent = "\r"
+        panel.window.initialFirstResponder = swap
+        panel.cycleTab(through: [swap, cancel, compare])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func updateLabels() {
+        for (label, side, url) in [(original, "Left", left), (modified, "Right", right)] {
+            label.stringValue = url.path
+            label.toolTip = url.path
+            label.setAccessibilityLabel("\(side) file, \(url.path)")
+        }
+    }
+
+    func choose() async throws -> (URL, URL) {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                form.onClose = { continuation.resume() }
+                form.show()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.form.close() }
+        }
+        guard accepted, !Task.isCancelled else { throw CancellationError() }
+        return (left, right)
     }
 }

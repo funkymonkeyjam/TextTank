@@ -357,6 +357,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             if sourceLabels[i].stringValue != value {
                 sourceLabels[i].stringValue = value
                 sourceLabels[i].setAccessibilityLabel(value)
+                if case .finderFile(let url) = source?.input { sourceLabels[i].toolTip = url.path }
                 (i == 0 ? left : right).editor.accessibilityDocumentName =
                     (i == 0 ? "Original" : "Modified") + " comparison for " + (source?.displayName ?? "closed source")
             }

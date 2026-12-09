@@ -123,3 +123,7 @@ Choose Move To… on the same file. Cancel, then choose a synthetic folder with 
 Edit a saved scratch file and change it outside the editor. Choose Save, then Keep Both. Check the Disk Copy tab, independent Undo, original edits and unchanged external bytes. Repeat from the external Reload notice. The action uses the 16 MiB comparison and duplication bounds and requires strict decoding. An unreadable or stale version must leave the original intact.
 
 In Find in Folder, check that an unreadable file produces partial results. For an online-only item, use Show in Finder, choose the provider’s download action, then Retry Search. Explicit retry uses the current fields and never repeats a replacement. Verify provider-specific behavior separately. Native automated checks simulate offline state and do not certify a live sync service.
+
+## Apple productivity actions (9 December 2026)
+
+Use the bundled user guide sections Reminders and Finder and Apple Shortcuts. Try a synthetic list with a checked item, a code fence and a nested unchecked item. Edit the proposed reminder and cancel before choosing a list. In Finder, review two saved text files with equal names in different folders and swap the order. In Shortcuts, select a text-only transformation, rename it in Manage Automations and run the saved action again. Test live services only with explicit authorization. Native fixtures exercise the internal paths without creating reminders or configuring a system Quick Action.

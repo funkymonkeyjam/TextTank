@@ -137,6 +137,128 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
         let timedOut = "The comparison time limit was reached. No document was changed."
         return result.statusText == timedOut || result.statusText == "Incomplete comparison. " + timedOut
     }
+    @MainActor private static func finderFiles(in folder: URL, service: CompareService) async throws {
+        let second = folder.appendingPathComponent("右 second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        let a = folder.appendingPathComponent("draft #1.txt")
+        let b = second.appendingPathComponent(a.lastPathComponent)
+        let first = Data("first 🧭\r\n".utf8), other = "second e\u{301}\n"
+        let last = try FileCodec.encode(other, format: .init(encoding: .utf16LE, bom: true))
+        try first.write(to: a)
+        try last.write(to: b)
+        let before = NSDocumentController.shared.documents.count
+        for invalid in [[], [a], [a, b, a], [a, a], [a, URL(string: "https://example.invalid/data.txt")!]] {
+            await rejects("Finder rejects invalid selection before review") {
+                _ = try await service.openFinderFiles(invalid)
+            }
+        }
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func panel() async throws -> NSWindow {
+            let deadline = Date().addingTimeInterval(4)
+            while Date() < deadline {
+                if let window = FormPanel.frontWindow, window.identifier?.rawValue == "compare.finder" {
+                    return window
+                }
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            throw AutomationError.invalid("Finder review did not appear.")
+        }
+
+        let cancel = Task { @MainActor in _ = try await service.openFinderFiles([a, b]) }
+        defer { cancel.cancel() }
+        let pending = try await panel()
+        await rejects("Finder cannot silently replace another pending pair", message: "other Finder") {
+            _ = try await service.openFinderFiles([b, a])
+        }
+        pending.cancelOperation(nil)
+        if pending.isVisible {
+            check(false, "Finder Escape dismisses review")
+            cancel.cancel()
+        }
+        await rejects("Finder cancellation opens no file", where: { $0 is CancellationError }) {
+            _ = try await cancel.value
+        }
+        let interrupted = Task { @MainActor in _ = try await service.openFinderFiles([a, b]) }
+        let waiting = try await panel()
+        interrupted.cancel()
+        await rejects("Shortcut cancellation stops the pending review", where: { $0 is CancellationError }) {
+            _ = try await interrupted.value
+        }
+        check(!waiting.isVisible && service.windows.isEmpty, "no comparison after cancelling the Shortcut")
+
+        let request = Task { @MainActor in _ = try await service.openFinderFiles([a, b]) }
+        defer { request.cancel() }
+        let review = try await panel(), content = try requireValue(review.contentView, "Finder order controls")
+        let views = descendants(content)
+        let buttons = views.compactMap { $0 as? NSButton }
+        let swap = try requireValue(buttons.first { $0.title == "Swap" }, "Finder Swap")
+        let compare = try requireValue(buttons.first { $0.title == "Compare" }, "Finder Compare")
+        let paths = views.compactMap { $0 as? NSTextField }.filter { $0.toolTip != nil }
+        check(
+            review.initialFirstResponder === swap && compare.keyEquivalent == "\r"
+                && buttons.contains { $0.keyEquivalent == "\u{1b}" }
+                && review.windowController is any CompareWindowScope,
+            "Finder review has keyboard routes and Compare scope")
+        check(
+            paths.map(\.stringValue) == [a.path, b.path] && paths.first?.accessibilityLabel()?.contains(a.path) == true,
+            "Finder preserves supplied order and disambiguates equal filenames")
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            review.appearance = NSAppearance(named: appearance)
+            review.setContentSize(review.contentMinSize)
+            content.layoutSubtreeIfNeeded()
+            review.displayIfNeeded()
+            check(
+                (buttons.map { $0 as NSView } + paths).allSatisfy {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.bounds.height > 0
+                        && content.bounds.contains($0.convert($0.bounds, to: content))
+                }, "Finder paths and controls fit the minimum size in \(appearance.rawValue)")
+        }
+        swap.performClick(nil)
+        check(
+            paths.map(\.stringValue) == [b.path, a.path] && paths.first?.accessibilityLabel()?.contains(b.path) == true
+                && NativeFixtureEnvironment.announcements.contains { $0.contains("Swapped files") },
+            "Swap updates visible and accessible paths and announces the new order")
+        let started = ProcessInfo.processInfo.systemUptime
+        compare.performClick(nil)
+        try await request.value
+        let result = try requireValue(service.windows.first, "Finder comparison admitted")
+        print(
+            "Finder order confirmation to comparison admission in seconds: \(ProcessInfo.processInfo.systemUptime - started)"
+        )
+        check(
+            result.original?.snapshot.bytes == Data(other.utf8) && result.modified?.snapshot.bytes == first
+                && result.original?.canRefresh == true && result.modified?.canRefresh == true,
+            "Finder dispatches the reviewed UTF-16 and UTF-8 sources to Compare")
+        check(
+            result.original?.displayName != result.modified?.displayName
+                && result.original?.snapshot.label == result.modified?.snapshot.label,
+            "Finder retains distinguishing folder context without adding paths to patch labels")
+        result.window?.close()
+        check(
+            try Data(contentsOf: a) == first && Data(contentsOf: b) == last
+                && NSDocumentController.shared.documents.count == before,
+            "Finder leaves saved bytes and workspace documents unchanged")
+
+        let hardLink = folder.appendingPathComponent("also-first.txt")
+        try FileManager.default.linkItem(at: a, to: hardLink)
+        let symbolic = folder.appendingPathComponent("symlink.txt")
+        try FileManager.default.createSymbolicLink(at: symbolic, withDestinationURL: a)
+        let binary = folder.appendingPathComponent("binary.txt")
+        try Data([65, 0, 66]).write(to: binary)
+        let large = folder.appendingPathComponent("large.txt")
+        try Data().write(to: large)
+        let handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: UInt64(SizePolicy.standard.comparisonText + 1))
+        try handle.close()
+        for invalid in [hardLink, symbolic, second, binary, large, folder.appendingPathComponent("missing.txt")] {
+            await rejects("Finder refuses \(invalid.lastPathComponent) through the shared capture path") {
+                _ = try await service.open(original: .finderFile(a), modified: .finderFile(invalid))
+            }
+        }
+        check(service.windows.isEmpty, "rejected Finder inputs release comparison admissions")
+    }
+
     @MainActor static func runChecks(
         _ isolated: IsolatedSupportDirectory, _ documents: TextDocumentController, _ app: NSApplication
     ) async {
@@ -371,6 +493,7 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             x.window?.close()
             let files = service(), folder = isolated.url.appendingPathComponent("compare-files", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try await finderFiles(in: folder, service: service())
             let utf8 = folder.appendingPathComponent("a.txt"), utf16 = folder.appendingPathComponent("b.txt")
             try FileCodec.encode("\u{feff}exact\0\r\n", format: .init(encoding: .utf8, bom: true)).write(to: utf8)
             try FileCodec.encode("\u{feff}exact\0\r\n", format: .init(encoding: .utf16LE, bom: true)).write(to: utf16)

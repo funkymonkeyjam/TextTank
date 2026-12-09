@@ -461,7 +461,7 @@ import EditorBridge
             }
             var urls: [URL] = []
             switch source.input {
-            case .file(let url, _): urls = [url]
+            case .file(let url, _), .finderFile(let url): urls = [url]
             case .savedFile(let saved): urls = [saved.url]
             case .document(let input):
                 let (doc, _) = try input.capture.resolve()
