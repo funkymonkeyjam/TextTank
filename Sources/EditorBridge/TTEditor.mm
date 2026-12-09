@@ -1873,6 +1873,11 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [self assertThread];
     return 1 + [_engine message:SCI_LINEFROMPOSITION wParam:position];
 }
+- (BOOL)isInIndentationAtByte:(NSInteger)position {
+    [self assertThread];
+    const sptr_t line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    return position <= [_engine message:SCI_GETLINEINDENTPOSITION wParam:line];
+}
 - (NSInteger)historyColumnAtByte:(NSInteger)position {
     [self assertThread];
     return 1 + [_engine message:SCI_GETCOLUMN wParam:position];

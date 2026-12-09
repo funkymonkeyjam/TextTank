@@ -974,6 +974,26 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         return try requireValue(observer.menu, "tracked contextual menu")
     }
 
+    private static func checkTableCopy(_ menu: NSMenu, expected: String, editor: TTEditor) throws {
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+        let revision = editor.revision
+        let copy = try requireValue(menu.item(withTitle: "Copy Table for Excel"), "table copy command")
+        try require(
+            copy.isEnabled && NSApp.sendAction(copy.action!, to: copy.target, from: copy), "copy rendered table")
+        wait("table on the private clipboard") { board.string(forType: .tabularText) != nil }
+        check(
+            board.string(forType: .tabularText) == expected && board.string(forType: .string) == expected
+                && editor.revision == revision, "copy sends visible cells as Excel and plain text without an edit")
+    }
+
     private static func insertInMarkdownTable(root: URL) throws {
         let original = "|  |  |\r\n| --- | :---: |\r\n| café | 001 |\r\n| next | 002 |"
         let (doc, tab) = try open("Table insertion.md", original, in: root)
@@ -986,6 +1006,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             try trackedMenu { try click(selector, in: web, right: true) }
         }
         let commands = try menu(for: "tbody tr:first-child td:last-child")
+        try checkTableCopy(commands, expected: "café\t001\nnext\t002", editor: editor)
         func item(_ insertion: MarkdownTableSource.Action) throws -> NSMenuItem {
             try requireValue(commands.item(withTitle: insertion.rawValue), "contextual command \(insertion.rawValue)")
         }
@@ -1124,6 +1145,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             script(web, "document.querySelector('.table-cell-editor') === null") as? Bool == true,
             "read-only Markdown cannot open a cell editor")
+        let readOnlyMenu = try trackedMenu { try click("th", in: web, right: true) }
+        check(readOnlyMenu.item(withTitle: "Delete Row") == nil, "read-only table offers copy without edits")
+        try checkTableCopy(readOnlyMenu, expected: "Head\tPrice\n☕\t001", editor: editor)
         editor.readOnly = false
         try require(tab.setViewMode(.both), "show editable table in Both")
         waitCurrent(tab, "editable table in Both")

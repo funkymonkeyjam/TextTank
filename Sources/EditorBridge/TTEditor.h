@@ -141,6 +141,7 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, copy) NSString *text;
 /// Reads the source coordinates of a navigation anchor without moving the caret.
 - (NSInteger)historyLineAtByte:(NSInteger)position NS_SWIFT_NAME(historyLine(at:));
+- (BOOL)isInIndentationAtByte:(NSInteger)position NS_SWIFT_NAME(isInIndentation(at:));
 - (NSInteger)historyColumnAtByte:(NSInteger)position NS_SWIFT_NAME(historyColumn(at:));
 - (NSRange)physicalLineRangeAtByte:(NSInteger)position NS_SWIFT_NAME(physicalLineRange(at:));
 - (nullable NSData *)historyLineSampleAtByte:(NSInteger)position NS_SWIFT_NAME(historyLineSample(at:));

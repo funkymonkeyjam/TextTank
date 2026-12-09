@@ -295,7 +295,9 @@ extension DocumentChecks {
                 "a language is found by the former Language menu, and only that one row")
             check(
                 found("lines sort").contains("Edit › Lines › Sort Lines Ascending")
-                    && found("ascending  SORT") == ["Edit › Lines › Sort Lines Ascending"]
+                    && found("ascending  SORT") == [
+                        "Edit › Lines › Sort Lines Ascending", "Edit › Lines › Sort Lines Numerically Ascending"
+                    ]
                     && found("Edit › Undo") == ["Edit › Undo"],
                 "palette matching ignores word order and case, and a typed path still matches")
             check(

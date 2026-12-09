@@ -335,6 +335,112 @@ import EditorBridge
         } catch { check(source.editor.text == sample + " after", "choosing the source preserves it") }
     }
 
+    private static func normalization(in folder: URL) throws {
+        let passage = "cafe\u{301} e\u{301} ① ² ﬁ"
+        let original = "start " + passage + " end"
+        let (document, pane) = try open("normalization.txt", original, in: folder)
+        defer { document.close() }
+        let editor = pane.activeEditor
+        let command = try item(["Edit", "Encode and Decode", "Normalize Unicode…"])
+        let start = "start ".utf8.count
+        _ = editor.setSelectionAnchor(start + passage.utf8.count, caret: start)
+        func present() throws -> (FormPanel, NSPopUpButton, NSTableView, NSButton) {
+            try require(
+                pane.validateMenuItem(command) && NSApp.sendAction(command.action!, to: pane, from: command),
+                "open Normalize Unicode from Edit")
+            let form = try requireValue(
+                FormPanel.visible.first { $0.window.identifier?.rawValue == "unicode.normalize" },
+                "normalization sheet")
+            let views = descendants(form.window.contentView!)
+            let picker = try requireValue(views.compactMap { $0 as? NSPopUpButton }.first, "normalization form picker")
+            let table = try requireValue(views.compactMap { $0 as? NSTableView }.first, "affected symbols")
+            let apply = try requireValue(views.compactMap { $0 as? NSButton }.first { $0.title == "Apply" }, "Apply")
+            return (form, picker, table, apply)
+        }
+        let (form, picker, table, apply) = try present()
+        defer { form.close() }
+        _ = spinUntil(timeout: 4, "NFC preview") { apply.isEnabled && table.numberOfRows == 1 }
+        func value(_ column: Int, row: Int = 0) -> String? {
+            (table.view(atColumn: column, row: row, makeIfNecessary: true) as? NSTextField)?.stringValue
+        }
+        check(
+            picker.itemTitles == ["NFC", "NFD", "NFKC", "NFKD"] && picker.titleOfSelectedItem == "NFC"
+                && value(0)?.contains("U+0065 U+0301") == true && value(1)?.contains("é") == true && value(2) == "2",
+            "NFC shows exact source and destination code points and repeated occurrences")
+        picker.selectItem(withTitle: "NFKC")
+        picker.sendAction(picker.action, to: picker.target)
+        _ = spinUntil(timeout: 4, "compatibility preview") { apply.isEnabled && table.numberOfRows == 4 }
+        check(
+            value(0, row: 1)?.contains("①") == true && value(1, row: 1)?.hasPrefix("1") == true
+                && editor.text.utf8.elementsEqual(original.utf8), "compatibility symbols are previewed before applying")
+        apply.performClick(nil)
+        _ = spinUntil(timeout: 4, "close after normalization") { pane.hostWindow?.attachedSheet == nil }
+        check(
+            editor.selectedText.utf8.elementsEqual("café é 1 2 fi".utf8) && editor.selectionCaret == start,
+            "apply keeps the converted range selected")
+        editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text.utf8.elementsEqual(original.utf8), "one Undo restores the exact decomposed bytes")
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        let (whole, _, _, normalize) = try present()
+        defer { whole.close() }
+        _ = spinUntil(timeout: 4, "document NFC preview") { normalize.isEnabled }
+        normalize.performClick(nil)
+        _ = spinUntil(timeout: 4, "document normalized") { pane.hostWindow?.attachedSheet == nil }
+        check(
+            editor.text.utf8.elementsEqual("start café é ① ² ﬁ end".utf8), "NFC applies even to canonically equal text")
+        editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        let (stale, _, _, oldApply) = try present()
+        defer { stale.close() }
+        _ = spinUntil(timeout: 4, "stale preview ready") { oldApply.isEnabled }
+        editor.text = "newer source"
+        oldApply.performClick(nil)
+        check(editor.text == "newer source" && !stale.validation.isHidden, "a stale sheet cannot replace newer text")
+        stale.close()
+        _ = spinUntil(timeout: 4, "close stale preview") { pane.hostWindow?.attachedSheet == nil }
+    }
+
+    private static func textConversions(in folder: URL) throws {
+        let (doc, pane) = try open("conversions.txt", "", in: folder)
+        defer { doc.close() }
+        let editor = pane.activeEditor
+        editor.configureTabWidth(4, useTabs: false)
+        let whitespace = "Indentation and Whitespace"
+        let cases: [(String, EditorTransform, String, String)] = [
+            (whitespace, .cleanPDFText, "two\u{a0}   words", "two words"),
+            (whitespace, .tabsToSpaces, "a\tb", "a   b"),
+            (whitespace, .spacesToTabs, "a   b", "a\tb"),
+            (whitespace, .indentationToTabs, "    a   b", "\ta   b"),
+            ("Lines", .unwrapParagraphs, "one\r\ntwo\r\n\r\nthree", "one two\r\n\r\nthree"),
+            ("Lines", .numericAscending, "10\n2\n-1.2", "-1.2\n2\n10"),
+            ("Lines", .numericDescending, "2\n10", "10\n2"),
+            ("Convert Case", .capitalizeLines, "one. two\nécole", "One. two\nÉcole"),
+            ("Encode and Decode", .htmlEncode, "<x>&", "&lt;x&gt;&amp;"),
+            ("Encode and Decode", .htmlDecode, "&amp;&#233;", "&é")
+        ]
+        for (group, transform, input, expected) in cases {
+            let command = try item(["Edit", group, transform.title])
+            for selected in [false, true] {
+                let prefix = selected ? "before\n" : "", suffix = selected ? "\nafter" : ""
+                editor.text = prefix + input + suffix
+                let start = prefix.utf8.count
+                _ = editor.setSelectionAnchor(selected ? start + input.utf8.count : 1, caret: selected ? start : 1)
+                try require(
+                    pane.validateMenuItem(command) && NSApp.sendAction(command.action!, to: pane, from: command),
+                    "run \(transform.title)")
+                check(
+                    editor.text == prefix + expected + suffix && (!selected || editor.selectedText == expected),
+                    "\(transform.title) converts the intended text and preserves the selection")
+                editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+                check(editor.text == prefix + input + suffix, "one Undo restores \(transform.title)")
+            }
+        }
+        editor.text = "é\tx"
+        _ = editor.setSelectionAnchor(2, caret: 3)
+        try pane.perform(command: "transform.tabsToSpaces")
+        check(editor.text == "é   x", "selected tab uses the column of its multibyte prefix")
+    }
+
     private static func documentCase(in folder: URL) throws {
         let (caseDoc, casePane) = try open("case.txt", "Two LINES\r\nécole", in: folder)
         let caseEditor = casePane.activeEditor
@@ -576,6 +682,8 @@ import EditorBridge
         check(host.setEditorLayout(.single), "fixture: one editor group")
         try appendSelection(in: folder.appendingPathComponent("append"), host: host)
         try documentCase(in: folder)
+        try textConversions(in: folder)
+        try normalization(in: folder)
         try headingLinks(in: folder.appendingPathComponent("links"), host: host)
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")

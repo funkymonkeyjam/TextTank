@@ -98,8 +98,11 @@ import WebKit
 
     private var menuHit: TableHit?
 
-    private func tableContext(_ hit: TableHit) -> (TTEditor, PreviewPage, MarkdownTableSource, Int)? {
-        guard pending == nil, let editor = hit.editor, !editor.readOnly, editor.revision == hit.revision,
+    private func tableContext(_ hit: TableHit, requiresWrite: Bool = true) -> (
+        TTEditor, PreviewPage, MarkdownTableSource, Int
+    )? {
+        guard pending == nil, let editor = hit.editor, !requiresWrite || !editor.readOnly,
+            editor.revision == hit.revision,
             presenter?.sourceEditorForEdits?() === editor, let page = presenter?.editablePage(at: hit.url),
             page.sourceRevision == hit.revision, let map = page.scrollMap,
             map.editableTables.indices.contains(hit.index)
@@ -109,8 +112,13 @@ import WebKit
 
     func addTableCommands(to menu: NSMenu) {
         defer { menuHit = nil }
-        guard let hit = menuHit, let (_, _, table, total) = tableContext(hit) else { return }
+        guard let hit = menuHit, let (editor, _, table, total) = tableContext(hit, requiresWrite: false) else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let copy = menu.addItem(withTitle: "Copy Table for Excel", action: #selector(copyTable(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.representedObject = hit
+        guard !editor.readOnly else { return }
+        menu.addItem(.separator())
         for action in MarkdownTableSource.Action.allCases {
             if action == .deleteRow { menu.addItem(.separator()) }
             let item = menu.addItem(
@@ -122,10 +130,48 @@ import WebKit
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let hit = item.representedObject as? TableHit {
+            return tableContext(hit, requiresWrite: false) != nil
+        }
         guard let command = item.representedObject as? TableCommand,
             let (_, _, table, total) = tableContext(command.hit)
         else { return false }
         return table.canPerform(command.action, header: command.hit.header, documentCells: total)
+    }
+
+    /// Copy rendered text so links, escaped pipes and formatted cells paste as the user sees them.
+    /// Serialize in the isolated preview world to transfer a single string even for large tables.
+    @objc private func copyTable(_ sender: NSMenuItem) {
+        guard let hit = sender.representedObject as? TableHit, tableContext(hit, requiresWrite: false) != nil,
+            let web = presenter?.webView, let board = RuntimeEnvironment.current.generalPasteboard()
+        else { return }
+        let changeCount = board.changeCount
+        let script = #"""
+            const table = document.querySelectorAll('table')[index];
+            if (!table || table.querySelector('.markdown-editor')) return null;
+            function quote(cell) {
+              const value = cell.textContent;
+              return /["\t\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+            }
+            return Array.from(table.rows, row => Array.from(row.cells, quote).join('\t')).join('\n');
+            """#
+        web.callAsyncJavaScript(script, arguments: ["index": hit.index], in: nil, in: .defaultClient) {
+            [weak self] result in
+            guard let self, self.tableContext(hit, requiresWrite: false) != nil,
+                board.changeCount == changeCount
+            else { return }
+            guard case .success(let value) = result, let text = value as? String else {
+                EditorServices.current?.activePresentation?.showTransientStatus("The table could not be copied.")
+                return
+            }
+            let item = NSPasteboardItem()
+            item.setString(text, forType: .tabularText)
+            item.setString(text, forType: .string)
+            board.clearContents()
+            if !board.writeObjects([item]) {
+                EditorServices.current?.activePresentation?.showTransientStatus("The table could not be copied.")
+            }
+        }
     }
 
     @objc private func editTable(_ sender: NSMenuItem) {
@@ -177,7 +223,7 @@ import WebKit
             let url = message.frameInfo.request.url, let presenter,
             let page = presenter.editablePage(at: url), let revision = page.sourceRevision,
             let source = page.selectionSource, let editor = presenter.sourceEditorForEdits?(),
-            !editor.readOnly
+            contextMenu || !editor.readOnly
         else {
             replyHandler(nil, "This preview is unavailable for editing.")
             return

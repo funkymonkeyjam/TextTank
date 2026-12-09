@@ -106,6 +106,34 @@ extension DocumentChecks {
                     "“Hello, NASA!” She paid 3.14. Dr. lee met iOS engineers.\r\n\r\nÉlan",
                     "sentence starts respect opening quotes, decimals, abbreviations and paragraphs"
                 ),
+                (.cleanPDFText, "  café\u{A0}   a\u{200B}b\u{00AD}  \r\n👩‍💻", "café ab\r\n👩‍💻", "PDF spacing and joiners"),
+                (
+                    .unwrapParagraphs, "one  \r\n two\r\n\r\nwell-\nknown\n- item\n",
+                    "one two\r\n\r\nwell-known\n- item\n", "unwrap only prose"
+                ),
+                (
+                    .capitalizeLines, "  • élève. again\r\n2. red iPhone\rblue",
+                    "  • Élève. again\r\n2. Red iPhone\rBlue", "initial letter per line"
+                ),
+                (.tabsToSpaces, "é\tb\r\n\t", "é   b\r\n    ", "tabs expand to tab stops"),
+                (.indentationToTabs, "    a   b\n  x", "\ta   b\n  x", "only leading spaces become tabs"),
+                (.spacesToTabs, "    a   b\n  x", "\ta\tb\n  x", "interior spaces align to tab stops"),
+                (
+                    .htmlEncode, "<a \"x\">&'\u{a0}", "&lt;a &quot;x&quot;&gt;&amp;&#39;&nbsp;",
+                    "HTML escape special characters"
+                ),
+                (
+                    .htmlDecode, "&amp;lt;&#x1f600;&#233;&copy;&bad;&#xD800;", "&lt;😀é©&bad;&#xD800;",
+                    "single-pass HTML references"
+                ),
+                (
+                    .numericAscending, "10\r\n2.5\n-3\r02\n2\n", "-3\r\n02\n2\r2.5\n10\n",
+                    "stable signed decimal order with original separators"
+                ),
+                (
+                    .numericDescending, "other\n1.90\n1.09\n10\n2\n-3", "10\n2\n1.90\n1.09\n-3\nother",
+                    "descending numeric order before text"
+                ),
                 (
                     .sortLocalized, "item 10\r\nZucchini\n\u{C9}clairs\napples\nitem 9",
                     "apples\r\n\u{C9}clairs\nitem 9\nitem 10\nZucchini",
@@ -139,6 +167,19 @@ extension DocumentChecks {
                 ),
                 "sentence case keeps domains, abbreviations, acronyms and wrapped lines and handles Unicode punctuation"
             )
+            for (mode, expected) in [
+                (UnicodeNormalization.nfc, "é①"), (.nfd, "e\u{301}①"), (.nfkc, "é1"), (.nfkd, "e\u{301}1")
+            ] {
+                let plan = try mode.preview("e\u{301}①")
+                let repeated = try mode.preview(plan.output)
+                check(
+                    same(plan.output, expected) && repeated.changes.isEmpty,
+                    "exact, idempotent \(mode.rawValue) normalization")
+            }
+            let composed = try UnicodeNormalization.nfkc.preview("ㄱㅏ ﾊﾞ")
+            check(
+                same(composed.output, "가 バ") && composed.changes.count == 2,
+                "preview groups composing compatibility pairs")
             // apply(to:) paths
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: .titled, backing: .buffered,
@@ -249,10 +290,12 @@ extension DocumentChecks {
             // APIs also break on these characters, so a rewrite on top of them would change this.
             let single = "b" + UnicodeFixtures.nonBreakingSeparators.joined(separator: "a") + "c"
             check(
-                EditorTransform.allCases.filter { $0 != .invertCase && $0 != .titleCase && $0 != .sentenceCase }
-                    .allSatisfy {
-                        same($0.transform(single), single)
-                    }, "U+2028, U+2029, U+0085, VT and FF are not line breaks for any line transform")
+                EditorTransform.allCases.filter {
+                    $0 != .invertCase && $0 != .titleCase && $0 != .sentenceCase && $0 != .capitalizeLines
+                }
+                .allSatisfy {
+                    same($0.transform(single), single)
+                }, "U+2028, U+2029, U+0085, VT and FF are not line breaks for any line transform")
             check(
                 rows(single).count == 1 && UnicodeFixtures.lineBreaks(in: single) == 0,
                 "fixture: the separator row has no CR or LF")
@@ -1285,6 +1328,10 @@ extension DocumentChecks {
             ])
             accounted += identities([
                 [
+                    "action": "normalizeUnicode:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
+                [
                     "action": "command:", "object": "transform.sentenceCase", "key": "", "modifiers": "1048576",
                     "target": "responder"
                 ],
@@ -1305,6 +1352,17 @@ extension DocumentChecks {
                     "target": "responder"
                 ]
             ])
+            // Edit conversions added to the nine-menu bar (DS-D4, DS-20).
+            accounted += identities(
+                [
+                    "cleanPDFText", "unwrapParagraphs", "capitalizeLines", "tabsToSpaces", "indentationToTabs",
+                    "spacesToTabs", "htmlEncode", "htmlDecode", "numericAscending", "numericDescending"
+                ].map {
+                    [
+                        "action": "command:", "object": "transform." + $0, "key": "", "modifiers": "1048576",
+                        "target": "responder"
+                    ]
+                })
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
