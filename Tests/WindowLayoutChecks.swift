@@ -268,6 +268,45 @@ import EditorBridge
         let selection = try item(["File", "Share", "Share Selection…"])
         let whole = try item(["File", "Share", "Share Document…"])
         check(!tab.validateMenuItem(selection) && tab.validateMenuItem(whole), "share scope with no selection")
+        let window = try requireValue(tab.hostWindow, "sharing window")
+        // Capture the handoff just before AppKit would contact any sharing service.
+        func shareCopy(_ pane: EditorWindowController, choice: NSApplication.ModalResponse? = nil) throws -> Data? {
+            var result: Data?
+            pane.beginSharingDocument { origin, file in
+                defer { file.remove() }
+                check(origin === pane && result == nil, "one sharing handoff from the original tab")
+                result = try? Data(contentsOf: file.url)
+            }
+            if let choice {
+                let sheet = try requireValue(window.attachedSheet, "edited file offers a version choice")
+                window.endSheet(sheet, returnCode: choice)
+            } else {
+                check(window.attachedSheet == nil && pane.preparingShare, "one version goes straight to preparation")
+            }
+            _ = spinUntil(timeout: 4, "sharing preparation completed") {
+                window.attachedSheet == nil && result != nil && !pane.preparingShare
+            }
+            return result
+        }
+        check(
+            try shareCopy(tab) == Data("saved\r\n".utf8) && !source.isDocumentEdited,
+            "an unchanged saved document goes directly to the picker")
+        do {
+            let draft = DocumentFactory.makeUntitled()
+            defer { draft.close() }
+            draft.editor.replaceSelection(sample)
+            let pane = try requireValue(draft.presentation, "untitled share tab")
+            check(
+                try shareCopy(pane) == Data(sample.utf8) && draft.fileURL == nil && draft.isDocumentEdited,
+                "an untitled document goes directly to the picker without saving")
+            pane.beginSharingDocument { _, file in
+                file.remove()
+                check(false, "an intervening edit prevents the stale handoff")
+            }
+            draft.editor.replaceSelection("later edit")
+            _ = spinUntil(timeout: 4, "stale sharing preparation ends") { !pane.preparingShare }
+        }
+        tab.host.activate(tab)
         _ = editor.setSelectionAnchor(0, caret: editor.byteLength)
         editor.replaceSelection(sample + "private tail")
         _ = editor.setSelectionAnchor(sample.utf8.count, caret: 0)
@@ -276,14 +315,34 @@ import EditorBridge
         check(
             tab.validateMenuItem(selection) && tab.selectionForSharing()?.utf8.elementsEqual(sample.utf8) == true,
             "only the backward multiline selection is shared from read-only source")
-        tab.shareSelection(nil)
-        let window = try requireValue(tab.hostWindow, "sharing window")
-        let sheet = try requireValue(window.attachedSheet, "share review")
-        window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
-        _ = spinUntil(timeout: 4, "cancel selection review") { window.attachedSheet == nil }
+        var sharedSelection: String?
+        tab.beginSharingSelection { text, pane in
+            check(pane === editor && sharedSelection == nil, "the active source pane anchors the picker once")
+            sharedSelection = text
+        }
         check(
-            editor.revision == revision && editor.selectionSnapshot == ranges && source.isDocumentEdited,
-            "cancelling Share preserves edits and selection")
+            sharedSelection?.utf8.elementsEqual(sample.utf8) == true && window.attachedSheet == nil
+                && !tab.statusText.contains("🧭") && !tab.statusText.contains("private tail"),
+            "selection reaches the picker directly without leaving any passage in status")
+        check(
+            try shareCopy(tab, choice: .alertFirstButtonReturn) == Data((sample + "private tail").utf8),
+            "Current Copy shares all current text without writing the document")
+        check(
+            try shareCopy(tab, choice: .alertSecondButtonReturn) == Data("saved\r\n".utf8),
+            "Last Saved File shares verified disk bytes even when the editor has edits")
+        tab.beginSharingDocument { _, file in
+            file.remove()
+            check(false, "cancelling the version choice never starts a handoff")
+        }
+        let sheet = try requireValue(window.attachedSheet, "document version choice")
+        let cancel = descendants(sheet.contentView!).compactMap { $0 as? NSButton }.first { $0.title == "Cancel" }
+        check(cancel?.keyEquivalent == "\u{1b}", "Escape cancels the version choice")
+        window.endSheet(sheet, returnCode: .alertThirdButtonReturn)
+        _ = spinUntil(timeout: 4, "cancel document sharing") { window.attachedSheet == nil }
+        check(
+            !tab.preparingShare && editor.revision == revision && editor.selectionSnapshot == ranges
+                && source.isDocumentEdited,
+            "sharing and cancellation preserve edits and selection")
         _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 4), TTSelectionRange(anchor: 5, caret: 6)])
         check(
             !tab.validateMenuItem(selection) && tab.selectionForSharing() == nil,
@@ -620,7 +679,18 @@ import EditorBridge
         let (target, targetPane) = try open("Release #1.md", content, in: folder.appendingPathComponent("docs"))
         _ = spinUntil(timeout: 4, "headings available") { target.structureMap != nil }
         targetPane.activeEditor.show(line: 8, column: 1)
-        let copy = try item(["Edit", "Copy Link to Heading"])
+        let copy = try item(["Edit", "Copy Options", "Copy Link to Heading"])
+        let targetWindow = try requireValue(targetPane.hostWindow, "heading window")
+        let field = NSTextField()
+        targetWindow.contentView?.addSubview(field)
+        targetWindow.makeFirstResponder(field)
+        let writes = board.changeCount
+        targetPane.copyLinkToHeading(nil)
+        check(
+            !targetPane.validateMenuItem(copy) && board.changeCount == writes,
+            "a text field cannot copy the previous heading")
+        targetWindow.makeFirstResponder(targetPane.keyboardFocusView)
+        field.removeFromSuperview()
         try require(
             targetPane.validateMenuItem(copy) && NSApp.sendAction(copy.action!, to: targetPane, from: copy),
             "dispatch the Copy Link to Heading menu command")

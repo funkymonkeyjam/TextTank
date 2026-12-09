@@ -114,6 +114,9 @@ struct CommandRecents: Equatable {
     /// regrouped on 23 November 2026 (DS-D13), by today's whole path. Close Split View has no
     /// row now: Split Tab View is the one toggle, and answers to the old name.
     static let formerPaths: [(current: [String], former: String)] = [
+        (["Edit", "Copy Options", "Copy for This Mac Only"], "Edit › Selection › Copy for This Mac Only"),
+        (["Edit", "Copy Options", "Copy Link to This Line"], "Edit › Selection › Copy Link to This Line"),
+        (["Edit", "Copy Options", "Copy Link to Heading"], "Edit › Copy Link to Heading"),
         (["View", "Preview", "Source"], "View › Source"),
         (["View", "Preview", "Preview"], "View › Preview"),
         (["View", "Preview", "Both"], "View › Both"),
@@ -303,8 +306,16 @@ struct CommandRecents: Equatable {
                 }
                 let pathLabel = route.joined(separator: " › ")
                 let object = item.representedObject as? String ?? ""
-                // Keep the existing recents keys when grouping the three disk commands.
-                let identity = route.starts(with: ["File", "External Changes"]) ? ["File", item.title] : route
+                // Preserve recent command IDs across menu moves.
+                let identity: [String]
+                if route.starts(with: ["File", "External Changes"]) {
+                    identity = ["File", item.title]
+                } else if route.starts(with: ["Edit", "Copy Options"]) {
+                    identity =
+                        selector == "copyLinkToHeading:" ? ["Edit", item.title] : ["Edit", "Selection", item.title]
+                } else {
+                    identity = route
+                }
                 let fields = identity + [selector, object, String(item.tag)]
                 let id = fields.map { "\($0.utf8.count):\($0)" }.joined()
                 guard seen.insert(id).inserted else { continue }
@@ -355,7 +366,8 @@ struct CommandRecents: Equatable {
         switch selector {
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
-        case "shareSelection:": return ("Reviews the selection before choosing a destination", nil)
+        case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
+        case "shareSelection:": return ("Choose where to share only the selected text", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
         case "duplicateAsUntitled:": return ("Creates an independent untitled copy with current edits", nil)
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)

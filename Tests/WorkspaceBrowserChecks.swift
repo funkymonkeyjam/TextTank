@@ -105,8 +105,27 @@ import os
         let lastRow = try requireValue(
             panel.displayedRows.firstIndex { $0.title == recent.lastPathComponent }, "fixture: recent file")
         let count = NSDocumentController.shared.documents.count
+        let untitledRow = try requireValue(
+            panel.displayedRows.firstIndex { $0.detail == "Not saved yet" }, "Quick Open has an untitled result")
+        panel.table.selectRowIndexes([untitledRow], byExtendingSelection: false)
+        chooser.previewSelection()
+        check(
+            !chooser.canPreviewSelection && chooser.quickLook.window == nil,
+            "Quick Open never offers a disk preview for unsaved text without a file")
         panel.table.selectRowIndexes([firstRow], byExtendingSelection: false)
-        owner.makeFirstResponder(panel.table)
+        check(
+            chooser.canPreviewSelection && panel.table.accessibilityHelp()?.contains("Space") == true,
+            "Quick Open shares its saved-row validation and exposes the Space key to assistive technology")
+        let query = panel.filter.stringValue
+        chooser.previewSelection()
+        let fieldPreview = try requireValue(chooser.quickLook.window, "menu preview from Quick Open search")
+        fieldPreview.sendEvent(try key(53, "\u{1b}", in: fieldPreview))
+        check(
+            chooser.quickLook.window == nil && panel.filter.stringValue == query && panel.table.selectedRow == firstRow
+                && panel.filter.currentEditor() != nil && owner.firstResponder === panel.filter.currentEditor(),
+            "Escape from menu preview preserves search focus, text and result")
+        owner.sendEvent(try key(125, String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!), in: owner))
+        check(owner.firstResponder === panel.table, "Down Arrow takes the keyboard from the filter to results")
         owner.sendEvent(space)
         let preview = try requireValue(chooser.quickLook.window, "Space from Quick Open results opens Quick Look")
         spinUntil("Quick Look to display a saved file") { chooser.quickLook.presentedURL == first }

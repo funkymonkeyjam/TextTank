@@ -468,6 +468,17 @@ struct QuickOpenList: Sendable {
 @MainActor final class WorkspaceQuickOpen {
     private(set) var panel: ChoicePanel?
     let quickLook = WorkspaceQuickLook()
+    private var previewFile: ((Int) -> URL?)?
+    var canPreviewSelection: Bool {
+        guard let panel, panel.form.acceptsActions, panel.form.window.attachedSheet == nil,
+            (panel.filter.currentEditor() as? NSTextView)?.hasMarkedText() != true
+        else { return false }
+        return previewFile?(panel.table.selectedRow) != nil
+    }
+    func previewSelection() {
+        guard canPreviewSelection, let panel, let previewFile else { return }
+        quickLook.show(in: panel.table, file: previewFile)
+    }
     /// The list the panel shows now. It starts with the open documents alone and is replaced
     /// when the recent files have been checked and again when the workspace has been read.
     private(set) var list = QuickOpenList()
@@ -535,6 +546,11 @@ struct QuickOpenList: Sendable {
             return (inventory, QuickOpenList.files(of: inventory.files, pool: pool, probe: probe))
         }
         var displayed: [QuickOpenList.Entry] = []
+        previewFile = { row in
+            guard displayed.indices.contains(row), let url = displayed[row].url, allowsPreview(displayed[row])
+            else { return nil }
+            return url
+        }
         panel.table.setAccessibilityHelp("Press Space to preview the saved file without unsaved edits.")
         panel.filter.setAccessibilityHelp("Press Down Arrow to move to the results, then Space for Quick Look.")
         panel.form.window.localKeyDown = { [weak self, weak panel] event in
@@ -550,15 +566,8 @@ struct QuickOpenList: Sendable {
             }
             guard event.keyCode == 49, window.firstResponder === panel.table else { return false }
             if event.isARepeat { return true }
-            let file: (Int) -> URL? = { row in
-                guard displayed.indices.contains(row), let url = displayed[row].url, allowsPreview(displayed[row])
-                else {
-                    return nil
-                }
-                return url
-            }
-            if file(panel.table.selectedRow) != nil {
-                quickLook.show(in: panel.table, file: file)
+            if canPreviewSelection {
+                previewSelection()
             } else {
                 status.stringValue = "Select a saved file for Quick Look."
                 Announce.say(status.stringValue, from: status)
@@ -567,6 +576,7 @@ struct QuickOpenList: Sendable {
         }
         panel.onClose = { [weak self] in
             self?.quickLook.dismiss()
+            self?.previewFile = nil
             displayed = []
             identified.cancel()
             checked.cancel()

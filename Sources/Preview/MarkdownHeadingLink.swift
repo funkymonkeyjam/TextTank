@@ -86,7 +86,8 @@ struct MarkdownHeadingLink: Codable {
 
 extension EditorWindowController {
     var currentMarkdownHeading: MarkdownHeading? {
-        guard let doc = document as? TextDocument, let file = doc.fileURL, previewKind == .markdown,
+        guard isActiveTab, sourceOwnsCommandFocus, let doc = document as? TextDocument, let file = doc.fileURL,
+            previewKind == .markdown,
             PreviewKind.kind(languageID: "", fileExtension: file.pathExtension) == .markdown
         else { return nil }
         return doc.markdownHeadings.last { $0.byte <= activeEditor.selectionCaret }

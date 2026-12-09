@@ -243,6 +243,23 @@ import EditorBridge
         let editor = plainTab.primaryEditor
         _ = editor.replaceSelection("typed ")
         _ = editor.setSelectionAnchor(40, caret: 55)
+        window.makeFirstResponder(plainTab.keyboardFocusView)
+        let sourceCommands = SourceAction.allCases.map { $0.item() }
+        check(sourceCommands.allSatisfy(plainTab.validateMenuItem), "the saved source owns all selection actions")
+        _ = editor.setSelectionAnchor(55, caret: 55)
+        let lineTitle = "Copy Link to Line \(editor.statusInfo.line)"
+        let caretMenu = editor.sourceActions?() ?? []
+        check(caretMenu.map(\.title) == [lineTitle], "a saved caret offers the exact target line")
+        _ = editor.setSelectionAnchor(40, caret: 55)
+        let selectedMenu = editor.sourceActions?() ?? []
+        check(
+            selectedMenu.map(\.title) == ["Share Selection…", "Copy for This Mac Only", lineTitle]
+                && !caretMenu.contains(where: plainTab.validateMenuItem),
+            "changing the selection invalidates an open context menu and a fresh one targets the new passage")
+        _ = editor.setSelectionAnchor(41, caret: 54)
+        check(!selectedMenu.contains(where: plainTab.validateMenuItem), "a stale menu cannot act on a new passage")
+        _ = editor.setSelectionAnchor(40, caret: 55)
+
         editor.restoreClosedTabView(anchor: 40, caret: 55, firstVisibleLine: 120)
         window.contentView?.layoutSubtreeIfNeeded()
         struct Snapshot: Equatable {
@@ -259,7 +276,6 @@ import EditorBridge
             before.line == 120 && before.text == "typed " + lines,
             "fixture: the editor is scrolled, has a selection and one edit to undo")
         let windowsBefore = NSApp.windows.count
-
         // Never shown: nothing is written about it.
         check(
             !host.isSidebarShown && host.sidebarSplit.sidebar == nil && !browser.isShown,
@@ -303,6 +319,13 @@ import EditorBridge
         check(
             snapshot() == before && host.model.activeTab?.id == activeBefore,
             "showing changes neither the selection, the scroll position, Undo nor the active tab")
+
+        check(
+            !sourceCommands.contains(where: plainTab.validateMenuItem) && plainTab.selectionForSharing() == nil,
+            "the focused sidebar cannot copy or share a stale editor selection or path")
+        window.makeFirstResponder(plainTab.keyboardFocusView)
+        check(sourceCommands.allSatisfy(plainTab.validateMenuItem), "returning to source restores its commands")
+        window.makeFirstResponder(browser.outline)
 
         // Accessibility (DS-70) and layout (DS-67).
         check(
@@ -459,6 +482,13 @@ import EditorBridge
             "without a floating panel and without taking the keyboard")
         outline.selectRowIndexes([folderRow], byExtendingSelection: false)
         window.makeFirstResponder(outline)
+        let lookItem = try item(["File", "Workspace", "Quick Look Saved File"])
+        check(
+            lookItem.target === browser
+                && lookItem.action == #selector(WorkspaceBrowserController.quickLookSelected(_:))
+                && !browser.validateMenuItem(lookItem) && lookItem.keyEquivalent.isEmpty,
+            "Quick Look is discoverable in the menu bar without claiming Space outside file lists or previewing folders"
+        )
         outline.keyDown(with: try key(36, "\r", in: window))
         check(outline.numberOfRows == initialRows + 3, "Return on a folder opens it in place")
         outline.keyDown(with: try key(125, String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!), in: window))
@@ -478,6 +508,25 @@ import EditorBridge
         check(
             browser.validateMenuItem(previewCommand) && rootMenu.item(withTitle: previewCommand.title) == nil,
             "Quick Look applies only to saved file rows")
+        window.makeFirstResponder(plainTab.keyboardFocusView)
+        check(
+            !browser.validateMenuItem(lookItem) && browser.validateMenuItem(previewCommand),
+            "The menu bar ignores an unfocused list while the context item retains its captured row")
+        window.makeFirstResponder(outline)
+        check(
+            lookItem.action == previewCommand.action && lookItem.toolTip?.contains("unsaved edits") == true
+                && outline.accessibilityHelp()?.contains("Space") == true && choose(lookItem),
+            "The menu bar and context menu share one validated Quick Look command")
+        let menuPreview = try requireValue(browser.quickLook.window, "File menu opens Quick Look")
+        spinUntil("Quick Look from the File menu") { browser.quickLook.presentedURL?.lastPathComponent == "other.txt" }
+        check(
+            menuPreview.accessibilityHelp()?.contains("Escape") == true
+                && menuPreview.accessibilityHelp()?.contains("Arrow") == true,
+            "Quick Look tells assistive technology how to navigate and dismiss the preview")
+        menuPreview.sendEvent(try key(49, " ", in: menuPreview))
+        check(
+            browser.quickLook.window == nil && window.firstResponder === outline && snapshot() == before,
+            "Menu preview returns to the sidebar and preserves the edited tab")
         outline.keyDown(with: try key(49, " ", in: window))
         let savedPreview = try requireValue(browser.quickLook.window, "Space opens Quick Look in the sidebar")
         spinUntil("Quick Look to receive the saved URL") {

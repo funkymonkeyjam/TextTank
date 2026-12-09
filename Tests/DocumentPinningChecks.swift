@@ -1305,6 +1305,10 @@ extension DocumentChecks {
                 })
             accounted += identities([
                 [
+                    "action": "quickLookSelected:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
+                [
                     "action": "showWorkspaceSymbols:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "explicit"
                 ]

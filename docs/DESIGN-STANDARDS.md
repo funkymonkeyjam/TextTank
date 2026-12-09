@@ -334,6 +334,18 @@ implementation in the current release.
 - DS-106. System integrations (Services, Share, Shortcuts) call the same validated command path as the
   interface. An integration never performs in the background what the interface would ask about first.
 
+- DS-107. Review Apple UI conventions in every development cycle, including maintenance.
+  Before design, list each affected workflow, the applicable current [Apple Human Interface
+  Guidelines](https://developer.apple.com/design/human-interface-guidelines/), platform API or
+  macOS precedent, and observable pass criteria. For a cycle with no UI impact, record why and
+  verify relevant regressions. For changes to the interface, exercise the candidate with safe
+  fixtures. Check menu and context placement, validation, keyboard and focus restoration, accessible
+  names and announcements, appearance and resizing, consent, cancellation, failure and data integrity.
+  Inspect relevant light and dark states and consider increased contrast, larger text and reduced
+  motion. Obtain an independent review. Record per-workflow findings, fixes, regression evidence,
+  justified departures and untested interactions. Correct and retest before merge. Recheck that
+  evidence against the release tree before installation. Unresolved material issues block delivery.
+
 ## 4. Checklist for any change that touches the interface
 
 Copy this into the unit result or pull request and answer each line.

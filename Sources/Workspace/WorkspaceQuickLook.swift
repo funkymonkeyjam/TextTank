@@ -7,6 +7,7 @@ import QuickLookUI
 @MainActor final class WorkspaceQuickLook: NSObject, NSWindowDelegate {
     private(set) var window: ToolPanel?
     private var preview: QLPreviewView?
+    private var returnToList = false
     private weak var source: NSTableView?
     private var fileAtRow: ((Int) -> URL?)?
     private var pending: Task<Void, Never>?
@@ -47,6 +48,7 @@ import QuickLookUI
             return
         }
         source = list
+        returnToList = list.window?.firstResponder === list
         fileAtRow = file
         window = panel
         preview = view
@@ -54,6 +56,9 @@ import QuickLookUI
         panel.isReleasedWhenClosed = false
         panel.contentMinSize = NSSize(width: 340, height: 200)
         panel.identifier = .init("workspace.quickLook")
+        let help = "Use Up and Down Arrow to preview saved files. Press Space or Escape to close Quick Look."
+        panel.setAccessibilityHelp(help)
+        view.setAccessibilityHelp(help)
         WindowFrames.track(panel, as: "workspace.quickLook")
         panel.localKeyDown = { [weak self] event in
             guard let self, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
@@ -109,6 +114,7 @@ import QuickLookUI
         preview?.previewItem = nil
         preview?.isHidden = true
         window?.title = "Quick Look — Saved File — \(url.lastPathComponent)"
+        preview?.setAccessibilityLabel("Saved file, \(url.lastPathComponent)")
         status.isHidden = false
         status.stringValue = "Checking the saved file…"
         pending = Task { [weak self] in
@@ -146,7 +152,9 @@ import QuickLookUI
         pending = nil
         if let source, let owner = source.window, owner.isVisible, window?.isKeyWindow == true {
             owner.makeKeyAndOrderFront(nil)
-            owner.makeFirstResponder(source)
+            // Quick Open can also request a preview from its menu while the query is
+            // being edited. In that case preserve its field editor and insertion point.
+            if returnToList { owner.makeFirstResponder(source) }
         }
         status.removeFromSuperview()
         source = nil

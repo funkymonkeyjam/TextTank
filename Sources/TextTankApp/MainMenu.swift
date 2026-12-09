@@ -92,6 +92,7 @@ extension AppDelegate {
         share.addItem(title: EditorToolbarCommand.share.title, action: EditorToolbarCommand.share.action)
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
+        workspaceFiles.addItem(workspaceBrowser.menuItem(.quickLook))
         workspaceFiles.addItem(workspaceBrowser.menuItem(.addFolder))
         workspaceFiles.addItem(workspaceBrowser.recentFilesMenuItem())
         workspaceFiles.addItem(.separator())
@@ -126,7 +127,12 @@ extension AppDelegate {
                 title: command.title, action: action, keyEquivalent: command.defaultMenuShortcut,
                 representedObject: command.rawValue)
         }
-        edit.addItem(title: "Copy Link to Heading", action: #selector(EditorWindowController.copyLinkToHeading(_:)))
+        let copyOptions = edit.addSubmenu(titled: "Copy Options")
+        copyOptions.addItem(SourceAction.localCopy.item())
+        copyOptions.addItem(.separator())
+        copyOptions.addItem(SourceAction.lineLink.item())
+        copyOptions.addItem(
+            title: "Copy Link to Heading", action: #selector(EditorWindowController.copyLinkToHeading(_:)))
         edit.addSubmenu(automations.pasteThroughMenu())
         edit.addItem(
             title: EditorCommand.selectAll.title, action: #selector(NSText.selectAll(_:)),
@@ -182,9 +188,6 @@ extension AppDelegate {
                 title: command.title, action: #selector(EditorWindowController.changeStructureSelection(_:)),
                 keyEquivalent: "", representedObject: command.rawValue)
         }
-        selection.addItem(.separator())
-        selection.addItem(SourceAction.localCopy.item())
-        selection.addItem(SourceAction.lineLink.item())
         selection.addItem(.separator())
         selection.addItem(title: "Column Insert / Number…", action: #selector(EditorWindowController.columnInsert(_:)))
         let deletion = edit.addSubmenu(titled: "Delete")
@@ -511,7 +514,7 @@ extension NSMenu {
         case .share:
             title = "Share Selection…"
             action = #selector(EditorWindowController.shareSelection(_:))
-            help = "Review one selection and choose a sharing destination."
+            help = "Choose where to share only the selected text."
         case .localCopy:
             title = "Copy for This Mac Only"
             action = #selector(EditorWindowController.copyForThisMacOnly(_:))

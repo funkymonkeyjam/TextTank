@@ -459,11 +459,20 @@
     "title" : "Workspace"
   },
   {
-    "action" : "addFolder:",
+    "action" : "quickLookSelected:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.21.0",
+    "target" : "explicit",
+    "title" : "Quick Look Saved File"
+  },
+  {
+    "action" : "addFolder:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.21.1",
     "target" : "explicit",
     "title" : "Add Folder to Workspace…"
   },
@@ -472,7 +481,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.1",
+    "position" : "1.21.2",
     "target" : "explicit",
     "title" : "Reopen Recent File"
   },
@@ -481,7 +490,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.2",
+    "position" : "1.21.3",
     "target" : "responder",
     "title" : ""
   },
@@ -490,7 +499,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.3",
+    "position" : "1.21.4",
     "target" : "explicit",
     "title" : "Save Session Snapshot…"
   },
@@ -499,7 +508,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.4",
+    "position" : "1.21.5",
     "target" : "explicit",
     "title" : "Open Session Snapshot…"
   },
@@ -594,11 +603,47 @@
     "title" : "Paste"
   },
   {
-    "action" : "copyLinkToHeading:",
+    "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.6",
+    "target" : "explicit",
+    "title" : "Copy Options"
+  },
+  {
+    "action" : "copyForThisMacOnly:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.0",
+    "target" : "responder",
+    "title" : "Copy for This Mac Only"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.1",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "copyLinkToThisLine:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.2",
+    "target" : "responder",
+    "title" : "Copy Link to This Line"
+  },
+  {
+    "action" : "copyLinkToHeading:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.3",
     "target" : "responder",
     "title" : "Copy Link to Heading"
   },
@@ -1170,38 +1215,11 @@
     "title" : ""
   },
   {
-    "action" : "copyForThisMacOnly:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.14.9",
-    "target" : "responder",
-    "title" : "Copy for This Mac Only"
-  },
-  {
-    "action" : "copyLinkToThisLine:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.14.10",
-    "target" : "responder",
-    "title" : "Copy Link to This Line"
-  },
-  {
-    "action" : "",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.14.11",
-    "target" : "responder",
-    "title" : ""
-  },
-  {
     "action" : "columnInsert:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.14.12",
+    "position" : "2.14.9",
     "target" : "responder",
     "title" : "Column Insert \/ Number…"
   },

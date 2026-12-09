@@ -71,7 +71,10 @@ import NativeSearch
                 ]
             ),
             (composition.workspace, ["saveSession:", "openSession:"]),
-            (composition.workspaceBrowser, ["show:", "quickOpen:", "addFolder:", "toggleMonitor:", "reloadMonitored:"]),
+            (
+                composition.workspaceBrowser,
+                ["show:", "quickOpen:", "quickLookSelected:", "addFolder:", "toggleMonitor:", "reloadMonitored:"]
+            ),
             (
                 composition.automations,
                 [
