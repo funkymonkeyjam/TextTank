@@ -174,6 +174,33 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     let host: WorkspaceWindowController
     let presentationRoot: NSView
     var hostWindow: NSWindow? { host.window }
+    // A sidebar or floating list can leave the last tab in the responder chain.
+    var workspaceOwnsCommandFocus: Bool {
+        guard let hostWindow, !host.hasAttachedSheet else { return false }
+        return (NSApp.modalWindow ?? NSApp.keyWindow ?? hostWindow) === hostWindow
+    }
+    var sourceOwnsCommandFocus: Bool {
+        workspaceOwnsCommandFocus && !host.sidebarHasKeyboard && !(hostWindow?.firstResponder is NSTextView)
+    }
+    // AppKit tracks a contextual menu in a nested event loop. A reload, tab change
+    // or moved caret must never redirect its commands to a different passage.
+    private struct SourceContext: Equatable {
+        let pane: ObjectIdentifier
+        let revision: UInt
+        let anchor: Int
+        let caret: Int
+        let file: URL?
+    }
+    private var sourceContext: SourceContext {
+        let editor = activeEditor
+        return SourceContext(
+            pane: ObjectIdentifier(editor), revision: editor.revision, anchor: editor.selectionAnchor,
+            caret: editor.selectionCaret, file: (document as? TextDocument)?.diskURL)
+    }
+    func matchesSourceContext(_ sender: Any?) -> Bool {
+        guard let captured = (sender as? NSMenuItem)?.representedObject as? SourceContext else { return true }
+        return isActiveTab && !isRetired && captured == sourceContext
+    }
     var isActiveTab: Bool { host.active === self }
     var isPresented: Bool {
         !isRetired && host.isPresented(self) && presentationRoot.window === hostWindow && hostWindow?.isVisible == true
@@ -269,10 +296,15 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
         editor.sourceActions = { [weak self, weak editor] in
             guard let self, let editor, self.activeEditor === editor else { return [] }
-            return SourceAction.allCases.map { command in
+            let captured = self.sourceContext
+            return SourceAction.allCases.compactMap { command in
                 let item = command.item()
                 item.target = self
-                item.isEnabled = self.validateMenuItem(item)
+                item.representedObject = captured
+                guard self.validateMenuItem(item) else { return nil }
+                if command == .lineLink {
+                    item.title = "Copy Link to Line \(editor.historyLine(at: captured.caret))"
+                }
                 return item
             }
         }
@@ -2114,10 +2146,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             item.state = secondary == nil ? .off : .on
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
-        case #selector(shareSelection(_:)): return canShareSelection
+        case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
         case #selector(shareDocumentCopy(_:)): return canShareDocument
-        case #selector(copyForThisMacOnly(_:)): return canCopyForThisMacOnly
-        case #selector(copyLinkToThisLine(_:)): return canCopyLinkToThisLine
+        case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly
+        case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(duplicateAsUntitled(_:)): return canDuplicateDocument
         case #selector(appendSelectionToFile(_:)): return canAppendSelection
         case #selector(pasteAsMarkdownTable(_:)), #selector(pasteAsMarkdownTableWithoutHeaders(_:)):

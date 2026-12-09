@@ -19,15 +19,22 @@ import TextTankCore
         picker.delegate = self
     }
 
-    func present() {
-        guard let view = tab?.presentationRoot, view.window != nil else {
+    func present(in view: NSView) {
+        guard let tab, tab.isActiveTab, view.window != nil, view.window === tab.hostWindow else {
             finish()
             return
         }
+        // Use the selected pane for text, the whole tab for files. Anchor near the top
+        // of the visible area so the system popover has room even in a split editor.
+        let bounds = view.visibleRect
+        guard !bounds.isEmpty else {
+            finish()
+            return
+        }
+        let y = view.isFlipped ? bounds.minY : bounds.maxY
         Self.active[ObjectIdentifier(self)] = self
         picker.show(
-            relativeTo: NSRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1),
-            of: view, preferredEdge: .minY)
+            relativeTo: NSRect(x: bounds.midX, y: y, width: 1, height: 1), of: view, preferredEdge: .minY)
     }
 
     nonisolated func sharingServicePicker(
@@ -58,7 +65,7 @@ import TextTankCore
 
 extension EditorWindowController {
     var canShareSelection: Bool {
-        canAppendSelection && !activeEditor.selectionIsRectangular
+        sourceOwnsCommandFocus && canAppendSelection && !isRetired && !activeEditor.selectionIsRectangular
             && activeEditor.selectionEnd - activeEditor.selectionStart <= SizePolicy.standard.editorTransform
     }
 
@@ -70,28 +77,20 @@ extension EditorWindowController {
     }
 
     @objc func shareSelection(_ sender: Any?) {
-        guard let window = hostWindow, window.attachedSheet == nil, let text = selectionForSharing(),
-            let source = document as? TextDocument
-        else { return }
-        let editor = activeEditor, revision = editor.revision, epoch = source.loadEpoch
-        let ranges = editor.selectionSnapshot
-        let preview = String(text.unicodeScalars.prefix(100).prefix { $0 != "\r" && $0 != "\n" })
-        let alert = NSAlert()
-        alert.messageText = "Share Selection"
-        let size = ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file)
-        alert.informativeText = "Only the selected text (\(size)) will be shared. It begins with:\n\(preview)"
-        alert.addButton(withTitle: "Choose Destination…")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self else { return }
-            guard source.isOpen, self.canShareSelection, self.activeEditor === editor, source.loadEpoch == epoch,
-                editor.revision == revision, editor.selectionSnapshot == ranges
-            else {
-                self.showTransientStatus("The selection changed. Select the text again.")
-                return
-            }
-            ShareSession(item: text, tab: self).present()
+        guard matchesSourceContext(sender) else { return }
+        beginSharingSelection { text, editor in
+            ShareSession(item: text, tab: self).present(in: editor)
         }
+    }
+
+    func beginSharingSelection(present: (String, TTEditor) -> Void) {
+        guard let text = selectionForSharing() else { return }
+        let editor = activeEditor
+        // AppKit previews the item in the picker. Only the size belongs in the status
+        // row, its tooltip and announcements, where an excerpt could outlive dismissal.
+        let size = ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file)
+        showTransientStatus("Selected text · \(size)")
+        present(text, editor)
     }
 }
 
@@ -156,29 +155,29 @@ extension EditorWindowController {
     var canShareDocument: Bool {
         guard let source = document as? TextDocument else { return false }
         return isActiveTab && !isRetired && !preparingShare && source.isOpen && !source.isHeldForQuit
-            && !host.hasAttachedSheet && !CompareCommandScope.blocksWorkspace
+            && workspaceOwnsCommandFocus && !CompareCommandScope.blocksWorkspace
             && source.editor.byteLength <= SizePolicy.standard.editorTransform
     }
 
     @objc func shareDocumentCopy(_ sender: Any?) {
+        beginSharingDocument { tab, file in
+            ShareSession(item: file.url, temporaryFile: file, tab: tab).present(in: tab.presentationRoot)
+        }
+    }
+
+    func beginSharingDocument(present: @escaping @MainActor (EditorWindowController, ShareFile) -> Void) {
         guard canShareDocument, let source = document as? TextDocument, let window = hostWindow else { return }
         let revision = source.editor.revision, epoch = source.loadEpoch, format = source.format
-        let disk = source.diskURL, digest = source.originalDiskFingerprint
-        let name = source.fileURL?.lastPathComponent ?? "Untitled.txt"
-        let alert = NSAlert()
-        alert.messageText = "Share “\(name)”"
-        alert.informativeText = "Current Copy includes unsaved changes. Sharing won’t save the document."
-        alert.addButton(withTitle: "Current Copy")
-        if disk != nil && digest != nil { alert.addButton(withTitle: "Last Saved File") }
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self else { return }
-            let saved = response == .alertSecondButtonReturn && disk != nil && digest != nil
-            guard saved || response == .alertFirstButtonReturn else { return }
+        let disk = source.diskURL, digest = source.originalDiskFingerprint, edited = source.isDocumentEdited
+        let original = source.fileURL
+        let name = original?.lastPathComponent ?? "Untitled.txt"
+
+        func prepare(saved: Bool) {
             let matches = { [self] in
                 source.isOpen && self.isActiveTab && !self.isRetired && self.document === source
                     && source.editor.revision == revision && source.loadEpoch == epoch && source.format == format
-                    && source.diskURL == disk && source.originalDiskFingerprint == digest
+                    && source.fileURL == original && source.diskURL == disk && source.originalDiskFingerprint == digest
+                    && source.isDocumentEdited == edited
             }
             guard matches(), !self.preparingShare else {
                 self.showTransientStatus("The document changed. Choose Share Document again.")
@@ -212,8 +211,28 @@ extension EditorWindowController {
                 }
                 switch result {
                 case .failure(let error): self.showTransientStatus(error.localizedDescription)
-                case .success(let file): ShareSession(item: file.url, temporaryFile: file, tab: self).present()
+                case .success(let file): present(self, file)
                 }
+            }
+        }
+
+        // DS-40, DS-42. Only a saved document with edits presents a decision. An
+        // unchanged tab also uses the editor, so a later disk change cannot slip in.
+        guard edited, disk != nil, digest != nil else {
+            prepare(saved: false)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Which version of “\(name)” do you want to share?"
+        alert.informativeText = "Current Copy includes your unsaved changes. Sharing won’t save the document."
+        alert.addButton(withTitle: "Current Copy")
+        alert.addButton(withTitle: "Last Saved File")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: prepare(saved: false)
+            case .alertSecondButtonReturn: prepare(saved: true)
+            default: break
             }
         }
     }

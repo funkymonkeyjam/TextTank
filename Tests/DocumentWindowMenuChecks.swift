@@ -266,6 +266,9 @@ extension DocumentChecks {
                 ("Reload as Windows-1252", "File › Reload with Encoding › Windows-1252…"),
                 ("Encoding Convert to UTF-16", "File › Convert to Encoding › UTF-16 LE with BOM"),
                 ("Macros Start Recording", "Tools › Macros › Start Recording"),
+                ("Selection Copy for This Mac", "Edit › Copy Options › Copy for This Mac Only"),
+                ("Selection Copy Link to This Line", "Edit › Copy Options › Copy Link to This Line"),
+                ("Quick Look Saved File", "File › Workspace › Quick Look Saved File"),
                 ("Workspace Quick Open", "File › Quick Open…"),
                 ("Show Workspace Browser", "View › Workspace Browser"),
                 ("Text Utilities Base64", "Edit › Encode and Decode › Base64 › Base64 Encode"),
@@ -1286,11 +1289,7 @@ extension DocumentChecks {
                 "a right-click in a document shows the edit commands followed by the automation items")
             let own = sessionDelegate.automations.contextMenu().items
             check(
-                shown.items.count == 15 + own.count && shown.items[10].isSeparatorItem
-                    && shown.items[11...13].map(\.title) == [
-                        "Share Selection…", "Copy for This Mac Only", "Copy Link to This Line"
-                    ]
-                    && !shown.items[11].isEnabled && shown.items[14].isSeparatorItem
+                shown.items.count == 11 + own.count && shown.items[10].isSeparatorItem
                     && shown.items.suffix(own.count).map(\.title) == own.map(\.title)
                     && shown.items.suffix(own.count).map { $0.representedObject as? String }
                         == own.map { $0.representedObject as? String },

@@ -7,7 +7,7 @@ extension EditorWindowController {
     private var canCopyFromSource: Bool {
         !statusClosed && isActiveTab && viewMode != .preview && !previewHasFocus
             && !CompareCommandScope.blocksWorkspace && EditorLifetime.isOpen(activeEditor)
-            && !((NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView)
+            && sourceOwnsCommandFocus
     }
 
     var canCopyForThisMacOnly: Bool {
@@ -18,7 +18,7 @@ extension EditorWindowController {
     }
 
     @objc func copyForThisMacOnly(_ sender: Any?) {
-        guard canCopyForThisMacOnly else { return }
+        guard canCopyForThisMacOnly, matchesSourceContext(sender) else { return }
         let editor = activeEditor, text = editor.selectedText
         guard text.utf8.count == editor.selectionEnd - editor.selectionStart,
             let board = RuntimeEnvironment.current.generalPasteboard()
@@ -40,7 +40,8 @@ extension EditorWindowController {
     }
 
     @objc func copyLinkToThisLine(_ sender: Any?) {
-        guard canCopyLinkToThisLine, let file = (document as? TextDocument)?.diskURL else { return }
+        guard canCopyLinkToThisLine, matchesSourceContext(sender), let file = (document as? TextDocument)?.diskURL
+        else { return }
         let position = activeEditor.statusInfo
         let item = NSPasteboardItem()
         guard let link = TextOpenRequest.link(to: file, line: position.line, column: position.column),

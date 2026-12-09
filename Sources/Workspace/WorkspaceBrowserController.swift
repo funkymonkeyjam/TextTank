@@ -60,7 +60,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
 {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
-        if item.action == #selector(quickLookSelected(_:)) { return savedFile(actionRow(item)) != nil }
+        if item.action == #selector(quickLookSelected(_:)) { return previewSource(item) != nil }
         if item.action == #selector(openSelected(_:)) { return actionRow(item) != nil }
         if item.action == #selector(toggleGitMarks(_:)) {
             guard let root = removableRoot(for: item) else { return false }
@@ -237,13 +237,14 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// The browser's menu commands. The menu bar places each where a person looks for it:
     /// opening files in File, the browser itself in View (DS-23).
     enum MenuCommand {
-        case show, quickOpen, addFolder, monitor, reloadMonitored
+        case show, quickOpen, quickLook, addFolder, monitor, reloadMonitored
     }
     func menuItem(_ command: MenuCommand) -> NSMenuItem {
         let title: String, action: Selector
         switch command {
         case .show: (title, action) = ("Workspace Browser", #selector(show(_:)))
         case .quickOpen: (title, action) = ("Quick Open…", #selector(quickOpen(_:)))
+        case .quickLook: (title, action) = ("Quick Look Saved File", #selector(quickLookSelected(_:)))
         case .addFolder: (title, action) = ("Add Folder to Workspace…", #selector(addFolder(_:)))
         case .monitor: (title, action) = ("Monitor Current File", #selector(toggleMonitor(_:)))
         case .reloadMonitored: (title, action) = ("Reload Monitored File…", #selector(reloadMonitored(_:)))
@@ -253,6 +254,9 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             ? DefaultShortcutItem(title, action: action, shortcut: Self.quickOpenShortcut)
             : NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
+        if command == .quickLook {
+            item.toolTip = "Preview the file on disk without unsaved edits. Press Space in the list."
+        }
         return item
     }
     /// Recently opened files, listed when the submenu opens.
@@ -392,7 +396,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
         outline.menuForRow = { [weak self] row in self?.contextMenu(forRow: row) }
-        outline.setAccessibilityHelp("Press Space for Quick Look or Control-Return for workspace actions.")
+        outline.setAccessibilityHelp(
+            "Press Space for Quick Look at the saved file or Control-Return for workspace actions.")
         status.setAccessibilityIdentifier("workspace.status")
         monitorStatus.setAccessibilityIdentifier("workspace.monitorStatus")
         for label in [status, monitorStatus] {
@@ -544,13 +549,32 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         guard let node = item as? WorkspaceBrowserNode, !node.entry.directory else { return nil }
         return node.entry.url
     }
-    @objc private func quickLookSelected(_ sender: Any?) {
-        guard !CompareCommandScope.blocksWorkspace, let item = actionRow(sender), savedFile(item) != nil else {
-            status.stringValue = "Select a saved file for Quick Look."
+    /// DS-20, DS-21. Menu validation never probes the disk. Prefer a captured context row,
+    /// otherwise accept only a selection in the active navigation surface. In particular,
+    /// a stale sidebar selection must not win while the person is typing in the editor.
+    private enum PreviewSource { case sidebar(Int), quickOpen }
+    private func previewSource(_ sender: Any?) -> PreviewSource? {
+        guard !CompareCommandScope.blocksWorkspace else { return nil }
+        let captured = (sender as? NSMenuItem)?.representedObject is MenuRow
+        if !captured, let panel = fileChooser.panel, panel.form.window.isKeyWindow {
+            return fileChooser.canPreviewSelection ? .quickOpen : nil
+        }
+        guard isShown, let owner = outline.window, owner.attachedSheet == nil,
+            captured || (owner.firstResponder === outline && (NSApp.keyWindow == nil || owner.isKeyWindow)),
+            let item = actionRow(sender), savedFile(item) != nil
+        else { return nil }
+        let row = outline.row(forItem: item)
+        return row >= 0 ? .sidebar(row) : nil
+    }
+    @objc func quickLookSelected(_ sender: Any?) {
+        guard let source = previewSource(sender) else {
+            if sender == nil { status.stringValue = "Select a saved file for Quick Look." }
             return
         }
-        let row = outline.row(forItem: item)
-        guard row >= 0 else { return }
+        guard case .sidebar(let row) = source else {
+            fileChooser.previewSelection()
+            return
+        }
         outline.selectRowIndexes([row], byExtendingSelection: false)
         outline.window?.makeFirstResponder(outline)
         quickLook.show(in: outline) { [weak self] row in
@@ -604,12 +628,9 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             item.target = self
             item.representedObject = targetRow
         }
-        if savedFile(targetRow.item) != nil {
-            let item = NSMenuItem(
-                title: "Quick Look Saved File", action: #selector(quickLookSelected(_:)), keyEquivalent: "")
-            item.target = self
+        if savedFile(targetRow.item) != nil, !CompareCommandScope.blocksWorkspace {
+            let item = menuItem(.quickLook)
             item.representedObject = targetRow
-            item.toolTip = "Preview the file on disk without unsaved edits. Press Space in the list."
             menu.insertItem(item, at: 1)
         }
         if let node = outline.item(atRow: row) as? WorkspaceBrowserNode, nodes.contains(where: { $0 === node }) {

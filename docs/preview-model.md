@@ -718,7 +718,7 @@ Settings > Appearance > Editor theme offers Warm paper / graphite and White / ch
 
 ## Markdown heading links
 
-Edit → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. A pointer click or Return on a focused heading link in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.
+Edit → Copy Options → Copy Link to Heading copies a Markdown link for the heading at or above the source caret in a saved Markdown document. Pasting it into a saved Markdown file in TextTank makes the path relative to that file. The plain-text clipboard representation uses the target filename. A pointer click or Return on a focused heading link in a current Markdown preview opens the linked local Markdown file and jumps to its heading. The path bar’s Back menu returns to the source block. This uses the editor’s existing function-navigation budget and visit history. See DS-20, DS-21, DS-73 and DS-97.
 
 
 ### Spreadsheet paste and section disclosures

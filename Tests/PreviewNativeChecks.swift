@@ -732,6 +732,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                     && menu.item(withTitle: "Cut")?.isEnabled == false
                     && menu.item(withTitle: "Copy")?.isEnabled == false,
                 "the blank source menu offers clipboard commands and disables Cut and Copy without a selection")
+            check(
+                SourceAction.allCases.allSatisfy { menu.item(withTitle: $0.item().title) == nil },
+                "an untitled blank source omits unavailable share and copy options")
             let style: MarkdownTablePasteStyle = controlClick ? .withoutHeaders : .withHeaders
             let index = through.indexOfItem(withTitle: style.rawValue)
             try require(index >= 0, "blank source offers the chosen spreadsheet paste")
@@ -777,6 +780,11 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 && menu.item(withTitle: "Cut")?.isEnabled == true && menu.item(withTitle: "Copy")?.isEnabled == true
                 && menu.item(withTitle: "Paste") != nil,
             "right-click targets the source pane, preserves the selection and includes native Cut, Copy and Paste")
+        check(
+            menu.item(withTitle: "Share Selection…")?.target === tab
+                && menu.item(withTitle: "Copy for This Mac Only")?.target === tab
+                && !menu.items.contains { $0.action == #selector(EditorWindowController.copyLinkToThisLine(_:)) },
+            "an untitled selection offers sharing and local copy without a file link")
         let items = through.items.prefix(2)
         check(
             items.map(\.title) == [

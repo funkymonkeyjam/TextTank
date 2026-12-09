@@ -88,7 +88,7 @@ A short inventory of features that the walkthrough above does not name, and of w
 
 ## Sharing and file shortcuts
 
-Use a synthetic file with unsaved edits. Check File → Share → Share Selection… and Share Document… and cancel before sending. Compare Duplicate Document with Split Tab View by editing and undoing in the new tab. Try Space, arrows and Escape from a Workspace Browser file and a Quick Open result. Both preview the saved version. The source context menu and Edit → Selection offer Copy for This Mac Only and Copy Link to This Line. The first still permits local readers. The second copies an absolute path. Physical destination delivery, provider residency changes, cross-device clipboard behavior and VoiceOver need separate observation.
+Use a synthetic file with unsaved edits. Check File → Share → Share Selection… and Share Document… and cancel before sending. Compare Duplicate Document with Split Tab View by editing and undoing in the new tab. Check that moving focus into the sidebar disables source copy actions. Try File → Workspace → Quick Look Saved File, Space, arrows and Escape from a Workspace Browser file and a Quick Open result. Both preview the saved version. The source context menu and Edit → Copy Options offer Copy for This Mac Only and Copy Link to This Line. The first still permits local readers. The second copies an absolute path. Physical destination delivery, provider residency changes, cross-device clipboard behavior and VoiceOver need separate observation.
 
 ## Evidence and repaired findings
 

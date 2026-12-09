@@ -362,9 +362,10 @@ struct TTFrameMousePhase {
         NSInteger paste = [menu indexOfItemWithTitle:@"Paste"];
         [menu insertItem:item atIndex:paste < 0 ? menu.numberOfItems : paste + 1];
     }
-    if (editor.sourceActions) {
+    NSArray<NSMenuItem *> *actions = editor.sourceActions ? editor.sourceActions() : nil;
+    if (actions.count) {
         [menu addItem:NSMenuItem.separatorItem];
-        for (NSMenuItem *action in editor.sourceActions()) [menu addItem:action];
+        for (NSMenuItem *action in actions) [menu addItem:action];
     }
     NSMenu *extra = editor.menu;
     if (!extra) return menu;

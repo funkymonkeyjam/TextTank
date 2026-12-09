@@ -1,5 +1,11 @@
 ## What this changes
 
+## Apple UI review (DS-107, every cycle)
+
+- [ ] Record affected workflows, current Apple links, acceptance criteria and independent review, or explain why UI is unaffected and identify regression checks.
+- [ ] Attach candidate evidence for keyboard, focus, accessibility, light/dark appearance, cancellation, privacy and failures as applicable. List unverified cases.
+- [ ] Resolve material findings and rerun affected checks before merge. Verify the release tree matches the reviewed candidate before installation.
+
 ## Design standards
 
 Answer for any change that touches a window, menu, toolbar, alert, status text, colour, shortcut or
