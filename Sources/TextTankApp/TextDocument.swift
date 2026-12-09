@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
     }
     var bulkReceipt: BulkChangeReceipt?
     weak var languageDocument: LanguageServerDocument?
+    lazy var spellingService: SpellingService = NativeSpellingService()
     private(set) var loadEpoch: UInt = 0
     private(set) var isClosed = false
     private var projectStyleRead: Task<Void, Never>?

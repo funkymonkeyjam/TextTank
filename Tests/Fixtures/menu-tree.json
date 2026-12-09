@@ -1647,13 +1647,49 @@
     "title" : ""
   },
   {
-    "action" : "complete",
+    "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.22",
     "target" : "explicit",
-    "title" : "Complete Word"
+    "title" : "Spelling"
+  },
+  {
+    "action" : "checkSelectionSpelling:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.0",
+    "target" : "responder",
+    "title" : "Check Spelling in Selection…"
+  },
+  {
+    "action" : "checkDocumentSpelling:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.1",
+    "target" : "responder",
+    "title" : "Check Spelling in Document…"
+  },
+  {
+    "action" : "nextSpellingIssue:",
+    "key" : ";",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.2",
+    "target" : "responder",
+    "title" : "Next Spelling Issue…"
+  },
+  {
+    "action" : "stopSpelling:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.3",
+    "target" : "responder",
+    "title" : "Stop Checking Spelling"
   },
   {
     "action" : "submenuAction:",
@@ -1665,11 +1701,20 @@
     "title" : "Typing"
   },
   {
+    "action" : "complete",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.0",
+    "target" : "explicit",
+    "title" : "Complete Word"
+  },
+  {
     "action" : "command:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "toggleOvertype",
-    "position" : "2.23.0",
+    "position" : "2.23.1",
     "target" : "responder",
     "title" : "Toggle Overtype"
   },
@@ -1678,7 +1723,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.1",
+    "position" : "2.23.2",
     "target" : "explicit",
     "title" : "Auto-Indent on Return"
   },
@@ -1687,7 +1732,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.2",
+    "position" : "2.23.3",
     "target" : "explicit",
     "title" : "Auto-Pair Brackets and Quotes"
   },
@@ -1696,7 +1741,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.3",
+    "position" : "2.23.4",
     "target" : "explicit",
     "title" : "Insert Snippet…"
   },
@@ -1705,7 +1750,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.4",
+    "position" : "2.23.5",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },

@@ -37,3 +37,7 @@ Catalog 022 shares 021’s document and menu checks. DocumentRelocation also has
 ## Apple productivity actions (9 December 2026)
 
 Apple catalog 061 maps to MarkdownBlocks, ReminderReview, AutomationController and PreviewCoreChecks. 062 adds RemindersConnector, ReminderChecks and AutomationControllerChecks. 052 maps to TextTankMain, ApplicationBootstrap, CompareService, MergeController and CompareControllerChecks. 051 maps to TextTankMain, AutomationCore, AutomationController, AutomationChecks and AutomationControllerChecks. The Tools menu fixture, Audit29IntentChecks and DocumentPinningChecks retain command identities. DS-107 requires separate review of each native workflow. These native additions leave reference dispositions unchanged.
+
+## Native writing tools (9 December 2026)
+
+Apple 081 maps to TextTankApp/SpellingService.swift, SpellingReview.swift, SpellingPanel.swift, MainMenu.swift and CommandDiscovery.swift. DocumentPinningChecks covers ranges, actions, sheet review, cancellation, Undo, macros and menu identities. WorkspaceSidebarChecks covers source context. The approved scope is explicit spelling checks only.
