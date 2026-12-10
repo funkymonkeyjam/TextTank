@@ -91,7 +91,7 @@ struct CommandRecents: Equatable {
         (["File", "Workspace"], "File"),
         (["Edit", "Encode and Decode"], "Text Utilities"),
         (["Edit", "Format JSON"], "Text Utilities"),
-        (["Edit", "Complete Word"], "Language"),
+        (["Edit", "Typing", "Complete Word"], "Language"),
         (["Edit", "Typing", "Toggle Overtype"], "Edit"),
         (["Edit", "Typing"], "View"),
         (["Find", "Bookmarks"], "Search › Bookmarked Lines"),
@@ -114,6 +114,7 @@ struct CommandRecents: Equatable {
     /// regrouped on 23 November 2026 (DS-D13), by today's whole path. Close Split View has no
     /// row now: Split Tab View is the one toggle, and answers to the old name.
     static let formerPaths: [(current: [String], former: String)] = [
+        (["Edit", "Typing", "Complete Word"], "Edit › Complete Word"),
         (["Edit", "Copy Options", "Copy for This Mac Only"], "Edit › Selection › Copy for This Mac Only"),
         (["Edit", "Copy Options", "Copy Link to This Line"], "Edit › Selection › Copy Link to This Line"),
         (["Edit", "Copy Options", "Copy Link to Heading"], "Edit › Copy Link to Heading"),
@@ -310,6 +311,8 @@ struct CommandRecents: Equatable {
                 let identity: [String]
                 if route.starts(with: ["File", "External Changes"]) || selector == "duplicateAsUntitled:" {
                     identity = ["File", item.title]
+                } else if selector == "complete" {
+                    identity = ["Edit", item.title]
                 } else if route.starts(with: ["Edit", "Copy Options"]) {
                     identity =
                         selector == "copyLinkToHeading:" ? ["Edit", item.title] : ["Edit", "Selection", item.title]
@@ -364,6 +367,10 @@ struct CommandRecents: Equatable {
             }
         }
         switch selector {
+        case "checkSelectionSpelling:": return ("Reviews selected text with the Mac spelling checker, up to 1 MB", nil)
+        case "checkDocumentSpelling:", "nextSpellingIssue:":
+            return ("Reviews this document with the Mac spelling checker, up to 1 MB", nil)
+        case "stopSpelling:": return ("Stops the current spelling check", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)

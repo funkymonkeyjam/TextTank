@@ -249,11 +249,16 @@ import EditorBridge
         _ = editor.setSelectionAnchor(55, caret: 55)
         let lineTitle = "Copy Link to Line \(editor.statusInfo.line)"
         let caretMenu = editor.sourceActions?() ?? []
-        check(caretMenu.map(\.title) == [lineTitle], "a saved caret offers the exact target line")
+        check(
+            caretMenu.map(\.title) == [lineTitle, "Check Spelling in Document…"],
+            "a saved caret offers the exact target line")
         _ = editor.setSelectionAnchor(40, caret: 55)
         let selectedMenu = editor.sourceActions?() ?? []
         check(
-            selectedMenu.map(\.title) == ["Share Selection…", "Copy for This Mac Only", lineTitle]
+            selectedMenu.map(\.title) == [
+                "Share Selection…", "Copy for This Mac Only", lineTitle, "Check Spelling in Selection…",
+                "Check Spelling in Document…"
+            ]
                 && !caretMenu.contains(where: plainTab.validateMenuItem),
             "changing the selection invalidates an open context menu and a fresh one targets the new passage")
         _ = editor.setSelectionAnchor(41, caret: 54)

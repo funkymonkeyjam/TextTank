@@ -1079,6 +1079,9 @@ extension DocumentChecks {
                 ], "every committed persistence fixture is decoded by a check")
             check(!writing, "persistence fixtures were not rewritten by this run")
         }
+        section("explicit source spelling and correction", #line) {
+            try spellingChecks()
+        }
         // F251
         section("menu and command wiring", #line) {
             let document = TextDocument()
@@ -1117,6 +1120,15 @@ extension DocumentChecks {
             // the menu bar; Clear Selection and the document's indentation are in no menu here
             // and stay in their own status fields (DesignStatusChecks checks the keyboard route).
             let listed = walk(bar, "").filter { !$0.1.isHidden }
+            let spellingContext = ShortcutCatalog.catalog(in: bar).context
+            var overridden = EditorSettings()
+            let spellingKey = MenuShortcut(";", [.command])
+            overridden.assignShortcut(spellingKey, to: "upper", in: spellingContext)
+            check(
+                EditorSettings().effectiveShortcut(for: "nextSpellingIssue:", in: spellingContext) == spellingKey
+                    && overridden.effectiveShortcut(for: "nextSpellingIssue:", in: spellingContext) == nil
+                    && overridden.effectiveShortcut(for: "upper", in: spellingContext) == spellingKey,
+                "the spelling default yields to an existing Command-semicolon assignment")
             let marksBefore = document.editor.bookmarkCount
             for command in ["bookmarkToggle", "bookmarkNext", "bookmarkPrevious"] {
                 let found = listed.first { $0.1.representedObject as? String == command }
@@ -1379,6 +1391,13 @@ extension DocumentChecks {
             accounted += identities([
                 ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
             ])
+            accounted += identities(
+                ["checkSelectionSpelling:", "checkDocumentSpelling:", "nextSpellingIssue:", "stopSpelling:"].map {
+                    [
+                        "action": $0, "object": "", "key": $0 == "nextSpellingIssue:" ? ";" : "",
+                        "modifiers": "1048576", "target": "responder"
+                    ]
+                })
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
@@ -1849,8 +1868,288 @@ extension DocumentChecks {
                 EditorWindowController.goToLine(1, in: document.editor, macros: nil)
                     && document.editor.selectionCaret == 0 && discarded.count == 2,
                 "Go to Line outside a recording moves the caret and reports nothing")
+            // F277 also applies to highlighting an issue, even when the review is cancelled before Replace.
+            recorder.startRecording()
+            document.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "charRightExtend"))
+            check(
+                EditorWindowController.selectSpellingIssue(0..<1, in: document.editor, macros: recorder)
+                    && discarded.count == 2,
+                "highlighting the already-selected spelling issue keeps an accurate recording")
+            check(
+                try recorder.finishRecording()?.steps.count == 1, "no-op spelling navigation retains the recorded step")
+            recorder.startRecording()
+            document.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "charRight"))
+            check(
+                EditorWindowController.selectSpellingIssue(4..<7, in: document.editor, macros: recorder)
+                    && document.editor.selectedText == "two" && discarded.count == 3
+                    && discarded.last?.localizedCaseInsensitiveContains("spelling") == true,
+                "a spelling jump discards an incomplete recording before any correction")
+            rejects("spelling navigation cannot silently save a partial recording", message: "Recording was discarded")
+            {
+                _ = try recorder.finishRecording()
+            }
             document.editor.text = ""
             document.close()
         }
+    }
+}
+
+// Do not consult or change the host's spelling dictionary in native checks.
+@MainActor private final class FixtureSpellingService: SpellingService {
+    var requests: [(text: String, byte: Int)] = []
+    var learned: [String] = []
+    var ignored: [String] = []
+    var beforeReply: (() -> Void)?
+    var fail = false
+    var suspendNext = false
+    var pending: CheckedContinuation<Void, Never>?
+    var lateReply = false
+
+    func check(_ text: String, from byte: Int) async throws -> SpellingIssue? {
+        requests.append((text, byte))
+        if suspendNext {
+            suspendNext = false
+            // Deliberately ignore task cancellation, just like an already-submitted system request.
+            await withCheckedContinuation { pending = $0 }
+            lateReply = true
+        }
+        beforeReply?()
+        if fail { throw CocoaError(.fileReadUnknown) }
+        guard (0...text.utf8.count).contains(byte) else { throw CocoaError(.fileReadInvalidFileName) }
+        let bytes = Data(text.utf8)
+        for word in ["wrng", "typoo"] where !learned.contains(word) && !ignored.contains(word) {
+            if let range = bytes.range(of: Data(word.utf8), in: byte..<bytes.count) {
+                return SpellingIssue(range: range, word: word, suggestions: word == "wrng" ? ["wrong", "writing"] : [])
+            }
+        }
+        return nil
+    }
+    func learn(_ word: String) { learned.append(word) }
+    func ignore(_ word: String) { ignored.append(word) }
+}
+
+extension DocumentChecks {
+    @MainActor private static func spellingChecks() throws {
+        let prefix = "שלום ", lead = "💭 e\u{301}\r\n", scope = lead + "wrng", tail = "\rtypoo\n"
+        let original = prefix + scope + tail, start = prefix.utf8.count, end = start + scope.utf8.count
+        let range = NSRange(location: lead.utf16.count, length: 4)
+        check(
+            SpellingIssue.byteRange(range, in: scope) == lead.utf8.count..<scope.utf8.count,
+            "spelling maps UTF-16 offsets after a surrogate pair, combining mark and CRLF to exact source bytes")
+        for invalid in [
+            NSRange(location: 1, length: 1), NSRange(location: 3, length: 1),
+            NSRange(location: NSNotFound, length: 1), NSRange(location: 2, length: Int.max)
+        ] {
+            check(SpellingIssue.byteRange(invalid, in: scope) == nil, "reject unsafe spelling range \(invalid)")
+        }
+
+        let document = TextDocument(), service = FixtureSpellingService()
+        document.spellingService = service
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
+        defer { document.close() }
+        let tab = try requireValue(document.presentation, "spelling tab")
+        let window = try requireValue(tab.hostWindow, "spelling workspace")
+        defer { window.attachedSheet?.cancelOperation(nil) }
+        let editor = tab.activeEditor
+        window.makeFirstResponder(editor)
+        check(!tab.canCheckSpelling(selection: false), "empty source cannot be checked")
+        let limit = 1_048_576
+        let large = String(repeating: "abc ", count: limit / 4)
+        editor.text = large + "!"
+        _ = editor.setSelectionAnchor(0, caret: limit + 1)
+        check(
+            !tab.canCheckSpelling(selection: false) && !tab.canCheckSpelling(selection: true),
+            "an oversized document and oversized selection both disable checking")
+        tab.checkDocumentSpelling(nil)
+        tab.checkSelectionSpelling(nil)
+        check(service.requests.isEmpty && !tab.spellingInProgress, "oversized scopes never reach the service")
+        _ = editor.setSelectionAnchor(0, caret: limit)
+        try require(tab.canCheckSpelling(selection: true), "a bounded passage of a larger file remains eligible")
+        let began = ProcessInfo.processInfo.systemUptime
+        tab.checkSelectionSpelling(nil)
+        spinUntil("1 MiB spelling fixture") { !tab.spellingInProgress }
+        let elapsed = (ProcessInfo.processInfo.systemUptime - began) * 1_000
+        print("NOTE spelling 1 MiB selection, injected service including run-loop wait: \(elapsed) ms")
+        check(
+            service.requests.count == 1 && service.requests.first?.text.utf8.elementsEqual(large.utf8) == true
+                && editor.byteLength == limit + 1 && editor.selectionEnd == limit,
+            "the 1 MiB limit is inclusive and does not expose the trailing byte")
+        service.requests.removeAll()
+        editor.text = original
+        editor.resetUndoHistory()
+        editor.setSavePoint()
+        let revision = editor.revision
+        try require(
+            editor.setSelectionRanges([
+                TTSelectionRange(anchor: 0, caret: start), TTSelectionRange(anchor: end, caret: end + 1)
+            ]), "two spelling selections")
+        tab.checkSelectionSpelling(nil)
+        check(!tab.canCheckSpelling(selection: true) && service.requests.isEmpty, "never join disjoint passages")
+        _ = editor.setSelectionAnchor(end, caret: start)
+        let action = #selector(EditorWindowController.checkSelectionSpelling(_:))
+        let item = try requireValue(editor.sourceActions?().first { $0.action == action }, "source spelling command")
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        tab.checkSelectionSpelling(item)
+        check(!tab.canCheckSpelling(selection: true) && service.requests.isEmpty, "reject a stale contextual command")
+        _ = editor.setSelectionAnchor(end, caret: start)
+
+        func review(after previous: NSWindow? = nil) throws -> NSWindow {
+            spinUntil("spelling review") {
+                window.attachedSheet !== previous && window.attachedSheet?.identifier?.rawValue == "spelling.review"
+            }
+            return try requireValue(window.attachedSheet, "review is a document sheet")
+        }
+        func control<T: NSView>(_ sheet: NSWindow, _ name: String, _ type: T.Type) throws -> T {
+            func descendants(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(descendants) }
+            let views = descendants(try requireValue(sheet.contentView, "review content"))
+            return try requireValue(views.first { $0.identifier?.rawValue == "spelling." + name } as? T, name)
+        }
+        func finished() {
+            spinUntil("spelling scope to finish") { !tab.spellingInProgress && window.attachedSheet == nil }
+        }
+
+        service.suspendNext = true
+        tab.checkDocumentSpelling(nil)
+        spinUntil("a pending spelling request") { service.pending != nil }
+        let pending = try requireValue(service.pending, "suspended spelling service")
+        service.pending = nil
+        let saved = editor.selectionSnapshot
+        tab.stopSpelling(nil)
+        check(
+            !tab.spellingInProgress && tab.canCheckSpelling(selection: true),
+            "Stop releases the source immediately, without waiting for a system callback")
+        pending.resume()
+        spinUntil("the cancelled service to reply") { service.lateReply }
+        finished()
+        check(
+            editor.selectionSnapshot == saved && editor.revision == revision && service.requests.count == 1
+                && window.attachedSheet == nil && service.learned.isEmpty && service.ignored.isEmpty,
+            "Stop Spelling discards a late result without changing the selection or presenting a sheet")
+        service.requests.removeAll()
+
+        let fresh = try requireValue(editor.sourceActions?().first { $0.action == action }, "fresh spelling context")
+        try require(NSApp.sendAction(action, to: fresh.target, from: fresh), "invoke selection spelling")
+        let first = try review()
+        check(
+            service.requests.count == 1 && service.requests.first?.byte == 0
+                && service.requests.first?.text.utf8.elementsEqual(scope.utf8) == true
+                && editor.selectionStart == end - 4 && editor.selectionEnd == end && editor.revision == revision,
+            "only the reversed selection reaches the service and the exact spelling issue is selected without editing")
+        let suggestions = try control(first, "suggestions", NSTableView.self)
+        let replace = try control(first, "replace", NSButton.self)
+        let next = try control(first, "next", NSButton.self)
+        let cancel = try control(first, "cancel", NSButton.self)
+        check(
+            suggestions.numberOfRows == 2 && suggestions.selectedRow == 0
+                && suggestions.accessibilityLabel()?.isEmpty == false && replace.isEnabled
+                && next.keyEquivalent == ";" && next.keyEquivalentModifierMask.contains(.command)
+                && cancel.keyEquivalent == "\u{1b}" && replace.keyEquivalent != "\r",
+            "labeled choices with keyboard Next and Escape, no default replacement")
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            first.appearance = NSAppearance(named: appearance)
+            first.setContentSize(first.contentMinSize)
+            let content = try requireValue(first.contentView, "resized review")
+            content.layoutSubtreeIfNeeded()
+            for name in ["next", "learn", "ignore", "cancel", "replace"] {
+                let button = try control(first, name, NSButton.self)
+                check(
+                    button.accessibilityLabel()?.isEmpty == false && button.frame.height >= 20
+                        && content.bounds.contains(button.convert(button.bounds, to: content)),
+                    "spelling \(name) is labeled and fits at minimum size under \(appearance.rawValue)")
+            }
+        }
+        first.cancelOperation(nil)
+        finished()
+        check(
+            editor.revision == revision && !editor.modified && service.learned.isEmpty && service.ignored.isEmpty
+                && (window.firstResponder as? NSView)?.isDescendant(of: editor) == true,
+            "Escape returns to source without changing text, Undo or dictionary")
+
+        _ = editor.setSelectionAnchor(editor.byteLength, caret: start)
+        tab.checkSelectionSpelling(nil)
+        let correction = try review()
+        try control(correction, "suggestions", NSTableView.self).selectRowIndexes(
+            IndexSet(integer: 1), byExtendingSelection: false)
+        try control(correction, "replace", NSButton.self).performClick(nil)
+        let shifted = try review(after: correction)
+        check(
+            editor.selectedText == "typoo" && editor.selectionStart == end + 4,
+            "the next issue is offset by the longer replacement inside a selection")
+        shifted.cancelOperation(nil)
+        finished()
+        let edited = prefix + lead + "writing" + tail
+        check(
+            same(editor.text, edited) && editor.modified,
+            "only the chosen suggestion changes, preserving surrounding bytes")
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(same(editor.text, original) && !editor.modified, "one Undo returns to the exact save point")
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "redo"))
+        check(same(editor.text, edited), "Redo replays only the correction")
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+
+        tab.checkDocumentSpelling(nil)
+        let keyboard = try review()
+        let shortcut = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: keyboard.windowNumber,
+                context: nil, characters: ";", charactersIgnoringModifiers: ";", isARepeat: false, keyCode: 41),
+            "spelling shortcut")
+        try require(keyboard.performKeyEquivalent(with: shortcut), "Command-semicolon advances inside the review")
+        let empty = try review(after: keyboard)
+        let emptyList = try control(empty, "suggestions", NSTableView.self)
+        let unavailable = try control(empty, "replace", NSButton.self)
+        check(
+            editor.selectedText == "typoo" && emptyList.numberOfRows == 0 && !unavailable.isEnabled
+                && service.learned.isEmpty && service.ignored.isEmpty && !editor.modified,
+            "Next skips one issue without a dictionary change or an invented replacement")
+        empty.cancelOperation(nil)
+        finished()
+
+        _ = editor.setSelectionAnchor(0, caret: start)
+        editor.readOnly = true
+        tab.nextSpellingIssue(nil)
+        let following = try review()
+        let locked = try control(following, "replace", NSButton.self)
+        check(
+            service.requests.last?.byte == start && service.requests.last?.text == original
+                && editor.selectedText == "wrng" && !locked.isEnabled,
+            "Next starts at the selection end and still allows read-only review")
+        following.cancelOperation(nil)
+        finished()
+        editor.readOnly = false
+
+        tab.checkDocumentSpelling(nil)
+        let stale = try review()
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        try control(stale, "learn", NSButton.self).performClick(nil)
+        finished()
+        check(service.learned.isEmpty && !editor.modified, "a stale sheet cannot teach the wrong word")
+        service.beforeReply = { _ = editor.setSelectionAnchor(start, caret: start) }
+        tab.checkDocumentSpelling(nil)
+        finished()
+        service.beforeReply = nil
+        check(editor.selectionCaret == start && editor.selectionStart == start, "discard results after a caret change")
+        service.fail = true
+        let count = service.requests.count
+        tab.checkDocumentSpelling(nil)
+        finished()
+        service.fail = false
+        check(service.requests.count == count + 1 && !editor.modified, "a service failure leaves the source alone")
+
+        tab.checkDocumentSpelling(nil)
+        let documentReview = try review()
+        check(service.requests.last?.byte == 0 && editor.selectedText == "wrng", "document scope begins at byte zero")
+        try control(documentReview, "ignore", NSButton.self).performClick(nil)
+        let second = try review(after: documentReview)
+        check(service.ignored == ["wrng"] && editor.selectedText == "typoo", "Ignore advances in document scope")
+        try control(second, "learn", NSButton.self).performClick(nil)
+        finished()
+        check(
+            service.learned == ["typoo"] && service.ignored == ["wrng"] && same(editor.text, original)
+                && !editor.modified,
+            "only explicit dictionary choices reach the injected service, without source edits")
     }
 }

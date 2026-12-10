@@ -53,3 +53,7 @@ In a supported save conflict or a dirty external reload, Keep Both opens the off
 ## Apple productivity actions (9 December 2026)
 
 Reviewed external actions follow DS-20–25, DS-42–45, DS-52, DS-70–74 and DS-106–107. Unchecked Markdown tasks and configured Reminders outputs share an editable review, explicit writable list choice and durable retry receipts. A Finder Quick Action reviews two saved inputs in order before Compare. Shortcuts resolve a saved text transformation by identity and refuse missing or ambiguous legacy references. No input document is modified by these routes.
+
+## On-demand spelling (081)
+
+Edit → Spelling, command search and the source context menu review a single contiguous selection or the document. Command-semicolon advances without wrapping and yields to existing assignments. Only a chosen suggestion changes text, in one Undo step. Ignore belongs to the open document and Learn explicitly requests a system dictionary change. Never enable continuous checking, substitutions or autocorrection. Complete Word is under Edit → Typing.

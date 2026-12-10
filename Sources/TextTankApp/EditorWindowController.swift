@@ -23,6 +23,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// What this tab shows of its document. Every tab starts with Source.
     var viewMode = DocumentViewMode.source
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
+    var spellingTask: Task<Void, Never>?
+    var spellingInProgress: Bool { spellingTask != nil }
     var preparingShare = false
     var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
@@ -1199,6 +1201,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         saveToolbarArrangement()
         endFindPreview(restore: false)
         cancelInlineSearch()
+        spellingTask?.cancel()
+        spellingTask = nil
         statusClosed = true
         updateInlineFindValidation()
         statusTimer?.invalidate()
@@ -2146,6 +2150,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             item.state = secondary == nil ? .off : .on
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
+        case #selector(stopSpelling(_:)): return spellingInProgress && isActiveTab && workspaceOwnsCommandFocus
+        case #selector(checkSelectionSpelling(_:)):
+            return matchesSourceContext(item) && canCheckSpelling(selection: true)
+        case #selector(checkDocumentSpelling(_:)), #selector(nextSpellingIssue(_:)):
+            return matchesSourceContext(item) && canCheckSpelling(selection: false)
         case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
         case #selector(shareDocumentCopy(_:)): return canShareDocument
         case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly

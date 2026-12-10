@@ -216,8 +216,15 @@ extension AppDelegate {
         format.addItem(utilities.menuItem(.formatYAML))
         edit.addItem(title: "Format Document", action: #selector(RunController.formatDocument(_:)), target: runner)
         edit.addItem(.separator())
-        edit.addItem(languages.completeWordMenuItem())
+        let spelling = edit.addSubmenu(titled: "Spelling")
+        spelling.addItem(SourceAction.spellSelection.item())
+        spelling.addItem(SourceAction.spellDocument.item())
+        spelling.addItem(
+            title: "Next Spelling Issue…", action: #selector(EditorWindowController.nextSpellingIssue(_:)),
+            fallback: MenuShortcut(";", [.command]))
+        spelling.addItem(title: "Stop Checking Spelling", action: #selector(EditorWindowController.stopSpelling(_:)))
         let typing = edit.addSubmenu(titled: "Typing")
+        typing.addItem(languages.completeWordMenuItem())
         typing.addCommand(.toggleOvertype)
         typing.addItem(
             title: "Auto-Indent on Return", action: #selector(SettingsController.toggleAutoIndent(_:)), target: settings
@@ -509,7 +516,7 @@ extension NSMenu {
 }
 
 @MainActor enum SourceAction: CaseIterable {
-    case share, localCopy, lineLink
+    case share, localCopy, lineLink, spellSelection, spellDocument
 
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
@@ -522,6 +529,14 @@ extension NSMenu {
             title = "Copy for This Mac Only"
             action = #selector(EditorWindowController.copyForThisMacOnly(_:))
             help = "Other apps on this Mac can still read the clipboard."
+        case .spellSelection:
+            title = "Check Spelling in Selection…"
+            action = #selector(EditorWindowController.checkSelectionSpelling(_:))
+            help = "Review spelling in the selected text with the Mac spelling checker, up to 1 MB."
+        case .spellDocument:
+            title = "Check Spelling in Document…"
+            action = #selector(EditorWindowController.checkDocumentSpelling(_:))
+            help = "Review spelling from the start of this document with the Mac spelling checker, up to 1 MB."
         case .lineLink:
             title = "Copy Link to This Line"
             action = #selector(EditorWindowController.copyLinkToThisLine(_:))

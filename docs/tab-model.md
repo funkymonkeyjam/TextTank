@@ -513,7 +513,7 @@ Each tab has a path bar below its tab strip. View > Editor Groups > Path Bar tog
 
 When you scroll past a function’s declaration, its heading stays above the source until you leave the function. Each split follows its own position. Focus Mode hides the heading.
 
-Edit > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
+Edit > Typing > Complete Word offers words from the current document alongside the language’s built-in suggestions. Press Return or Tab to accept a suggestion, or Escape to dismiss it. In Settings > Editing, enable “Suggest words as I type” to see matches after typing two characters. Document suggestions cover files up to 2 MiB.
 
 Choose Edit > Typing > Manage Snippets to save a reusable piece of text. In the snippet, write ${1:name} to make “name” the first field, $2 for the second field, and $0 for the final position. A repeated number selects all its copies together. Insert Snippet lets you choose by name. Tab moves forward, Shift-Tab moves back, and Escape ends field navigation. Inserting a snippet is one Undo. Text in a snippet is always inserted literally apart from its numbered fields and backslash escapes.
 
