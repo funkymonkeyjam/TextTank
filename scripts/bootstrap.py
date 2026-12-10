@@ -188,6 +188,8 @@ def scintilla_plan(root):
         'scripts/dependency-patches/scintilla-long-line-layout.patch',
         'scripts/dependency-patches/scintilla-text-viewport.patch',
         'scripts/dependency-patches/scintilla-document-case.patch',
+        'scripts/dependency-patches/scintilla-accessible-ranges.patch',
+        'scripts/dependency-patches/scintilla-composition.patch',
     )
     if tuple(item.get('path') for item in patches) != allowed[:len(patches)]:
         raise ValueError('Unsupported Scintilla patch path or order')

@@ -319,7 +319,10 @@ import AppKit
     }
     private lazy var textServices = TextServices(newDocument: Self.openAutomationOutput)
 
-    func installTextServices() { NSApp.servicesProvider = textServices }
+    func installTextServices() {
+        NSApp.servicesProvider = textServices
+        NSApp.registerServicesMenuSendTypes([.string], returnTypes: [.string])
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         installTextServices()

@@ -34,6 +34,19 @@ import NativeSearch
     }
 }
 
+@MainActor private final class DelayedServiceReply: NSObject, @MainActor NSPasteboardItemDataProvider {
+    let provide: () -> Data
+    init(provide: @escaping () -> Data) { self.provide = provide }
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+        provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        guard Thread.isMainThread else { return }
+        let bytes = MainActor.assumeIsolated { provide() }
+        item.setData(bytes, forType: type)
+    }
+}
+
 extension DocumentChecks {
     @MainActor static func openSaveRecovery(root: URL, documents: TextDocumentController, section: SectionRunner) {
         let files = FileManager.default
@@ -554,6 +567,94 @@ extension DocumentChecks {
                 receipt.pid == ProcessInfo.processInfo.processIdentifier && receipt.state == .closed,
                 "completion carries the responding process identity and closed state")
         }
+        section("Source sends and receives text through the native Services responder chain", #line) {
+            let source = DocumentFactory.makeUntitled(display: true)
+            defer { source.close() }
+            let tab = try requireValue(source.presentation, "Services source tab")
+            let editor = tab.activeEditor
+            let selected = "雪\r\ne\u{301}🙂"
+            let original = "a" + selected + "z"
+            edit(source, original)
+            tab.host.activate(tab, focus: true)
+            tab.hostWindow?.makeKeyAndOrderFront(nil)
+            try require(tab.hostWindow?.makeFirstResponder(editor) == true, "source acquired focus")
+            let responder = try requireValue(tab.hostWindow?.firstResponder, "source responder")
+            @MainActor func selectText() { _ = editor.setSelectionAnchor(editor.byteLength - 1, caret: 1) }
+            @MainActor func request(_ returns: NSPasteboard.PasteboardType? = .string) -> SourceServiceRequest? {
+                responder.validRequestor(forSendType: .string, returnType: returns) as? SourceServiceRequest
+            }
+            let board = NSPasteboard.withUniqueName(), unrelated = NSPasteboard.withUniqueName()
+            defer {
+                board.releaseGlobally()
+                unrelated.releaseGlobally()
+            }
+            selectText()
+            let exchange = try requireValue(request(), "AppKit resolves the source's plain-text Services requestor")
+            try require(exchange.writeSelection(to: board, types: [.string]), "write to invocation pasteboard")
+            check(
+                board.string(forType: .string).map { Data($0.utf8) } == Data(selected.utf8),
+                "only the selected Unicode bytes leave the source")
+            board.clearContents()
+            try require(board.setData(Data("\u{feff}返\r\n".utf8), forType: .string), "fixture returned plain text")
+            check(
+                !exchange.readSelection(from: unrelated) && exchange.readSelection(from: board)
+                    && !exchange.readSelection(from: board), "only one reply from the matching exchange is applied")
+            check(editor.checkedUTF8Data == Data("a\u{feff}返\r\nz".utf8), "outside bytes survive returned edit")
+            _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+            check(editor.checkedUTF8Data == Data(original.utf8), "one Undo restores the source bytes")
+
+            selectText()
+            let stale = try requireValue(request(), "second Services exchange")
+            try require(stale.writeSelection(to: board, types: [.string]), "send before moving caret")
+            _ = editor.setSelectionAnchor(0, caret: 1)
+            board.clearContents()
+            _ = board.setString("unwanted", forType: .string)
+            let revision = editor.revision
+            check(
+                !stale.readSelection(from: board) && editor.revision == revision,
+                "a returned edit cannot land on a different selection")
+            selectText()
+            let delayed = try requireValue(request(), "exchange with a promised pasteboard item")
+            try require(delayed.writeSelection(to: board, types: [.string]), "send before deferred reply")
+            let provider = DelayedServiceReply {
+                _ = editor.setSelectionAnchor(0, caret: 1)
+                return Data("late".utf8)
+            }
+            let item = NSPasteboardItem()
+            item.setDataProvider(provider, forTypes: [.string])
+            board.clearContents()
+            try require(board.writeObjects([item]), "publish promised reply")
+            _ = withExtendedLifetime(provider) {
+                check(
+                    !delayed.readSelection(from: board) && editor.revision == revision && editor.selectionStart == 0,
+                    "revalidate the source after AppKit materializes promised text")
+            }
+
+            selectText()
+            @MainActor func reject(_ bytes: Data) throws {
+                let guarded = try requireValue(request(), "guarded Services exchange")
+                try require(guarded.writeSelection(to: board, types: [.string]), "send guarded selection")
+                board.clearContents()
+                try require(board.setData(bytes, forType: .string), "publish test data")
+                check(
+                    !guarded.readSelection(from: board) && editor.revision == revision,
+                    "unsupported reply preserves source and Undo")
+            }
+            try reject(Data([0xff]))
+            try reject(Data(repeating: 65, count: SizePolicy.standard.editorTransform + 1))
+            source.format = FileFormat(encoding: .latin1)
+            try reject(Data("界".utf8))
+            source.format = FileFormat()
+            editor.readOnly = true
+            check(request() == nil && request(nil) != nil, "read-only selection allows send-only Services")
+            editor.readOnly = false
+            _ = editor.setSelectionRanges([
+                TTSelectionRange(anchor: 0, caret: 1),
+                TTSelectionRange(anchor: 1, caret: editor.byteLength)
+            ])
+            check(request() == nil, "disjoint selections are unavailable")
+        }
+
         section("macOS Services selected text", #line) {
             let originalProvider = NSApp.servicesProvider
             defer { NSApp.servicesProvider = originalProvider }

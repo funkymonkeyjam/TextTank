@@ -111,8 +111,13 @@ import WebKit
     }
 
     func addTableCommands(to menu: NSMenu) {
-        defer { menuHit = nil }
-        guard let hit = menuHit, let (editor, _, table, total) = tableContext(hit, requiresWrite: false) else { return }
+        guard let hit = menuHit else { return }
+        menuHit = nil
+        addTableCommands(to: menu, hit: hit)
+    }
+
+    private func addTableCommands(to menu: NSMenu, hit: TableHit) {
+        guard let (editor, _, table, total) = tableContext(hit, requiresWrite: false) else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let copy = menu.addItem(withTitle: "Copy Table for Excel", action: #selector(copyTable(_:)), keyEquivalent: "")
         copy.target = self
@@ -243,9 +248,24 @@ import WebKit
                 let tables = page.scrollMap?.editableTables, tables.indices.contains(index),
                 tables[index].contains(header: header, row: row, column: column)
             {
-                menuHit = TableHit(
+                let hit = TableHit(
                     editor: editor, url: url, revision: revision, index: index, header: header,
                     row: row, column: column)
+                if let x = args["keyboardX"] as? Double, let y = args["keyboardY"] as? Double {
+                    if let web = message.webView, let responder = web.window?.firstResponder as? NSView,
+                        responder === web || responder.isDescendant(of: web)
+                    {
+                        let menu = NSMenu(title: "Table Actions")
+                        addTableCommands(to: menu, hit: hit)
+                        let point = NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y)
+                        // The web view filters menus that originate in WebKit. Present this native
+                        // menu from its containing view, anchored at the keyboard-focused cell.
+                        let container = presenter.view
+                        menu.popUp(positioning: nil, at: web.convert(point, to: container), in: container)
+                    }
+                } else {
+                    menuHit = hit
+                }
             }
             replyHandler(true, nil)
             return
@@ -402,6 +422,7 @@ import WebKit
             cell.focus({preventScroll:true});
           }
           for (const table of tables) {
+            table.setAttribute('aria-description', 'Use arrow keys to choose a cell and Control-Return for table actions.');
             const first = table.rows[0]?.cells[0];
             if (first) first.tabIndex = 0;
           }
@@ -432,7 +453,10 @@ import WebKit
             try {
               response = await send(task ? {label:Number(cell.dataset.task)} : address(cell));
             } catch { return; }
-            if (ticket !== opening || !cell.isConnected || active) return;
+            if (ticket !== opening || !cell.isConnected || active || document.activeElement !== cell) {
+              send({key:response.key, cancel:true}).catch(() => {});
+              return;
+            }
             const field = document.createElement(task ? 'textarea' : 'input'), box = document.createElement('span');
             const apply = document.createElement('button'), cancel = document.createElement('button');
             box.className = 'markdown-editor ' + (task ? 'task-text-editor' : 'table-cell-editor');
@@ -488,6 +512,7 @@ import WebKit
               if (!box.contains(e.relatedTarget) && !field.readOnly && field.value === response.text) close(false);
             });
           }
+          window.addEventListener('blur', () => { opening++; });
           document.addEventListener('pointerdown', () => { opening++; }, true);
           document.addEventListener('click', e => {
             if (!e.isTrusted || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ||
@@ -496,16 +521,31 @@ import WebKit
             if (cell && cell.getAttribute('aria-disabled') !== 'true') { focusTarget(cell); open(cell); }
           });
           document.addEventListener('keydown', e => {
-            if (!e.isTrusted || active || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+            if (!e.isTrusted || e.isComposing || active || e.metaKey || e.altKey || e.shiftKey) return;
             const cell = e.target.closest('.task-text,td,th');
             if (!cell || cell !== e.target) return;
+            if (e.ctrlKey) {
+              if (e.key === 'Enter' && cell.matches('td,th')) {
+                e.preventDefault();
+                if (!e.repeat) {
+                  const rect = cell.getBoundingClientRect();
+                  send({contextMenu:true, ...address(cell), keyboardX:Math.max(0, Math.min(innerWidth, rect.left)),
+                        keyboardY:Math.max(0, Math.min(innerHeight, rect.bottom))}).catch(() => {});
+                }
+              }
+              return;
+            }
+            if (e.key === 'Escape') { opening++; return; }
             if (e.key === 'Enter') { e.preventDefault(); open(cell); return; }
             if (cell.classList.contains('task-text')) return;
             const rows = cell.closest('table').rows;
             const row = cell.parentElement.rowIndex, col = cell.cellIndex;
             const delta = {ArrowRight:[0,1],ArrowLeft:[0,-1],ArrowDown:[1,0],ArrowUp:[-1,0]}[e.key];
             if (delta && rows[row+delta[0]]?.cells[col+delta[1]]) {
-              e.preventDefault(); focusTarget(rows[row+delta[0]].cells[col+delta[1]]);
+              e.preventDefault();
+              const next = rows[row+delta[0]].cells[col+delta[1]];
+              focusTarget(next);
+              next.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
             }
           });
         };

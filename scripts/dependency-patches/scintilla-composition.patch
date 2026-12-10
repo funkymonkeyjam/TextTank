@@ -1,0 +1,288 @@
+--- a/cocoa/ScintillaCocoa.h
++++ b/cocoa/ScintillaCocoa.h
+@@ -170,6 +170,12 @@
+ 	void UpdateForScroll();
+ 
+ 	// Notifications for the owner.
++	uint64_t textGeneration = 0;
++	void NotifyModified(Document *document, DocModification change, void *data) override {
++		if (FlagSet(change.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText))
++			++textGeneration;
++		Editor::NotifyModified(document, change, data);
++	}
+ 	void NotifyChange() override;
+ 	void NotifyFocus(bool focus) override;
+ 	void NotifyParent(Scintilla::NotificationData scn) override;
+--- a/cocoa/ScintillaCocoa.mm
++++ b/cocoa/ScintillaCocoa.mm
+@@ -922,6 +922,14 @@
+ 			return EncodedFromUTF8(ConstCharPtrFromUPtr(wParam),
+ 					       CharPtrFromSPtr(lParam));
+ 
++		case Message::Undo:
++		case Message::Redo:
++		case Message::EmptyUndoBuffer:
++		case Message::SetReadOnly:
++			if (iMessage != Message::SetReadOnly || wParam)
++				[ContentView() unmarkText];
++			return ScintillaBase::WndProc(iMessage, wParam, lParam);
++
+ 		case Message::SetIMEInteraction:
+ 			// Only inline IME supported on Cocoa
+ 			break;
+@@ -2478,7 +2486,9 @@
+  * Commit the IME text.
+  */
+ void ScintillaCocoa::CompositionCommit() {
+-	pdoc->TentativeCommit();
++	// Accept visible bytes. An intervening Undo in a clone may leave real redo
++	// steps, which must survive retirement of this view's stale mark.
++	pdoc->SetUndoTentative(-1);
+ 	pdoc->DecorationSetCurrentIndicator(static_cast<int>(IndicatorNumbers::Ime));
+ 	pdoc->DecorationFillRange(0, 0, pdoc->Length());
+ }
+--- a/cocoa/ScintillaView.mm
++++ b/cocoa/ScintillaView.mm
+@@ -223,6 +223,9 @@
+ 
+ 	// Set when we are in composition mode and partial input is displayed.
+ 	NSRange mMarkedTextRange;
++	SelectionRange mCompositionSelection;
++	int mCompositionUndoStart;
++	uint64_t mCompositionGeneration;
+ }
+ 
+ @synthesize owner = mOwner;
+@@ -554,44 +557,59 @@
+ 
+ //--------------------------------------------------------------------------------------------------
+ 
+-/**
+- * General text input. Used to insert new text at the current input position, replacing the current
+- * selection if there is any.
+- * First removes the replacementRange.
+- */
++- (BOOL) selectInputReplacement: (NSRange) range {
++	ScintillaCocoa *backend = mOwner.backend;
++	if (range.location == NSNotFound)
++		return YES;
++	if (range.length > NSUIntegerMax - range.location)
++		return NO;
++	const NSRange positions = backend->PositionsFromCharacters(range);
++	if (!NSEqualRanges(range, backend->CharactersFromPositions(positions)))
++		return NO;
++	[mOwner message: SCI_SETSEL wParam: positions.location lParam: NSMaxRange(positions)];
++	return YES;
++}
++
++// Resolve explicit ranges against the visible provisional text. For an implicit
++// update roll back only the current marked segment and recover its original target.
++- (BOOL) prepareInputReplacement: (NSRange) range {
++	ScintillaCocoa *backend = mOwner.backend;
++	if (!self.hasMarkedText)
++		return [self selectInputReplacement:range];
++	if (!backend->pdoc->TentativeActive() || backend->textGeneration != mCompositionGeneration) {
++		[self unmarkText];
++		return NO;
++	}
++	if (range.location != NSNotFound && !NSEqualRanges(range, mMarkedTextRange)) {
++		if (![self selectInputReplacement:range])
++			return NO;
++		[self unmarkText];
++	} else {
++		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
++		backend->CompositionUndo();
++		backend->sel.SetSelection(mCompositionSelection);
++	}
++	return YES;
++}
++
+ - (void) insertText: (id) aString replacementRange: (NSRange) replacementRange {
+-	if ((mMarkedTextRange.location != NSNotFound) && (replacementRange.location != NSNotFound)) {
+-		NSLog(@"Trying to insertText when there is both a marked range and a replacement range");
+-	}
+-
+-	// Remove any previously marked text first.
+-	mOwner.backend->CompositionUndo();
+-	if (mMarkedTextRange.location != NSNotFound) {
+-		const NSRange posRangeMark = mOwner.backend->PositionsFromCharacters(mMarkedTextRange);
+-		[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeMark.location];
+-	}
+-	mMarkedTextRange = NSMakeRange(NSNotFound, 0);
+-
+-	if (replacementRange.location == (NSNotFound-1))
+-		// This occurs when the accent popup is visible and menu selected.
+-		// Its replacing a non-existent position so do nothing.
++	ScintillaCocoa *backend = mOwner.backend;
++	NSString *text = [aString isKindOfClass: [NSAttributedString class]] ? [aString string] : aString;
++	if (![text isKindOfClass: [NSString class]] || [mOwner message: SCI_GETREADONLY] ||
++		replacementRange.location == NSNotFound - 1)
+ 		return;
+-
+-	if (replacementRange.location != NSNotFound) {
+-		const NSRange posRangeReplacement = mOwner.backend->PositionsFromCharacters(replacementRange);
+-		[mOwner message: SCI_DELETERANGE
+-			 wParam: posRangeReplacement.location
+-			 lParam: posRangeReplacement.length];
+-		[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeReplacement.location];
+-	}
+-
+-	NSString *newText = @"";
+-	if ([aString isKindOfClass: [NSString class]])
+-		newText = (NSString *) aString;
+-	else if ([aString isKindOfClass: [NSAttributedString class]])
+-		newText = (NSString *) [aString string];
+-
+-	mOwner.backend->InsertText(newText, CharacterSource::DirectInput);
++	const bool composing = self.hasMarkedText;
++	if (![self prepareInputReplacement:replacementRange])
++		return;
++
++	// Previously finalized segments of this composition join the same Undo. Ordinary
++	// keystrokes retain their normal typing coalescence.
++	const bool joinsPrior = composing && backend->pdoc->UndoCurrent() > mCompositionUndoStart;
++	UndoGroup transaction(backend->pdoc, composing || replacementRange.location != NSNotFound, joinsPrior);
++	if (text.length)
++		backend->InsertText(text, CharacterSource::DirectInput);
++	else if (replacementRange.location != NSNotFound && replacementRange.length)
++		backend->ClearAllSelections();
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+@@ -631,79 +649,48 @@
+  * @param replacementRange The range to remove before insertion.
+  */
+ - (void) setMarkedText: (id) aString selectedRange: (NSRange) range replacementRange: (NSRange) replacementRange {
+-	NSString *newText = @"";
+-	if ([aString isKindOfClass: [NSString class]])
+-		newText = (NSString *) aString;
+-	else if ([aString isKindOfClass: [NSAttributedString class]])
+-		newText = (NSString *) [aString string];
+-
+-	// Replace marked text if there is one.
+-	if (mMarkedTextRange.length > 0) {
+-		mOwner.backend->CompositionUndo();
+-		if (replacementRange.location != NSNotFound) {
+-			// This situation makes no sense and has not occurred in practice.
+-			NSLog(@"Can not handle a replacement range when there is also a marked range");
+-		} else {
+-			replacementRange = mMarkedTextRange;
+-			const NSRange posRangeMark = mOwner.backend->PositionsFromCharacters(mMarkedTextRange);
+-			[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeMark.location];
+-		}
+-	} else {
+-		// Must perform deletion before entering composition mode or else
+-		// both document and undo history will not contain the deleted text
+-		// leading to an inaccurate and unusable undo history.
+-
+-		// Convert selection virtual space into real space
+-		mOwner.backend->ConvertSelectionVirtualSpace();
+-
+-		if (replacementRange.location != NSNotFound) {
+-			const NSRange posRangeReplacement = mOwner.backend->PositionsFromCharacters(replacementRange);
+-			[mOwner message: SCI_DELETERANGE
+-				 wParam: posRangeReplacement.location
+-				 lParam: posRangeReplacement.length];
+-		} else { // No marked or replacement range, so replace selection
+-			if (!mOwner.backend->ScintillaCocoa::ClearAllSelections()) {
+-				// Some of the selection is protected so can not perform composition here
+-				return;
+-			}
+-			// Ensure only a single selection.
+-			mOwner.backend->SelectOnlyMainSelection();
+-			const NSRange posRangeSel = [mOwner selectedRangePositions];
+-			replacementRange = mOwner.backend->CharactersFromPositions(posRangeSel);
+-		}
+-	}
+-
+-	// To support IME input to multiple selections, the following code would
+-	// need to insert newText at each selection, mark each piece of new text and then
+-	// select range relative to each insertion.
+-
+-	if (newText.length) {
+-		// Switching into composition.
+-		mOwner.backend->CompositionStart();
+-
+-		NSRange posRangeCurrent = mOwner.backend->PositionsFromCharacters(NSMakeRange(replacementRange.location, 0));
+-		// Note: Scintilla internally works almost always with bytes instead chars, so we need to take
+-		//       this into account when determining selection ranges and such.
+-		ptrdiff_t lengthInserted = mOwner.backend->InsertText(newText, CharacterSource::TentativeInput);
+-		posRangeCurrent.length = lengthInserted;
+-		mMarkedTextRange = mOwner.backend->CharactersFromPositions(posRangeCurrent);
+-		// Mark the just inserted text. Keep the marked range for later reset.
+-		[mOwner setGeneralProperty: SCI_SETINDICATORCURRENT value: INDICATOR_IME];
+-		[mOwner setGeneralProperty: SCI_INDICATORFILLRANGE
+-				 parameter: posRangeCurrent.location
+-				     value: posRangeCurrent.length];
+-	} else {
+-		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
+-		// Re-enable undo action collection if composition ended (indicated by an empty mark string).
+-		mOwner.backend->CompositionCommit();
+-	}
+-
+-	// Select the part which is indicated in the given range. It does not scroll the caret into view.
+-	if (range.length > 0) {
+-		// range is in characters so convert to bytes for selection.
+-		range.location += replacementRange.location;
+-		NSRange posRangeSelect = mOwner.backend->PositionsFromCharacters(range);
+-		[mOwner setGeneralProperty: SCI_SETSELECTION parameter: NSMaxRange(posRangeSelect) value: posRangeSelect.location];
++	ScintillaCocoa *backend = mOwner.backend;
++	if ([mOwner message: SCI_GETREADONLY] || ![mOwner message: SCI_GETUNDOCOLLECTION])
++		return;
++	NSString *text = [aString isKindOfClass: [NSAttributedString class]] ? [aString string] : aString;
++	if (![text isKindOfClass: [NSString class]])
++		return;
++
++	const bool composing = self.hasMarkedText;
++	if (!composing && (!text.length || backend->pdoc->TentativeActive()))
++		return;
++	if (!composing)
++		mCompositionUndoStart = backend->pdoc->UndoCurrent();
++	if (![self prepareInputReplacement:replacementRange] || !text.length)
++		return;
++	// AppKit addresses one marked range. Use the primary target without deleting the
++	// text of disjoint selections.
++	backend->SelectOnlyMainSelection();
++	mCompositionSelection = backend->sel.RangeMain();
++	const auto start = mCompositionSelection.Start();
++	// Include replacement of the original selection in the tentative span. A later
++	// candidate can now restore the original bytes before replacing them again.
++	backend->pdoc->TentativeStart();
++	{
++		UndoGroup transaction(backend->pdoc, true, backend->pdoc->UndoCurrent() > mCompositionUndoStart);
++		backend->InsertText(text, CharacterSource::TentativeInput);
++	}
++	mCompositionGeneration = backend->textGeneration;
++	const auto end = backend->sel.MainCaret();
++	const auto begin = start.Position() + start.VirtualSpace();
++	if (end <= begin) {
++		backend->CompositionCommit();
++		return;
++	}
++	const NSRange positions = NSMakeRange(begin, end - begin);
++	mMarkedTextRange = backend->CharactersFromPositions(positions);
++	[mOwner setGeneralProperty: SCI_SETINDICATORCURRENT value: INDICATOR_IME];
++	[mOwner setGeneralProperty: SCI_INDICATORFILLRANGE parameter: begin value: positions.length];
++
++	if (range.location <= mMarkedTextRange.length && range.length <= mMarkedTextRange.length - range.location) {
++		range.location += mMarkedTextRange.location;
++		const NSRange selection = backend->PositionsFromCharacters(range);
++		[mOwner setGeneralProperty: SCI_SETSELECTION parameter: NSMaxRange(selection) value: selection.location];
+ 	}
+ }
+ 
+--- a/src/Document.h
++++ b/src/Document.h
+@@ -680,10 +680,10 @@
+ 	Document *pdoc;
+ 	bool groupNeeded;
+ public:
+-	explicit UndoGroup(Document *pdoc_, bool groupNeeded_=true) noexcept :
++	explicit UndoGroup(Document *pdoc_, bool groupNeeded_=true, bool coalesceWithPrior=false) noexcept :
+ 		pdoc(pdoc_), groupNeeded(groupNeeded_) {
+ 		if (groupNeeded) {
+-			pdoc->BeginUndoAction();
++			pdoc->BeginUndoAction(coalesceWithPrior);
+ 		}
+ 	}
+ 	// Deleted so UndoGroup objects can not be copied.

@@ -1,4 +1,5 @@
 import AppKit
+import EditorBridge
 import TextTankCore
 
 /// Services supplies an invocation pasteboard. The general clipboard is independent of this exchange.
@@ -108,5 +109,77 @@ import TextTankCore
                 throw AutomationError.invalid("The calling app could not receive the transformed text.")
             }
         } catch { failure.pointee = error.localizedDescription as NSString }
+    }
+}
+
+/// AppKit calls the same requestor to export a selection and to receive its reply.
+/// Each negotiation owns its target, so overlapping invocations cannot share a receipt.
+@MainActor final class SourceServiceRequest: NSObject, @MainActor NSServicesMenuRequestor {
+    private weak var tab: EditorWindowController?
+    private weak var editor: TTEditor?
+    private weak var document: TextDocument?
+    private let epoch: UInt
+    private let revision: UInt
+    private let anchor: Int
+    private let caret: Int
+    private let receivesText: Bool
+    private var replyBoard: NSPasteboard.Name?
+    private var wroteSelection = false
+
+    init?(_ tab: EditorWindowController, receivesText: Bool) {
+        guard let document = tab.document as? TextDocument else { return nil }
+        let editor = tab.activeEditor
+        self.tab = tab
+        self.document = document
+        self.editor = editor
+        epoch = document.loadEpoch
+        revision = editor.revision
+        anchor = editor.selectionAnchor
+        caret = editor.selectionCaret
+        self.receivesText = receivesText
+        super.init()
+        guard isCurrent else { return nil }
+    }
+
+    private var isCurrent: Bool {
+        guard let tab, let editor, let document, document.isOpen, tab.document === document,
+            document.loadEpoch == epoch, tab.isPresented, !tab.host.isMutatingGroups, tab.canShareSelection,
+            tab.activeEditor === editor, editor.revision == revision,
+            editor.selectionAnchor == anchor, editor.selectionCaret == caret,
+            let responder = tab.hostWindow?.firstResponder as? NSView, responder.isDescendant(of: editor),
+            (responder as? NSTextInputClient)?.hasMarkedText() != true
+        else { return false }
+        return !receivesText || !editor.readOnly
+    }
+
+    func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard !wroteSelection, isCurrent, types.contains(.string), let text = tab?.selectionForSharing() else {
+            return false
+        }
+        wroteSelection = true
+        board.declareTypes([.string], owner: nil)
+        guard isCurrent, board.setString(text, forType: .string) else { return false }
+        if receivesText { replyBoard = board.name }
+        return true
+    }
+
+    func readSelection(from board: NSPasteboard) -> Bool {
+        guard replyBoard == board.name else { return false }
+        replyBoard = nil
+        let generation = board.changeCount
+        guard isCurrent, let items = board.pasteboardItems, items.count == 1,
+            let data = items[0].data(forType: .string), data.count <= SizePolicy.standard.editorTransform,
+            let text = String(validating: data, as: UTF8.self),
+            generation == board.changeCount, isCurrent, let editor, let document,
+            (try? FileCodec.encode(text, format: document.format)) != nil
+        else { return false }
+        if editor.selectedText.utf8.elementsEqual(text.utf8) { return true }
+        let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
+            in: editor, reason: "Service replacements are not recorded in macros.")
+        let prior = editor.exchangeNextUndoName("Service")
+        defer { _ = editor.exchangeNextUndoName(prior) }
+        let changed = editor.replaceSelections([text], expectedRevision: revision)
+        finish?(changed)
+        return changed
     }
 }

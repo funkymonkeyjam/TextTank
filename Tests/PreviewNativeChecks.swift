@@ -384,6 +384,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Edit Markdown task text in Preview") { try editTaskText(root: root) }
         Checks.section("Toggle Markdown tasks in Preview") { try markdownTasks(root: root) }
         Checks.section("Insert Markdown rows and columns from Preview") { try insertInMarkdownTable(root: root) }
+        Checks.section("Keyboard focus in long Markdown tables") { try tableKeyboardViewport(root: root) }
         Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
@@ -966,18 +967,65 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         }
     }
 
-    private static func trackedMenu(_ trigger: () throws -> Void) throws -> NSMenu {
+    private static func press(
+        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in web: WKWebView
+    ) throws {
+        let window = try requireValue(web.window, "owned preview window")
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try requireValue(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: modifiers,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code),
+                "owned preview keystroke")
+            if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
+        }
+    }
+
+    private static func trackedMenu(
+        keys: [(String, UInt16)] = [], in window: NSWindow? = nil, _ trigger: () throws -> Void
+    ) throws -> NSMenu {
         @MainActor final class MenuObserver: NSObject {
             var menu: NSMenu?
+            var keys: [(String, UInt16)] = []
+            weak var window: NSWindow?
             @objc func began(_ note: Notification) {
                 menu = note.object as? NSMenu
                 let timer = Timer(
-                    timeInterval: 0.05, target: self, selector: #selector(dismiss), userInfo: nil, repeats: false)
+                    timeInterval: 0.05, target: self, selector: #selector(chooseOrDismiss), userInfo: nil,
+                    repeats: false)
                 RunLoop.main.add(timer, forMode: .common)
+            }
+            @objc func chooseOrDismiss() {
+                guard !keys.isEmpty, let window else {
+                    dismiss()
+                    return
+                }
+                for (characters, code) in keys {
+                    for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                        guard
+                            let event = NSEvent.keyEvent(
+                                with: kind, location: .zero, modifierFlags: [],
+                                timestamp: ProcessInfo.processInfo.systemUptime,
+                                windowNumber: window.windowNumber, context: nil, characters: characters,
+                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                        else {
+                            dismiss()
+                            return
+                        }
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                }
+                // A fixture failure must never leave a native menu tracking in the check client.
+                RunLoop.main.add(
+                    Timer(timeInterval: 1, target: self, selector: #selector(dismiss), userInfo: nil, repeats: false),
+                    forMode: .common)
             }
             @objc func dismiss() { menu?.cancelTrackingWithoutAnimation() }
         }
         let observer = MenuObserver()
+        observer.keys = keys
+        observer.window = window
         NotificationCenter.default.addObserver(
             observer, selector: #selector(MenuObserver.began(_:)),
             name: NSMenu.didBeginTrackingNotification, object: nil)
@@ -1018,16 +1066,58 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         func menu(for selector: String) throws -> NSMenu {
             try trackedMenu { try click(selector, in: web, right: true) }
         }
-        let commands = try menu(for: "tbody tr:first-child td:last-child")
-        try checkTableCopy(commands, expected: "café\t001\nnext\t002", editor: editor)
-        func item(_ insertion: MarkdownTableSource.Action) throws -> NSMenuItem {
-            try requireValue(commands.item(withTitle: insertion.rawValue), "contextual command \(insertion.rawValue)")
+        let window = try requireValue(web.window, "owned table window")
+        window.makeFirstResponder(web)
+        try press("\t", code: 48, in: web)
+        try require(
+            wait("Tab enters the table") {
+                script(web, "document.activeElement === document.querySelector('td')") as? Bool == true
+            },
+            "Tab reaches the first table cell without a pointer")
+        try press("\u{f703}", code: 124, in: web)
+        let focusedCell = "document.activeElement === document.querySelector('tbody tr:first-child td:last-child')"
+        try require(
+            wait("Right Arrow chooses the second cell") { script(web, focusedCell) as? Bool == true },
+            "Right Arrow moves across a row")
+        try press("\r", code: 36, in: web)
+        try require(
+            wait("Return opens the cell") { script(web, "document.activeElement.value === '001'") as? Bool == true },
+            "Return edits the focused cell")
+        let revision = editor.revision
+        try press("7", code: 26, in: web)
+        try require(
+            wait("type into the cell") { script(web, "document.activeElement.value === '7'") as? Bool == true },
+            "the draft receives the keystroke")
+        try press("\u{1b}", code: 53, in: web)
+        try require(
+            wait("Escape restores the same cell") { script(web, focusedCell) as? Bool == true },
+            "Escape returns to the original table cell")
+        check(
+            editor.text == original && editor.revision == revision,
+            "cancelled keyboard editing preserves source bytes and revision")
+        let keyboardMenu = try trackedMenu(keys: [("\u{1b}", 53)], in: window) {
+            try press("\r", code: 36, modifiers: [.control], in: web)
         }
-        let below = try item(.rowBelow), right = try item(.columnRight)
+        try require(
+            keyboardMenu.item(withTitle: "Add Row Below")?.isEnabled == true,
+            "Control-Return offers actions on the focused cell")
+        check(
+            script(web, focusedCell) as? Bool == true && editor.revision == revision,
+            "dismissing table actions keeps the cell and source")
+        try checkTableCopy(keyboardMenu, expected: "café\t001\nnext\t002", editor: editor)
+        func item(_ insertion: MarkdownTableSource.Action) throws -> NSMenuItem {
+            try requireValue(
+                keyboardMenu.item(withTitle: insertion.rawValue), "focused cell command \(insertion.rawValue)")
+        }
+        let below = try item(.rowBelow)
+        let right = try item(.columnRight)
         let above = try item(.rowAbove), left = try item(.columnLeft)
         check([above, below, left, right].allSatisfy(\.isEnabled), "a body cell offers all four insertions")
         let invoke = { (item: NSMenuItem) in NSApp.sendAction(item.action!, to: item.target, from: item) }
-        try require(invoke(below), "choose Add Row Below")
+        // Type-select Add Row Above, move to Add Row Below and press Return in the real native menu.
+        _ = try trackedMenu(keys: [("a", 0), ("\u{f701}", 125), ("\r", 36)], in: window) {
+            try press("\r", code: 36, modifiers: [.control], in: web)
+        }
         let added = original.replacingOccurrences(of: "\r\n| next", with: "\r\n|  |  |\r\n| next")
         try require(wait("row inserted") { editor.text == added }, "the blank row is below the clicked body row")
         waitCurrent(tab, "preview after row insertion")
@@ -1103,6 +1193,50 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(savedColumn == Data(oneColumn.utf8), "Save writes the exact remaining Markdown")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.text == original, "one Undo restores every deleted column cell")
+    }
+
+    private static func tableKeyboardViewport(root: URL) throws {
+        let text = "| Header |\n|---|\n" + (1...60).map { "| Row \($0) |" }.joined(separator: "\n")
+        let (doc, tab) = try open("Keyboard table.md", text, in: root)
+        defer { doc.close() }
+        try require(tab.setViewMode(.preview), "show long table")
+        waitCurrent(tab, "long Markdown table")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "long table preview")
+        let window = try requireValue(web.window, "owned table window")
+        window.makeFirstResponder(web)
+        try press("\t", code: 48, in: web)
+        try require(
+            wait("Tab reaches long table") { script(web, "document.activeElement.tagName === 'TH'") as? Bool == true },
+            "keyboard reaches long table header")
+        let visibleCell = "document.activeElement.getBoundingClientRect()"
+        let farCell = "document.querySelectorAll('tbody tr')[49].cells[0]"
+        try require(
+            script(web, "\(farCell).getBoundingClientRect().top > innerHeight") as? Bool == true,
+            "fixture row starts outside the visible preview")
+        for _ in 1...50 { try press("\u{f701}", code: 125, in: web) }
+        try require(
+            wait("Down Arrow reaches row 50") { script(web, "document.activeElement === \(farCell)") as? Bool == true },
+            "keyboard reaches the offscreen row")
+        check(
+            script(web, "\(visibleCell).bottom <= innerHeight + 1 && \(visibleCell).top >= -1") as? Bool == true,
+            "the focused row is visible without using a pointer")
+        // Change focus before the asynchronous resolution of the requested cell completes.
+        _ = script(
+            web,
+            """
+            document.addEventListener('keydown', () => queueMicrotask(() => {
+                const next = document.querySelectorAll('tbody tr')[50].cells[0];
+                next.tabIndex = -1; next.focus();
+            }), {once:true}); 0
+            """)
+        try press("\r", code: 36, in: web)
+        settle(0.25)
+        check(
+            script(
+                web, "document.activeElement.textContent === 'Row 51' && !document.querySelector('.table-cell-editor')")
+                as? Bool == true
+                && tab.activeEditor.text == text,
+            "an edit response arriving after focus moves preserves the new target and source")
     }
 
     private static func editMarkdownCell(root: URL) throws {
@@ -1278,15 +1412,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let window = try requireValue(web.window, "owned task window")
         window.makeFirstResponder(web)
         _ = script(web, "document.querySelector('input').focus(); 0")
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            let event = try requireValue(
-                NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49), "Space keystroke"
-            )
-            if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
-        }
+        try press(" ", code: 49, in: web)
         try require(
             wait("Space toggles the focused task") { editor.text == childOff }, "Space updates the source checkbox")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)

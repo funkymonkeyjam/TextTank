@@ -965,6 +965,28 @@
         "src/Editor.cxx": "6d7b29b2a4a3f7564dc94ca9fea392c34a9f49375e6c3d4fda657365f2bd686e",
         "src/Editor.h": "206bdf1f199712e1289bc37225e0e022c7ef32f4fc381f4ce7966a11621642a8"
       }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-accessible-ranges.patch",
+      "sha256": "3709b327938aef10c04ac046094545b4a28e1a78573a83da02873f0608502d6a",
+      "files": {
+        "cocoa/ScintillaCocoa.mm": "db911fb0eb59591f464dca744c5d44b8c5be7f15fc790c96283fb74e45ab256d",
+        "cocoa/ScintillaView.mm": "6a94d2e44efcf8e249b50a62580998f17fcaab1db22ad80ef1086b59be22b067",
+        "src/Document.cxx": "86390711f0a4534b889e1e9c10d2f612159916700bc171eadf56f2e55d18102f",
+        "src/Document.h": "86bbf2279784bebfa8995343b7d6033b03104a21fc68863ba8a016596c1dc161"
+      }
+    },
+    {
+      "dependency": "scintilla",
+      "path": "scripts/dependency-patches/scintilla-composition.patch",
+      "sha256": "f9a1512fd386ba1597088ec9c34c97604dffe516130ca9be3e71dbbb46c42e59",
+      "files": {
+        "cocoa/ScintillaCocoa.h": "78b020dbc145e0bfadb8db7c7d802e885779f2c449025dc2dad96d863a09e5c6",
+        "cocoa/ScintillaCocoa.mm": "39fa0332d57dad2127eb29b925f71558841ba224972054271d7691126f5010c3",
+        "cocoa/ScintillaView.mm": "31ecae7bbd32a9b070c3dd9636caa44a1350aa6a381af1fbee4cdeccddf46fd9",
+        "src/Document.h": "e29aea396d43ee12b94974c53f173113a6f45b72827b9c3cf946094b7643018f"
+      }
     }
   ],
   "architecture": "arm64",

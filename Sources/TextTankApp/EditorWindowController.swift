@@ -274,6 +274,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     /// Per-view wiring shared by the primary view and a clone.
     private func wire(_ editor: TTEditor) {
+        editor.selectionServiceRequest = { [weak self, weak editor] receivesText in
+            guard let self, let editor, self.activeEditor === editor else { return nil }
+            return SourceServiceRequest(self, receivesText: receivesText)
+        }
         editor.headingLinkForPaste = { [weak self] in self?.relativeHeadingLinkForPaste() }
         editor.onWordTyped = { [weak editor] in
             guard let editor, EditorServices.current?.settings?.value.wordSuggestions == true else { return }

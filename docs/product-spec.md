@@ -61,3 +61,13 @@ Edit → Spelling, command search and the source context menu review a single co
 ## Named Workspaces
 
 File → Workspace → Named Workspaces… saves a private, named set of file and folder references, global saved searches and file-backed view state. It excludes document text, untitled tabs, recovery and tool configuration. Save Current creates a new name. Locate updates references, including descendants of a moved folder. Rename and confirmed Delete affect only the definition. Existing folders and tabs survive Open. Empty workspaces accept a fitting layout. Otherwise use the first saved view of each new file and disclose the fallback. Pause automatic Git for this session. Find in Folder can load a saved definition for review without executing it. Search must be requested separately.
+
+## Accessible selections and composed input (091, 092)
+
+The source text area exposes each selection and insertion point to accessibility clients using the UTF-16 offsets AppKit expects. Scrolled and wrapped rows determine the visible range. A detached view has no screen position. The main selection remains available separately.
+
+The source editor accepts provisional and committed text through NSTextInputClient. A committed phrase or accent replacement is one Undo step, including the source selection it replaced. Plain typing retains the editor’s normal Undo grouping. The editor keeps one primary marked range during composition.
+
+## Source selection and macOS Services (053)
+
+TextTank → Services offers installed plain-text services for one focused source selection. A send-only service may receive read-only text. Replacing a passage requires a writable source, the original pane, document revision and selection, and a result that fits the document encoding. One Undo restores the passage. DS-42, DS-52, DS-70, DS-73, DS-106 and DS-107 apply.
