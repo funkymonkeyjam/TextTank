@@ -8,6 +8,7 @@ import AppKit
     var helpResourceDirectory = Bundle.main.resourceURL
     private var defaultDocumentLaunch = false
     private var automaticSession: AutomaticSession?
+    private var restoreFocusOnQuitCancel: (() -> Void)?
     var smokeFile: URL?
     private weak var knownWorkspace: WorkspaceWindowController?
     lazy var workspaceWindow: WorkspaceWindowController = {
@@ -641,6 +642,7 @@ import AppKit
             // AppKit reviews and closes the documents itself before it asks this delegate about
             // quitting, so the untitled documents are held here, before that review looks (DS-D9).
             controller.willReviewOpenDocuments = { [weak self] in
+                self?.captureQuitFocus()
                 self?.initializedCompare?.cancelPendingSavedComparisons()
                 self?.holdDocumentsForQuit()
                 self?.automaticSession?.beginReview(self?.knownWorkspace)
@@ -698,6 +700,7 @@ import AppKit
     /// cancelled. The tab windows are taken off screen first: closing a visible tab shows the
     /// tab that takes its place, and at quit that would show and lay out each remaining document.
     func closeAllForTermination() {
+        restoreFocusOnQuitCancel = nil
         // Documents that AppKit's review already "closed" are still open here.
         var documents = NSDocumentController.shared.documents
         for noted in TextDocument.takeDeferredQuitCloses() + quitHeld where !documents.contains(noted) {
@@ -756,14 +759,20 @@ import AppKit
     /// "closes" them before the person can still cancel; they stay here, open and untouched,
     /// until the quit is certain or cancelled.
     private var quitHeld: [TextDocument] = []
-    /// The quit was cancelled: every held document is registered again and edited again, in
-    /// its tab, as it was.
+    /// Native review can finish before the delegate confirms that recovery is still safe.
+    private func captureQuitFocus() {
+        if restoreFocusOnQuitCancel == nil { restoreFocusOnQuitCancel = knownWorkspace?.captureReviewFocus() }
+    }
+    /// Return focus only after the cancelled quit has re-registered all held documents.
     private func releaseQuitHolds() {
+        let restore = restoreFocusOnQuitCancel
+        restoreFocusOnQuitCancel = nil
         let held = quitHeld
         quitHeld = []
         TextDocument.cancelDeferredQuitCloses()
         held.forEach { $0.releaseQuitHold() }
         for case let document as TextDocument in NSDocumentController.shared.documents { document.releaseQuitHold() }
+        restore?()
     }
     /// Just before the documents close: every held copy is still the document's text, or is
     /// written and verified again now. False means one could not be, and nothing may close.
@@ -801,9 +810,12 @@ import AppKit
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if NSDocumentController.shared.documents.contains(where: { ($0 as? TextDocument)?.hasPendingRelocation == true }
         ) {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
             knownWorkspace?.showTabMessage("Wait for the file to finish moving or cancel the move, then quit again.")
             return .terminateCancel
         }
+        captureQuitFocus()
         launchReviewSuspended = true
         // AppKit's own review may already have been accepted, with every close noted. A held
         // document whose text changed since and cannot be written and verified again, or no
@@ -845,23 +857,21 @@ import AppKit
     }
     var replyToTerminate: @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
     @objc func reviewed(_ controller: NSDocumentController, didReviewAll: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        let nativeAccepted = didReviewAll
         var didReviewAll = didReviewAll
         // Defence in depth for a review that says every document was reviewed: the holds are
         // taken again, and an edited untitled document that is still registered (so nobody was
         // asked about it) and is not held is never closed. The quit is refused instead.
         if didReviewAll, !(renewQuitHolds() && !hasUnkeptDocument) {
             didReviewAll = false
-            knownWorkspace?.showTabMessage(Self.unkeptTextNotice)
         }
-        if didReviewAll && !commitSession() {
-            didReviewAll = false
-            knownWorkspace?.showTabMessage(Self.unkeptTextNotice)
-        }
+        if didReviewAll && !commitSession() { didReviewAll = false }
         if didReviewAll {
             closeAllForTermination()
         } else {
             automaticSession?.cancelReview()
             releaseQuitHolds()
+            if nativeAccepted { knownWorkspace?.showTabMessage(Self.unkeptTextNotice) }
         }
         reviewingTermination = false
         replyToTerminate(didReviewAll)
