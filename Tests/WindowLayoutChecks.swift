@@ -285,9 +285,10 @@ import EditorBridge
         let window = try requireValue(tab.hostWindow, "excerpt window")
         let command = try item(["File", "Share", "Drag Excerpt…"])
         check(!tab.validateMenuItem(command), "an empty selection cannot start an excerpt")
-        let sample = "\u{FEFF}🧭 cafe\u{301}\r\nשלום\n"
+        let prefix = "\u{FEFF}🧭"
+        let sample = prefix + " cafe\u{301}\r\nשלום\n"
         editor.replaceSelection(sample)
-        _ = editor.setSelectionAnchor(sample.utf8.count, caret: 0)
+        try require(editor.setSelectionAnchor(sample.utf8.count, caret: 0), "select the entire excerpt backward")
         let board = NSPasteboard.withUniqueName()
         let previous = RuntimeEnvironment.dependencies
         var effects = RuntimeEnvironment.current
@@ -298,11 +299,13 @@ import EditorBridge
             board.releaseGlobally()
         }
         board.setString("sentinel", forType: .string)
+        var excerptSheet: NSWindow?
         func openSheet() throws -> (NSWindow, ExcerptDragHandle) {
             try require(
                 tab.validateMenuItem(command) && NSApp.sendAction(command.action!, to: tab, from: command),
                 "the File menu opens a selected excerpt")
             let sheet = try requireValue(window.attachedSheet, "excerpt sheet")
+            excerptSheet = sheet
             let handle = try requireValue(
                 descendants(sheet.contentView!).compactMap { $0 as? ExcerptDragHandle }.first,
                 "excerpt drag source")
@@ -312,6 +315,7 @@ import EditorBridge
             window.endSheet(sheet, returnCode: code)
             _ = spinUntil(timeout: 3, "excerpt sheet ends") { window.attachedSheet == nil }
         }
+        defer { if let excerptSheet, window.attachedSheet === excerptSheet { dismiss(excerptSheet, .cancel) } }
         let revision = editor.revision, selection = editor.selectionSnapshot
         let (first, handle) = try openSheet()
         let payload = try requireValue(handle.currentItem?(), "excerpt representations")
@@ -338,10 +342,10 @@ import EditorBridge
             board.string(forType: .string) == "sentinel" && editor.revision == revision
                 && editor.selectionSnapshot == selection, "cancel preserves clipboard, source selection and edits")
         let (_, stale) = try openSheet()
-        _ = editor.setSelectionAnchor(0, caret: 4)
+        try require(editor.setSelectionAnchor(0, caret: prefix.utf8.count), "select only the excerpt prefix")
         check(stale.currentItem?() == nil, "a changed selection cannot supply a drag")
         _ = spinUntil(timeout: 3, "stale excerpt closes") { window.attachedSheet == nil }
-        _ = editor.setSelectionAnchor(sample.utf8.count, caret: 0)
+        try require(editor.setSelectionAnchor(sample.utf8.count, caret: 0), "restore the backward excerpt selection")
         let (copy, _) = try openSheet()
         dismiss(copy, .alertFirstButtonReturn)
         _ = spinUntil(timeout: 3, "copy writes only to the injected private pasteboard") {
@@ -350,7 +354,11 @@ import EditorBridge
         check(
             board.data(forType: .string) == Data(sample.utf8) && board.data(forType: .rtf) != nil,
             "keyboard Copy offers both formats on the chosen board")
-        _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 4), TTSelectionRange(anchor: 5, caret: 6)])
+        let ranges = [
+            TTSelectionRange(anchor: 0, caret: prefix.utf8.count),
+            TTSelectionRange(anchor: (prefix + " ").utf8.count, caret: (prefix + " cafe\u{301}").utf8.count)
+        ]
+        try require(editor.setSelectionRanges(ranges) && editor.selectionCount == 2, "select two separate passages")
         check(!tab.validateMenuItem(command), "several selections cannot start an excerpt")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.text == "outside", "one Undo still undoes the original insertion")
