@@ -168,7 +168,7 @@ extension MenuShortcut {
                 var kind: Entry.Kind
                 if legacy {
                     kind = .assignable(yields: item is DefaultShortcutItem)
-                } else if let note {
+                } else if let note, item.action != #selector(AppDelegate.showTabOverview(_:)) {
                     kind = .fixed(note)
                 } else if (item as? DefaultShortcutItem)?.shortcut == .saveAll {
                     kind = .fixed(

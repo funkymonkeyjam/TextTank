@@ -207,6 +207,6 @@ In File > Workspace > Named Workspaces, select a saved folder and choose Locate.
 
 Choose New File or Folder Here from a saved tab’s menu or a folder’s menu in the Workspace Browser. The sheet shows the parent. Enter a name, choose File or Folder, then choose Create. A saved tab supplies its containing directory. A browser folder supplies the folder itself. An existing item with the same name is protected.
 
-Window > Tab Overview lists open views under their nearest workspace folder. Filter by Edited, Pinned or both. Select views, choose an existing editor group, then choose Move Selected Views. A destination can hold one view per document. If the selection would combine clones, choose another group or change the selection.
+View > Editor Groups > Tab Overview… lists open views under their nearest workspace folder. Filter by Edited, Pinned or both. Select views, choose an existing editor group, then choose Move Selected Views. A destination can hold one view per document. If the selection would combine clones, choose another group or change the selection.
 
 Find > Bookmarks > Named Bookmark Sets saves a list of places across files. Create a set, add a bookmark from a saved Source view and optionally give it a label and local note. Select a bookmark to revisit it. If its file or revision changed, open the intended file, select the right line and choose Locate Here. Editing the bookmark can clear its note. Removing a set preserves ordinary editor bookmarks.

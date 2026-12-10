@@ -359,7 +359,7 @@ extension AppDelegate {
         view.addSubmenu(languages.menu())
         view.addItem(.separator())
         view.addItem(workspaceBrowser.menuItem(.show))
-        view.addSubmenu(workspaceWindow.groupCommands.menu())
+        view.addSubmenu(workspaceWindow.groupCommands.menu(overviewTarget: self))
         view.addItem(.separator())
         view.addItem(
             title: Strings.text("toolbar.show", "Show Toolbar"), action: #selector(NSWindow.toggleToolbarShown(_:)))
@@ -430,9 +430,6 @@ extension AppDelegate {
             title: "Previous Tab", action: #selector(previousDocumentTab(_:)), keyEquivalent: "\t",
             modifiers: [.control, .shift], target: self)
         window.addItem(title: "Open Documents…", action: #selector(showDocumentTabs(_:)))
-        window.addItem(
-            title: Strings.text("overview.title", "Tab Overview…"), action: #selector(showTabOverview(_:)), target: self
-        )
         // DS-73: the keyboard route between the window's areas, in one submenu.
         workspaceWindow.areaFocus.addMenuItems(to: window.addSubmenu(titled: WindowAreaFocusController.menuTitle))
         // DS-23: AppKit lists the open windows at the end of this menu, so its own commands must
