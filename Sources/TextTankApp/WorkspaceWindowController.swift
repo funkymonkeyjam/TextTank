@@ -860,7 +860,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     func refreshTitleContext() {
         titleContext.update(
             window, file: (active?.document as? TextDocument)?.fileURL,
-            state: EditorServices.current?.workspaceBrowser?.store.state)
+            state: EditorServices.current?.workspaceBrowser?.automaticGitState)
     }
     func metadataChanged() {
         guard !isMutatingGroups else { return }

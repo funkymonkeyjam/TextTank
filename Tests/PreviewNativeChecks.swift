@@ -3657,6 +3657,25 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         _ = request("/second/none.png", page: "second")
         check(handler.missingLocalFiles == 1, "the new page's own missing file is counted")
 
+        // The document itself may be local even when an image beside it is still online.
+        let policyProtected = Box(false)
+        let normalCheck = handler.requireResident
+        handler.requireResident = { url in
+            policyProtected.value =
+                url.lastPathComponent == "ok.png"
+                && getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+                    == IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+            throw FileResidency.Failure.onlineOnly
+        }
+        let online = request("/second/ok.png", page: "second")
+        handler.requireResident = normalCheck
+        check(
+            policyProtected.value && online.failure != nil && online.response == nil && online.body.isEmpty
+                && handler.refusedLocalFiles == 1 && handler.checkRecord.servedLocalFileNames.isEmpty,
+            "DS-97 the preview worker prevents downloads and refuses an online-only sibling without serving bytes")
+        let local = request("/second/ok.png", page: "second")
+        check(local.failure == nil && local.body == pixel, "the same image can be served once it is local")
+
         // A document saved directly in the home folder has no folder of its own.
         let home = FileManager.default.homeDirectoryForCurrentUser
         handler.site = site("third", document: home.appendingPathComponent("texttank-check-page.html"))

@@ -6,6 +6,15 @@ import Foundation
 /// prevent eviction between inspection and read. Keep this scope synchronous so
 /// the original thread policy is restored before a task can suspend.
 package enum FileResidency {
+    // Foundation standardization can remove /private for the system aliases.
+    // Expand only those system aliases before opening with O_NOFOLLOW_ANY.
+    package static func noFollowPath(_ path: String) -> String {
+        for root in ["/var", "/tmp", "/etc"] where path == root || path.hasPrefix(root + "/") {
+            return "/private" + path
+        }
+        return path
+    }
+
     package enum Failure: LocalizedError {
         case onlineOnly, unknown, policy
         package var errorDescription: String? {

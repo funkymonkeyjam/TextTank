@@ -39,6 +39,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     var workspaceRoots: () -> [URL] = { [] }
     var displayTabWidth: () -> Int = { 4 }
     let scope = NSPopUpButton()
+    var workspaceSearches: [NamedFolderSearch] = []
     let savedSearches = NSPopUpButton(frame: .zero, pullsDown: true)
     private let namedStore: NamedFolderSearchStore
     let hiddenButton = NSButton(checkboxWithTitle: "Include hidden files/folders", target: nil, action: nil)
@@ -902,7 +903,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 let report = try? await Task.detached(priority: .userInitiated) {
                     try SearchCore.search(snapshot, options: options)
                 }.value
-                guard self.generation == token, EditorLifetime.isOpen(editor),
+                guard self.generation == token else { return }
+                guard EditorLifetime.isOpen(editor),
                     Self.selectResult(match, in: editor, snapshot: snapshot, revision: revision, hits: report?.hits)
                 else {
                     self.status.stringValue =
@@ -923,6 +925,16 @@ extension FolderSearchController: NSMenuDelegate {
         guard menu === savedSearches.menu else { return }
         // The first item is the fixed title of a native pull-down button.
         while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
+        if !workspaceSearches.isEmpty {
+            let submenu = NSMenu(title: "Load Workspace Search")
+            for entry in workspaceSearches {
+                submenu.addItem(
+                    title: entry.name, action: #selector(loadWorkspaceSearch(_:)), target: self,
+                    representedObject: entry)
+            }
+            menu.addItem(title: submenu.title, action: nil).submenu = submenu
+            menu.addItem(.separator())
+        }
         do {
             let entries = try namedStore.read().searches.sorted {
                 $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -989,24 +1001,42 @@ extension FolderSearchController: NSMenuDelegate {
         return entry
     }
 
+    @objc private func loadWorkspaceSearch(_ sender: NSMenuItem) {
+        guard !isSearching, window?.attachedSheet == nil, let entry = sender.representedObject as? NamedFolderSearch,
+            workspaceSearches.contains(entry), loadDefinition(entry)
+        else { return }
+        status.stringValue =
+            entry.settings.workspaceScope
+            ? "Search includes all current workspace folders. Review them before choosing Search."
+            : "Review the chosen folder before choosing Search."
+        window?.makeFirstResponder(queryField)
+    }
+
+    private func loadDefinition(_ entry: NamedFolderSearch) -> Bool {
+        guard window?.makeFirstResponder(nil) != false else { return false }
+        generation = UUID()
+        lastOutcome = nil
+        var settings = entry.settings
+        settings.options.replacement = replacementField.stringValue
+        if settings.workspaceScope { settings.folder = folder }
+        applySavedPreferences(settings)
+        // Even a scope that is now empty must retire the previous results and replacement actions.
+        matches = []
+        searchedFolder = nil
+        offerRetry(for: nil)
+        activePatch = nil
+        replaceButton.isEnabled = false
+        previewButton.isEnabled = false
+        table.reloadData()
+        details.string = ""
+        return true
+    }
+
     @objc private func runNamedSearch(_ sender: NSMenuItem) {
         guard !isSearching else { return }
         do {
             let entry = try namedSearch(sender)
-            window?.makeFirstResponder(nil)
-            var settings = entry.settings
-            settings.options.replacement = replacementField.stringValue
-            if settings.workspaceScope { settings.folder = folder }
-            applySavedPreferences(settings)
-            // Even a scope that is now empty must retire the previous results and replacement actions.
-            matches = []
-            searchedFolder = nil
-            offerRetry(for: nil)
-            activePatch = nil
-            replaceButton.isEnabled = false
-            previewButton.isEnabled = false
-            table.reloadData()
-            details.string = ""
+            guard loadDefinition(entry) else { return }
             startSearch(sender)
         } catch { status.stringValue = error.localizedDescription }
     }

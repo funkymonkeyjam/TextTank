@@ -103,7 +103,7 @@ package struct FolderSearchFilters: Equatable, Sendable {
 
 /// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
-package struct FolderSearchSettings: Codable, Equatable {
+package struct FolderSearchSettings: Codable, Equatable, Sendable {
     package init(
         version: Int = 1, folder: URL? = nil, workspaceScope: Bool = false, recursive: Bool = true,
         includeHidden: Bool = false, extensions: String = "", filters: String = "*.*",
@@ -175,7 +175,12 @@ extension FolderSearchSettings {
     }
 }
 
-package struct NamedFolderSearch: Codable {
+package struct NamedFolderSearch: Codable, Equatable, Sendable {
+    package init(id: UUID, name: String, settings: FolderSearchSettings) {
+        self.id = id
+        self.name = name
+        self.settings = settings
+    }
     package let id: UUID
     package let name: String
     package let settings: FolderSearchSettings
@@ -183,6 +188,7 @@ package struct NamedFolderSearch: Codable {
 
 /// Version 1 is independent of the last-used Find in Folder controls. Saved definitions are inert on load.
 package struct NamedFolderSearchLibrary: VersionedLibrary {
+    package init() {}
     package var version = 1
     package var searches: [NamedFolderSearch] = []
     static package let maximumBytes = SizePolicy.standard.searchSettings

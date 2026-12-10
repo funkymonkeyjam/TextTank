@@ -696,6 +696,8 @@ import os
             try store.noteRecent(source)
             try store.noteRecent(source)
             check(store.state.recent.map(\.path) == [source.standardizedFileURL.path], "recent dedup")
+            rejects("a stale workspace cannot erase newer history") { try reloaded.save(reloaded.state) }
+            check(WorkspaceBrowserStore(url: configuration).state == store.state, "concurrent workspace bytes survive")
             // F93: one rule, the standardized path, for every comparison.
             try store.addFolder(URL(fileURLWithPath: folder.path, isDirectory: false))
             check(store.state.folders.count == 1, "a folder spelled without its trailing slash is the same root")
@@ -894,9 +896,13 @@ import os
                 controller.validateMenuItem(monitorItem) && monitorItem.state == .off
                     && monitorItem.title == "Monitor Current File",
                 "DS-22 Monitor Current File validates unchecked while nothing is monitored")
-            try store.removeFolder(folder)
+            let latest = controller.store.state.recent
+            rejects("an older browser cannot discard newer recent files") { try store.removeFolder(folder) }
+            try controller.store.removeFolder(folder)
+            let afterRemoval = WorkspaceBrowserStore(url: configuration)
             check(
-                store.state.folders.isEmpty && FileManager.default.fileExists(atPath: source.path),
+                controller.store.state.folders.isEmpty && afterRemoval.state.folders.isEmpty
+                    && afterRemoval.state.recent == latest && FileManager.default.fileExists(atPath: source.path),
                 "remove folder preserves files")
             let corruptURL = root.appendingPathComponent("corrupt-state.json")
             let corruptBytes = Data("{invalid JSON, retain me".utf8)

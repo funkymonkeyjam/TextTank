@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import Darwin
 import TextTankCore
 import WebKit
 
@@ -157,6 +158,7 @@ enum PreviewNavigationPolicy {
     private(set) var broadFolderLocalFiles = 0
     private(set) var checkRecord = CheckRecord()
     var onCountsChanged: (() -> Void)?
+    var requireResident: @Sendable (URL) throws -> Void = { try FileResidency.requireLocal($0) }
 
     /// Requests whose file is being read. A request leaves when it is answered or stopped;
     /// WebKit must never be answered after it has stopped a request.
@@ -203,8 +205,17 @@ enum PreviewNavigationPolicy {
         reading[request] = task
         // A read that finishes after the page was replaced must not count against the new page.
         let countedFor = fromCurrentPage ? siteGeneration : nil
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let outcome = Self.load(relativePath, resolver: resolver)
+        Task.detached(priority: .userInitiated) { [weak self, requireResident] in
+            // DS-97. Restored previews can request resources long after the document opened.
+            // The materialization policy is thread-local, so protect resolution and reading here.
+            let outcome: FileOutcome
+            do {
+                outcome = try FileResidency.withoutDownloads {
+                    try Self.load(relativePath, resolver: resolver, requireResident: requireResident)
+                }
+            } catch {
+                outcome = .refused
+            }
             await self?.finish(request, url: url, outcome: outcome, countedFor: countedFor)
         }
     }
@@ -263,20 +274,26 @@ enum PreviewNavigationPolicy {
         task.didFinish()
     }
 
-    /// Resolves and reads one local file. Runs off the main thread. The file is opened without
-    /// following a link at its final name and is measured again through the open descriptor, so a
-    /// file swapped in after the resolver's answer is not served.
-    private nonisolated static func load(_ relativePath: String, resolver: PreviewResourceResolver) -> FileOutcome {
+    /// Open the resolved path without following any new symbolic links. Check the actual
+    /// descriptor's type, residency, mount and size before reading bytes.
+    private nonisolated static func load(
+        _ relativePath: String, resolver: PreviewResourceResolver, requireResident: (URL) throws -> Void
+    ) throws -> FileOutcome {
         switch resolver.resolve(requestPath: relativePath) {
         case .denied(.missing): return .missing
         case .denied(.documentFolderTooBroad): return .refusedBroadFolder
         case .denied: return .refused
         case .allowed(let file, let mimeType):
-            let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            try requireResident(file)
+            let descriptor = open(
+                FileResidency.noFollowPath(file.path), O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
             guard descriptor >= 0 else { return .missing }
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            var status = stat()
-            guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else { return .refused }
+            var status = stat(), volume = statfs()
+            guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+                status.st_flags & UInt32(SF_DATALESS) == 0,
+                fstatfs(descriptor, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0
+            else { return .refused }
             let limit = PreviewLimits.standard.maxResourceBytes
             guard status.st_size <= limit else { return .refused }
             do {

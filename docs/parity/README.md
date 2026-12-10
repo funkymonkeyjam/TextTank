@@ -41,3 +41,5 @@ Apple catalog 061 maps to MarkdownBlocks, ReminderReview, AutomationController a
 ## Native writing tools (9 December 2026)
 
 Apple 081 maps to TextTankApp/SpellingService.swift, SpellingReview.swift, SpellingPanel.swift, MainMenu.swift and CommandDiscovery.swift. DocumentPinningChecks covers ranges, actions, sheet review, cancellation, Undo, macros and menu identities. WorkspaceSidebarChecks covers source context. The approved scope is explicit spelling checks only.
+
+Apple 041 maps to NamedWorkspace, NamedWorkspaceOpen, NamedWorkspacePanel, NamedWorkspaceCommands, WorkspaceBrowserCore, WorkspaceBrowserController, FolderSearchController and PreviewWebSecurity. See AutomaticSessionChecks, DocumentPinningChecks, TabIntegrationNativeChecks, FolderSearchControllerChecks, PreviewNativeChecks and WorkspaceBrowserChecks for the reference-only storage, native interaction, safe merge, inert search and residency checks.

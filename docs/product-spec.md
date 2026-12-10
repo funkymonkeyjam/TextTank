@@ -57,3 +57,7 @@ Reviewed external actions follow DS-20–25, DS-42–45, DS-52, DS-70–74 and D
 ## On-demand spelling (081)
 
 Edit → Spelling, command search and the source context menu review a single contiguous selection or the document. Command-semicolon advances without wrapping and yields to existing assignments. Only a chosen suggestion changes text, in one Undo step. Ignore belongs to the open document and Learn explicitly requests a system dictionary change. Never enable continuous checking, substitutions or autocorrection. Complete Word is under Edit → Typing.
+
+## Named Workspaces
+
+File → Workspace → Named Workspaces… saves a private, named set of file and folder references, global saved searches and file-backed view state. It excludes document text, untitled tabs, recovery and tool configuration. Save Current creates a new name. Locate updates references, including descendants of a moved folder. Rename and confirmed Delete affect only the definition. Existing folders and tabs survive Open. Empty workspaces accept a fitting layout. Otherwise use the first saved view of each new file and disclose the fallback. Pause automatic Git for this session. Find in Folder can load a saved definition for review without executing it. Search must be requested separately.

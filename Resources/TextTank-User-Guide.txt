@@ -37,6 +37,13 @@ Right-click in the source editor to share the selection, copy it for this Mac on
 
 Copy Link to This Line puts the saved file’s full local path and the caret’s line and column on the clipboard. Anyone who receives the link can read the path. The link needs access to the same path and can break if the file moves. Edits can change what appears at that location. Use Edit → Copy Options → Copy Link to Heading for Markdown heading links.
 
+Named Workspaces
+Choose File → Workspace → Named Workspaces… and type a new name. Save Current remembers saved document paths, pins, groups, viewing positions, zoom, splits, preview and sidebar state, workspace folders and all global saved searches, including their search terms. Those paths and terms stay in a private file on this Mac. It leaves out document text, replacement text and untitled tabs. Use Save Session Snapshot… if you need a copy that includes unsaved text.
+
+Select a name and choose Open. To restore the group layout, first close all tabs normally. With tabs open, TextTank keeps your edits and views and adds new files to the focused group, using the first saved view for each. Existing folders stay in the browser. Git marks pause until you enable them again or restart. No search, tool or workflow runs on open. Find → Find in Folder… → Saved Searches → Load Workspace Search loads settings from the last opened workspace. Check the scope before choosing Search. Workspace Folders includes all current roots.
+
+Open skips missing, linked, online-only and unsupported files. Download wanted items in Finder first. The limit for newly opened files is 16 MiB each and 32 MiB combined. Cancel keeps files and folders already opened. Select a path and choose Locate… to change it. Locating a folder also updates paths under it. To rename a workspace, edit the Name and choose Rename. Delete… removes only the definition after confirmation.
+
 Workspace Browser
 In the Workspace Browser or the results of File → Quick Open…, select a saved file and press Space or choose File → Workspace → Quick Look Saved File. In the Quick Open search field press Down Arrow first. Up and Down move between files. Space or Escape closes the preview. Quick Look shows the file on disk, excluding unsaved edits. Download an online-only file first. File → External Changes groups checking, monitoring and reloading.
 

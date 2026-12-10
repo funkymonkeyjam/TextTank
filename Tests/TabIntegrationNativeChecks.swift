@@ -1014,5 +1014,174 @@ import Darwin
                     && NSDocumentController.shared.documents.count == 3,
                 "T4 explicit session intentionally creates independent copies beside recovery")
         }
+        reset()
+        try namedWorkspaceChecks(in: host, root: root)
+    }
+
+    private static func namedWorkspaceChecks(in host: WorkspaceWindowController, root: URL) throws {
+        let previous = EditorServices.current
+        let browser = WorkspaceBrowserController(
+            storeURL: root.appendingPathComponent("named-browser.json"), recordsSystemRecent: false)
+        var services = try requireValue(previous, "T4 injected workspace services")
+        services.workspaceBrowserProvider = { browser }
+        EditorServices.current = services
+        let restoreRoom = WorkspaceRoom.grant(host)
+        defer {
+            restoreRoom()
+            EditorServices.current = previous
+        }
+        let folder = TextDocument.canonicalDiskURL(root).appendingPathComponent("Named Test", isDirectory: true)
+        let extra = folder.appendingPathComponent("Extra", isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: extra, withIntermediateDirectories: true)
+        let primary = folder.appendingPathComponent("original.txt")
+        let missing = folder.appendingPathComponent("missing.txt")
+        let link = folder.appendingPathComponent("unsafe.txt")
+        let duplicate = folder.appendingPathComponent("other-name.txt")
+        let bytes = Data("雪\r\nÀ test\n".utf8)
+        try bytes.write(to: primary)
+        try files.createSymbolicLink(at: link, withDestinationURL: primary)
+        try files.linkItem(at: primary, to: duplicate)
+        try browser.store.addFolder(folder)
+        try browser.store.setGitMarks(true, for: folder)
+        let references = try [primary, missing, link, duplicate].map {
+            try LastSessionLayout.File(id: DocumentID(), url: $0)
+        }
+        var tabs = references.map {
+            WorkspaceLayoutState.Tab(
+                documentID: $0.id, isPinned: false, anchorByte: 0, caretByte: 0, firstVisibleLine: 0)
+        }
+        tabs[0].isPinned = true
+        tabs[0].caretByte = 3
+        var other = tabs[0]
+        other.isPinned = false
+        other.anchorByte = 7
+        other.caretByte = 5
+        other.zoom = 3
+        other.split = WorkspaceLayoutState.Split(
+            otherAnchorByte: 3, otherCaretByte: 0, otherFirstVisibleLine: 0, otherHorizontalOffset: 0,
+            activeHorizontalOffset: 0, secondaryActive: true, primaryFraction: 0.45)
+        let layout = WorkspaceLayoutState(
+            layout: .twoColumns, focusedGroup: .second,
+            groups: [
+                .init(slot: .first, activeTabIndex: 0, tabs: tabs),
+                .init(slot: .second, activeTabIndex: 0, tabs: [other])
+            ])
+        let definition = NamedWorkspace(
+            id: UUID(), name: "Review", session: try LastSessionLayout(files: references, layout: layout),
+            folders: [extra], searches: [])
+        func reopen(_ value: NamedWorkspace, cancel: Bool = false, stopAfterFirst: Bool = false) throws -> [String] {
+            var result: Result<[String], Error>?
+            let work = Task { @MainActor in
+                do {
+                    result = .success(
+                        try await NamedWorkspaceOpen.reopen(value, in: host, browser: browser) { count, _ in
+                            if stopAfterFirst && count == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+                        })
+                } catch { result = .failure(error) }
+            }
+            if cancel { work.cancel() }
+            spinUntil("named workspace completion") { result != nil }
+            return try requireValue(result, "T4 named workspace completion").get()
+        }
+        do {
+            _ = try reopen(definition, cancel: true)
+            check(false, "cancelled reopen must not report success")
+        } catch is CancellationError {
+            check(
+                host.presentations.isEmpty && !browser.store.contains(extra),
+                "cancel before publication leaves no changes")
+        }
+        let started = ProcessInfo.processInfo.systemUptime
+        let notices = try reopen(definition)
+        print(
+            "NOTE named workspace including run-loop wait: \((ProcessInfo.processInfo.systemUptime - started) * 1000) ms"
+        )
+        check(
+            notices.contains { $0.contains("missing.txt") } && notices.contains { $0.contains("unsafe.txt") }
+                && notices.contains { $0.contains("other-name.txt") },
+            "named workspace discloses missing, symbolic and duplicate references")
+        check(
+            browser.store.contains(folder) && browser.store.contains(extra)
+                && browser.store.state.gitFolders?.count == 1 && browser.automaticGitState.gitFolders?.isEmpty != false,
+            "add roots without losing existing settings or authorizing Git to run")
+        try require(
+            host.model.layout == .twoColumns && host.model.groups.map { $0.tabs.count } == [1, 1],
+            "named workspace restores both groups after unavailable files are omitted")
+        let active = try requireValue(host.active, "named workspace active view")
+        let clone = try requireValue(active.secondary, "named workspace split")
+        let document = try requireValue(active.document as? TextDocument, "named workspace document")
+        check(
+            host.model.focusedGroup == .second && host.model.groups[0].tabs[0].isPinned
+                && !host.model.groups[1].tabs[0].isPinned && clone.zoomLevel == 3
+                && clone.selectionAnchor == 7 && clone.selectionCaret == 5
+                && active.primaryEditor.selectionAnchor == 3 && active.primaryEditor.selectionCaret == 0
+                && document.editor.sharesDocument(with: clone) && document.editor.utf8Data == bytes
+                && !document.isDocumentEdited && NSDocumentController.shared.documents.count == 1,
+            "named workspace restores pin order, split focus, zoom and oriented UTF-8 selections over one clean document"
+        )
+        _ = clone.replaceSelection("edited")
+        let dirty = document.editor.utf8Data, revision = document.editor.revision, selection = clone.selectionSnapshot
+        let originalIDs = host.model.groups.flatMap(\.tabs).map(\.id)
+        try Data("newly available".utf8).write(to: missing)
+        let merged = try reopen(definition)
+        check(
+            merged.contains { $0.contains("current layout") } && NSDocumentController.shared.documents.count == 2
+                && host.active === active && active.secondary === clone
+                && host.model.groups.flatMap(\.tabs).filter { $0.documentID == document.runtimeID }.map(\.id)
+                    == originalIDs
+                && clone.selectionSnapshot == selection && document.editor.revision == revision
+                && document.editor.utf8Data == dirty && document.isDocumentEdited,
+            "reopen adds the newly available file while preserving existing views, edited bytes and selection")
+        document.editor.executeCommand(.init(rawValue: "undo"))
+        check(
+            try clone.utf8Data == bytes && Data(contentsOf: primary) == bytes && !document.isDocumentEdited,
+            "Undo still works across live views and the saved file never changed")
+        let sample = Data(repeating: 65, count: 128 * 1024)
+        let batch = try (0..<8).map { number in
+            let url = folder.appendingPathComponent("batch-\(number).txt")
+            try sample.write(to: url)
+            return try LastSessionLayout.File(id: DocumentID(), url: url)
+        }
+        let views = batch.map {
+            WorkspaceLayoutState.Tab(
+                documentID: $0.id, isPinned: false, anchorByte: 0, caretByte: 0, firstVisibleLine: 0)
+        }
+        let group = WorkspaceLayoutState(
+            layout: .single, focusedGroup: .first,
+            groups: [.init(slot: .first, activeTabIndex: 0, tabs: views)])
+        let multiple = NamedWorkspace(
+            id: UUID(), name: "Eight", session: try LastSessionLayout(files: batch, layout: group),
+            folders: [], searches: [])
+        let start = ProcessInfo.processInfo.systemUptime
+        _ = try reopen(multiple)
+        print(
+            "NOTE named workspace 8 × 128 KiB with live split: \((ProcessInfo.processInfo.systemUptime - start) * 1000) ms"
+        )
+        check(
+            NSDocumentController.shared.documents.count == 10 && host.active === active && active.secondary === clone,
+            "multiple newly opened files retain the existing split and focus")
+        let added = folder.appendingPathComponent("Partial", isDirectory: true)
+        try files.createDirectory(at: added, withIntermediateDirectories: true)
+        let pair = try batch.prefix(2).map { reference in
+            let url = added.appendingPathComponent(reference.url.lastPathComponent)
+            try bytes.write(to: url)
+            return try LastSessionLayout.File(id: reference.id, url: url)
+        }
+        let partial = NamedWorkspace(
+            id: UUID(), name: "Partial", session: try LastSessionLayout(files: pair, layout: group),
+            folders: [added], searches: [])
+        do {
+            _ = try reopen(partial, stopAfterFirst: true)
+            check(false, "cancellation stops a multi-file reopen between admissions")
+        } catch is CancellationError {
+            let roots = browser.outlineView(browser.outline, child: 1, ofItem: nil)
+            check(
+                browser.store.contains(added)
+                    && browser.outlineView(browser.outline, numberOfChildrenOfItem: roots) == 3
+                    && NSDocumentController.shared.documents.count == 11 && host.active === active,
+                "partial cancellation keeps the visible folder tree and first file without disturbing focus")
+        }
+
     }
 }

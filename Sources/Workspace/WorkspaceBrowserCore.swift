@@ -94,6 +94,7 @@ package struct WorkspaceDirectoryListing {
 /// Persistent folder and recent-file identities only; loading never opens files,
 /// interprets document content or executes extensions/processes.
 final package class WorkspaceBrowserStore {
+    private var lastBytes: Data?
     private(set) package var state = WorkspaceBrowserState()
     package let loadState: StoreLoadState
     private(set) package var loadError: Error? {
@@ -109,6 +110,7 @@ final package class WorkspaceBrowserStore {
             try PersistedFormat.check(data, context: "Saved workspace")
             let decoded = try JSONDecoder().decode(WorkspaceBrowserState.self, from: data)
             try decoded.validate()
+            lastBytes = data
             state = decoded
         } catch  where error.isFileNotFound {} catch { loadError = error }
     }
@@ -120,9 +122,26 @@ final package class WorkspaceBrowserStore {
         }
         try value.validate()
         try PrivateFileStore.prepareDirectory(url.deletingLastPathComponent())
+        let bytes = try JSONEncoder().encode(value)
+        let directory = try PrivateFileStore.directoryDescriptor(for: url)
+        defer { close(directory) }
+        guard flock(directory, LOCK_EX | LOCK_NB) == 0 else {
+            throw FileOperationFailure(errno, operation: "lock workspace folders", path: url.path)
+        }
         try PrivateFileStore.write(
-            JSONEncoder().encode(value), to: url, maximumBytes: SizePolicy.standard.workspacePreferences,
-            temporaryPrefix: ".workspace-")
+            bytes, to: url, maximumBytes: SizePolicy.standard.workspacePreferences,
+            temporaryPrefix: ".workspace-",
+            beforeCommit: {
+                let current: Data?
+                do {
+                    current = try PrivateFileStore.read(url, maximumBytes: SizePolicy.standard.workspacePreferences)
+                } catch  where error.isFileNotFound { current = nil }
+                guard current == lastBytes else {
+                    throw WorkspaceError.invalid(
+                        "Workspace folders changed on disk. Restart TextTank before changing them.")
+                }
+            }, requireMissing: lastBytes == nil)
+        lastBytes = bytes
         state = value
         loadError = nil
     }

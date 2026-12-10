@@ -324,7 +324,7 @@ import UniformTypeIdentifiers
     }
     /// SHA-256 of the bytes last read or saved. No copy of the file is kept.
     private var diskDigest: String?
-    private var diskReadIdentity: FileSignature?
+    private(set) var diskReadIdentity: FileSignature?
     private var relocation: DocumentRelocation?
     private var adoptingLocation: URL?
     var hasPendingRelocation: Bool { relocation != nil }

@@ -1082,6 +1082,9 @@ extension DocumentChecks {
         section("explicit source spelling and correction", #line) {
             try spellingChecks()
         }
+        section("named workspace manager", #line) {
+            try namedWorkspaceManagerChecks(in: root)
+        }
         // F251
         section("menu and command wiring", #line) {
             let document = TextDocument()
@@ -1389,6 +1392,10 @@ extension DocumentChecks {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })
             accounted += identities([
+                [
+                    "action": "manageNamedWorkspaces:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
                 ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
             ])
             accounted += identities(
@@ -1891,6 +1898,167 @@ extension DocumentChecks {
             document.editor.text = ""
             document.close()
         }
+    }
+}
+
+extension DocumentChecks {
+    @MainActor private static func namedWorkspaceManagerChecks(in root: URL) throws {
+        AppDelegate.showWorkspaceReport((1...100).map { "Skipped reference " + String($0) })
+        let report = try requireValue(
+            FormPanel.visible.first { $0.window.identifier?.rawValue == "namedWorkspaces.results" }, "workspace report")
+        report.window.setContentSize(report.window.contentMinSize)
+        report.window.contentView?.layoutSubtreeIfNeeded()
+        let scroll = try requireValue(report.body.arrangedSubviews.last as? NSScrollView, "report scroll view")
+        let text = try requireValue(scroll.documentView as? NSTextView, "report details")
+        text.scrollToEndOfDocument(nil)
+        check(
+            report.window.firstResponder === text && !text.isEditable && scroll.contentView.bounds.minY > 0,
+            "long workspace results take keyboard focus and scroll to the last notice")
+        report.close()
+        let folder = root.appendingPathComponent("workspace-manager", isDirectory: true)
+        let store = NamedWorkspaceStore(url: folder.appendingPathComponent("library.json"))
+        let file = folder.appendingPathComponent("fixture.txt")
+        try PrivateFileStore.prepareDirectory(folder)
+        let original = Data("Unshared fixture 💭\r\n".utf8)
+        try original.write(to: file)
+        let tab = WorkspaceLayoutState.Tab(
+            documentID: DocumentID(UUID()), isPinned: true, anchorByte: 0, caretByte: 3, firstVisibleLine: 0)
+        let layout = WorkspaceLayoutState(
+            layout: .single, focusedGroup: .first, groups: [.init(slot: .first, activeTabIndex: 0, tabs: [tab])])
+        let session = try LastSessionLayout(files: [.init(id: tab.documentID, url: file)], layout: layout)
+        var opened: [NamedWorkspace] = []
+        var manager: FormPanel?
+        defer { manager?.close() }
+        func show() throws -> FormPanel {
+            NamedWorkspacePanel(
+                store: store,
+                capture: { title in
+                    NamedWorkspace(id: UUID(), name: title, session: session, folders: [folder], searches: [])
+                },
+                open: { value in
+                    check(manager?.window.isVisible == false, "the manager closes before opening a workspace")
+                    opened.append(value)
+                }
+            ).show()
+            manager = FormPanel.visible.first { $0.window.identifier?.rawValue == "namedWorkspaces.manager" }
+            return try requireValue(manager, "native workspace manager")
+        }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func item<T: NSView>(_ id: String, _ type: T.Type) throws -> T {
+            let content = try requireValue(manager?.window.contentView, "workspace controls")
+            let view = descendants(content).first { $0.identifier?.rawValue == "namedWorkspaces." + id }
+            return try requireValue(view as? T, "workspace control " + id)
+        }
+        func click(_ id: String) throws {
+            let button = try item(id, NSButton.self)
+            try require(button.isEnabled, "workspace action is available: \(id)")
+            button.performClick(nil)
+        }
+        let form = try show()
+        let name = try item("name", NSTextField.self)
+        let list = try item("list", NSTableView.self)
+        let paths = try item("references", NSTableView.self)
+        let cancel = try item("cancel", NSButton.self)
+        let locate = try item("locate", NSButton.self)
+        let open = try item("open", NSButton.self)
+        spinUntil("empty workspace library") { name.isEnabled }
+        check(
+            list.numberOfRows == 0 && !open.isEnabled && !locate.isEnabled && cancel.keyEquivalent == "\u{1b}",
+            "empty library disables selection actions and offers Escape")
+        let content = try requireValue(form.window.contentView, "workspace manager content")
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            form.window.appearance = NSAppearance(named: appearance)
+            form.window.setContentSize(form.window.contentMinSize)
+            content.layoutSubtreeIfNeeded()
+            for id in ["save", "rename", "locate", "delete", "cancel", "open"] {
+                let button = try item(id, NSButton.self)
+                check(
+                    button.accessibilityLabel()?.isEmpty == false && button.frame.height >= 20
+                        && content.bounds.contains(button.convert(button.bounds, to: content)),
+                    "workspace \(id) is labeled and fits in \(appearance.rawValue)")
+            }
+            for view: NSView in [list, paths, name] {
+                check(
+                    view.accessibilityLabel()?.isEmpty == false && !view.isHiddenOrHasHiddenAncestor,
+                    "workspace fields and tables expose accessible names in \(appearance.rawValue)")
+            }
+            let left = try requireValue(list.enclosingScrollView, "definition list")
+            let right = try requireValue(paths.enclosingScrollView, "reference list")
+            let a = left.convert(left.bounds, to: content), b = right.convert(right.bounds, to: content)
+            check(
+                a.width > 100 && b.width > 200 && a.height >= 100 && !a.intersects(b)
+                    && content.bounds.contains(a) && content.bounds.contains(b),
+                "both workspace lists fit at minimum size")
+        }
+        form.window.makeFirstResponder(list)
+        name.stringValue = "  Notes 💭  "
+        try click("save")
+        spinUntil("save workspace and select it") { name.isEnabled && list.numberOfRows == 1 }
+        let saved = try requireValue(try store.read().first, "saved workspace")
+        check(
+            saved.name == "Notes 💭" && paths.numberOfRows == 2 && opened.isEmpty,
+            "Save Current selects a trimmed workspace with folder and document references without opening it")
+        paths.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        check(locate.isEnabled, "selecting a saved path enables Locate")
+        let bytes = try Data(contentsOf: store.url)
+        check(
+            bytes.range(of: Data("Unshared fixture".utf8)) == nil,
+            "the workspace library never copies the original document")
+        name.stringValue = "notes 💭"
+        try click("save")
+        spinUntil("duplicate workspace validation") { name.isEnabled && !form.validation.isHidden }
+        check(
+            try name.stringValue == "notes 💭" && Data(contentsOf: store.url) == bytes,
+            "a duplicate keeps typed input and the exact previous library")
+        form.window.makeFirstResponder(list)
+        name.stringValue = "Renamed"
+        try click("rename")
+        spinUntil("rename workspace") { name.isEnabled && form.validation.isHidden }
+        let renamed = try requireValue(try store.read().first, "renamed workspace")
+        check(
+            renamed.id == saved.id && renamed.name == "Renamed" && renamed.session == session,
+            "renaming preserves the identity and layout")
+        try click("delete")
+        let sheet = try requireValue(form.window.attachedSheet, "workspace deletion confirmation")
+        let actions = descendants(try requireValue(sheet.contentView, "delete actions")).compactMap { $0 as? NSButton }
+        let destructive = try requireValue(actions.first { $0.title == "Delete" }, "explicit delete")
+        check(destructive.hasDestructiveAction && destructive.keyEquivalent != "\r", "Return cannot delete a workspace")
+        try requireValue(actions.first { $0.title == "Cancel" }, "cancel deletion").performClick(nil)
+        spinUntil("cancel workspace deletion") { form.window.attachedSheet == nil }
+        check(try store.read() == [renamed], "cancelling delete preserves the saved definition")
+        form.window.cancelOperation(nil)
+        spinUntil("Escape closes the workspace manager") { !form.window.isVisible }
+        check(opened.isEmpty, "Escape never opens the selected workspace")
+
+        let stale = try show()
+        let staleOpen = try item("open", NSButton.self)
+        spinUntil("load the saved workspace") { staleOpen.isEnabled }
+        var newer = renamed
+        newer.name = "Changed separately"
+        try store.save([newer], replacing: [renamed])
+        try click("open")
+        spinUntil("reject a stale workspace") { staleOpen.isEnabled && !stale.validation.isHidden }
+        check(stale.window.isVisible && opened.isEmpty, "a stale definition cannot reopen the wrong workspace")
+        stale.window.cancelOperation(nil)
+        let fresh = try show()
+        let freshOpen = try item("open", NSButton.self)
+        spinUntil("load the latest definition") { freshOpen.isEnabled }
+        try click("open")
+        spinUntil("open workspace after dismissal") { !fresh.window.isVisible && opened.count == 1 }
+        check(
+            try opened == [newer] && Data(contentsOf: file) == original,
+            "only an explicitly opened current definition is delivered and document bytes stay intact")
+        let removal = try show()
+        let remove = try item("delete", NSButton.self)
+        spinUntil("load the workspace for deletion") { remove.isEnabled }
+        try click("delete")
+        let prompt = try requireValue(removal.window.attachedSheet?.contentView, "explicit delete confirmation")
+        let buttons = descendants(prompt).compactMap { $0 as? NSButton }
+        try requireValue(buttons.first { $0.title == "Delete" }, "confirmed delete").performClick(nil)
+        spinUntil("commit confirmed deletion") { try removal.window.attachedSheet == nil && store.read().isEmpty }
+        check(
+            try Data(contentsOf: file) == original && opened == [newer],
+            "deleting a workspace leaves its referenced file and open callback untouched")
     }
 }
 
