@@ -653,6 +653,13 @@ extension AutomaticSessionChecks {
                 && moved.searches.first?.settings.folder?.path == movedFolder.path
                 && moved.searches.first?.id == search.id,
             "applying verified references keeps sibling prefixes, encodings, layout and saved search identity")
+        let redundantDestination = URL(
+            fileURLWithPath: root.path + "//" + replacement.lastPathComponent, isDirectory: true)
+        let redundantReview = try WorkspaceRelinkReview(captured, from: folder, to: redundantDestination)
+        let redundantResult = try redundantReview.applied(includePathMatches: false)
+        check(
+            redundantResult.session.files[0].path == moved.session.files[0].path,
+            "document identities use the same path spelling as the session codec")
         var spellings = entry
         let composed = root.appendingPathComponent("Café", isDirectory: true)
         let decomposed = root.appendingPathComponent("Cafe\u{301}", isDirectory: true)

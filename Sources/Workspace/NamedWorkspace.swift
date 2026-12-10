@@ -295,7 +295,9 @@ struct WorkspaceRelinkReview: Sendable {
         var ids = [String: WorkspaceLocationIdentity]()
         for row in chosenRows(includePathMatches: includePathMatches) {
             paths[NamedWorkspace.pathKey(row.old.path)] = row.destination
-            ids[NamedWorkspace.pathKey(row.destination.path)] = row.identity
+            // LastSessionLayout.File stores a standardized path. Retain the folder URL spelling as saved.
+            let storedPath = row.directory ? row.destination.path : row.destination.standardizedFileURL.path
+            ids[NamedWorkspace.pathKey(storedPath)] = row.identity
         }
         return try original.replacing(paths, identities: ids)
     }
