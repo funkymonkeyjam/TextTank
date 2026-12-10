@@ -140,7 +140,7 @@ import EditorBridge
         guard let target, tab(target) != nil, let doc = document(target), doc.isOpen else {
             return (false, "There is no open tab to act on.")
         }
-        if command == .reveal || command == .copyPath {
+        if command == .reveal || command == .copyPath || command == .copyPathAs {
             return doc.fileURL == nil ? (false, "Save this document to give it a file path.") : (true, nil)
         }
         if command == .moveLeft || command == .moveRight {
@@ -178,7 +178,7 @@ import EditorBridge
     static var sections: [[TabCommand]] {
         [
             [.newToRight, .reopen], [.close, .closeOthers, .closeLeft, .closeRight, .closeGroup, .closeSaved],
-            [.pin, .moveLeft, .moveRight], [.reveal, .copyPath]
+            [.pin, .moveLeft, .moveRight], [.reveal, .copyPath, .copyPathAs]
         ]
     }
     func contextMenu(for target: TabID) -> NSMenu {
@@ -382,6 +382,13 @@ import EditorBridge
                 host.showTabMessage(
                     copyPath(url.path)
                         ? "The file path was copied." : "The file path could not be copied. No document was changed.")
+            }
+        case .copyPathAs:
+            if let file = doc.fileURL, let window = host.window {
+                presentCopyPath(file: file, parent: window) { [weak self, weak doc] in
+                    guard let doc, doc.isOpen, self?.document(target) === doc else { return nil }
+                    return doc.fileURL
+                }
             }
         case .reopen: break
         }

@@ -27,6 +27,15 @@ def verify_resources(app):
     for key, value in expected.items():
         if product.get(key) != value:
             raise ValueError(f'Incorrect bundle {key}: {product.get(key)!r}')
+    actions = json.loads((resources / 'Metadata.appintents/extract.actionsdata').read_bytes())['actions']
+    open_file = actions['OpenTextTankFileIntent']
+    location = actions['OpenTextTankLocationIntent']
+    parameters = location['parameters']
+    if (not location['isDiscoverable'] or not location['openAppWhenRun']
+            or [value['name'] for value in parameters] != ['file', 'line', 'column']
+            or parameters[0]['valueType'] != open_file['parameters'][0]['valueType']
+            or parameters[1]['valueType'] != parameters[2]['valueType']):
+        raise ValueError('The bundled Open at Location action has an unexpected Shortcuts interface.')
     # Brand SVGs/ICON.md are design sources. The two font licenses ship with the app.
     for path in sorted(source.rglob('*')):
         if not path.is_file() or path.name.startswith('.') or path == source / 'Info.plist':

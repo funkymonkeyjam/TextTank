@@ -2169,6 +2169,9 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
         case #selector(shareDocumentCopy(_:)): return canShareDocument
         case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly
+        case #selector(copyLinkToRange(_:)): return matchesSourceContext(item) && canCopyLinkToRange
+        case #selector(copyLinkToSymbol(_:)): return matchesSourceContext(item) && canCopyLinkToSymbol
+        case #selector(insertDocumentLink(_:)): return canInsertDocumentLink
         case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument
         case #selector(showFileInformation(_:)): return canShowFileInformation

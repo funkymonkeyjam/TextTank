@@ -149,3 +149,7 @@ Inspect table header and body field names, checkbox state, change line ranges an
 ## Collection and sharing review
 
 With two disposable local files, pin an append destination, append again, then repeat with unsaved edits in its tab. Check the saved-versus-pending status and Undo. From a Unicode selection open Drag Excerpt… and cancel. Open Review Selection Before Sharing…, edit the draft and cancel. Inspect a patch containing unchanged context and a summary with unchecked changes. In Tools → Run Commands use an owned local text extension, inspect its input and cancel. Check focus, accessible names, byte limits and unchanged source after each cancellation. Real destinations, service behavior and physical assistive technology require separate observation.
+
+## Links and locations
+
+With disposable files, select a backward multiline range and use Edit → Copy Options → Copy Link to Selection. Reopen it, edit the file and try the old link again. Use Copy Link to Symbol… on a repeated heading and choose either occurrence by location. In a saved Markdown source, use Edit → Typing → Insert Document Link…, inspect the relative path and Undo the insertion. Use a tab’s Copy Path As… menu for the four representations. In Shortcuts, Open at Location in TextTank accepts a file, line and column. See the bundled guide for units and size limits.

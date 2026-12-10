@@ -913,6 +913,7 @@ extension DocumentChecks {
             let folder = area.appendingPathComponent("explicit-url", isDirectory: true)
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try checkTextURL(in: folder, delegate: AppDelegate())
+            try checkRangeLink(in: folder)
         }
         section("invalid editor bytes preserve saved files and recovery", #line) {
             let source = area.appendingPathComponent("checked-capture.txt"), disk = Data("saved file".utf8)
@@ -1876,6 +1877,69 @@ extension DocumentChecks {
             try WorkspaceStore.save(session, to: renamed)
             check(try WorkspaceStore.load(from: renamed) == session, "a snapshot saved under any name still loads")
         }
+        section("local symbol links preserve headings, declarations and exact names", #line) {
+            let url = area.appendingPathComponent("definitions & #.md")
+            let bytes = Data("# First\r\n\r\n## **A & 雪**\r\n\r\n## **A & 雪**\n".utf8)
+            let definitions = try LinkedDefinition.index(
+                bytes, grammar: "markdown", progress: Progress(totalUnitCount: 1))
+            check(
+                definitions.map(\.name) == ["First", "A & 雪", "A & 雪"] && definitions.map(\.line) == [1, 3, 5],
+                "the Markdown grammar preserves duplicate display names and counts physical CRLF lines")
+            let code = Data("def locate():\n    pass\n".utf8)
+            let functions = try LinkedDefinition.index(code, grammar: "python", progress: Progress(totalUnitCount: 1))
+            check(
+                functions.count == 1 && functions[0].name == "locate"
+                    && functions[0].range == NSRange(location: 4, length: 6),
+                "declaration links select exact indexed UTF-8 byte ranges")
+            let board = NSPasteboard.withUniqueName()
+            let saved = RuntimeEnvironment.dependencies
+            var effects = RuntimeEnvironment.current
+            effects.generalPasteboard = { board }
+            RuntimeEnvironment.dependencies = effects
+            defer {
+                RuntimeEnvironment.dependencies = saved
+                board.releaseGlobally()
+            }
+            try bytes.write(to: url)
+            let doc = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(url), from: url)
+            defer { doc.close() }
+            let pane = try requireValue(doc.presentation, "a live source tab")
+            let editor = pane.activeEditor
+            EditorLifetime.activate(editor)
+            let initial = editor.selectionSnapshot
+            pane.copyLinkToSymbol(nil)
+            let form = try requireValue(
+                FormPanel.visible.last { $0.window.identifier?.rawValue == "symbol-link.copy" }, "copy chooser")
+            defer { form.close() }
+            let table = try requireValue(
+                form.body.arrangedSubviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first,
+                "keyboard-operable definition list")
+            guard spinUntil("three indexed Markdown headings", { table.numberOfRows == 3 }) else { return }
+            table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+            let item = try requireValue(table.target as? ChoicePanel, "definition choice controller")
+            try require(try item.choose("2"), "copy the third heading through the private pasteboard")
+            let raw = try requireValue(board.string(forType: .URL), "symbol URL on private pasteboard")
+            let link = try SymbolLink(raw)
+            check(
+                link.name == "A & 雪" && link.grammar == "markdown"
+                    && link.file.standardizedFileURL == url.standardizedFileURL && board.string(forType: .string) == raw
+                    && !raw.contains("First") && editor.selectionSnapshot == initial && !doc.isDocumentEdited,
+                "the link includes its chosen name and encoded path, retaining source bytes, selection and clean state")
+            for bad in [
+                raw + "&line=20", raw + "#fragment", raw.replacingOccurrences(of: "grammar=markdown", with: "name=x"),
+                "texttank://symbol?path=//host/file&grammar=markdown&name=Test",
+                "texttank://symbol?path=/file&grammar=markdown&name=%FF",
+                "texttank://symbol?path=/file&grammar=markdown&name=a%00b",
+                "texttank://symbol?path=/file&grammar=markdown&name=" + String(repeating: "a", count: 513)
+            ] {
+                rejects("strict symbol URL validation") { _ = try SymbolLink(bad) }
+            }
+            rejects("symbol indexing enforces the document bound") {
+                _ = try LinkedDefinition.index(
+                    Data(repeating: 32, count: SizePolicy.standard.functionNavigation + 1), grammar: "markdown",
+                    progress: Progress(totalUnitCount: 1))
+            }
+        }
     }
     @MainActor private static func checkSourceCopy(_ doc: TextDocument, disk: Data) throws {
         let pane = try requireValue(doc.presentation, "fixture: open source for clipboard commands")
@@ -1937,6 +2001,142 @@ extension DocumentChecks {
             "local copy keeps exact multiline Unicode, source selection, revision and edited state")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.checkedUTF8Data == disk, "one Undo still reaches the edit preceding local copy")
+    }
+
+    @MainActor static func checkRangeLink(in folder: URL) throws {
+        let data = Data("prefix\r\n甲\t🍋e\u{301}\r\nשלום xyz".utf8)
+        let file = folder.appendingPathComponent("range +&%#? 雪.md")
+        try data.write(to: file)
+        let opened = try TextOpenRequest(path: file.path, line: nil).open()
+        defer { if !opened.isClosed { opened.close() } }
+        let pane = try requireValue(opened.presentation, "range source pane")
+        let editor = pane.activeEditor
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+        }
+        func request(_ raw: String) throws -> TextDocument {
+            let link = try SourceRangeLink(raw)
+            var answer: Result<TextDocument, Error>?
+            Task { @MainActor in
+                do { answer = .success(try await link.open()) } catch { answer = .failure(error) }
+            }
+            try require(spinUntil("range link completed") { answer != nil }, "range link completed")
+            return try requireValue(answer, "range result").get()
+        }
+        _ = editor.configureTabWidth(4, useTabs: false)
+        let last = editor.byteLength
+        // A backward selection from the end to the tab-expanded position after the emoji.
+        let first = Data("prefix\r\n甲\t🍋".utf8).count
+        try require(editor.setSelectionAnchor(last, caret: first), "backward range created")
+        let original = editor.selectionSnapshot
+        pane.copyLinkToRange(nil)
+        let raw = try requireValue(board.string(forType: .string), "range link on private board")
+        let link = try SourceRangeLink(raw)
+        check(
+            link.anchor.line == 3 && link.caret == SourceLocation(line: 2, column: 6)
+                && link.width == 4 && !raw.contains("prefix") && board.string(forType: .URL) == raw
+                && original == editor.selectionSnapshot && !opened.isDocumentEdited,
+            "range URL omits passage bytes and copying preserves the selection and save point")
+        _ = editor.configureTabWidth(8, useTabs: false)
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        check(
+            try request(raw) === opened && editor.selectionAnchor == last && editor.selectionCaret == first
+                && pane.sourceOwnsCommandFocus && editor.checkedUTF8Data == data,
+            "range restores original direction and focus using the recorded tab width")
+        let origin = ExactLocation.navigationStillCurrent()
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        check(!origin(), "a newer caret cancels pending exact navigation")
+        let originTab = ExactLocation.navigationStillCurrent()
+        let other = DocumentFactory.makeUntitled()
+        check(!originTab(), "a different active tab cancels pending exact navigation")
+        other.close()
+        opened.showWindows()
+        _ = pane.setViewMode(.preview)
+        check(
+            try request(raw) === opened && pane.viewMode == .both && pane.sourceOwnsCommandFocus,
+            "a valid range reveals Source from a Preview-only tab")
+        _ = pane.setViewMode(.source)
+        let hardlink = folder.appendingPathComponent("alternate-range.md")
+        try FileManager.default.linkItem(at: file, to: hardlink)
+        let path = try requireValue(TextOpenRequest.encodedLocalPath(hardlink), "encoded hard link path")
+        let aliasRequest = "texttank://range?path=" + path + "&" + raw.split(separator: "&", maxSplits: 1)[1]
+        check(aliasRequest != raw, "alternate request addresses a different directory entry")
+        rejects("hard-linked pathname refuses to redirect to the other open tab") { _ = try request(aliasRequest) }
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        let before = editor.selectionSnapshot
+        for invalid in [
+            raw + "&extra=no", raw + "#x", raw.replacingOccurrences(of: "caretLine=", with: "anchorLine="),
+            raw.replacingOccurrences(of: "caretColumn=6", with: "caretColumn=0"),
+            raw.replacingOccurrences(of: "tabWidth=4", with: "tabWidth=33"),
+            raw.replacingOccurrences(of: "texttank://range?", with: "texttank://user@range?"),
+            raw + String(repeating: "x", count: 16_384)
+        ] {
+            rejects("invalid range grammar") { _ = try SourceRangeLink(invalid) }
+        }
+        for invalid in [
+            raw.replacingOccurrences(of: "caretColumn=6", with: "caretColumn=3"),
+            raw.replacingOccurrences(of: "anchorLine=3", with: "anchorLine=4"),
+            raw.replacingOccurrences(of: "caretColumn=6", with: "caretColumn=65539")
+        ] {
+            rejects("unrepresentable range") { _ = try request(invalid) }
+            check(editor.selectionSnapshot == before, "failed request moves nothing")
+        }
+        let interior = Data("prefix\r".utf8).count
+        _ = editor.setSelectionAnchor(0, caret: interior)
+        check(SourceRangeLink.link(for: opened, editor: editor) == nil, "CRLF interior is not a point")
+        _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: 2, caret: 3)])
+        let boardGeneration = board.changeCount
+        pane.copyLinkToRange(nil)
+        check(board.changeCount == boardGeneration && !pane.canCopyLinkToRange, "multiple ranges leave the board alone")
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        editor.replaceSelection("new ")
+        _ = editor.setSelectionAnchor(0, caret: 3)
+        let live = try requireValue(SourceRangeLink.link(for: opened, editor: editor), "live unsaved range")
+        rejects("edited buffer invalidates saved link") { _ = try request(raw) }
+        _ = editor.setSelectionAnchor(1, caret: 1)
+        check(
+            try request(live) === opened && editor.selectionAnchor == 0 && editor.selectionCaret == 3,
+            "an unsaved range works in its exact open revision")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.checkedUTF8Data == data, "range navigation adds no Undo step")
+        rejects("previous live revision is stale") { _ = try request(live) }
+        opened.close()
+        let restored = try request(raw)
+        defer { if !restored.isClosed { restored.close() } }
+        check(
+            restored.editor.selectionAnchor == last && restored.editor.selectionCaret == first,
+            "a saved range survives closing and reopening the file")
+        restored.close()
+        let count = NSDocumentController.shared.documents.count
+        try data.write(to: file, options: .atomic)
+        rejects("equal-byte replacement at the original path expires the range") { _ = try request(raw) }
+        check(NSDocumentController.shared.documents.count == count, "rejected cold open creates no tab")
+        for encoding in [FileEncoding.utf16LE, .utf16BE] {
+            let wide = folder.appendingPathComponent(encoding.rawValue + ".txt")
+            try FileCodec.encode("wide雪", format: FileFormat(encoding: encoding, bom: false)).write(to: wide)
+            let source = try TextDocument.open(wide, as: encoding)
+            _ = source.editor.setSelectionAnchor(0, caret: 4)
+            let link = try requireValue(SourceRangeLink.link(for: source, editor: source.editor), "wide source link")
+            source.close()
+            let restored = try request(link)
+            check(
+                restored.editor.selectedText == "wide" && restored.format.encoding == encoding,
+                "BOM-less UTF-16 range reopens using its explicitly saved encoding")
+            restored.close()
+        }
+        let huge = TTEditor(frame: .zero)
+        huge.text = String(repeating: "a", count: 4 * 1_048_576) + "\nend"
+        check(
+            huge.exactByte(line: 1, column: 65_537, tabWidth: 4) == 65_536
+                && huge.exactByte(line: 1, column: 65_538, tabWidth: 4) == NSNotFound
+                && huge.exactByte(line: 2, column: 4, tabWidth: 4) == huge.byteLength,
+            "long lines bound the inspected prefix while later lines remain addressable")
     }
 
     @MainActor static func checkTextURL(in root: URL, delegate: AppDelegate) throws {

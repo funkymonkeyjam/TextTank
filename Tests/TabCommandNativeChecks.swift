@@ -198,10 +198,27 @@ extension TabDiskIO {
         check(
             reveal == [r.fileURL!] && copied == r.fileURL!.path,
             "T1 path effects use captured inactive file; clipboard seam is owned")
+        let inner = root.appendingPathComponent("nested", isDirectory: true)
+        let filename = "\u{301}-q'\u{301} (50%)#\n🐈"
+        let sample = inner.appendingPathComponent(filename)
+        let folders = WorkspaceBrowserState(folders: [root, inner])
+        let relativeBase = folders.workspaceFolder(for: sample)
+        check(
+            relativeBase == inner
+                && CopyPathFormat.relative.text(file: sample, root: relativeBase)?.utf8
+                    .elementsEqual(filename.utf8) == true,
+            "Copy Path As identifies the closest folder even when a filename starts with a combining mark")
+        check(
+            CopyPathFormat.shell.text(file: sample, root: nil)?.utf8.elementsEqual(
+                ("'" + inner.path + "/\u{301}-q'\\''\u{301} (50%)#\n🐈'").utf8) == true,
+            "POSIX path text quotes the ASCII apostrophe even before a combining mark")
+        check(
+            CopyPathFormat.relative.text(file: sample, root: root.appendingPathComponent("nest")) == nil,
+            "a partial folder name cannot supply a relative path")
         let untitled = try requireValue(app.currentDocument, "T1 untitled")
         let unMenu = commands.contextMenu(for: id(untitled))
         unMenu.update()
-        for command in [TabCommand.reveal, .copyPath] {
+        for command in [TabCommand.reveal, .copyPath, .copyPathAs] {
             let x = try item(unMenu, command)
             check(
                 !x.isEnabled && !(x.toolTip ?? "").isEmpty,
@@ -637,7 +654,7 @@ extension TabDiskIO {
             Set(windowMenu.items.flatMap { $0.submenu?.items ?? [] }.compactMap { $0.representedObject as? String })
                 == Set([TabCommand.closeOthers, .closeLeft, .closeRight, .closeGroup, .closeSaved].map(\.rawValue)),
             "T1 only the five commands that close several tabs are in a Window submenu; the rest are at its top level")
-        for command in TabCommand.allCases {
+        for command in TabCommand.allCases where command != .copyPathAs {
             let x = try item(windowMenu, command)
             check(!x.isEnabled && !(x.toolTip ?? "").isEmpty, "T1 empty main menu disabled reason " + command.rawValue)
             let expectedKey = command == .reopen ? "T" : ""

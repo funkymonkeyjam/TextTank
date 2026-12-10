@@ -1968,6 +1968,47 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [self setSelectionAnchor:offset caret:offset];
     [self scrollCaretIntoView];
 }
+- (NSInteger)locationTabWidth {
+    [self assertThread];
+    return [_engine message:SCI_GETTABWIDTH];
+}
+- (BOOL)hasLinkableSelection {
+    [self assertThread];
+    return [_engine message:SCI_GETSELECTIONMODE] == SC_SEL_STREAM && self.selectionCount == 1 &&
+        self.selectionAnchor != self.selectionCaret && ![_engine message:SCI_GETSELECTIONNANCHORVIRTUALSPACE wParam:0] &&
+        ![_engine message:SCI_GETSELECTIONNCARETVIRTUALSPACE wParam:0];
+}
+- (NSInteger)exactByteAtLine:(NSInteger)line column:(NSInteger)column tabWidth:(NSInteger)tabWidth {
+    [self assertThread];
+    constexpr NSInteger limit = 64 * 1024;
+    if (line < 1 || line > self.lineCount || column < 1 || tabWidth < 1 || tabWidth > 32 ||
+        column - 1 > limit * tabWidth) return NSNotFound;
+    const NSInteger start = [_engine message:SCI_POSITIONFROMLINE wParam:line - 1];
+    if (column == 1) return start;
+    const NSInteger end = [_engine message:SCI_GETLINEENDPOSITION wParam:line - 1];
+    // At most four UTF-8 bytes per scalar. Copy just the required prefix without moving
+    // Scintilla's gap or allocating a copy of the selected passage or the entire physical line.
+    const NSInteger count = std::min({end - start, limit, (column - 1) * 4});
+    std::vector<char> bytes(count + 1);
+    Sci_TextRangeFull range = {{start, start + count}, bytes.data()};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != count) return NSNotFound;
+    NSInteger offset = 0, current = 1;
+    while (offset < count && current < column) {
+        const unsigned char lead = bytes[offset];
+        offset += lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+        current += lead == '\t' ? tabWidth - (current - 1) % tabWidth : 1;
+    }
+    return current == column && offset <= count ? start + offset : NSNotFound;
+}
+- (void)revealLocationAnchor:(NSInteger)anchor caret:(NSInteger)caret {
+    [self assertThread];
+    [self useStreamSelection];
+    for (NSInteger position : {anchor, caret}) {
+        [_engine message:SCI_ENSUREVISIBLE wParam:[_engine message:SCI_LINEFROMPOSITION wParam:position]];
+    }
+    [self setSelectionAnchor:anchor caret:caret];
+    [self scrollCaretIntoView];
+}
 - (NSInteger)previewLine:(NSInteger)line column:(NSInteger)column {
     [self assertThread];
     if (line < 1 || line > [_engine message:SCI_GETLINECOUNT]) return 0;

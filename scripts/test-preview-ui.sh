@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 source scripts/suite-lib.sh
 suite_begin
 suite_require_build
-suite_build "preview-ui-checks" swiftc "${SWIFT_BASE[@]}" -F "$VENDOR_BUILD" -framework Scintilla -framework Cocoa -framework WebKit -framework EventKit -lc++ -Xlinker -rpath -Xlinker "$VENDOR_BUILD" "$SUITE_SUPPORT" Tests/Support/ModelessForms.swift Tests/PreviewNativeChecks.swift Tests/WorkspaceSidebarChecks.swift Tests/TabStripChecks.swift Tests/FindBarNativeChecks.swift Tests/ViewMenuChecks.swift Tests/WindowLayoutChecks.swift -Xlinker "$NATIVE_BRIDGE_LIBRARY" -Xlinker "$NATIVE_SEARCH_LIBRARY" -o build/tests/preview-ui-checks
+suite_build "preview-ui-checks" swiftc "${SWIFT_BASE[@]}" -F "$VENDOR_BUILD" -framework Scintilla -framework Cocoa -framework WebKit -framework EventKit -lc++ -Xlinker -rpath -Xlinker "$VENDOR_BUILD" "$SUITE_SUPPORT" Tests/Support/ModelessForms.swift Tests/PreviewNativeChecks.swift Tests/WorkspaceSidebarChecks.swift Tests/TabStripChecks.swift Tests/FindBarNativeChecks.swift Tests/ViewMenuChecks.swift Tests/WindowLayoutChecks.swift Tests/MarkdownDocumentLinkChecks.swift -Xlinker "$NATIVE_BRIDGE_LIBRARY" -Xlinker "$NATIVE_SEARCH_LIBRARY" -o build/tests/preview-ui-checks
 # A Finder drop uses NSDocumentController, which reads the document types of the running
 # bundle. Give this exact client the product's declarations, as the native tab suites do.
 preview_client=build/tests/preview-ui-checks

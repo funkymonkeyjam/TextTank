@@ -2,7 +2,7 @@ import Foundation
 
 package enum TabCommand: String, CaseIterable, Sendable {
     case newToRight, reopen, close, closeOthers, closeLeft, closeRight, closeGroup, closeSaved, pin, moveLeft,
-        moveRight, reveal, copyPath
+        moveRight, reveal, copyPath, copyPathAs
     package var defaultMenuShortcut: MenuShortcut? { self == .reopen ? MenuShortcut("T") : nil }
     package var title: String {
         switch self {
@@ -19,6 +19,7 @@ package enum TabCommand: String, CaseIterable, Sendable {
         case .moveRight: return "Move Tab Right"
         case .reveal: return "Reveal in Finder"
         case .copyPath: return "Copy File Path"
+        case .copyPathAs: return Strings.text("path.command", "Copy Path As…")
         }
     }
     package var isBulkClose: Bool { [.closeOthers, .closeLeft, .closeRight, .closeGroup, .closeSaved].contains(self) }

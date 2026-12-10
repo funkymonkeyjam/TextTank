@@ -9,18 +9,25 @@ struct MarkdownHeading: Sendable {
     let byte: Int
 
     static func read(_ tree: TTStructureSnapshot?, bytes: Data, progress: Progress) -> [Self] {
+        index(tree, bytes: bytes, progress: progress, requireComplete: false) ?? []
+    }
+
+    static func index(_ tree: TTStructureSnapshot?, bytes: Data, progress: Progress, requireComplete: Bool) -> [Self]? {
         guard bytes.count <= SizePolicy.standard.functionNavigation,
             let ranges = tree?.definitionNameRanges(in: bytes, progress: progress)
-        else { return [] }
+        else { return nil }
         var headings: [Self] = []
         var used = Set<String>()
         var nextSuffix: [String: Int] = [:]
         for value in ranges {
-            if progress.isCancelled { return [] }
+            if progress.isCancelled { return nil }
             let range = value.rangeValue
             guard range.length <= 512, NSMaxRange(range) <= bytes.count,
                 let raw = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
-            else { continue }
+            else {
+                if requireComplete { return nil }
+                continue
+            }
             let title = MarkdownRenderer.headingTitle(raw).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let stem = String(
                 title.lowercased().compactMap { char -> Character? in
@@ -53,22 +60,36 @@ struct MarkdownHeadingLink: Codable {
     static let pasteboardType = NSPasteboard.PasteboardType("app.texttank.markdown-heading-link")
 
     func markup(relativeTo source: URL?) -> String {
-        var path = [file.lastPathComponent]
-        if let source {
-            let folder = source.standardizedFileURL.deletingLastPathComponent().pathComponents
-            let target = file.standardizedFileURL.pathComponents
-            let common = zip(folder, target).prefix(while: { $0 == $1 }).count
-            path = Array(repeating: "..", count: folder.count - common) + Array(target.dropFirst(common))
-            if source.standardizedFileURL == file.standardizedFileURL { path = [] }
-        }
-        let target = path.map { $0.addingPercentEncoding(withAllowedCharacters: Self.allowed) ?? $0 }
-            .joined(separator: "/")
+        // Existing structured pasteboards carry this exact fallback. Keep their representation stable.
         let label = title.reduce(into: "") { text, char in
             if "\\[]`*_!<>".contains(char) { text.append("\\") }
             text.append(char)
         }
-        return
-            "[\(label)](\(target)#\(fragment.addingPercentEncoding(withAllowedCharacters: Self.allowed) ?? fragment))"
+        return "[\(label)](\(Self.destination(file: file, source: source, fragment: fragment)))"
+    }
+
+    static func destination(file: URL, source: URL?, fragment: String?) -> String {
+        var path = [file.lastPathComponent]
+        if let source {
+            let folder = source.standardizedFileURL.deletingLastPathComponent().pathComponents
+            let target = file.standardizedFileURL.pathComponents
+            let common = zip(folder, target).prefix { $0.utf8.elementsEqual($1.utf8) }.count
+            path = Array(repeating: "..", count: folder.count - common) + Array(target.dropFirst(common))
+            if fragment != nil, source.standardizedFileURL == file.standardizedFileURL { path = [] }
+        }
+        let pathText = path.map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
+            .joined(separator: "/")
+        guard let fragment else { return pathText }
+        return pathText + "#" + (fragment.addingPercentEncoding(withAllowedCharacters: allowed) ?? fragment)
+    }
+
+    static func markup(file: URL, source: URL?, fragment: String?, label: String) -> String {
+        var escaped = ""
+        for scalar in label.unicodeScalars {
+            if "\\[]`*_!<>&~|".unicodeScalars.contains(scalar) { escaped.append("\\") }
+            escaped.unicodeScalars.append(scalar)
+        }
+        return "[\(escaped)](\(destination(file: file, source: source, fragment: fragment)))"
     }
 
     static func resolve(_ address: String, from source: URL?) -> (URL, String)? {

@@ -22,6 +22,7 @@ import AppKit
         controller.activeDocument = { [weak self] in self?.currentDocument }
         return controller
     }()
+    let symbolLinks = SymbolLinkNavigator()
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
@@ -340,12 +341,36 @@ import AppKit
             guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else {
                 throw TextOpenRequest.invalidURL
             }
-            _ = try TextOpenRequest(raw).open()
+            let navigate: @MainActor () async throws -> Void
+            if SymbolLink.recognizes(raw) {
+                let link = try SymbolLink(raw)
+                navigate = { try await self.symbolLinks.open(link, in: self) }
+            } else if String(decoding: raw.utf8.prefix(17), as: UTF8.self).lowercased() == "texttank://range?" {
+                let link = try SourceRangeLink(raw)
+                navigate = { _ = try await link.open() }
+            } else {
+                _ = try TextOpenRequest(raw).open()
+                return
+            }
+            let manager = NSAppleEventManager.shared()
+            let suspension = manager.suspendCurrentAppleEvent()
+            Task { @MainActor in
+                defer { if let suspension { manager.resume(withSuspensionID: suspension) } }
+                do {
+                    try await navigate()
+                } catch {
+                    let descriptor = suspension.map { manager.replyAppleEvent(forSuspensionID: $0) } ?? reply
+                    reportLinkError(error, reply: descriptor)
+                }
+            }
         } catch {
-            reply.setParam(NSAppleEventDescriptor(int32: Int32(paramErr)), forKeyword: keyErrorNumber)
-            reply.setParam(NSAppleEventDescriptor(string: error.localizedDescription), forKeyword: keyErrorString)
-            knownWorkspace?.showTabMessage(error.localizedDescription)
+            reportLinkError(error, reply: reply)
         }
+    }
+    private func reportLinkError(_ error: Error, reply: NSAppleEventDescriptor) {
+        reply.setParam(NSAppleEventDescriptor(int32: Int32(paramErr)), forKeyword: keyErrorNumber)
+        reply.setParam(NSAppleEventDescriptor(string: error.localizedDescription), forKeyword: keyErrorString)
+        knownWorkspace?.showTabMessage(error.localizedDescription)
     }
     private enum LaunchInterface { case waitingForLaunch, waitingForForeground, started }
     private var launchInterface = LaunchInterface.waitingForLaunch
