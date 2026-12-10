@@ -139,7 +139,9 @@ static void jsonGrammarChecks() {
     if (parser) ts_parser_delete(parser);
 }
 #import "EditorWordSelectionChecks.h"
+#import "CompositionChecks.h"
 #import "BidiSelectionChecks.inc"
+#import "AccessibleRangeChecks.inc"
 // Count conversions on this string only; all encoded bytes come from Foundation.
 @interface TTLoadCountingString : NSString
 @property(nonatomic, copy) NSString *backing;
@@ -982,6 +984,7 @@ int main(int argc, char **argv) {
         cancellationContract();
         [NSApplication sharedApplication];
         ttchecks::section("Editor pointer tracking lifetime", editorPointerTrackingLifetime);
+        ttchecks::section("Native composition and accents", compositionChecks);
         ttchecks::section("direct character pairing", autoPairChecks);
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
@@ -3172,6 +3175,7 @@ int main(int argc, char **argv) {
         ed.onMacroStep=nil;
         });
         TTCheckBidiSelection();
+        TTCheckAccessibleRanges();
         TTCheckScrolledBidi();
         TTCheckLongHebrewParagraph();
         return ttchecks::finish("BridgeChecks", "IME, VoiceOver, UI focus and permission tests not covered");

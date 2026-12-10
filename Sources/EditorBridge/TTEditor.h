@@ -395,6 +395,8 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) BOOL completionListOpen;
 @property(nonatomic) BOOL automaticWordSuggestions;
 @property(nonatomic, copy, nullable) NSString * _Nullable (^headingLinkForPaste)(void);
+/// Creates a single-use plain-text Services request for the focused source selection.
+@property(nonatomic, copy, nullable) id<NSServicesMenuRequestor> _Nullable (^selectionServiceRequest)(BOOL receivesText);
 /// Fresh, validated source actions for the clicked pane. The native menu does not auto-validate.
 @property(nonatomic, copy, nullable) NSArray<NSMenuItem *> * _Nonnull (^sourceActions)(void);
 /// The application builds a fresh Paste Through submenu for the focused source pane.

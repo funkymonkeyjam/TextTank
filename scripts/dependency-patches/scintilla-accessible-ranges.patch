@@ -1,0 +1,276 @@
+--- a/cocoa/ScintillaCocoa.mm
++++ b/cocoa/ScintillaCocoa.mm
+@@ -1761,7 +1761,11 @@
+ 	const std::string text = RangeText(rangePositions.location,
+ 					   NSMaxRange(rangePositions));
+ 	if (IsUnicodeMode()) {
+-		return @(text.c_str());
++		NSString *value = [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
++		// Foundation consumes an initial UTF-8 BOM, even inside an editor selection.
++		if (text.compare(0, 3, "\xEF\xBB\xBF") == 0 && value)
++			return [@"\uFEFF" stringByAppendingString:value];
++		return value;
+ 	} else {
+ 		// Need to convert
+ 		const CFStringEncoding encoding = EncodingFromCharacterSet(IsUnicodeMode(),
+@@ -2391,6 +2395,14 @@
+  * Convert from a range of characters to a range of bytes.
+  */
+ NSRange ScintillaCocoa::PositionsFromCharacters(NSRange rangeCharacters) const {
++	if (IsUnicodeMode()) {
++		const NSUInteger limit = pdoc->Length();
++		const NSUInteger first = std::min(rangeCharacters.location, limit);
++		const NSUInteger last = first + std::min(rangeCharacters.length, limit - first);
++		const auto start = pdoc->PositionFromUTF16(first);
++		const auto end = last == first ? start : pdoc->PositionFromUTF16(last);
++		return NSMakeRange(start, end - start);
++	}
+ 	Sci::Position start = pdoc->GetRelativePositionUTF16(0, rangeCharacters.location);
+ 	if (start == Sci::invalidPosition)
+ 		start = pdoc->Length();
+@@ -2406,6 +2418,11 @@
+  * Convert from a range of characters from a range of bytes.
+  */
+ NSRange ScintillaCocoa::CharactersFromPositions(NSRange rangePositions) const {
++	if (IsUnicodeMode()) {
++		const auto start = pdoc->UTF16FromPosition(rangePositions.location);
++		const auto end = !rangePositions.length ? start : pdoc->UTF16FromPosition(NSMaxRange(rangePositions));
++		return NSMakeRange(start, end - start);
++	}
+ 	const Sci::Position start = pdoc->CountUTF16(0, rangePositions.location);
+ 	const Sci::Position len = pdoc->CountUTF16(rangePositions.location,
+ 					  NSMaxRange(rangePositions));
+--- a/cocoa/ScintillaView.mm
++++ b/cocoa/ScintillaView.mm
+@@ -1057,6 +1057,8 @@
+  * NSAccessibility : Not implemented and not called by VoiceOver.
+  */
+ - (NSRange) accessibilityRangeForPosition: (NSPoint) point {
++	if (!self.window)
++		return NSMakeRange(NSNotFound, 0);
+ 	const NSUInteger index = [self characterIndexForPoint:point];
+ 	if (index == NSNotFound)
+ 		return NSMakeRange(NSNotFound,0);
+@@ -1114,32 +1116,31 @@
+ //--------------------------------------------------------------------------------------------------
+ 
+ /**
+- * NSAccessibility : Range of the glyph at a character index.
+- * Currently doesn't try to handle composite characters.
++ * NSAccessibility : Return the scalar containing either UTF-16 unit of a supplementary character.
+  */
+ - (NSRange) accessibilityRangeForIndex: (NSInteger) index {
+-	sptr_t length = [mOwner message: SCI_GETLENGTH];
+-	const NSRange rangeLength = mOwner.backend->CharactersFromPositions(NSMakeRange(length, 0));
+-	NSRange rangePositions = NSMakeRange(length, 0);
+-	if (index < rangeLength.location) {
+-		rangePositions = mOwner.backend->PositionsFromCharacters(NSMakeRange(index, 1));
+-	}
+-	return mOwner.backend->CharactersFromPositions(rangePositions);
+-}
+-
+-//--------------------------------------------------------------------------------------------------
+-
+-/**
+- * NSAccessibility : All the text ranges.
+- * Currently only returns the main selection.
++	if (index < 0)
++		return NSMakeRange(NSNotFound, 0);
++	const NSRange bytes = mOwner.backend->PositionsFromCharacters(NSMakeRange(index, 0));
++	const auto end = [mOwner message: SCI_POSITIONAFTER wParam: bytes.location];
++	return mOwner.backend->CharactersFromPositions(NSMakeRange(bytes.location, end - bytes.location));
++}
++
++//--------------------------------------------------------------------------------------------------
++
++/**
++ * NSAccessibility : Report every selection in the editor's native order, including empty carets.
+  */
+ - (NSArray<NSValue *> *) accessibilitySelectedTextRanges {
+-	const sptr_t positionBegin = [mOwner message: SCI_GETSELECTIONSTART];
+-	const sptr_t positionEnd = [mOwner message: SCI_GETSELECTIONEND];
+-	const NSRange posRangeSel = NSMakeRange(positionBegin, positionEnd-positionBegin);
+-	NSRange rangeCharacters = mOwner.backend->CharactersFromPositions(posRangeSel);
+-	NSValue *valueRange = [NSValue valueWithRange: (NSRange)rangeCharacters];
+-	return @[valueRange];
++	const sptr_t count = [mOwner message: SCI_GETSELECTIONS];
++	NSMutableArray<NSValue *> *ranges = [NSMutableArray arrayWithCapacity:count];
++	for (sptr_t i = 0; i < count; ++i) {
++		const auto start = [mOwner message: SCI_GETSELECTIONNSTART wParam:i];
++		const auto end = [mOwner message: SCI_GETSELECTIONNEND wParam:i];
++		const NSRange range = mOwner.backend->CharactersFromPositions(NSMakeRange(start, end - start));
++		[ranges addObject:[NSValue valueWithRange:range]];
++	}
++	return ranges;
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+@@ -1148,14 +1149,19 @@
+  * NSAccessibility : Character range currently visible.
+  */
+ - (NSRange) accessibilityVisibleCharacterRange {
+-	const sptr_t lineTopVisible = [mOwner message: SCI_GETFIRSTVISIBLELINE];
+-	const sptr_t lineTop = [mOwner message: SCI_DOCLINEFROMVISIBLE wParam: lineTopVisible];
+-	const sptr_t lineEndVisible = lineTopVisible + [mOwner message: SCI_LINESONSCREEN] - 1;
+-	const sptr_t lineEnd = [mOwner message: SCI_DOCLINEFROMVISIBLE wParam: lineEndVisible];
+-	const sptr_t posStartView = [mOwner message: SCI_POSITIONFROMLINE wParam: lineTop];
+-	const sptr_t posEndView = [mOwner message: SCI_GETLINEENDPOSITION wParam: lineEnd];
+-	const NSRange posRangeSel = NSMakeRange(posStartView, posEndView-posStartView);
+-	return mOwner.backend->CharactersFromPositions(posRangeSel);
++	if (!self.window)
++		return NSMakeRange(0, 0);
++	const sptr_t top = [mOwner message: SCI_GETFIRSTVISIBLELINE];
++	const CGFloat height = std::max<sptr_t>(1, [mOwner message: SCI_TEXTHEIGHT wParam:0]);
++	const NSRect clip = mOwner.backend->ScrollContainer().contentView.bounds;
++	const CGFloat partial = std::fmod(std::max<CGFloat>(0, NSMinY(clip)), height);
++	const sptr_t rows = std::max<sptr_t>(1, std::ceil((partial + NSHeight(clip)) / height));
++	const sptr_t lines = [mOwner message: SCI_GETLINECOUNT];
++	const sptr_t displayEnd = [mOwner message: SCI_VISIBLEFROMDOCLINE wParam:lines];
++	const sptr_t finalRow = std::max<sptr_t>(0, displayEnd - 1);
++	const NSRange first = mOwner.backend->RangeForVisibleLine(std::min(top, finalRow));
++	const NSRange last = mOwner.backend->RangeForVisibleLine(std::min(top + rows - 1, finalRow));
++	return NSUnionRange(first, last);
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+--- a/src/Document.cxx
++++ b/src/Document.cxx
+@@ -1608,6 +1608,98 @@
+ void Document::ChangeInsertion(const char *s, Sci::Position length) {
+ 	insertionSet = true;
+ 	insertion.assign(s, length);
++}
++
++namespace {
++// AppKit asks synchronously. Count ordinary UTF-8 blocks in a vectorizable
++// pass, with Scintilla's decoder as the authority for malformed bytes and its
++// non-character policy. Three leading zero bytes and eighteen trailing zero bytes cover the lookbehind and final vector.
++Sci::Position CountUTF16Block(const unsigned char *bytes, size_t size) noexcept {
++#if defined(__clang__)
++	// Keep byte comparisons in byte lanes: widening them to size_t for each
++	// byte makes the cold scan of a long Unicode line too slow for AppKit.
++	using Lanes = unsigned char __attribute__((ext_vector_type(16)));
++	auto load = [](const unsigned char *p) {
++		Lanes value;
++		std::memcpy(&value, p, sizeof(value));
++		return value;
++	};
++	const size_t padded = (size + 3 + sizeof(Lanes) - 1) / sizeof(Lanes) * sizeof(Lanes);
++	unsigned units = 0;
++	Lanes exceptional = {};
++	for (size_t i = 3; i < 3 + padded; i += sizeof(Lanes)) {
++		const Lanes ch = load(bytes+i), a = load(bytes+i-1), b = load(bytes+i-2), c = load(bytes+i-3);
++		const auto continuation = (ch & 0xc0) == 0x80;
++		const auto expected = (a >= 0xc2) | (b >= 0xe0) | (c >= 0xf0);
++		const auto widths = (~continuation & 1) + ((ch >= 0xf0) & 1);
++		units += __builtin_reduce_add(widths);
++		exceptional |= (continuation != expected) | ((ch & 0xfe) == 0xc0) | (ch > 0xf4);
++		exceptional |= ((a == 0xe0) & (ch < 0xa0)) | ((a == 0xed) & (ch >= 0xa0)) |
++			((a == 0xf0) & (ch < 0x90)) | ((a == 0xf4) & (ch >= 0x90));
++		// Recheck possible non-characters with Scintilla's decoder.
++		exceptional |= ((b == 0xef) & (a == 0xb7)) | ((a == 0xbf) & (ch >= 0xbe) & (ch <= 0xbf));
++	}
++	if (!__builtin_reduce_or(exceptional))
++		return units - (padded - size);
++#endif
++	std::string_view text(reinterpret_cast<const char *>(bytes + 3), size);
++	unsigned scalarUnits = 0;
++	while (!text.empty()) {
++		const int width = UTF8DrawBytes(text.data(), text.size());
++		scalarUnits += UTF16LengthFromUTF8ByteCount(width);
++		text.remove_prefix(width);
++	}
++	return scalarUnits;
++}
++}
++
++// Lazily index UTF-8 in short blocks, independently of physical line length.
++// No document string is materialised. The scratch block can span the gap buffer.
++Document::TextOffset Document::UTF16Checkpoint(Sci::Position target, bool targetIsBytes) const {
++	constexpr Sci::Position blockSize = 4096;
++	auto coordinate = [targetIsBytes](TextOffset offset) {
++		return targetIsBytes ? offset.bytes : offset.units;
++	};
++	TextOffset last = utf16Checkpoints.empty() ? TextOffset{0, 0} : utf16Checkpoints.back();
++	if (coordinate(last) > target) {
++		const auto after = std::upper_bound(utf16Checkpoints.begin(), utf16Checkpoints.end(), target,
++			[&](Sci::Position value, TextOffset offset) { return value < coordinate(offset); });
++		return after == utf16Checkpoints.begin() ? TextOffset{0, 0} : *std::prev(after);
++	}
++	unsigned char buffer[3 + blockSize + 18] = {};
++	while (target - coordinate(last) >= blockSize && Length() - last.bytes >= blockSize) {
++		const auto end = MovePositionOutsideChar(last.bytes + blockSize, -1, false);
++		const auto size = end - last.bytes;
++		GetCharRange(reinterpret_cast<char *>(buffer + 3), last.bytes, size);
++		std::fill_n(buffer + 3 + size, 18, 0);
++		const auto units = CountUTF16Block(buffer, size);
++		last = {end, last.units + units};
++		utf16Checkpoints.push_back(last);
++	}
++	return last;
++}
++
++Sci::Position Document::UTF16FromPosition(Sci::Position position) const {
++	position = std::clamp<Sci::Position>(position, 0, Length());
++	if (!mayContainNonASCII)
++		return position;
++	const TextOffset from = UTF16Checkpoint(position, true);
++	return from.units + CountUTF16(from.bytes, position);
++}
++
++Sci::Position Document::PositionFromUTF16(Sci::Position units) const {
++	units = std::clamp<Sci::Position>(units, 0, Length());
++	if (!mayContainNonASCII)
++		return units;
++	TextOffset from = UTF16Checkpoint(units, false);
++	while (from.units < units && from.bytes < Length()) {
++		const auto next = NextPosition(from.bytes, 1);
++		const int width = next - from.bytes > 3 ? 2 : 1;
++		if (units - from.units < width)
++			break; // Both halves of a surrogate pair identify the same scalar.
++		from = {next, from.units + width};
++	}
++	return from.bytes;
+ }
+ 
+ int SCI_METHOD Document::AddData(const char *data, Sci_Position length) {
+@@ -2939,6 +3031,15 @@
+ }
+ 
+ void Document::NotifyModified(DocModification mh) {
++	if (!utf16Checkpoints.empty() && FlagSet(mh.modificationType,
++			ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
++		// A byte edit can join or split the scalar immediately before it.
++		const auto first = std::lower_bound(utf16Checkpoints.begin(), utf16Checkpoints.end(),
++			mh.position - UTF8MaxBytes, [](TextOffset offset, Sci::Position byte) {
++				return offset.bytes < byte;
++			});
++		utf16Checkpoints.erase(first, utf16Checkpoints.end());
++	}
+ 	if (FlagSet(mh.modificationType, ModificationFlags::InsertText)) {
+ 		decorations->InsertSpace(mh.position, mh.length);
+ 	} else if (FlagSet(mh.modificationType, ModificationFlags::DeleteText)) {
+--- a/src/Document.h
++++ b/src/Document.h
+@@ -380,6 +380,12 @@
+ 	std::unique_ptr<LexInterface> pli;
+ 
+ 	std::map<void *, ViewStateShared>viewData;
++
++	// AppKit positions use UTF-16 code units. Keep only numeric checkpoints,
++	// shared by cloned views, and discard those affected by an edit.
++	struct TextOffset { Sci::Position bytes; Sci::Position units; };
++	mutable std::vector<TextOffset> utf16Checkpoints;
++	TextOffset UTF16Checkpoint(Sci::Position target, bool targetIsBytes) const;
+ 
+ public:
+ 
+@@ -520,6 +526,8 @@
+ 	Sci::Position GetLineIndentPosition(Sci::Line line) const noexcept;
+ 	Sci::Position GetColumn(Sci::Position pos) const noexcept;
+ 	Sci::Position CountCharacters(Sci::Position startPos, Sci::Position endPos) const noexcept;
++	Sci::Position UTF16FromPosition(Sci::Position position) const;
++	Sci::Position PositionFromUTF16(Sci::Position units) const;
+ 	Sci::Position CountUTF16(Sci::Position startPos, Sci::Position endPos) const noexcept;
+ 	Sci::Position FindColumn(Sci::Line line, Sci::Position column) const noexcept;
+ 	void Indent(bool forwards, Sci::Line lineBottom, Sci::Line lineTop);

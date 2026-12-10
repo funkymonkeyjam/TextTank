@@ -274,6 +274,16 @@ struct TTFrameMousePhase {
 @property(nonatomic, copy) NSString *directPairKey;
 @end
 @implementation TTContentView
+- (id)validRequestorForSendType:(NSPasteboardType)sendType returnType:(NSPasteboardType)returnType {
+    if ([sendType isEqual:NSPasteboardTypeString] && (!returnType || [returnType isEqual:NSPasteboardTypeString])) {
+        TTEditor *editor = self.editor;
+        if (editor.selectionServiceRequest) {
+            id request = editor.selectionServiceRequest(returnType != nil);
+            if (request) return request;
+        }
+    }
+    return [super validRequestorForSendType:sendType returnType:returnType];
+}
 - (void)keyDown:(NSEvent *)event {
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeKey:event]; return; }
