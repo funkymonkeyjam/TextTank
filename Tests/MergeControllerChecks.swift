@@ -983,7 +983,9 @@ private final class PatchDeadlineClock: @unchecked Sendable {
             let changedText = sourceText.replacingOccurrences(of: "old", with: "new")
             let reviewDoc = fresh(sourceText)
             let reviewed = try await comparison(live(reviewDoc), value(changedText), visible: true)
-            try require(reviewed.merge.chooseDestination(.original) && reviewed.merge.setSelection([0]), "sharing fixture selects one change")
+            try require(
+                reviewed.merge.chooseDestination(.original) && reviewed.merge.setSelection([0]),
+                "sharing fixture selects one change")
             let baselineRevision = reviewDoc.editor.revision
             var outgoing: [String] = []
             reviewed.merge.presentSharedText = { text, owner in
@@ -992,7 +994,9 @@ private final class PatchDeadlineClock: @unchecked Sendable {
             }
             @MainActor func sharingSheet(_ command: CompareCommand) async throws -> (NSTextView, NSButton, NSButton) {
                 reviewed.perform(command)
-                let attached = await waitUntil("local comparison sharing sheet") { reviewed.window?.attachedSheet != nil }
+                let attached = await waitUntil("local comparison sharing sheet") {
+                    reviewed.window?.attachedSheet != nil
+                }
                 try require(attached, "comparison sharing presented a sheet")
                 let root = try requireValue(reviewed.window?.attachedSheet?.contentView, "review controls")
                 let views = previewViews(root)
@@ -1000,41 +1004,54 @@ private final class PatchDeadlineClock: @unchecked Sendable {
                 let buttons = views.compactMap { $0 as? NSButton }
                 let choose = try requireValue(buttons.first { $0.title == "Choose Destination…" }, "destination action")
                 let cancel = try requireValue(buttons.first { $0.title == "Cancel" }, "cancel action")
-                check(cancel.keyEquivalent == "\u{1b}" && !text.isEditable && text.isSelectable, "read-only copy and keyboard cancel")
+                check(
+                    cancel.keyEquivalent == "\u{1b}" && !text.isEditable && text.isSelectable,
+                    "read-only copy and keyboard cancel")
                 if command == .sharePatch {
-                    check(views.compactMap { ($0 as? NSTextField)?.stringValue }.contains {
-                        $0.contains("merge checkboxes") && $0.contains("unchanged context")
-                    }, "patch review discloses full scope and context lines")
+                    check(
+                        views.compactMap { ($0 as? NSTextField)?.stringValue }.contains {
+                            $0.contains("merge checkboxes") && $0.contains("unchanged context")
+                        }, "patch review discloses full scope and context lines")
                 }
                 return (text, choose, cancel)
             }
             let (patchReview, choosePatch, _) = try await sharingSheet(.sharePatch)
-            let expectedReview = try await UnifiedPatch.write(original: reviewed.original!.snapshot, modified: reviewed.modified!.snapshot,
-                                                               changes: reviewed.projection!.changes)
-            check(Data(patchReview.string.utf8) == expectedReview && patchReview.string.contains(" context-private\r\n")
-                  && patchReview.string.contains("+new again\r\n") && outgoing.isEmpty,
-                  "review includes exact bytes, unchanged context and an unchecked change")
+            let expectedReview = try await UnifiedPatch.write(
+                original: reviewed.original!.snapshot, modified: reviewed.modified!.snapshot,
+                changes: reviewed.projection!.changes)
+            check(
+                Data(patchReview.string.utf8) == expectedReview && patchReview.string.contains(" context-private\r\n")
+                    && patchReview.string.contains("+new again\r\n") && outgoing.isEmpty,
+                "review includes exact bytes, unchanged context and an unchecked change")
             choosePatch.performClick(nil)
             try await ready(reviewed)
-            check(outgoing.map { Data($0.utf8) } == [expectedReview] && reviewed.merge.selectedBlocks == [0],
-                  "only the complete reviewed patch reaches the synthetic receiver")
+            check(
+                outgoing.map { Data($0.utf8) } == [expectedReview] && reviewed.merge.selectedBlocks == [0],
+                "only the complete reviewed patch reaches the synthetic receiver")
             let (summaryView, _, cancelSummary) = try await sharingSheet(.shareSummary)
             let summary = summaryView.string
-            check(summary.contains("Change blocks: 2") && summary.contains("Modified: lines") && !summary.contains("private"),
-                  "readable summary describes all changes without patch text")
+            check(
+                summary.contains("Change blocks: 2") && summary.contains("Modified: lines")
+                    && !summary.contains("private"),
+                "readable summary describes all changes without patch text")
             cancelSummary.performClick(nil)
             try await ready(reviewed)
-            check(outgoing.count == 1 && reviewed.merge.selectedBlocks == [0], "cancel preserves checkboxes and sends nothing")
+            check(
+                outgoing.count == 1 && reviewed.merge.selectedBlocks == [0],
+                "cancel preserves checkboxes and sends nothing")
             let (_, chooseSummary, _) = try await sharingSheet(.shareSummary)
             chooseSummary.performClick(nil)
             try await ready(reviewed)
-            check(outgoing.count == 2 && outgoing.last == summary && reviewDoc.editor.revision == baselineRevision,
-                  "only the displayed summary reaches the receiver and the document stays intact")
+            check(
+                outgoing.count == 2 && outgoing.last == summary && reviewDoc.editor.revision == baselineRevision,
+                "only the displayed summary reaches the receiver and the document stays intact")
             let (_, staleContinue, _) = try await sharingSheet(.sharePatch)
             reviewDoc.editor.text = "intervening local edit"
             staleContinue.performClick(nil)
             _ = await waitUntil("stale sharing review closes") { !reviewed.merge.isBusy }
-            check(outgoing.count == 2 && reviewDoc.editor.text == "intervening local edit", "a changed source prevents the reviewed patch handoff")
+            check(
+                outgoing.count == 2 && reviewDoc.editor.text == "intervening local edit",
+                "a changed source prevents the reviewed patch handoff")
             reviewed.window?.close()
             let sheetDoc = fresh("old\n")
             let sheetCmp = try await comparison(live(sheetDoc), value("new\n"), visible: true)

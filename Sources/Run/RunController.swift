@@ -428,11 +428,13 @@ import AppKit
         if standardInput != nil { form.window.contentMinSize = NSSize(width: 480, height: 420) }
         let explanation: String
         if command.shellMode {
-            explanation = "Shell mode runs the script argument through /bin/zsh. Confirm only if you intend to run the full script shown below."
+            explanation =
+                "Shell mode runs the script argument through /bin/zsh. Confirm only if you intend to run the full script shown below."
         } else if inputLabel != nil {
             explanation = "Review the command and the text it will receive for this run."
         } else {
-            explanation = "Review the executable, arguments and working directory. TextTank will remember this command after it runs."
+            explanation =
+                "Review the executable, arguments and working directory. TextTank will remember this command after it runs."
         }
         form.add(NSTextField(wrappingLabelWithString: explanation))
         let encoder = JSONEncoder()
@@ -472,14 +474,17 @@ import AppKit
             scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
             return text
         }
-        let text = reviewText(String(decoding: bytes, as: UTF8.self), label: "Full command and working directory",
-                              identifier: "run.approval.invocation")
+        let text = reviewText(
+            String(decoding: bytes, as: UTF8.self), label: "Full command and working directory",
+            identifier: "run.approval.invocation")
         var fields = [text]
         if let inputLabel {
             form.note(inputLabel)
             if let standardInput {
-                fields.append(reviewText(String(decoding: standardInput, as: UTF8.self),
-                                         label: "Text sent on standard input", identifier: "run.approval.input"))
+                fields.append(
+                    reviewText(
+                        String(decoding: standardInput, as: UTF8.self),
+                        label: "Text sent on standard input", identifier: "run.approval.input"))
             }
         }
         var parentObservation: NSObjectProtocol?
@@ -549,10 +554,13 @@ import AppKit
     }
     // The bridge's generation is a paint cache key and can change with identical ranges.
     // Follow the bridge's interactive selection limit before constructing per-range objects.
-    private static func secondarySelectionSnapshot(_ editor: TTEditor?, usesSelection: Bool) throws -> [TTSelectionRange]? {
+    private static func secondarySelectionSnapshot(_ editor: TTEditor?, usesSelection: Bool) throws
+        -> [TTSelectionRange]?
+    {
         guard usesSelection, let editor, editor.selectionCount > 1 else { return nil }
         guard editor.selectionCount <= 10_000 else {
-            throw RunFailure.configuration(field: .arguments,
+            throw RunFailure.configuration(
+                field: .arguments,
                 message: "Choose at most 10,000 selections to pass as a command argument.")
         }
         return editor.selectionRanges
@@ -597,7 +605,8 @@ import AppKit
         do {
             try validateDestination()
             let document = file()
-            let selectionArguments = configured.shellMode ? 0 : configured.arguments.filter { $0 == "{selection}" }.count
+            let selectionArguments =
+                configured.shellMode ? 0 : configured.arguments.filter { $0 == "{selection}" }.count
             let sendsText = selectionArguments > 0 || configured.extensionMode
             let selectionCount = target?.selectionCount
             let ranges = try Self.secondarySelectionSnapshot(target, usesSelection: selectionArguments > 0)
@@ -607,7 +616,9 @@ import AppKit
             if selectionArguments > 0, let target {
                 // Repeated placeholders share a String but the displayed argv and the OS copy each one.
                 let limit = min(SizePolicy.standard.runArgument, SizePolicy.standard.runIO / selectionArguments)
-                guard let text = target.selectedText(upToBytes: UInt(limit)) else { throw RunFailure.selectionUnsuitable }
+                guard let text = target.selectedText(upToBytes: UInt(limit)) else {
+                    throw RunFailure.selectionUnsuitable
+                }
                 selectionText = text
             } else {
                 selectionText = ""
@@ -621,7 +632,8 @@ import AppKit
                     input = formatting.original.capture.snapshot.bytes
                 } else if wholeDocument {
                     guard target.byteLength <= SizePolicy.standard.runIO, let bytes = target.checkedUTF8Data,
-                          bytes.count == target.byteLength else { throw RunFailure.tooLarge }
+                        bytes.count == target.byteLength
+                    else { throw RunFailure.tooLarge }
                     input = bytes
                 } else if selectionArguments > 0 {
                     input = Data(selectionText.utf8)
@@ -633,12 +645,15 @@ import AppKit
                 }
                 let scope = wholeDocument ? "Whole document" : "Selection"
                 let argumentNote = selectionArguments > 0 ? " The arguments above also include the selection." : ""
-                inputLabel = "\(scope) to standard input · \(Strings.bytes(input.count))." + argumentNote
-                    + (formatting == nil ? " Use Apply to insert the result." : " Review the result in Compare before applying changes.")
+                inputLabel =
+                    "\(scope) to standard input · \(Strings.bytes(input.count))." + argumentNote
+                    + (formatting == nil
+                        ? " Use Apply to insert the result." : " Review the result in Compare before applying changes.")
             } else {
                 input = Data()
                 if selectionArguments > 0 {
-                    inputLabel = "The arguments above include the selection. TextTank displays the output without applying it to the editor."
+                    inputLabel =
+                        "The arguments above include the selection. TextTank displays the output without applying it to the editor."
                 }
             }
             let directory = workspace ?? Self.workingDirectory(for: document)
@@ -676,7 +691,7 @@ import AppKit
                             WorkspaceStore.readRegularFile(storage, maximumBytes: ConfiguredRun.maximumLibraryBytes))
                         let savedCommand = stored?.first { $0.id == configured.id }
                         guard try current?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest,
-                              try savedCommand?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest
+                            try savedCommand?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest
                         else {
                             throw RunFailure.configuration(
                                 field: .identity,

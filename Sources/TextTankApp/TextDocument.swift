@@ -1988,8 +1988,11 @@ import UniformTypeIdentifiers
                     let result = self.savedAppendFavorite
                     self.savedAppendFavorite = nil
                     self.appendSaveFavorite = nil
-                    if let error { continuation.resume(throwing: error) }
-                    else { continuation.resume(returning: result) }
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: result)
+                    }
                 }
             }
         } catch {
@@ -2148,7 +2151,8 @@ import UniformTypeIdentifiers
             {
                 throw restriction
             }
-            let pinned = inPlace && saveOperation == .saveOperation
+            let pinned =
+                inPlace && saveOperation == .saveOperation
                 ? AppendFavorites.shared.favoriteBeforeSaving(destination) : nil
             if let appendSaveFavorite {
                 guard inPlace, destination.path.utf8.elementsEqual(appendSaveFavorite.path.utf8) else {
@@ -2157,11 +2161,17 @@ import UniformTypeIdentifiers
                 try appendSaveFavorite.validate()
             }
             trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil
-            defer { trackFavoriteWrite = false; stagedFavoriteIdentity = nil }
+            defer {
+                trackFavoriteWrite = false
+                stagedFavoriteIdentity = nil
+            }
             try super.writeSafely(to: destination, ofType: typeName, for: saveOperation)
             if let pinned { AppendFavorites.shared.didSave(pinned, staged: stagedFavoriteIdentity) }
             if appendSaveFavorite != nil, let updated = try? AppendFavorite(at: destination),
-                updated.refersTo(stagedFavoriteIdentity) { savedAppendFavorite = updated }
+                updated.refersTo(stagedFavoriteIdentity)
+            {
+                savedAppendFavorite = updated
+            }
 
         }
         try dependencies.afterWrite?()

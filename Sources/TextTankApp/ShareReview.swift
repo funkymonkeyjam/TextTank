@@ -94,7 +94,10 @@ import EditorBridge
     }
 
     func present(in parent: NSWindow, completion: @escaping (String?) -> Void) {
-        guard parent.attachedSheet == nil else { completion(nil); return }
+        guard parent.attachedSheet == nil else {
+            completion(nil)
+            return
+        }
         parent.beginSheet(panel) { [self] response in
             panel.orderOut(nil)
             let accepted = response == .OK ? result : nil
@@ -103,7 +106,9 @@ import EditorBridge
         }
     }
 
-    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?)
+        -> Bool
+    {
         guard let replacementString else { return true }
         guard replacementString.utf8.count <= Self.maximumBytes else { return false }
         let old = textView.string as NSString
@@ -123,7 +128,8 @@ import EditorBridge
     @objc private func applySuggested() {
         guard redact.isEnabled, let suggestion else { return }
         textView.breakUndoCoalescing()
-        textView.insertText(suggestion, replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
+        textView.insertText(
+            suggestion, replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
         textView.breakUndoCoalescing()
         redact.isEnabled = false
         panel.makeFirstResponder(textView)
@@ -131,7 +137,8 @@ import EditorBridge
 
     @objc private func continueReview() {
         guard let parent = panel.sheetParent, proceed.isEnabled, !textView.string.isEmpty,
-              textView.string.utf8.count <= Self.maximumBytes else { return }
+            textView.string.utf8.count <= Self.maximumBytes
+        else { return }
         result = textView.string
         parent.endSheet(panel, returnCode: .OK)
     }
@@ -149,7 +156,9 @@ import EditorBridge
 /// The selected text is the only input. Replacements are suggestions and do not touch the document.
 enum SharingRedactions {
     private static let prefix = try! NSRegularExpression(
-        pattern: #"(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token|secret[_-]?key|token)["']?[ \t]*[:=][ \t]*|\bbearer[ \t]+|["']?(?:/Users/|/home/|~/)"#)
+        pattern:
+            #"(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token|secret[_-]?key|token)["']?[ \t]*[:=][ \t]*|\bbearer[ \t]+|["']?(?:/Users/|/home/|~/)"#
+    )
 
     static func suggestedCopy(of text: String) -> String? {
         guard text.utf8.count <= ShareReview.maximumBytes else { return nil }
@@ -158,24 +167,37 @@ enum SharingRedactions {
         let mask = Array("[…]".utf16)
         let range = NSRange(location: 0, length: units.count)
         prefix.enumerateMatches(in: text, range: range) { match, _, stop in
-            if Task.isCancelled { stop.pointee = true; return }
+            if Task.isCancelled {
+                stop.pointee = true
+                return
+            }
             guard let span = match?.range, span.location >= covered else { return }
             var end = NSMaxRange(span)
             // A quoted path starts with its quote. An assignment or Bearer prefix ends before its value.
             let isQuote: (UInt16) -> Bool = { $0 == 34 || $0 == 39 }
             var quote: UInt16?
-            if isQuote(units[span.location]) { quote = units[span.location] }
-            else if end < units.count, isQuote(units[end]) { quote = units[end]; end += 1 }
+            if isQuote(units[span.location]) {
+                quote = units[span.location]
+            } else if end < units.count, isQuote(units[end]) {
+                quote = units[end]
+                end += 1
+            }
             while end < units.count {
                 let unit = units[end]
                 if unit == 13 || unit == 10 { break }
-                if let quote, unit == quote { end += 1; break }
+                if let quote, unit == quote {
+                    end += 1
+                    break
+                }
                 if unit == 92, end + 1 < units.count, ![10, 13].contains(units[end + 1]) {
                     end += 2
                     continue
                 }
                 if quote == nil, let scalar = UnicodeScalar(unit),
-                   CharacterSet.whitespacesAndNewlines.contains(scalar) || ",;\"'<>".unicodeScalars.contains(scalar) { break }
+                    CharacterSet.whitespacesAndNewlines.contains(scalar) || ",;\"'<>".unicodeScalars.contains(scalar)
+                {
+                    break
+                }
                 end += 1
             }
             guard end > NSMaxRange(span) else { return }
@@ -205,7 +227,8 @@ extension EditorWindowController {
 
     func beginSelectionShareReview(present: @escaping (String, TTEditor) -> Void) {
         guard canReviewSelectionForSharing, let text = selectionForSharing(),
-              let doc = document as? TextDocument, let window = hostWindow else { return }
+            let doc = document as? TextDocument, let window = hostWindow
+        else { return }
         let editor = activeEditor, revision = editor.revision, epoch = doc.loadEpoch
         let anchor = editor.selectionAnchor, caret = editor.selectionCaret
         func current() -> Bool {
@@ -213,11 +236,14 @@ extension EditorWindowController {
                 && hostWindow === window && !host.isMutatingGroups && activeEditor === editor
                 && editor.revision == revision && doc.loadEpoch == epoch
                 && editor.selectionAnchor == anchor && editor.selectionCaret == caret && editor.selectionCount == 1
-                && !editor.selectionIsRectangular && viewMode != .preview && editor.selectedText.utf8.elementsEqual(text.utf8)
+                && !editor.selectionIsRectangular && viewMode != .preview
+                && editor.selectedText.utf8.elementsEqual(text.utf8)
         }
         preparingShare = true
         let work = Task.detached(priority: .userInitiated) { SharingRedactions.suggestedCopy(of: text) }
-        let status = StatusOperationCenter.shared.begin("Checking the selection", in: editor, cancelLabel: "Cancel review") {
+        let status = StatusOperationCenter.shared.begin(
+            "Checking the selection", in: editor, cancelLabel: "Cancel review"
+        ) {
             work.cancel()
         }
         Task { @MainActor in
@@ -229,10 +255,12 @@ extension EditorWindowController {
                 showTransientStatus("The selection changed. Open the sharing review again.")
                 return
             }
-            let explanation = (suggestion == nil ? "No redactions suggested. " : "Possible private text found. ")
+            let explanation =
+                (suggestion == nil ? "No redactions suggested. " : "Possible private text found. ")
                 + "Detection can miss sensitive text. Edit the copy before choosing a destination."
-            let review = ShareReview(title: "Review Selection Before Sharing", explanation: explanation,
-                                     text: text, suggested: suggestion, editable: true)
+            let review = ShareReview(
+                title: "Review Selection Before Sharing", explanation: explanation,
+                text: text, suggested: suggestion, editable: true)
             review.present(in: window) { result in
                 guard let result else { return }
                 guard current(), self.sourceOwnsCommandFocus else {

@@ -54,7 +54,8 @@ extension EditorWindowController {
         pin.sizeToFit()
         pin.isEnabled = (entries?.count ?? AppendFavorites.limit) < AppendFavorites.limit
         if !pin.isEnabled {
-            pin.toolTip = entries == nil ? "The favorites list could not be read." : "Remove a favorite to keep another."
+            pin.toolTip =
+                entries == nil ? "The favorites list could not be read." : "Remove a favorite to keep another."
         }
         panel.accessoryView = pin
         panel.isAccessoryViewDisclosed = true
@@ -93,7 +94,10 @@ extension EditorWindowController {
             let destinations = NSStackView(views: [list, remove])
             destinations.spacing = 8
             form.add(destinations)
-            let browse = form.button("Choose Other File…") { choice = .browse; form.close() }
+            let browse = form.button("Choose Other File…") {
+                choice = .browse
+                form.close()
+            }
             let cancel = form.button("Cancel", cancel: true) { form.close() }
             let append = form.button("Append", identifier: "append.confirm") {
                 let index = list.indexOfSelectedItem
@@ -155,7 +159,9 @@ extension EditorWindowController {
                 let original = try? WorkspaceStore.signature(ofRegularFileAt: sourceURL, maximumBytes: Int.max)
                 if [original, source.diskReadIdentity].compactMap({ $0 }).contains(where: {
                     $0.device == signature.device && $0.inode == signature.inode
-                }) { throw WorkspaceError.invalid("Choose a file other than the source.") }
+                }) {
+                    throw WorkspaceError.invalid("Choose a file other than the source.")
+                }
             }
         }
         try validateDestination()

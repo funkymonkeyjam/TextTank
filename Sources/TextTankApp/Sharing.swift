@@ -17,11 +17,15 @@ import TextTankCore
         self.init(
             item: item, temporaryFile: temporaryFile, window: tab.hostWindow,
             isCurrent: { [weak tab] in tab?.isActiveTab == true },
-            reportFailure: { [weak tab] in tab?.showTransientStatus("The sharing service couldn’t complete the request.") })
+            reportFailure: { [weak tab] in
+                tab?.showTransientStatus("The sharing service couldn’t complete the request.")
+            })
     }
 
-    init(item: Any, temporaryFile: ShareFile? = nil, window: NSWindow?, isCurrent: @escaping () -> Bool,
-         reportFailure: @escaping () -> Void) {
+    init(
+        item: Any, temporaryFile: ShareFile? = nil, window: NSWindow?, isCurrent: @escaping () -> Bool,
+        reportFailure: @escaping () -> Void
+    ) {
         ownerWindow = window
         self.isCurrent = isCurrent
         self.reportFailure = reportFailure

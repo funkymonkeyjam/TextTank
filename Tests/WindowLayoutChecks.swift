@@ -299,10 +299,12 @@ import EditorBridge
         }
         board.setString("sentinel", forType: .string)
         func openSheet() throws -> (NSWindow, ExcerptDragHandle) {
-            try require(tab.validateMenuItem(command) && NSApp.sendAction(command.action!, to: tab, from: command),
+            try require(
+                tab.validateMenuItem(command) && NSApp.sendAction(command.action!, to: tab, from: command),
                 "the File menu opens a selected excerpt")
             let sheet = try requireValue(window.attachedSheet, "excerpt sheet")
-            let handle = try requireValue(descendants(sheet.contentView!).compactMap { $0 as? ExcerptDragHandle }.first,
+            let handle = try requireValue(
+                descendants(sheet.contentView!).compactMap { $0 as? ExcerptDragHandle }.first,
                 "excerpt drag source")
             return (sheet, handle)
         }
@@ -314,21 +316,27 @@ import EditorBridge
         let (first, handle) = try openSheet()
         let payload = try requireValue(handle.currentItem?(), "excerpt representations")
         let literalAlias = NSPasteboard.PasteboardType("public.utf16-external-plain-text")
-        check(payload.types.first == .rtf && Set(payload.types).isSubset(of: [.rtf, .string, literalAlias])
-            && payload.data(forType: .string) == Data(sample.utf8)
-            && payload.data(forType: literalAlias).flatMap { String(data: $0, encoding: .utf16) }?.utf8.elementsEqual(sample.utf8) == true,
+        check(
+            payload.types.first == .rtf && Set(payload.types).isSubset(of: [.rtf, .string, literalAlias])
+                && payload.data(forType: .string) == Data(sample.utf8)
+                && payload.data(forType: literalAlias).flatMap { String(data: $0, encoding: .utf16) }?.utf8
+                    .elementsEqual(sample.utf8) == true,
             "one item offers RTF and the literal backward Unicode selection with mixed line endings")
         let data = try requireValue(payload.data(forType: .rtf), "excerpt RTF bytes")
-        let styled = try requireValue(NSAttributedString(rtf: data, documentAttributes: nil), "decoded excerpt formatting")
-        check(styled.string.contains("שלום") && !styled.string.contains("outside")
-            && styled.attribute(.font, at: 0, effectiveRange: nil) != nil,
+        let styled = try requireValue(
+            NSAttributedString(rtf: data, documentAttributes: nil), "decoded excerpt formatting")
+        check(
+            styled.string.contains("שלום") && !styled.string.contains("outside")
+                && styled.attribute(.font, at: 0, effectiveRange: nil) != nil,
             "RTF includes the selected formatted characters only")
-        check(descendants(first.contentView!).compactMap { $0 as? NSButton }.contains { $0.keyEquivalent == "\u{1b}" },
+        check(
+            descendants(first.contentView!).compactMap { $0 as? NSButton }.contains { $0.keyEquivalent == "\u{1b}" },
             "Escape cancels the drag sheet")
         dismiss(first, .alertSecondButtonReturn)
         check(handle.currentItem?() == nil, "a retained handle cannot start a drag after dismissal")
-        check(board.string(forType: .string) == "sentinel" && editor.revision == revision
-            && editor.selectionSnapshot == selection, "cancel preserves clipboard, source selection and edits")
+        check(
+            board.string(forType: .string) == "sentinel" && editor.revision == revision
+                && editor.selectionSnapshot == selection, "cancel preserves clipboard, source selection and edits")
         let (_, stale) = try openSheet()
         _ = editor.setSelectionAnchor(0, caret: 4)
         check(stale.currentItem?() == nil, "a changed selection cannot supply a drag")
@@ -336,8 +344,11 @@ import EditorBridge
         _ = editor.setSelectionAnchor(sample.utf8.count, caret: 0)
         let (copy, _) = try openSheet()
         dismiss(copy, .alertFirstButtonReturn)
-        _ = spinUntil(timeout: 3, "copy writes only to the injected private pasteboard") { board.data(forType: .rtf) != nil }
-        check(board.data(forType: .string) == Data(sample.utf8) && board.data(forType: .rtf) != nil,
+        _ = spinUntil(timeout: 3, "copy writes only to the injected private pasteboard") {
+            board.data(forType: .rtf) != nil
+        }
+        check(
+            board.data(forType: .string) == Data(sample.utf8) && board.data(forType: .rtf) != nil,
             "keyboard Copy offers both formats on the chosen board")
         _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 4), TTSelectionRange(anchor: 5, caret: 6)])
         check(!tab.validateMenuItem(command), "several selections cannot start an excerpt")
@@ -441,8 +452,9 @@ import EditorBridge
                 ("password=\"unterminated prefix and suffix\r\nnext line", "[…]\r\nnext line"),
                 (#"path="/Users/Example User/Synthetic Folder/name" after"#, "path=[…] after")
             ] {
-                check(SharingRedactions.suggestedCopy(of: input)?.utf8.elementsEqual(expected.utf8) == true,
-                      "redaction masks the complete quoted span including spaces and escapes")
+                check(
+                    SharingRedactions.suggestedCopy(of: input)?.utf8.elementsEqual(expected.utf8) == true,
+                    "redaction masks the complete quoted span including spaces and escapes")
             }
             let sensitive = "🔐 e\u{301}\r\nAPI_KEY=synthetic-only\r\n/Users/sample/file.txt"
             let draft = DocumentFactory.makeUntitled()
@@ -461,9 +473,13 @@ import EditorBridge
                 _ = spinUntil(timeout: 4, "private review presentation") { window.attachedSheet != nil }
                 let sheet = try requireValue(window.attachedSheet, "local review attached")
                 let controls = descendants(try requireValue(sheet.contentView, "private review controls"))
-                check(controls.compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("can miss") }, "review discloses detection limits")
+                check(
+                    controls.compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("can miss") },
+                    "review discloses detection limits")
                 let copy = try requireValue(controls.compactMap { $0 as? NSTextView }.first, "editable excerpt")
-                check(copy.isEditable && copy.string.utf8.elementsEqual(sensitive.utf8) && !pane.statusText.contains("synthetic-only"), "review starts with the exact local excerpt")
+                check(
+                    copy.isEditable && copy.string.utf8.elementsEqual(sensitive.utf8)
+                        && !pane.statusText.contains("synthetic-only"), "review starts with the exact local excerpt")
                 return (controls.compactMap { $0 as? NSButton }, copy)
             }
             func button(_ items: [NSButton], _ title: String) throws -> NSButton {
@@ -471,12 +487,17 @@ import EditorBridge
             }
             let (buttons, copy) = try review()
             try button(buttons, "Apply Suggested Redactions").performClick(nil)
-            check(copy.string.utf8.elementsEqual("🔐 e\u{301}\r\n[…]\r\n[…]".utf8), "redaction preserves surrounding Unicode and CRLF")
-            copy.insertText("Reviewed", replacementRange: NSRange(location: 0, length: (copy.string as NSString).length))
+            check(
+                copy.string.utf8.elementsEqual("🔐 e\u{301}\r\n[…]\r\n[…]".utf8),
+                "redaction preserves surrounding Unicode and CRLF")
+            copy.insertText(
+                "Reviewed", replacementRange: NSRange(location: 0, length: (copy.string as NSString).length))
             try button(buttons, "Choose Destination…").performClick(nil)
             _ = spinUntil(timeout: 4, "reviewed excerpt delivered to private receiver") { !received.isEmpty }
-            check(received == ["Reviewed"] && sourcePane.revision == initialRevision && sourcePane.selectionSnapshot == initialRanges,
-                  "only the edited review copy leaves the sheet")
+            check(
+                received == ["Reviewed"] && sourcePane.revision == initialRevision
+                    && sourcePane.selectionSnapshot == initialRanges,
+                "only the edited review copy leaves the sheet")
             let (cancelButtons, _) = try review()
             try button(cancelButtons, "Cancel").performClick(nil)
             _ = spinUntil(timeout: 4, "cancel excerpt review") { window.attachedSheet == nil }
@@ -484,11 +505,15 @@ import EditorBridge
             _ = sourcePane.setSelectionAnchor(0, caret: 0)
             try button(staleButtons, "Choose Destination…").performClick(nil)
             _ = spinUntil(timeout: 4, "stale excerpt review dismissed") { window.attachedSheet == nil }
-            check(received == ["Reviewed"] && sourcePane.text == sensitive + " other" && !pane.canReviewSelectionForSharing,
-                  "cancellation and stale or empty selection cannot hand off text")
+            check(
+                received == ["Reviewed"] && sourcePane.text == sensitive + " other"
+                    && !pane.canReviewSelectionForSharing,
+                "cancellation and stale or empty selection cannot hand off text")
             sourcePane.text = String(repeating: "a", count: ShareReview.maximumBytes + 1)
             _ = sourcePane.setSelectionAnchor(0, caret: sourcePane.byteLength)
-            check(!pane.canReviewSelectionForSharing && pane.canShareSelection, "private review cap is enforced before capture independently of direct sharing")
+            check(
+                !pane.canReviewSelectionForSharing && pane.canShareSelection,
+                "private review cap is enforced before capture independently of direct sharing")
         }
         let disk = try requireValue(source.diskURL, "saved path")
         let digest = try requireValue(source.originalDiskFingerprint, "saved fingerprint")
@@ -607,8 +632,9 @@ import EditorBridge
         func append(_ destination: AppendDestination) throws -> String? {
             var result: Result<String?, Error>?
             Task { @MainActor in
-                do { result = .success(try await tab.appendSelection(destination: { destination })) }
-                catch { result = .failure(error) }
+                do { result = .success(try await tab.appendSelection(destination: { destination })) } catch {
+                    result = .failure(error)
+                }
             }
             _ = spinUntil(timeout: 10, "favorite append finished") { result != nil }
             return try requireValue(result, "favorite append result").get()
@@ -623,32 +649,38 @@ import EditorBridge
         defer { collector.close() }
         try pinned.validate()
         let firstBytes = try Data(contentsOf: collection)
-        check(first?.contains("saved") == true && firstBytes == expectedBytes,
-              "first append remembers the safe-saved UTF-16 destination")
+        check(
+            first?.contains("saved") == true && firstBytes == expectedBytes,
+            "first append remembers the safe-saved UTF-16 destination")
         let second = try append(.favorite(pinned))
         let renewed = try requireValue(try store.entries().first, "renewed favorite")
         try renewed.validate()
         let twoPassages = expected + "\r\n" + sample
         let twoSaved = try Data(contentsOf: collection)
         let twoExpectedBytes = try FileCodec.encode(twoPassages, format: format)
-        check(second?.contains("saved") == true && twoSaved == twoExpectedBytes,
-              "second append saves to the same logical favorite after an atomic replacement")
+        check(
+            second?.contains("saved") == true && twoSaved == twoExpectedBytes,
+            "second append saves to the same logical favorite after an atomic replacement")
         _ = collector.editor.setSelectionAnchor(0, caret: 0)
         _ = collector.editor.replaceSelection("Draft ")
         let pending = try append(.favorite(renewed))
         let stillSaved = try Data(contentsOf: collection)
-        check(pending?.contains("Save its tab") == true && stillSaved == twoSaved,
-              "favorite preserves pending edits on a dirty destination")
+        check(
+            pending?.contains("Save its tab") == true && stillSaved == twoSaved,
+            "favorite preserves pending edits on a dirty destination")
         collector.editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(collector.editor.text == "Draft " + twoPassages, "one Undo removes just the appended passage")
-        try collector.writeSafely(to: try requireValue(collector.fileURL, "favorite file URL"), ofType: TextDocument.plainTextType, for: .saveOperation)
+        try collector.writeSafely(
+            to: try requireValue(collector.fileURL, "favorite file URL"), ofType: TextDocument.plainTextType,
+            for: .saveOperation)
         let afterSave = try requireValue(try store.entries().first, "favorite after separate Save")
         try afterSave.validate()
         let libraryURL = AppStorage.url(.appendFavorites)
         let privateBytes = try Data(contentsOf: libraryURL)
         let mode = try FileManager.default.attributesOfItem(atPath: libraryURL.path)[.posixPermissions] as? NSNumber
-        check(mode?.intValue == 0o600 && privateBytes.range(of: Data(sample.utf8)) == nil,
-              "the private favorite stores a destination identity without the selected passage")
+        check(
+            mode?.intValue == 0o600 && privateBytes.range(of: Data(sample.utf8)) == nil,
+            "the private favorite stores a destination identity without the selected passage")
         let diskBytes = try Data(contentsOf: collection)
         try diskBytes.write(to: collection, options: .atomic)
         do {
@@ -666,8 +698,9 @@ import EditorBridge
             check(false, "a hard link cannot be pinned and appended to from its source")
         } catch {
             let remaining = try store.entries()
-            check(remaining.isEmpty && source.editor.text == sample + " after",
-                  "refused source alias leaves the source and favorites intact")
+            check(
+                remaining.isEmpty && source.editor.text == sample + " after",
+                "refused source alias leaves the source and favorites intact")
         }
     }
 

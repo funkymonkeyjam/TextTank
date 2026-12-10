@@ -52,7 +52,8 @@ struct DragExcerpt {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
-        -> NSDragOperation { .copy }
+        -> NSDragOperation
+    { .copy }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         if let sheet = window { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
@@ -70,7 +71,8 @@ extension EditorWindowController {
         else { return }
         let editor = activeEditor
         guard let excerpt = DragExcerpt(editor: editor) else {
-            showTransientStatus(Strings.text("share.excerpt.limit", "Choose a shorter passage to drag with formatting."))
+            showTransientStatus(
+                Strings.text("share.excerpt.limit", "Choose a shorter passage to drag with formatting."))
             return
         }
         let revision = editor.revision, epoch = document.loadEpoch
@@ -104,13 +106,16 @@ extension EditorWindowController {
                 editor.selectionCaret == caret, editor.selectionCount == 1, !editor.selectionIsRectangular
             else {
                 if let window, let sheet, sheet.sheetParent === window { window.endSheet(sheet, returnCode: .cancel) }
-                self.showTransientStatus(Strings.text("share.excerpt.changed", "The selection changed. Choose Drag Excerpt again."))
+                self.showTransientStatus(
+                    Strings.text("share.excerpt.changed", "The selection changed. Choose Drag Excerpt again."))
                 return nil
             }
             return excerpt.pasteboardItem()
         }
         handle.currentItem = { [weak sheet, weak window] in
-            guard let sheet, let window, sheet.sheetParent === window, window.attachedSheet === sheet else { return nil }
+            guard let sheet, let window, sheet.sheetParent === window, window.attachedSheet === sheet else {
+                return nil
+            }
             return currentItem()
         }
         alert.beginSheetModal(for: window) { [weak self] response in

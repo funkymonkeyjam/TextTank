@@ -501,21 +501,25 @@ import NativeSearch
         let approvals = file.appendingPathComponent("RunApprovals")
         try PrivateFileStore.prepareDirectory(approvals)
         func markKnown(_ command: ConfiguredRun) throws {
-            try PrivateFileStore.write(command.approvalDigest(), to: approvals.appendingPathComponent(
-                command.id.uuidString + ".sha256"), maximumBytes: 32)
+            try PrivateFileStore.write(
+                command.approvalDigest(),
+                to: approvals.appendingPathComponent(
+                    command.id.uuidString + ".sha256"), maximumBytes: 32)
         }
         func openReview(_ command: ConfiguredRun) throws -> FormPanel {
             try owner.start(command)
-            return try requireValue(FormPanel.visible.last { $0.window.identifier?.rawValue == "run.approval" },
-                                    "text-bearing command opens its input review")
+            return try requireValue(
+                FormPanel.visible.last { $0.window.identifier?.rawValue == "run.approval" },
+                "text-bearing command opens its input review")
         }
         func control<T: NSView>(_ form: FormPanel, _ id: String, _: T.Type) throws -> T {
             try requireValue(descendants(form.window.contentView!).first { $0.identifier?.rawValue == id } as? T, id)
         }
         var launches = 0
         owner.onUnrecordableAction = { launches += 1 }
-        let command = ConfiguredRun(name: "Owned local receiver", executable: "/bin/cat", arguments: [],
-                                    extensionMode: true)
+        let command = ConfiguredRun(
+            name: "Owned local receiver", executable: "/bin/cat", arguments: [],
+            extensionMode: true)
         try markKnown(command)
         editor.text = "é\r\n👩🏽‍💻\u{0}tail"
         editor.resetUndoHistory()
@@ -524,32 +528,37 @@ import NativeSearch
             let form = try openReview(command)
             let text = try control(form, "run.approval.input", NSTextView.self)
             let expected = selection ? "é" : editor.text
-            check(text.string.utf8.elementsEqual(expected.utf8) && !text.isEditable && text.isSelectable,
-                  "known extension reviews exact UTF-8 standard input, including CRLF, NUL and Unicode")
+            check(
+                text.string.utf8.elementsEqual(expected.utf8) && !text.isEditable && text.isSelectable,
+                "known extension reviews exact UTF-8 standard input, including CRLF, NUL and Unicode")
             try control(form, "run.approval.cancel", NSButton.self).performClick(nil)
             check(!owner.isRunning && launches == 0, "Cancel keeps a remembered extension unstarted")
         }
-        let args = ConfiguredRun(name: "Owned arguments", executable: "/usr/bin/printf",
-                                 arguments: ["%s", "{selection}", "{selection}"])
+        let args = ConfiguredRun(
+            name: "Owned arguments", executable: "/usr/bin/printf",
+            arguments: ["%s", "{selection}", "{selection}"])
         try markKnown(args)
         editor.text = "a-b-c"
         _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: 2, caret: 3)])
         let form = try openReview(args)
         let view = try control(form, "run.approval.invocation", NSTextView.self)
         let invocation = try JSONSerialization.jsonObject(with: Data(view.string.utf8)) as? [String: Any]
-        check(invocation?["argv"] as? [String] == ["/usr/bin/printf", "%s", "a\nb", "a\nb"],
-              "the actual review includes every expanded multi-selection argument")
+        check(
+            invocation?["argv"] as? [String] == ["/usr/bin/printf", "%s", "a\nb", "a\nb"],
+            "the actual review includes every expanded multi-selection argument")
         _ = editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: 4, caret: 5)])
         try control(form, "run.approval.confirm", NSButton.self).performClick(nil)
-        check(!form.validation.stringValue.isEmpty && !owner.isRunning && launches == 0,
-              "a changed secondary selection refuses the reviewed command")
+        check(
+            !form.validation.stringValue.isEmpty && !owner.isRunning && launches == 0,
+            "a changed secondary selection refuses the reviewed command")
         try control(form, "run.approval.cancel", NSButton.self).performClick(nil)
         try owner.persist([args])
         let savedReview = try openReview(args)
         try FileManager.default.removeItem(at: owner.storage)
         try control(savedReview, "run.approval.confirm", NSButton.self).performClick(nil)
-        check(!savedReview.validation.stringValue.isEmpty && launches == 0,
-              "a locally removed command cannot run from its earlier review")
+        check(
+            !savedReview.validation.stringValue.isEmpty && launches == 0,
+            "a locally removed command cannot run from its earlier review")
         try control(savedReview, "run.approval.cancel", NSButton.self).performClick(nil)
         editor.text = String(repeating: "x", count: SizePolicy.standard.runIO + 1)
         _ = editor.setSelectionAnchor(0, caret: 0)
@@ -564,8 +573,9 @@ import NativeSearch
         try control(accepted, "run.approval.confirm", NSButton.self).performClick(nil)
         spinUntil("owned local receiver echoes the reviewed bytes") { !owner.isRunning }
         let output = resultText(command.name) ?? ""
-        check(launches == 1 && Data(output.utf8).range(of: Data(captured.utf8)) != nil,
-              "only explicit approval passes the reviewed Unicode and CRLF to the local receiver")
+        check(
+            launches == 1 && Data(output.utf8).range(of: Data(captured.utf8)) != nil,
+            "only explicit approval passes the reviewed Unicode and CRLF to the local receiver")
         NSApp.windows.filter { $0.title == command.name }.forEach { $0.close() }
 
     }

@@ -68,8 +68,9 @@ struct AppendFavorite: Equatable, Codable {
     private var url: URL { AppStorage.url(.appendFavorites) }
 
     private func bytes() throws -> Data? {
-        do { return try PrivateFileStore.read(url, maximumBytes: Library.maximumBytes) }
-        catch where error.isFileNotFound { return nil }
+        do { return try PrivateFileStore.read(url, maximumBytes: Library.maximumBytes) } catch
+            where error.isFileNotFound
+        { return nil }
     }
 
     private func cache(_ entries: [AppendFavorite]) {
@@ -128,9 +129,13 @@ struct AppendFavorite: Equatable, Codable {
 
     func favoriteBeforeSaving(_ destination: URL) -> AppendFavorite? {
         if cachedStore == url, let cachedPaths, !cachedPaths.contains(destination.path),
-            cachedIdentity == libraryIdentity { return nil }
+            cachedIdentity == libraryIdentity
+        {
+            return nil
+        }
         guard let favorite = try? entries().first(where: { $0.path.utf8.elementsEqual(destination.path.utf8) }),
-            (try? favorite.validate()) != nil else { return nil }
+            (try? favorite.validate()) != nil
+        else { return nil }
         return favorite
     }
 
