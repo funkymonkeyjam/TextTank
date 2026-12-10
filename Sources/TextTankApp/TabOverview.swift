@@ -68,7 +68,12 @@ extension AppDelegate {
                         path: path, edited: doc.isDocumentEdited, pinned: tab.isPinned))
             }
         }
-        entries = all.sorted { $0.project.localizedStandardCompare($1.project) == .orderedAscending }
+        entries = all.sorted {
+            let order = $0.project.localizedStandardCompare($1.project)
+            return order == .orderedSame
+                ? $0.project.utf8.lexicographicallyPrecedes($1.project.utf8)
+                : order == .orderedAscending
+        }
         super.init()
         form.retainPresentationOwner(self)
         for control in [edited, pinned] {
@@ -104,12 +109,12 @@ extension AppDelegate {
         destination.action = #selector(updateActions)
         form.add(NSStackView(views: [caption, destination, NSView()]))
         form.add(hint)
-        let move = form.button(Strings.text("overview.move", "Move Selected Views")) { [weak self] in self?.apply() }
-        moveButton = move
-        let cancel = form.button(Strings.text("overview.close", "Close"), cancel: true) { [weak self] in
+        let close = form.button(Strings.text("overview.close", "Close"), cancel: true) { [weak self] in
             self?.form.close()
         }
-        form.cycleTab(through: [edited, pinned, table, destination, move, cancel])
+        let move = form.button(Strings.text("overview.move", "Move Selected Views")) { [weak self] in self?.apply() }
+        moveButton = move
+        form.cycleTab(through: [edited, pinned, table, destination, close, move])
         form.window.initialFirstResponder = table
         filterRows()
     }
@@ -117,7 +122,7 @@ extension AppDelegate {
         var result = [Row]()
         var last: String?
         for entry in entries where (!edited || entry.edited) && (!pinned || entry.pinned) {
-            if entry.project != last {
+            if last?.utf8.elementsEqual(entry.project.utf8) != true {
                 result.append(.heading(entry.project))
                 last = entry.project
             }

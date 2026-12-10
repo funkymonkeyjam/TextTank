@@ -1040,6 +1040,7 @@ import EditorBridge
         name.stringValue = "subfolder"
         name.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: name))
         submit.performClick(nil)
+        spinUntil("045 folder creation completes") { SiblingCreation.active == nil }
         var folderFlag = ObjCBool(false)
         let made = folder.appendingPathComponent("subfolder", isDirectory: true)
         check(

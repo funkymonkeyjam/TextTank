@@ -26,11 +26,8 @@ import AppKit
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
-        controller.reviewFavoriteSession = { [weak self] favorite in
-            let read = try FileResidency.withoutDownloads { try WorkspaceStore.captureRegularFile(favorite.url) }
-            guard favorite.refersTo(read.sample.readIdentity) else { throw NavigationFavorite.stale }
-            let session = try WorkspaceSession.decode(read.data)
-            self?.workspace.openSession(at: favorite.url, captured: session)
+        controller.reviewFavoriteSession = { [weak self] url, session in
+            self?.workspace.openSession(at: url, captured: session)
         }
         controller.languageTools.searchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.currentDocument = { [weak self] in self?.currentDocument }
@@ -841,6 +838,13 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let operation = SiblingCreation.active, !operation.cancelBeforeCommit() {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
+            knownWorkspace?.showTabMessage(
+                Strings.text("create.quit", "Wait for the file or folder to finish being created, then quit again."))
+            return .terminateCancel
+        }
         if NSDocumentController.shared.documents.contains(where: { ($0 as? TextDocument)?.hasPendingRelocation == true }
         ) {
             releaseQuitHolds()

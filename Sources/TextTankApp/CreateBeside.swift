@@ -65,15 +65,22 @@ final class SiblingDirectory: Sendable {
         }
     }
 
-    func create(_ name: String, folder: Bool) throws -> FileSignature? {
-        try FileResidency.withoutDownloads { try createLocally(name, folder: folder) }
-    }
-
-    private func createLocally(_ name: String, folder: Bool) throws -> FileSignature? {
+    func create(_ name: String, folder: Bool, beforeCommit: () throws -> Void = {}) throws -> FileSignature? {
         if let message = DocumentRenameSheet.validationError(name, original: "") {
             throw WorkspaceError.invalid(message)
         }
-        try validate()
+        // Timing out a read-only preflight is safe. Never time out and retry an
+        // openat or mkdirat that may already have committed.
+        let result = FileProbePool.shared.value(for: url, within: 2) { [self] _ in
+            Result { try FileResidency.withoutDownloads { try validate() } }
+        }
+        guard let result else { throw Self.changed }
+        try result.get()
+        try beforeCommit()
+        return try FileResidency.withoutDownloads { try createLocally(name, folder: folder) }
+    }
+
+    private func createLocally(_ name: String, folder: Bool) throws -> FileSignature? {
         if folder {
             guard mkdirat(descriptor, name, 0o777) == 0 else { throw failure(errno, name: name) }
             return nil
@@ -82,9 +89,11 @@ final class SiblingDirectory: Sendable {
         guard fd >= 0 else { throw failure(errno, name: name) }
         defer { close(fd) }
         var info = stat()
-        guard fstat(fd, &info) == 0 else { throw Self.createdButUnavailable }
+        guard fstat(fd, &info) == 0 else { throw OutcomeError.createdWithoutIdentity }
         return FileSignature(info)
     }
+
+    enum OutcomeError: Error { case createdWithoutIdentity }
 
     static var createdButUnavailable: WorkspaceError {
         .invalid(
@@ -111,17 +120,52 @@ final class SiblingDirectory: Sendable {
     }
 }
 
+/// Cancellation and the exclusive-create syscall share one decision. Once a
+/// commit starts, the sheet waits for its real result before allowing a retry.
+final class SiblingCreation: @unchecked Sendable {
+    private enum Phase { case checking, cancelled, committing }
+    private let lock = NSLock()
+    private var phase = Phase.checking
+    @MainActor private(set) static var active: SiblingCreation?
+
+    @MainActor static func begin() throws -> SiblingCreation {
+        guard active == nil else { throw FormFailure.busy }
+        let operation = SiblingCreation()
+        active = operation
+        return operation
+    }
+
+    @MainActor func finish() {
+        if Self.active === self { Self.active = nil }
+    }
+
+    func cancelBeforeCommit() -> Bool {
+        lock.withLock {
+            guard phase != .committing else { return false }
+            phase = .cancelled
+            return true
+        }
+    }
+
+    func beginCommit() throws {
+        try lock.withLock {
+            guard phase == .checking else { throw CancellationError() }
+            phase = .committing
+        }
+    }
+}
+
 @MainActor final class SiblingLocation: NSObject {
     let parent: URL
     let source: URL?
     let sourceIdentity: FileSignature?
     var reviewedDirectory: Result<SiblingDirectory, Error>?
     let current: () -> Bool
-    let refreshFolder: () -> Void
+    let refreshFolder: (URL, Bool) -> Void
 
     init(
         parent: URL, source: URL? = nil, identity: FileSignature? = nil, current: @escaping () -> Bool,
-        refresh: @escaping () -> Void = {}
+        refresh: @escaping (URL, Bool) -> Void = { _, _ in }
     ) {
         self.parent = parent
         self.source = source
@@ -166,9 +210,23 @@ extension WorkspaceBrowserController {
                 guard let self, let node else { return false }
                 return isShown && outline.row(forItem: node) >= 0
             },
-            refresh: { [weak self, weak node] in
-                guard let self, let node, outline.row(forItem: node) >= 0 else { return }
-                node.children = nil
+            refresh: { [weak self, weak node] url, folder in
+                guard let self, let node, var children = node.children, outline.row(forItem: node) >= 0,
+                    !url.lastPathComponent.hasPrefix(".")
+                else { return }
+                // Patch only the existing cache. An empty cache for a collapsed
+                // folder stays unloaded until the user asks to expand it.
+                children.removeAll { $0.entry.url.path.utf8.elementsEqual(url.path.utf8) }
+                let insertion =
+                    children.firstIndex { child in
+                        if folder != child.entry.directory { return folder }
+                        return child.entry.url.lastPathComponent.localizedStandardCompare(url.lastPathComponent)
+                            == .orderedDescending
+                    } ?? children.count
+                let entry = WorkspaceBrowserEntry(url: url, directory: folder)
+                children.insert(WorkspaceBrowserNode(entry), at: insertion)
+                if children.count > WorkspaceBrowserStore.defaultListingLimit { children.removeLast() }
+                node.children = children
                 outline.reloadItem(node, reloadChildren: true)
             })
         // A secondary-click menu can remain open while its folder is moved. Pin
@@ -190,7 +248,8 @@ extension WorkspaceBrowserController {
 
     func canCreateBeside(_ item: NSMenuItem) -> Bool {
         let host = host()
-        return !CompareCommandScope.blocksWorkspace && host.window?.attachedSheet == nil && !host.isMutatingGroups
+        return SiblingCreation.active == nil && EditorServices.current?.reviewingTermination() != true
+            && !CompareCommandScope.blocksWorkspace && host.window?.attachedSheet == nil && !host.isMutatingGroups
             && !host.tabCommands.isBusy && !host.tabCommands.isReopening && siblingTarget(item)?.current() == true
     }
 
@@ -211,6 +270,7 @@ extension WorkspaceBrowserController {
     private let form = FormPanel(
         title: Strings.text("create.title", "New File or Folder"), identifier: "workspace.createBeside",
         size: NSSize(width: 540, height: 320))
+    private var operation: SiblingCreation?
     private let location: SiblingLocation
     private let directory: SiblingDirectory
     private let host: WorkspaceWindowController
@@ -228,7 +288,15 @@ extension WorkspaceBrowserController {
 
     func show(in parent: NSWindow) {
         form.retainPresentationOwner(self)
-        form.onClose = host.captureReviewFocus()
+        let restore = host.captureReviewFocus()
+        form.onClose = { [weak self] in
+            if self?.operation?.cancelBeforeCommit() == true { self?.operation?.finish() }
+            restore()
+        }
+        form.shouldCloseWindow = { [weak self] in
+            self?.requestCancel()
+            return false
+        }
         let path = NSTextField(labelWithString: WorkspaceReferencePresentation.singleLine(directory.url.path))
         path.usesSingleLineMode = true
         path.lineBreakMode = .byTruncatingMiddle
@@ -251,13 +319,25 @@ extension WorkspaceBrowserController {
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         form.add(NSView())
         let cancel = form.button(Strings.text("create.cancel", "Cancel"), identifier: "create.cancel", cancel: true) {
-            [weak self] in self?.form.close()
+            [weak self] in self?.requestCancel()
         }
         submit.isEnabled = false
         submit.keyEquivalent = "\r"
         form.cycleTab(through: [name, kind, path, cancel, submit])
         form.window.initialFirstResponder = name
         form.show(parent: parent)
+    }
+
+    private func requestCancel() {
+        if let operation, !operation.cancelBeforeCommit() {
+            form.setActionEnabled("create.cancel", false)
+            form.showValidation(
+                WorkspaceError.invalid(
+                    Strings.text("create.finishing", "Creation is finishing. The result will appear here.")))
+            return
+        }
+        operation?.finish()
+        form.close()
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -272,7 +352,7 @@ extension WorkspaceBrowserController {
     }
 
     private func apply() {
-        guard form.acceptsActions, form.commitEditing() else { return }
+        guard operation == nil, form.acceptsActions, form.commitEditing() else { return }
         let folder = kind.indexOfSelectedItem == 1
         let value = name.stringValue
         do {
@@ -287,25 +367,81 @@ extension WorkspaceBrowserController {
                 throw WorkspaceError.invalid(
                     Strings.text("create.open", "An open document already uses this location. Enter a different name."))
             }
-            let created = try directory.create(value, folder: folder)
-            form.close()
-            location.refreshFolder()
-            if let created {
+            let operation = try SiblingCreation.begin()
+            self.operation = operation
+            name.isEnabled = false
+            kind.isEnabled = false
+            submit.isEnabled = false
+            form.clearValidation()
+            let directory = directory
+            Task {
+                defer {
+                    operation.finish()
+                    self.operation = nil
+                }
                 do {
-                    let read = try FileResidency.withoutDownloads {
-                        try WorkspaceStore.captureRegularFile(url, maximumBytes: 0)
+                    let result = try await Task.detached {
+                        try Self.createAndRead(
+                            directory: directory, name: value, url: url, folder: folder, operation: operation)
+                    }.value
+                    guard form.acceptsActions else { return }
+                    form.close()
+                    location.refreshFolder(url, folder)
+                    switch result {
+                    case .file(let sample, let date, let expectedURL):
+                        do {
+                            let read = CapturedFileRead(data: Data(), sample: sample, modificationDate: date)
+                            // Child bytes and identity came from the verified empty file on the worker.
+                            guard NSDocumentController.shared.document(for: url) == nil,
+                                let observed = SourceRangeLink.currentFile(url), observed == sample.readIdentity
+                            else { throw SiblingDirectory.createdButUnavailable }
+                            _ = try DocumentFactory.openCaptured(read, from: url, expectedDiskURL: expectedURL)
+                        } catch {
+                            host.showTabMessage(SiblingDirectory.createdButUnavailable.localizedDescription)
+                            return
+                        }
+                    case .unavailable:
+                        host.showTabMessage(SiblingDirectory.createdButUnavailable.localizedDescription)
+                        return
+                    case .folder: break
                     }
-                    guard read.sample.readIdentity == created else { throw SiblingDirectory.createdButUnavailable }
-                    _ = try DocumentFactory.openCaptured(
-                        read, from: url, expectedDiskURL: TextDocument.canonicalDiskURL(url))
+                    host.showTabMessage(String(format: Strings.text("create.done", "Created “%@”."), value))
                 } catch {
-                    host.showTabMessage(SiblingDirectory.createdButUnavailable.localizedDescription)
-                    return
+                    guard form.acceptsActions else { return }
+                    name.isEnabled = true
+                    kind.isEnabled = true
+                    submit.isEnabled = true
+                    form.setActionEnabled("create.cancel", true)
+                    form.showValidation(error, field: name)
                 }
             }
-            host.showTabMessage(String(format: Strings.text("create.done", "Created “%@”."), value))
         } catch {
             form.showValidation(error, field: name)
         }
     }
+    private enum Created: Sendable { case folder, file(FileSample, Date?, URL), unavailable }
+
+    private nonisolated static func createAndRead(
+        directory: SiblingDirectory, name: String, url: URL, folder: Bool, operation: SiblingCreation
+    ) throws -> Created {
+        let identity: FileSignature
+        do {
+            guard let value = try directory.create(name, folder: folder, beforeCommit: operation.beginCommit) else {
+                return .folder
+            }
+            identity = value
+        } catch SiblingDirectory.OutcomeError.createdWithoutIdentity { return .unavailable }
+        // A provider can stall after a successful write. Only the optional
+        // read is bounded here. A timeout never schedules another create.
+        return FileProbePool.shared.value(for: url, within: 2) { item -> Created in
+            let read = try FileResidency.withoutDownloads {
+                try WorkspaceStore.captureRegularFile(item, maximumBytes: 0)
+            }
+            guard read.sample.readIdentity == identity else { return .unavailable }
+            return .file(
+                read.sample, read.modificationDate,
+                URL(fileURLWithPath: FileResidency.noFollowPath(item.path), isDirectory: false))
+        } ?? .unavailable
+    }
+
 }

@@ -286,6 +286,11 @@ package struct FileSignature: Equatable, Sendable {
         changedSeconds = Int64(info.st_ctimespec.tv_sec)
         changedNanoseconds = Int64(info.st_ctimespec.tv_nsec)
     }
+    package var modificationDate: Date {
+        Date(
+            timeIntervalSinceReferenceDate: Double(modifiedSeconds) - Date.timeIntervalBetween1970AndReferenceDate
+                + Double(modifiedNanoseconds) / 1_000_000_000)
+    }
     /// Timestamps can be as coarse as two seconds. A write that lands in the same tick as the
     /// recorded times could leave them unchanged, so a signature only stands for the bytes
     /// once both times are older than that at the moment it was taken.
@@ -479,14 +484,8 @@ package enum WorkspaceStore {
                 return signature == FileSignature(read.before) && signature.size == Int64(read.data.count)
                     ? signature : nil
             }
-            let date = stable.map {
-                // Add fractional seconds in Foundation's reference epoch. Adding them in the
-                // larger Unix epoch first can round again during Date's epoch conversion and
-                // trigger a false NSDocument external-change review for unchanged file bytes.
-                Date(
-                    timeIntervalSinceReferenceDate: Double($0.modifiedSeconds)
-                        - Date.timeIntervalBetween1970AndReferenceDate + Double($0.modifiedNanoseconds) / 1_000_000_000)
-            }
+            // Reference-epoch arithmetic retains sub-microsecond precision for external-change checks.
+            let date = stable?.modificationDate
             return CapturedFileRead(
                 data: read.data,
                 sample: FileSample(

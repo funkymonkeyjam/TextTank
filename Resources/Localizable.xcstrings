@@ -1,6 +1,50 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "favorites.opening": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening favorite…"
+          }
+        }
+      }
+    },
+    "favorites.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The favorite could not be checked in time. Try again."
+          }
+        }
+      }
+    },
+    "create.finishing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creation is finishing. The result will appear here."
+          }
+        }
+      }
+    },
+    "create.quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for the file or folder to finish being created, then quit again."
+          }
+        }
+      }
+    },
     "bookmarks.sets.add": {
       "extractionState": "manual",
       "localizations": {

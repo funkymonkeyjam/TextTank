@@ -73,7 +73,7 @@ extension WorkspaceBrowserState {
     static package func identity(_ url: URL) -> String { url.standardizedFileURL.path }
 }
 /// A navigation reference has no write, tool or workspace-root authority.
-package struct NavigationFavorite: Codable, Equatable {
+package struct NavigationFavorite: Codable, Equatable, Sendable {
     static package let limit = 100
     package let path: String
     package let directory: Bool

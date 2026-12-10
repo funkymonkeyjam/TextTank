@@ -87,6 +87,13 @@ import Darwin
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         check(filtered.count == 1668, "048 edited and pinned filters intersect, with one project heading")
         print(String(format: "MEASURE 048 filter 10,000 open views %.3f ms", 1000 * elapsed))
+        let spellings = ["/Café", "/Cafe\u{301}"].map {
+            TabOverview.Entry(
+                id: TabID(), group: .first, project: $0, title: "View", path: nil, edited: false, pinned: false)
+        }
+        check(
+            TabOverview.filtered(spellings, edited: false, pinned: false).count == 4,
+            "048 distinct project path bytes retain separate headings")
         let retired = RetiredGroupViews()
         @MainActor func openSharedAndCloseOriginal(_ document: TextDocument) throws -> TabID {
             let a = try requireValue(document.presentation, "T3 original adapter")

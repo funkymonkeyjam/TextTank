@@ -186,9 +186,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         init(_ value: NavigationFavorite) { self.value = value }
     }
     private var favoriteRows: [FavoriteRow] = []
-    var reviewFavoriteSession: (NavigationFavorite) throws -> Void = { _ in
-        throw WorkspaceError.invalid("Session review is unavailable.")
-    }
+    private var favoriteRead: Progress?
+    var reviewFavoriteSession: (URL, WorkspaceSession) -> Void = { _, _ in }
     var chooseFavoriteURL: (NSOpenPanel, NSWindow, @escaping (URL?) -> Void) -> Void = { panel, window, done in
         panel.beginSheetModal(for: window) { response in done(response == .OK ? panel.url : nil) }
     }
@@ -387,6 +386,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func sidebarDidShow() { refresh(nil) }
     /// Do not keep documents alive behind a hidden sidebar.
     func sidebarDidHide() {
+        favoriteRead?.cancel()
         quickLook.dismiss()
         documents = []
         outline.reloadItem(openFiles, reloadChildren: true)
@@ -397,7 +397,10 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         sidebar.setAccessibilityElement(true)
         sidebar.setAccessibilityRole(.group)
         sidebar.setAccessibilityLabel("Workspace Browser")
-        let escape: () -> Void = { [weak self] in self?.host().returnKeyboardFromSidebar() }
+        let escape: () -> Void = { [weak self] in
+            self?.favoriteRead?.cancel()
+            self?.host().returnKeyboardFromSidebar()
+        }
         sidebar.onEscape = escape
         let column = NSTableColumn(identifier: .init("Name"))
         column.title = "Documents and Files"
@@ -759,55 +762,38 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// Row activation and Reopen Recent: a file that cannot be decoded automatically is answered
     /// with the encoding chooser. Returns nil when the person cancels or the file was a session
     /// snapshot handed to its restore prompt. `open(_:)` itself never asks.
-    @discardableResult func openOfferingEncoding(_ url: URL, favorite: NavigationFavorite? = nil) throws
-        -> TextDocument?
-    {
+    @discardableResult func openOfferingEncoding(_ url: URL) throws -> TextDocument? {
         // A session snapshot goes to its restore prompt here too, never to an editable JSON tab.
         if url.pathExtension.lowercased() == WorkspaceStore.sessionFileExtension,
             let controller = NSDocumentController.shared as? TextDocumentController
         {
-            if let favorite { try reviewFavoriteSession(favorite) } else { controller.openSessionFile(url) }
+            controller.openSessionFile(url)
             return nil
         }
-        do { return try open(url, favorite: favorite) } catch {
-            return try EncodingChoice.retry(url, after: error, choose: chooseEncoding) {
-                try open(url, as: $0, favorite: favorite)
-            }
+        do { return try open(url) } catch {
+            return try EncodingChoice.retry(url, after: error, choose: chooseEncoding) { try open(url, as: $0) }
         }
     }
     /// Read once through a nonblocking regular-file descriptor, then hand the
     /// captured bytes to NSDocument. This avoids a FIFO race between preflight
     /// and a second pathname open. Existing dirty documents are never reloaded.
-    @discardableResult func open(_ url: URL, as encoding: FileEncoding? = nil, favorite: NavigationFavorite? = nil)
-        throws -> TextDocument
-    {
-        try favorite?.validateTarget()
+    @discardableResult func open(_ url: URL, as encoding: FileEncoding? = nil) throws -> TextDocument {
         if let existing = NSDocumentController.shared.document(for: url) as? TextDocument {
-            if let favorite, !favorite.refersTo(existing.diskReadIdentity) { throw NavigationFavorite.stale }
             existing.showWindows()
             return existing
         }
-        let read: CapturedFileRead
-        if favorite != nil {
-            read = try FileResidency.withoutDownloads { try WorkspaceStore.captureRegularFile(url) }
-        } else {
-            read = try WorkspaceStore.captureRegularFile(url)
-        }
-        if let favorite {
-            try favorite.validateTarget()
-            guard favorite.refersTo(read.sample.readIdentity) else { throw NavigationFavorite.stale }
-        }
-        let document = try DocumentFactory.openCaptured(
-            read, from: url,
-            expectedDiskURL: favorite.map {
-                URL(fileURLWithPath: FileResidency.noFollowPath($0.path), isDirectory: false)
-            }, as: encoding)
+        let read = try WorkspaceStore.captureRegularFile(url)
+        let document = try DocumentFactory.openCaptured(read, from: url, as: encoding)
+        didOpenFile(url)
+        return document
+    }
+
+    private func didOpenFile(_ url: URL) {
         reloadDocuments()
         if recordsSystemRecent { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         do { try store.noteRecent(url) } catch {
             status.stringValue = "Opened file; recent history could not be saved: \(error.localizedDescription)"
         }
-        return document
     }
     private static func downloadNotice(_ count: Int) -> String {
         (count == 1 ? "One online-only item skipped." : "\(count) online-only items skipped.")
@@ -910,7 +896,7 @@ extension WorkspaceBrowserController {
     }
 
     func addFavorite(at url: URL, document: TextDocument? = nil) throws {
-        let favorite = try NavigationFavorite(at: url)
+        let favorite = try Self.captureFavorite(url)
         if let document, !favorite.refersTo(document.diskReadIdentity) { throw NavigationFavorite.stale }
         var state = store.state
         var saved = state.navigationFavorites ?? []
@@ -955,7 +941,7 @@ extension WorkspaceBrowserController {
 
     func visitFavorite(_ favorite: NavigationFavorite) throws {
         guard store.state.navigationFavorites?.contains(favorite) == true else { throw NavigationFavorite.stale }
-        try favorite.validateTarget()
+        try Self.checkFavorite(favorite)
         if favorite.directory {
             guard let window = outline.window else { return }
             let panel = NSOpenPanel()
@@ -970,12 +956,132 @@ extension WorkspaceBrowserController {
                     guard store.state.navigationFavorites?.contains(favorite) == true else {
                         throw NavigationFavorite.stale
                     }
-                    try favorite.validateTarget()
-                    _ = try openOfferingEncoding(url)
+                    try Self.checkFavorite(favorite)
+                    let selected = try Self.captureFavorite(url)
+                    try startFavoriteRead(selected, row: favorite)
                 } catch { status.stringValue = error.localizedDescription }
             }
         } else {
-            _ = try openOfferingEncoding(favorite.url, favorite: favorite)
+            try startFavoriteRead(favorite, row: favorite)
+        }
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) { favoriteRead?.cancel() }
+
+    /// Cap the foreground metadata wait, including for a disconnected volume.
+    private static func captureFavorite(_ url: URL) throws -> NavigationFavorite {
+        let result = FileProbePool.shared.value(for: url, within: 0.08) { file in
+            Result { try NavigationFavorite(at: file) }
+        }
+        guard let result else {
+            throw WorkspaceError.invalid(
+                Strings.text("favorites.timeout", "The favorite could not be checked in time. Try again."))
+        }
+        return try result.get()
+    }
+
+    private static func checkFavorite(_ favorite: NavigationFavorite) throws {
+        do {
+            guard try captureFavorite(favorite.url) == favorite else { throw NavigationFavorite.stale }
+        } catch let failure as FileOperationFailure
+            where failure.errorNumber == ENOENT || failure.errorNumber == ENOTDIR
+        {
+            throw NavigationFavorite.stale
+        }
+    }
+
+    private enum FavoriteContent: Sendable {
+        case document(TextDocument.PreparedOpen)
+        case session(WorkspaceSession, FileSignature)
+    }
+
+    private func startFavoriteRead(_ target: NavigationFavorite, row: NavigationFavorite) throws {
+        let url = target.url
+        let isSession = url.pathExtension.lowercased() == WorkspaceStore.sessionFileExtension
+        if !isSession, let document = NSDocumentController.shared.document(for: url) as? TextDocument {
+            guard document.isOpen, target.refersTo(document.diskReadIdentity) else { throw NavigationFavorite.stale }
+            document.showWindows()
+            return
+        }
+        guard favoriteRead == nil else { throw FormFailure.busy }
+        let progress = Progress(totalUnitCount: 0)
+        let stillCurrent = ExactLocation.navigationStillCurrent()
+        favoriteRead = progress
+        status.stringValue = Strings.text("favorites.opening", "Opening favorite…")
+        Task {
+            defer { favoriteRead = nil }
+            var encoding: FileEncoding?
+            do {
+                while true {
+                    let chosenEncoding = encoding
+                    let content: FavoriteContent
+                    do {
+                        content = try await Task.detached(priority: .userInitiated) {
+                            try FileResidency.withoutDownloads {
+                                try target.validateTarget()
+                                let limit = WorkspaceStore.maximumSessionBytes
+                                let identity = try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: limit)
+                                guard target.refersTo(identity) else { throw NavigationFavorite.stale }
+                                if progress.isCancelled { throw CancellationError() }
+                                if isSession {
+                                    var bytes = Data()
+                                    _ = try WorkspaceStore.readChunks(
+                                        of: url, maximumBytes: limit, matching: identity,
+                                        isCancelled: { progress.isCancelled }
+                                    ) { bytes.append(contentsOf: $0) }
+                                    if progress.isCancelled { throw CancellationError() }
+                                    return .session(try WorkspaceSession.decode(bytes), identity)
+                                }
+                                let prepared = try TextDocument.prepareLargeOpen(
+                                    url, type: TextDocument.plainTextType,
+                                    signature: identity, progress: progress, explicitEncoding: chosenEncoding,
+                                    usesEncodingChooser: true)
+                                return .document(prepared)
+                            }
+                        }.value
+                    } catch {
+                        guard !progress.isCancelled, stillCurrent(), !isSession,
+                            EncodingChoice.codecError(in: error) != nil
+                        else { throw error }
+                        guard let chosen = chooseEncoding(url, error) else { throw CancellationError() }
+                        encoding = chosen
+                        continue
+                    }
+                    guard !progress.isCancelled, isShown, stillCurrent(),
+                        store.state.navigationFavorites?.contains(row) == true
+                    else { throw CancellationError() }
+                    try Self.checkFavorite(target)
+                    switch content {
+                    case .session(let session, let expected):
+                        guard SourceRangeLink.currentFile(url) == expected else { throw NavigationFavorite.stale }
+                        reviewFavoriteSession(url, session)
+                    case .document(let prepared):
+                        let controller = NSDocumentController.shared
+                        if let existing = controller.document(for: url) as? TextDocument {
+                            guard existing.isOpen, target.refersTo(existing.diskReadIdentity) else {
+                                throw NavigationFavorite.stale
+                            }
+                            existing.showWindows()
+                        } else {
+                            guard let actual = SourceRangeLink.currentFile(url), actual == prepared.sample.readIdentity
+                            else { throw NavigationFavorite.stale }
+                            let disk = URL(fileURLWithPath: FileResidency.noFollowPath(target.path), isDirectory: false)
+                            try DocumentFactory.openPrepared(prepared, from: url, expectedDiskURL: disk)
+                            didOpenFile(url)
+                        }
+                    }
+                    break
+                }
+                if status.stringValue == Strings.text("favorites.opening", "Opening favorite…") {
+                    status.stringValue = ""
+                }
+            } catch {
+                if progress.isCancelled || error is CancellationError {
+                    status.stringValue = ""
+                } else {
+                    status.stringValue = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -1020,14 +1126,14 @@ extension WorkspaceBrowserController {
         let path = WorkspaceBrowserState.identity(url)
         guard
             let favorite = favorites.first(where: { $0.path.utf8.elementsEqual(path.utf8) }),
-            (try? favorite.validateTarget()) != nil
+            (try? Self.checkFavorite(favorite)) != nil
         else { return nil }
         return favorite
     }
 
     func didSaveFavorite(_ favorite: NavigationFavorite, staged: FileSignature?) {
         guard var saved = store.state.navigationFavorites, let index = saved.firstIndex(of: favorite),
-            let updated = try? NavigationFavorite(at: favorite.url), updated.refersTo(staged)
+            let updated = try? Self.captureFavorite(favorite.url), updated.refersTo(staged)
         else { return }
         saved[index] = updated
         var state = store.state
