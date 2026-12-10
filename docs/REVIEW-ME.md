@@ -139,3 +139,9 @@ Open File → Workspace → Named Workspaces… by menu and command search. Chec
 ## File workflows (DS-107)
 
 With disposable files, inspect a saved tab, an edited tab and an untitled tab. Check saved size against current encoding and line endings. Try a Finder-locked file, a file without write permission and an editable duplicate. Verify hover and accessibility help on the title-bar icon, then drag it to a private local drop target. For a moved file, use File Options to keep editing, save a separate copy or locate matching saved bytes. Check Escape, keyboard focus, both appearances, a narrow window, shared views and Undo. Ordinary Save should recreate a deleted original. Physical drag, live providers, Finder service routing, screen readers and other volumes need their own observations.
+
+## Accessibility, windows and locale (DS-107)
+
+In disposable Source and Markdown cell fixtures, enter punctuation and a multi-scalar symbol, cancel a cell draft, apply another and undo. Open Character Viewer from Edit → Typing, choose a symbol, then repeat with Escape. Check a wrapped Hebrew, Arabic and Latin paragraph with numbers. Move and extend the selection with arrows, delete and undo, and change Source Display Direction in one cloned view.
+
+Inspect table header and body field names, checkbox state, change line ranges and merge destination using keyboard navigation and accessibility. Test caret geometry at a newline, across a wrapped selection and after moving the window. Check light, dark and increased-contrast appearances. Test a tiled two-group workspace, right-to-left tab movement and long pseudolocalized command names. Record system Dictation, physical VoiceOver or braille, visible Zoom, Hover Text, Stage Manager, external displays and Sidecar separately when exercised.

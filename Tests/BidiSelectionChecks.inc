@@ -148,6 +148,20 @@ static void TTCheckBidiSelection(void) {
     check(pixels,"partial Hebrew selection changes pixels only inside that glyph on mixed and purely RTL lines");
     check(painted,"native selection retains both configured text ink and background");
 
+    NSString *acrossLines = @"Latin אבגד then a long suffix\nX";
+    [e loadDocumentText:acrossLines];
+    const NSRange secondRow = [acrossLines rangeOfString:@"X"];
+    const NSRange suffix = [acrossLines rangeOfString:@"suffix"];
+    NSRect rowStart = [(id)content accessibilityFrameForRange:NSMakeRange(secondRow.location, 0)];
+    NSRect firstGlyph = [(id)content accessibilityFrameForRange:NSMakeRange(suffix.location, 1)];
+    NSRect lastGlyph = [(id)content accessibilityFrameForRange:secondRow];
+    NSRect bothRows = [(id)content accessibilityFrameForRange:NSMakeRange(suffix.location, acrossLines.length - suffix.location)];
+    check(NSHeight(rowStart) == NSHeight(lastGlyph) && NSMinY(rowStart) == NSMinY(lastGlyph),
+          "the AX insertion point at the start of a new line has the height and position of that row");
+    check(NSPointInRect(NSMakePoint(NSMidX(firstGlyph), NSMidY(firstGlyph)), bothRows) &&
+          NSPointInRect(NSMakePoint(NSMidX(lastGlyph), NSMidY(lastGlyph)), bothRows),
+          "a multiline AX selection contains its visible endpoints when the second line is shorter");
+
     [e loadDocumentText:@"אבגד\nX"];
     NSRect alephBox = [window convertRectFromScreen:[(id)content accessibilityFrameForRange:NSMakeRange(0,1)]];
     NSRect daletBox = [window convertRectFromScreen:[(id)content accessibilityFrameForRange:NSMakeRange(3,1)]];

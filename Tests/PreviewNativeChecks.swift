@@ -1256,6 +1256,12 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         }
         let editor = tab.primaryEditor
         try edit("td:last-child", spelling: "**001**")
+        check(
+            script(
+                web,
+                "document.activeElement.getAttribute('aria-label') === 'Edit table body, row 1, column 2' && document.getElementById(document.activeElement.getAttribute('aria-labelledby').split(' ')[1])?.textContent === 'Price'"
+            ) as? Bool == true,
+            "the focused editor identifies its data coordinates and references the actual column heading")
         _ = script(web, "document.activeElement.value='**2|3**'; 0")
         try click("button[title=\"Apply cell edit\"]", in: web)
         let expected = text.replacingOccurrences(of: "**001**", with: "**2\\|3**")
@@ -1278,6 +1284,10 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(savedBytes == Data(expected.utf8), "Save writes just the committed cell change")
         let beforeCancel = editor.revision
         try edit("th", spelling: "Head")
+        check(
+            script(web, "document.activeElement.getAttribute('aria-label')") as? String
+                == "Edit table header, column 1",
+            "the header editor identifies its own column")
         _ = script(
             web,
             "document.activeElement.value='discard'; document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape', bubbles:true})); 0"

@@ -141,6 +141,7 @@ static void jsonGrammarChecks() {
 #import "EditorWordSelectionChecks.h"
 #import "CompositionChecks.h"
 #import "BidiSelectionChecks.inc"
+#import "BidiKeyboardChecks.h"
 #import "AccessibleRangeChecks.inc"
 // Count conversions on this string only; all encoded bytes come from Foundation.
 @interface TTLoadCountingString : NSString
@@ -2366,8 +2367,10 @@ int main(int argc, char **argv) {
         NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSMakePoint(200,200) modifierFlags:0 timestamp:0 windowNumber:menuWindow.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0];
         NSArray<NSString *> *engineTitles = @[@"Undo", @"Redo", @"", @"Cut", @"Copy", @"Paste", @"Delete", @"", @"Select All"];
         NSArray<NSString *> *(^titles)(NSMenu *) = ^NSArray<NSString *> *(NSMenu *menu) { return [menu.itemArray valueForKey:@"title"]; };
+        NSString *directionTitle = [NSBundle.mainBundle localizedStringForKey:@"source.direction.title" value:@"Source Display Direction" table:nil];
+        NSArray<NSString *> *sourceTitles = [engineTitles arrayByAddingObject:directionTitle];
         NSMenu *plain = [native.content menuForEvent:click];
-        check([titles(plain) isEqual:engineTitles], "without an assigned menu a right-click shows the engine's edit menu only");
+        check([titles(plain) isEqual:sourceTitles] && plain.itemArray.lastObject.submenu.numberOfItems == 3, "a source right-click keeps the engine edit commands followed by the direction submenu");
         NSObject *target = [NSObject new];
         NSMenu *assigned = [[NSMenu alloc] initWithTitle:@"Run Automation"];
         NSMenuItem *heading = [assigned addItemWithTitle:@"Heading" action:nil keyEquivalent:@""];
@@ -2376,22 +2379,24 @@ int main(int argc, char **argv) {
         run.target = target; run.representedObject = @"3F2504E0-4F89-11D3-9A0C-0305E82C3301";
         editor.menu = assigned;
         NSMenu *merged = [native.content menuForEvent:click];
-        BOOL engineKept = merged.numberOfItems == 12 && [[titles(merged) subarrayWithRange:NSMakeRange(0, 9)] isEqual:engineTitles];
-        for (NSInteger i = 0; engineKept && i < 9; i++) {
+        NSUInteger assignedStart = sourceTitles.count + 1;
+        BOOL engineKept = merged.numberOfItems == assignedStart + assigned.numberOfItems &&
+            [[titles(merged) subarrayWithRange:NSMakeRange(0, sourceTitles.count)] isEqual:sourceTitles];
+        for (NSUInteger i = 0; engineKept && i < engineTitles.count; i++) {
             NSMenuItem *was = plain.itemArray[i], *now = merged.itemArray[i];
             if (was.isSeparatorItem) continue;
             engineKept = now.tag == was.tag && now.action == was.action && now.target == merged && was.target == plain;
         }
         check(engineKept, "with an assigned menu the engine's seven edit items keep their order, tags and targets");
         NSMenuItem *added = merged.itemArray.lastObject;
-        check(merged.itemArray[9].isSeparatorItem && [added.title isEqual:@"Tidy"] && added.target == target && added.action == @selector(description) && [added.representedObject isEqual:run.representedObject] && added.isEnabled, "the assigned menu's item follows a separator with its target, action and represented object");
-        check(!merged.itemArray[10].isEnabled && [merged.itemArray[10].title isEqual:@"Heading"], "an assigned item without an action is shown disabled");
+        check(merged.numberOfItems > assignedStart && merged.itemArray[assignedStart - 1].isSeparatorItem && [added.title isEqual:@"Tidy"] && added.target == target && added.action == @selector(description) && [added.representedObject isEqual:run.representedObject] && added.isEnabled, "the assigned menu's item follows a separator with its target, action and represented object");
+        check(merged.numberOfItems > assignedStart && !merged.itemArray[assignedStart].isEnabled && [merged.itemArray[assignedStart].title isEqual:@"Heading"], "an assigned item without an action is shown disabled");
         check(added != run && assigned.numberOfItems == 2 && run.menu == assigned, "the assigned menu keeps its own items; the shown ones are copies");
         NSMenu *again = [native.content menuForEvent:click];
-        check(again.numberOfItems == 12 && [titles(again) isEqual:titles(merged)], "asking twice neither raises nor duplicates the added items");
+        check(again.numberOfItems == assignedStart + assigned.numberOfItems && [titles(again) isEqual:titles(merged)], "asking twice neither raises nor duplicates the added items");
         check(margin != nil && [titles([margin menuForEvent:click]) isEqual:engineTitles], "the margin keeps the engine's menu");
         editor.menu = [[NSMenu alloc] initWithTitle:@"Empty"];
-        check([titles([native.content menuForEvent:click]) isEqual:engineTitles], "an empty assigned menu adds nothing, not even a separator");
+        check([titles([native.content menuForEvent:click]) isEqual:sourceTitles], "an empty assigned menu adds nothing, not even a separator");
         });
         // Audit package 7 (F4, G368, G374, F12): targeted edits instead of whole-buffer rewrites.
         auto numbered = [](NSInteger count) {
@@ -3175,6 +3180,7 @@ int main(int argc, char **argv) {
         ed.onMacroStep=nil;
         });
         TTCheckBidiSelection();
+        TTCheckBidiKeyboard();
         TTCheckAccessibleRanges();
         TTCheckScrolledBidi();
         TTCheckLongHebrewParagraph();

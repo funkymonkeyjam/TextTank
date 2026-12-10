@@ -9,23 +9,34 @@ extension MenuShortcut {
     /// Keys that are stored by name. `key` is the character AppKit's menus use for them.
     private static let namedKeys: [(name: String, key: String, glyph: String, spoken: String)] =
         [
-            ("up", "\u{f700}", "↑", "Up Arrow"), ("down", "\u{f701}", "↓", "Down Arrow"),
-            ("left", "\u{f702}", "←", "Left Arrow"), ("right", "\u{f703}", "→", "Right Arrow"),
-            ("home", "\u{f729}", "↖", "Home"), ("end", "\u{f72b}", "↘", "End"),
-            ("pageup", "\u{f72c}", "⇞", "Page Up"), ("pagedown", "\u{f72d}", "⇟", "Page Down"),
-            ("delete", "\u{8}", "⌫", "Delete"), ("forwarddelete", "\u{7f}", "⌦", "Forward Delete"),
+            ("up", "\u{f700}", "↑", Strings.text("shortcut.spoken.upArrow", "Up Arrow")),
+            ("down", "\u{f701}", "↓", Strings.text("shortcut.spoken.downArrow", "Down Arrow")),
+            ("left", "\u{f702}", "←", Strings.text("shortcut.spoken.leftArrow", "Left Arrow")),
+            ("right", "\u{f703}", "→", Strings.text("shortcut.spoken.rightArrow", "Right Arrow")),
+            ("home", "\u{f729}", "↖", Strings.text("shortcut.spoken.home", "Home")),
+            ("end", "\u{f72b}", "↘", Strings.text("shortcut.spoken.end", "End")),
+            ("pageup", "\u{f72c}", "⇞", Strings.text("shortcut.spoken.pageUp", "Page Up")),
+            ("pagedown", "\u{f72d}", "⇟", Strings.text("shortcut.spoken.pageDown", "Page Down")),
+            ("delete", "\u{8}", "⌫", Strings.text("shortcut.spoken.delete", "Delete")),
+            ("forwarddelete", "\u{7f}", "⌦", Strings.text("shortcut.spoken.forwardDelete", "Forward Delete")),
             // The function-key code for Forward Delete, which a menu draws the same way.
-            ("forwarddelete", "\u{f728}", "⌦", "Forward Delete"),
-            ("tab", "\t", "⇥", "Tab"), ("backtab", "\u{19}", "⇤", "Backtab"), ("return", "\r", "↩", "Return"),
-            ("enter", "\u{3}", "⌅", "Enter"), ("escape", "\u{1b}", "⎋", "Escape"), ("space", " ", "Space", "Space"),
-            ("plus", "+", "+", "Plus")
+            ("forwarddelete", "\u{f728}", "⌦", Strings.text("shortcut.spoken.forwardDelete", "Forward Delete")),
+            ("tab", "\t", "⇥", Strings.text("shortcut.spoken.tab", "Tab")),
+            ("backtab", "\u{19}", "⇤", Strings.text("shortcut.spoken.backtab", "Backtab")),
+            ("return", "\r", "↩", Strings.text("shortcut.spoken.return", "Return")),
+            ("enter", "\u{3}", "⌅", Strings.text("shortcut.spoken.enter", "Enter")),
+            ("escape", "\u{1b}", "⎋", Strings.text("shortcut.spoken.escape", "Escape")),
+            ("space", " ", "Space", Strings.text("shortcut.spoken.space", "Space")),
+            ("plus", "+", "+", Strings.text("shortcut.spoken.plus", "Plus"))
         ]
         + (1...20).map { number in
             ("f\(number)", String(UnicodeScalar(0xf703 + UInt32(number))!), "F\(number)", "F\(number)")
         }
     private static let modifierOrder: [(modifier: Modifier, name: String, glyph: String, spoken: String)] = [
-        (.control, "ctrl", "⌃", "Control"), (.option, "opt", "⌥", "Option"), (.shift, "shift", "⇧", "Shift"),
-        (.command, "cmd", "⌘", "Command")
+        (.control, "ctrl", "⌃", Strings.text("shortcut.spoken.control", "Control")),
+        (.option, "opt", "⌥", Strings.text("shortcut.spoken.option", "Option")),
+        (.shift, "shift", "⇧", Strings.text("shortcut.spoken.shift", "Shift")),
+        (.command, "cmd", "⌘", Strings.text("shortcut.spoken.command", "Command"))
     ]
     /// A US keyboard's shifted symbols and the keys they are on, used only to compare shortcuts:
     /// Command-Plus and Shift-Command-Equals are one key press.
@@ -113,10 +124,10 @@ extension MenuShortcut {
             key = named.spoken
         } else {
             switch value.key {
-            case ",": key = "Comma"
-            case ".": key = "Period"
-            case "`": key = "Backtick"
-            case "-": key = "Minus"
+            case ",": key = Strings.text("shortcut.spoken.comma", "Comma")
+            case ".": key = Strings.text("shortcut.spoken.period", "Period")
+            case "`": key = Strings.text("shortcut.spoken.backtick", "Backtick")
+            case "-": key = Strings.text("shortcut.spoken.minus", "Minus")
             default: key = value.key.uppercased()
             }
         }

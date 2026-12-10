@@ -693,6 +693,29 @@ private final class PatchDeadlineClock: @unchecked Sendable {
             check(!cmp.merge.canPerform(.applySelected) && cmp.merge.destination == nil, "D2 no automatic destination")
             check(cmp.merge.chooseDestination(.original), "D2 explicit Original destination")
             check(cmp.merge.setSelection([0]) && cmp.merge.canPerform(.applySelected), "D2 selected block validates")
+            let palette = CommandDiscovery(), menu = NSMenu()
+            let applyItem = menu.addItem(
+                withTitle: CompareCommand.applySelected.title,
+                action: #selector(CompareController.performCompareCommand(_:)), keyEquivalent: "")
+            applyItem.target = cmp
+            applyItem.representedObject = CompareCommand.applySelected.rawValue
+            let originalEntry = try requireValue(palette.commands(in: menu).first, "palette Apply entry")
+            check(originalEntry.row.detail.contains("Original: " + dest.displayName), "palette names the destination")
+            try require(
+                cmp.merge.chooseDestination(.modified) && cmp.merge.setSelection([0]), "choose other live destination")
+            check(
+                palette.commands(in: menu).first?.row.detail.contains("Modified: " + opposite.displayName) == true
+                    && !palette.perform(originalEntry, in: menu) && !cmp.merge.isBusy,
+                "an open palette cannot apply selected changes after the destination switches")
+            try require(
+                cmp.merge.chooseDestination(.original) && cmp.merge.setSelection([0]), "restore original destination")
+            let sameSideEntry = try requireValue(palette.commands(in: menu).first, "captured Original changes")
+            try require(cmp.merge.setSelection([1]), "choose a different change on the same side")
+            check(
+                palette.commands(in: menu).first?.row.detail == sameSideEntry.row.detail
+                    && !palette.perform(sameSideEntry, in: menu) && !cmp.merge.isBusy,
+                "equal destination names and equal counts cannot substitute different selected changes")
+            try require(cmp.merge.setSelection([0]), "restore reviewed block")
             cmp.perform(.next)
             check(cmp.statusText.contains(dest.displayName), "D2 navigation retains visible destination scope")
             let applyToolbar = NSToolbarItem(itemIdentifier: .init(CompareCommand.applySelected.rawValue))

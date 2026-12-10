@@ -44,7 +44,7 @@ package struct TabClosePlan: Sendable {
     private let facts: [DocumentID: TabCloseFact]
     static package func make(
         _ command: TabCommand, target: TabID, workspace: TabWorkspace,
-        facts: [DocumentID: TabCloseFact], keeping: Set<TabID>? = nil
+        facts: [DocumentID: TabCloseFact], keeping: Set<TabID>? = nil, rightToLeft: Bool = false
     ) throws -> Self {
         try workspace.validate(openDocuments: Set(facts.keys))
         guard let group = workspace.groups.first(where: { $0.tabs.contains { $0.id == target } }),
@@ -57,8 +57,8 @@ package struct TabClosePlan: Sendable {
             guard !tab.isPinned else { return false }
             switch command {
             case .closeOthers: return !keep.contains(tab.id)
-            case .closeLeft: return i < index
-            case .closeRight: return i > index
+            case .closeLeft: return rightToLeft ? i > index : i < index
+            case .closeRight: return rightToLeft ? i < index : i > index
             case .closeGroup: return true
             case .closeSaved:
                 guard let fact = facts[tab.documentID] else { return false }

@@ -1396,6 +1396,10 @@ extension DocumentChecks {
                     "action": "manageNamedWorkspaces:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "explicit"
                 ],
+                [
+                    "action": "orderFrontCharacterPalette:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
                 ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
             ])
             accounted += identities(

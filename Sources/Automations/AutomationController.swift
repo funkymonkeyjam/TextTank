@@ -370,7 +370,9 @@ private struct AutomationCheckboxEdits {
     /// lists it in Help, beside the system's own command search.
     func paletteMenuItem() -> NSMenuItem {
         let palette = NSMenuItem(
-            title: commandDiscovery == nil ? "Automation Palette…" : "Command Palette…",
+            title: commandDiscovery == nil
+                ? Strings.text("palette.automationMenu", "Automation Palette…")
+                : Strings.text("palette.menu", "Command Palette…"),
             action: #selector(paletteAction), keyEquivalent: "P")
         palette.target = self
         return palette

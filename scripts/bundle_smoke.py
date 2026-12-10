@@ -39,10 +39,13 @@ def verify_resources(app):
             for entry in catalog['strings'].values():
                 locales.update(entry.get('localizations', {}))
             for locale in locales:
-                compiled = resources / (locale + '.lproj') / (path.stem + '.strings')
-                subprocess.run(['plutil', '-lint', str(compiled)], check=True, stdout=subprocess.DEVNULL)
-                if not compiled.is_file():
-                    raise ValueError(f'Missing compiled catalog {compiled.name} for {locale}')
+                translated = [entry['localizations'][locale] for entry in catalog['strings'].values()
+                              if locale in entry.get('localizations', {})]
+                extensions = {'.stringsdict' if 'variations' in entry or 'substitutions' in entry else '.strings'
+                              for entry in translated}
+                for extension in sorted(extensions):
+                    compiled = resources / (locale + '.lproj') / (path.stem + extension)
+                    subprocess.run(['plutil', '-lint', str(compiled)], check=True, stdout=subprocess.DEVNULL)
         elif (resources / path.name).read_bytes() != path.read_bytes():
             raise ValueError(f'Incorrect bundled resource {path.name}')
     return app / 'Contents/MacOS' / product['CFBundleExecutable']
