@@ -92,6 +92,10 @@ import AppKit
     }
     /// Keep explicit actions reachable when system keyboard navigation skips buttons.
     func cycleTab(through controls: [NSView]) {
+        Self.cycleTab(in: window, through: controls)
+    }
+
+    static func cycleTab(in window: ToolPanel, through controls: [NSView]) {
         window.localKeyDown = { [weak window] event in
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
             guard event.keyCode == 48, flags.isEmpty || flags == .shift, let window else { return false }

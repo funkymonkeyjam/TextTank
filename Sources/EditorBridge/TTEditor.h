@@ -158,6 +158,9 @@ __attribute__((objc_subclassing_restricted))
 /// An empty document succeeds with zero bytes. Callers validate the UTF-8 content separately.
 @property(nonatomic, readonly, nullable) NSData *checkedUTF8Data;
 @property(nonatomic, readonly) NSString *selectedText;
+/// Includes the LF separators that selectedText inserts between multiple ranges.
+/// Refuses oversized text before allocating or reading its contents.
+- (nullable NSString *)selectedTextUpToBytes:(NSUInteger)limit NS_SWIFT_NAME(selectedText(upToBytes:));
 @property(nonatomic, readonly) BOOL modified;
 @property(nonatomic, readonly) NSUInteger revision;
 /// Byte positions of the primary selection; selectionCount includes additional selections.
@@ -388,6 +391,11 @@ __attribute__((objc_subclassing_restricted))
 /// Styled text of the whole document, or of the main selection only when `selection` is YES;
 /// additional selections are not included.
 - (NSAttributedString *)attributedTextForSelection:(BOOL)selection;
+/// Copy one ordinary selection using its current displayed styles without running the lexer.
+/// Returns nil if empty, rectangular, multiple, or beyond the caller's input or style-run budget.
+- (nullable NSAttributedString *)displayedExcerptWithMaximumBytes:(NSInteger)maximumBytes
+                                                maximumStyleRuns:(NSUInteger)maximumStyleRuns
+    NS_SWIFT_NAME(displayedExcerpt(maximumBytes:maximumStyleRuns:));
 /// Filters invalid words as before. YES when a nonempty filtered list was requested.
 - (BOOL)showCompletions:(NSArray<NSString *> *)words;
 @property(nonatomic, readonly, nullable) NSString *completionPrefix;

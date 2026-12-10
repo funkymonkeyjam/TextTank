@@ -1,6 +1,138 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "share.excerpt.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a shorter passage to drag with formatting."
+          }
+        }
+      }
+    },
+    "share.excerpt.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag a copy of the selection"
+          }
+        }
+      }
+    },
+    "share.excerpt.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the text icon to a destination, or choose Copy. The destination can use formatted or plain text."
+          }
+        }
+      }
+    },
+    "share.excerpt.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "share.excerpt.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "share.excerpt.handle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected text"
+          }
+        }
+      }
+    },
+    "share.excerpt.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection changed. Choose Drag Excerpt again."
+          }
+        }
+      }
+    },
+    "share.excerpt.copyFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t copy the excerpt."
+          }
+        }
+      }
+    },
+    "share.review.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Selection Before Sharing…"
+          }
+        }
+      }
+    },
+    "share.excerpt.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag Excerpt…"
+          }
+        }
+      }
+    },
+    "share.patch.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Unified Patch…"
+          }
+        }
+      }
+    },
+    "share.summary.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Change Summary…"
+          }
+        }
+      }
+    },
     "document.proxy.help": {
       "extractionState": "manual",
       "localizations": {

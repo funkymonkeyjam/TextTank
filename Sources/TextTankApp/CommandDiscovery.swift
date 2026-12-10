@@ -372,6 +372,7 @@ struct CommandRecents: Equatable {
         {
             switch command {
             case .applySelected: return ("Reads selected differences • Changes the destination editor", nil)
+            case .sharePatch, .shareSummary: return ("Reviews the full comparison before choosing a sharing destination", nil)
             case .copyPatch: return ("Reads comparison • Writes clipboard", nil)
             case .exportPatch: return ("Reads comparison • Writes a chosen patch file", nil)
             default: return ("Reads compared documents • Changes comparison view or selection", nil)
@@ -387,6 +388,8 @@ struct CommandRecents: Equatable {
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
+        case "dragExcerpt:": return ("Prepares the selection as styled and plain text for dragging", nil)
+        case "reviewSelectionForSharing:": return ("Review and redact a local copy before choosing a sharing destination", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
         case "showFileInformation:": return ("Shows the saved file and current editor details", nil)

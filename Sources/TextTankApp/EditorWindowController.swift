@@ -2164,6 +2164,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return matchesSourceContext(item) && canCheckSpelling(selection: true)
         case #selector(checkDocumentSpelling(_:)), #selector(nextSpellingIssue(_:)):
             return matchesSourceContext(item) && canCheckSpelling(selection: false)
+        case #selector(dragExcerpt(_:)): return matchesSourceContext(item) && canDragExcerpt
+        case #selector(reviewSelectionForSharing(_:)): return matchesSourceContext(item) && canReviewSelectionForSharing
         case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
         case #selector(shareDocumentCopy(_:)): return canShareDocument
         case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly

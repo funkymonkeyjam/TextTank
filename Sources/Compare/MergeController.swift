@@ -5,7 +5,7 @@ import TextTankCore
 import EditorBridge
 
 @MainActor final class MergeController {
-    enum Outcome { case none, applied, noChange, copied, exported, cancelled, failed }
+    enum Outcome { case none, applied, noChange, copied, exported, offeredToShare, cancelled, failed }
     private weak var comparison: CompareController?
     private(set) var destination: CompareSide?
     private var selectInitialChanges: Bool
@@ -22,6 +22,14 @@ import EditorBridge
     private(set) var sheet: MergeSelectionSheet?
     private var operation = UUID(), token = ReviewCancellation()
     private var task: Task<Void, Never>?
+    private var shareReview: ShareReview?
+    private var sharingWork = false
+    var presentSharedText: (String, CompareController) -> Void = { text, comparison in
+        guard let window = comparison.window, let view = window.contentView else { return }
+        ShareSession(item: text, window: window, isCurrent: { [weak comparison] in comparison?.readyForMerge == true },
+                     reportFailure: { [weak comparison] in comparison?.showStatus("The sharing service couldn’t complete the request.") })
+            .present(in: view)
+    }
     private var savePanel: NSSavePanel?
     /// Explicit capabilities; checks inject owned boards/panels, never the owner's clipboard/files.
     var choosePatchFile: ((NSWindow) async -> URL?)?
@@ -95,6 +103,7 @@ import EditorBridge
                 format: "Apply selected changes to %@. Applying does not save the document.",
                 destinationTitle(destination))
         }
+        if command.sharesComparison { return "Review all changes before choosing a sharing destination." }
         if CompareCommand.patchCommands.contains(command) {
             return "Export the complete Original to Modified comparison, including all changes, as UTF-8 text."
         }
@@ -124,6 +133,9 @@ import EditorBridge
         case .clearChangeSelection: return !selectedBlocks.isEmpty
         case .applySelected: return destination.map(canChoose) == true && admitted
         case .exportPatch, .copyPatch: return sheet == nil
+        case .sharePatch, .shareSummary:
+            return sheet == nil && comparison.window?.attachedSheet == nil
+                && (command == .shareSummary || comparison.projection?.changes.blocks.isEmpty == false)
         default: return false
         }
     }
@@ -182,6 +194,7 @@ import EditorBridge
             EditorLifetime.activate(input.selection == nil ? editor : (input.origin ?? editor))
         case .copyPatch: copyPatch()
         case .exportPatch: exportPatch()
+        case .sharePatch, .shareSummary: begin(command)
         default: break
         }
     }
@@ -234,8 +247,13 @@ import EditorBridge
         comparison?.service?.cancelAuxiliary(prior)
         if isBusy && !appliedAwaitingComparison { lastOutcome = .cancelled }
         isBusy = false
-        selectedBlocks.removeAll()
-        selectionStamp = nil
+        shareReview?.cancelReview()
+        shareReview = nil
+        if !sharingWork {
+            selectedBlocks.removeAll()
+            selectionStamp = nil
+        }
+        sharingWork = false
         sheet?.dismiss(cancelled: false)
     }
     func applySelected() { begin(.applySelected) }
@@ -267,7 +285,7 @@ import EditorBridge
             let a = comparison.original, let b = comparison.modified, let p = comparison.projection
         else { return }
         comparison.clearRetry()
-        let side = destination, chosen = side.flatMap(input), selected = selectedBlocks.sorted()
+        let side = destination, chosen = side.flatMap(input), selected = command == .applySelected ? selectedBlocks.sorted() : []
         let stamp = comparison.comparisonStamp, job = UUID()
         let hooks = workHooks, stage = stagePatchOutput
         sheet?.dismiss(cancelled: false)
@@ -276,10 +294,14 @@ import EditorBridge
         let cancellation = token
         isBusy = true
         lastOutcome = .none
-        selectedBlocks.removeAll()
-        selectionStamp = nil
+        sharingWork = command.sharesComparison
+        if !sharingWork {
+            selectedBlocks.removeAll()
+            selectionStamp = nil
+        }
         comparison.showStatus(
-            command == .applySelected ? "Preparing selected changes…" : "Preparing the complete patch…")
+            command == .applySelected ? "Preparing selected changes…" :
+                (command == .shareSummary ? "Preparing the change summary…" : "Preparing the complete patch…"))
         comparison.window?.toolbar?.validateVisibleItems()
         service.enqueueAuxiliary(job) { [weak self, weak comparison] finished in
             guard let self, let comparison, !comparison.isClosed, self.operation == job else {
@@ -342,6 +364,53 @@ import EditorBridge
                         self.isBusy = false
                         comparison.recomputeAfterMerge(
                             side == .original ? source : retained, side == .original ? retained : source)
+                    } else if command.sharesComparison {
+                        let text: String
+                        if command == .shareSummary {
+                            text = try await Task.detached {
+                                try Self.changeSummary(p, cancellation: cancellation)
+                            }.value
+                        } else {
+                            let data = try await UnifiedPatch.write(
+                                original: a.snapshot, modified: b.snapshot, changes: p.changes,
+                                policy: allowance.patchPolicy, token: cancellation, hooks: hooks,
+                                raw: self.rawComparison, maximumPatchBytes: ShareReview.maximumBytes)
+                            guard let patch = ReviewUTF8.text(data), !patch.isEmpty else { throw MergeFailure(.invalidText) }
+                            text = patch
+                        }
+                        try self.validate(comparison, p, stamp: stamp, job: job, a: a, b: b)
+                        guard let window = comparison.window, window.attachedSheet == nil else { throw MergeFailure(.cancelled) }
+                        let scope = command == .sharePatch
+                            ? "All changes are included, regardless of merge checkboxes. Check the changed text and up to three unchanged context lines on each side for private information."
+                            : "The summary covers all changes, regardless of merge checkboxes. It includes change counts and line locations."
+                        let review = ShareReview(title: command == .sharePatch ? "Review Unified Patch" : "Review Change Summary",
+                                                 explanation: scope, text: text)
+                        self.shareReview = review
+                        comparison.showStatus("Review the text before choosing a destination.")
+                        review.present(in: window) { [weak self, weak comparison] result in
+                            guard let self, let comparison, self.operation == job else { return }
+                            defer {
+                                self.shareReview = nil
+                                self.sharingWork = false
+                                self.isBusy = false
+                                comparison.window?.toolbar?.validateVisibleItems()
+                            }
+                            guard let result else {
+                                self.lastOutcome = .cancelled
+                                comparison.showStatus("Sharing cancelled.")
+                                return
+                            }
+                            do {
+                                try self.validate(comparison, p, stamp: stamp, job: job, a: a, b: b)
+                                guard result.utf8.elementsEqual(text.utf8) else { throw MergeFailure(.invalidText) }
+                                self.presentSharedText(result, comparison)
+                                self.lastOutcome = .offeredToShare
+                                comparison.showStatus("Choose a sharing destination.")
+                            } catch {
+                                self.lastOutcome = .failed
+                                comparison.showStatus("The comparison changed. Refresh it before sharing.")
+                            }
+                        }
                     } else {
                         let bytes = try await UnifiedPatch.write(
                             original: a.snapshot, modified: b.snapshot,
@@ -395,6 +464,8 @@ import EditorBridge
                         if let failure = error as? MergeFailure, failure.budget == .time {
                             comparison.showStatus("The patch time limit was reached. No patch was published.")
                             if allowance == .standard { comparison.offerPatchRetry(command) }
+                        } else if command == .sharePatch, (error as? MergeFailure)?.budget == .output {
+                            comparison.showStatus("This patch is too large to review here. Share a change summary or export the patch to a file.")
                         } else {
                             comparison.showStatus(Self.message(error))
                         }
@@ -405,6 +476,29 @@ import EditorBridge
             }
         }
     }
+    private nonisolated static func changeSummary(_ projection: CompareProjection, cancellation: ReviewCancellation) throws -> String {
+        var inserted = 0, deleted = 0, modified = 0
+        var locations: [String] = []
+        let limit = 100
+        for (index, block) in projection.changes.blocks.enumerated() {
+            if cancellation.isCancelled { throw MergeFailure(.cancelled) }
+            let kind: String
+            switch block.kind {
+            case .insert: inserted += 1; kind = "Added"
+            case .delete: deleted += 1; kind = "Removed"
+            case .modify: modified += 1; kind = "Modified"
+            }
+            if index < limit {
+                locations.append("\(index + 1). \(kind). " + projection.lineDescription(block.original, side: .original)
+                                 + " " + projection.lineDescription(block.modified, side: .modified))
+            }
+        }
+        let count = projection.changes.blocks.count
+        var parts = ["Comparison change summary", "Change blocks: \(count) (added: \(inserted), removed: \(deleted), modified: \(modified))."]
+        if count > limit { parts.append("Showing locations for the first \(limit) of \(count) change blocks.") }
+        return (parts + locations).joined(separator: "\n")
+    }
+
     private func freshInput(_ prior: CompareDocumentInput, plan: MergePlan) throws -> CompareDocumentInput {
         let (doc, editor) = try prior.capture.resolve()
         guard doc.loadEpoch == prior.capture.snapshot.document?.loadEpoch,

@@ -93,6 +93,11 @@ extension AppDelegate {
         external.addItem(workspaceBrowser.menuItem(.reloadMonitored))
         let share = file.addSubmenu(titled: "Share")
         share.addItem(SourceAction.share.item())
+        let review = share.addItem(
+            title: Strings.text("share.review.command", "Review Selection Before Sharing…"),
+            action: #selector(EditorWindowController.reviewSelectionForSharing(_:)))
+        review.toolTip = "Review and redact a local copy of up to 256 KiB before sharing."
+        share.addItem(SourceAction.dragExcerpt.item())
         share.addItem(title: EditorToolbarCommand.share.title, action: EditorToolbarCommand.share.action)
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
@@ -522,7 +527,7 @@ extension NSMenu {
 }
 
 @MainActor enum SourceAction: CaseIterable {
-    case share, localCopy, lineLink, spellSelection, spellDocument
+    case share, dragExcerpt, localCopy, lineLink, spellSelection, spellDocument
 
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
@@ -531,6 +536,10 @@ extension NSMenu {
             title = "Share Selection…"
             action = #selector(EditorWindowController.shareSelection(_:))
             help = "Choose where to share only the selected text."
+        case .dragExcerpt:
+            title = Strings.text("share.excerpt.command", "Drag Excerpt…")
+            action = #selector(EditorWindowController.dragExcerpt(_:))
+            help = "Drag a copy of up to 32 KiB of selected text with its formatting."
         case .localCopy:
             title = "Copy for This Mac Only"
             action = #selector(EditorWindowController.copyForThisMacOnly(_:))

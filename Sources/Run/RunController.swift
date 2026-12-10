@@ -422,13 +422,18 @@ import AppKit
     }
     private func askBeforeRunning(
         _ command: ConfiguredRun, directory: URL, toolSearchPath: String?, parent: NSWindow?,
-        launch: @escaping () throws -> Void
+        inputLabel: String?, standardInput: Data?, launch: @escaping () throws -> Void
     ) {
         let form = FormPanel(title: "Run “" + command.name + "”?", identifier: "run.approval")
-        let explanation =
-            command.shellMode
-            ? "Shell mode runs the script argument through /bin/zsh. Confirm only if you intend to run the full script shown below."
-            : "Review the executable, arguments and working directory. TextTank will remember this command after it runs."
+        if standardInput != nil { form.window.contentMinSize = NSSize(width: 480, height: 420) }
+        let explanation: String
+        if command.shellMode {
+            explanation = "Shell mode runs the script argument through /bin/zsh. Confirm only if you intend to run the full script shown below."
+        } else if inputLabel != nil {
+            explanation = "Review the command and the text it will receive for this run."
+        } else {
+            explanation = "Review the executable, arguments and working directory. TextTank will remember this command after it runs."
+        }
         form.add(NSTextField(wrappingLabelWithString: explanation))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys]
@@ -443,22 +448,40 @@ import AppKit
             askingBeforeRun = false
             return
         }
-        let text = NSTextView()
-        text.isEditable = false
-        text.isSelectable = true
-        text.isRichText = false
-        text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.string = String(decoding: bytes, as: UTF8.self)
-        text.setAccessibilityLabel("Full command and working directory")
-        text.identifier = .init("run.approval.invocation")
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 180))
-        scroll.hasVerticalScroller = true
-        scroll.documentView = text
-        text.frame = scroll.contentView.bounds
-        text.autoresizingMask = [.width]
-        text.isVerticallyResizable = true
-        form.add(scroll)
-        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 145).isActive = true
+        func reviewText(_ string: String, label: String, identifier: String) -> NSTextView {
+            let text = NSTextView()
+            text.isEditable = false
+            text.isSelectable = true
+            text.isRichText = false
+            text.isAutomaticLinkDetectionEnabled = false
+            text.isContinuousSpellCheckingEnabled = false
+            text.isAutomaticDataDetectionEnabled = false
+            text.writingToolsBehavior = .none
+            text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            text.layoutManager?.allowsNonContiguousLayout = true
+            text.string = string
+            text.setAccessibilityLabel(label)
+            text.identifier = .init(identifier)
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 110))
+            scroll.hasVerticalScroller = true
+            scroll.documentView = text
+            text.frame = scroll.contentView.bounds
+            text.autoresizingMask = [.width]
+            text.isVerticallyResizable = true
+            form.add(scroll)
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+            return text
+        }
+        let text = reviewText(String(decoding: bytes, as: UTF8.self), label: "Full command and working directory",
+                              identifier: "run.approval.invocation")
+        var fields = [text]
+        if let inputLabel {
+            form.note(inputLabel)
+            if let standardInput {
+                fields.append(reviewText(String(decoding: standardInput, as: UTF8.self),
+                                         label: "Text sent on standard input", identifier: "run.approval.input"))
+            }
+        }
         var parentObservation: NSObjectProtocol?
         if let parent {
             parentObservation = NotificationCenter.default.addObserver(
@@ -481,7 +504,7 @@ import AppKit
         let cancel = form.button("Cancel", identifier: "run.approval.cancel", cancel: true) { [weak form] in
             form?.close()
         }
-        form.cycleTab(through: [cancel, confirm, text])
+        form.cycleTab(through: [cancel, confirm] + fields)
         form.window.initialFirstResponder = cancel
         form.show(parent: parent)
     }
@@ -505,14 +528,17 @@ import AppKit
         let originalFile = file(), origin = editor(), searchPath = toolSearchPath()
         let revision = origin?.revision, anchor = origin?.selectionAnchor, caret = origin?.selectionCaret
         let usesSelection = !configured.shellMode && configured.arguments.contains("{selection}")
+        let ranges = try Self.secondarySelectionSnapshot(origin, usesSelection: usesSelection)
         let identity = try configured.approvalDigest(toolSearchPath: searchPath)
         try buildPreparation.choose(folders: workspaceFolders(), file: originalFile, parent: origin?.window) {
             [weak self, weak origin] workspace, useDisk in
             guard let self else { return }
+            let currentRanges = try Self.secondarySelectionSnapshot(origin, usesSelection: usesSelection)
             guard file() == originalFile, editor() === origin, toolSearchPath() == searchPath,
                 !usesSelection
                     || (origin?.revision == revision && origin?.selectionAnchor == anchor
-                        && origin?.selectionCaret == caret)
+                        && origin?.selectionCaret == caret
+                        && currentRanges == ranges)
             else { throw FormFailure.documentChanged }
             let current = commands.first(where: { $0.id == configured.id })
             guard try !saved || current?.approvalDigest(toolSearchPath: searchPath) == identity else {
@@ -521,6 +547,17 @@ import AppKit
             try start(configured, formatting: nil, workspace: workspace, useDisk: useDisk)
         }
     }
+    // The bridge's generation is a paint cache key and can change with identical ranges.
+    // Follow the bridge's interactive selection limit before constructing per-range objects.
+    private static func secondarySelectionSnapshot(_ editor: TTEditor?, usesSelection: Bool) throws -> [TTSelectionRange]? {
+        guard usesSelection, let editor, editor.selectionCount > 1 else { return nil }
+        guard editor.selectionCount <= 10_000 else {
+            throw RunFailure.configuration(field: .arguments,
+                message: "Choose at most 10,000 selections to pass as a command argument.")
+        }
+        return editor.selectionRanges
+    }
+
     private struct FormatterInput {
         let original: CompareDocumentInput
         let language: String
@@ -560,7 +597,50 @@ import AppKit
         do {
             try validateDestination()
             let document = file()
-            let command = try configured.resolved(file: document, selection: target?.selectedText ?? "")
+            let selectionArguments = configured.shellMode ? 0 : configured.arguments.filter { $0 == "{selection}" }.count
+            let sendsText = selectionArguments > 0 || configured.extensionMode
+            let selectionCount = target?.selectionCount
+            let ranges = try Self.secondarySelectionSnapshot(target, usesSelection: selectionArguments > 0)
+            let originalDocument = target.flatMap(EditorLifetime.document(for:))
+            let loadEpoch = originalDocument?.loadEpoch
+            let selectionText: String
+            if selectionArguments > 0, let target {
+                // Repeated placeholders share a String but the displayed argv and the OS copy each one.
+                let limit = min(SizePolicy.standard.runArgument, SizePolicy.standard.runIO / selectionArguments)
+                guard let text = target.selectedText(upToBytes: UInt(limit)) else { throw RunFailure.selectionUnsuitable }
+                selectionText = text
+            } else {
+                selectionText = ""
+            }
+            let command = try configured.resolved(file: document, selection: selectionText)
+            let input: Data
+            var inputLabel: String?
+            if configured.extensionMode, let target {
+                let wholeDocument = formatting != nil || !selected
+                if let formatting {
+                    input = formatting.original.capture.snapshot.bytes
+                } else if wholeDocument {
+                    guard target.byteLength <= SizePolicy.standard.runIO, let bytes = target.checkedUTF8Data,
+                          bytes.count == target.byteLength else { throw RunFailure.tooLarge }
+                    input = bytes
+                } else if selectionArguments > 0 {
+                    input = Data(selectionText.utf8)
+                } else {
+                    guard let text = target.selectedText(upToBytes: UInt(SizePolicy.standard.runIO)) else {
+                        throw RunFailure.tooLarge
+                    }
+                    input = Data(text.utf8)
+                }
+                let scope = wholeDocument ? "Whole document" : "Selection"
+                let argumentNote = selectionArguments > 0 ? " The arguments above also include the selection." : ""
+                inputLabel = "\(scope) to standard input · \(Strings.bytes(input.count))." + argumentNote
+                    + (formatting == nil ? " Use Apply to insert the result." : " Review the result in Compare before applying changes.")
+            } else {
+                input = Data()
+                if selectionArguments > 0 {
+                    inputLabel = "The arguments above include the selection. TextTank displays the output without applying it to the editor."
+                }
+            }
             let directory = workspace ?? Self.workingDirectory(for: document)
             let approvalFolder = storage.deletingLastPathComponent().appendingPathComponent(
                 "RunApprovals", isDirectory: true)
@@ -577,7 +657,7 @@ import AppKit
                         useDisk || WorkspaceBuildPreparation.edited(in: workspace).isEmpty
                     else { throw FormFailure.changed }
                 }
-                if !known {
+                if !known || sendsText {
                     if configured.extensionMode, target?.readOnly == true {
                         throw RunFailure.configuration(
                             field: .identity,
@@ -590,22 +670,28 @@ import AppKit
                             field: .identity,
                             message: "The tool search path changed during review. Choose the command again.")
                     }
-                    guard
-                        try !fromLibrary
-                            || current?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest
-                    else {
-                        throw RunFailure.configuration(
-                            field: .identity,
-                            message: "The saved command changed while it was being reviewed. Choose it again.")
+                    if fromLibrary {
+                        // Another TextTank process can independently edit or remove this saved definition.
+                        let stored = try? ConfiguredRun.decodeLibrary(
+                            WorkspaceStore.readRegularFile(storage, maximumBytes: ConfiguredRun.maximumLibraryBytes))
+                        let savedCommand = stored?.first { $0.id == configured.id }
+                        guard try current?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest,
+                              try savedCommand?.approvalDigest(toolSearchPath: searchPath, workspace: workspace) == digest
+                        else {
+                            throw RunFailure.configuration(
+                                field: .identity,
+                                message: "The saved command changed during review or is unavailable. Choose it again.")
+                        }
                     }
-                    guard file() == document, editor() === target, target?.revision ?? 0 == revision,
+                    guard file() == document, editor() === target,
+                        target.flatMap(EditorLifetime.document(for:)) === originalDocument,
+                        originalDocument?.loadEpoch == loadEpoch,
+                        target?.selectionCount == selectionCount,
+                        try Self.secondarySelectionSnapshot(target, usesSelection: selectionArguments > 0) == ranges,
+                        target?.revision ?? 0 == revision,
                         target?.selectionAnchor ?? 0 == anchor, target?.selectionCaret ?? 0 == caret
                     else { throw RunFailure.documentChanged }
                 }
-                let input =
-                    formatting?.original.capture.snapshot.bytes
-                    ?? (configured.extensionMode
-                        ? Data((selected ? (target?.selectedText ?? "") : (target?.text ?? "")).utf8) : Data())
                 pending = nil
                 applyButton?.isEnabled = false
                 resultWindow?.close()
@@ -658,7 +744,7 @@ import AppKit
                     DispatchQueue.main.async { deliver(outcome) }
                 }
             }
-            guard !known else {
+            guard !known || sendsText else {
                 try launch()
                 return
             }
@@ -669,7 +755,8 @@ import AppKit
             } else {
                 let parent = target?.window ?? NSApp.keyWindow
                 askBeforeRunning(
-                    command, directory: directory, toolSearchPath: searchPath, parent: parent, launch: launch)
+                    command, directory: directory, toolSearchPath: searchPath, parent: parent,
+                    inputLabel: inputLabel, standardInput: configured.extensionMode ? input : nil, launch: launch)
             }
         }
     }
