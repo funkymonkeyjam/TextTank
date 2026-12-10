@@ -817,6 +817,52 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             Announce.say(message, from: window)
         }
     }
+    /// Native document review can reveal a background tab in more than one group. Cancel
+    /// returns to the original views only while this host still owns the same tabs.
+    func captureReviewFocus() -> () -> Void {
+        let original = model, selection = tabSelection
+        let responder = window?.firstResponder as? NSView
+        let editor = (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+        let field = editor?.delegate as? NSTextField
+        let fieldRange = editor?.selectedRange()
+        // A window shares its field editor between controls. Capture only a short, ordinary
+        // field value to validate the selection without retaining secure or unbounded input.
+        let fieldText =
+            field != nil && !(field is NSSecureTextField) && (editor?.textStorage?.length ?? 0) <= 4096
+            ? editor?.string : nil
+        return { [weak self, weak field, weak responder = editor == nil ? responder : nil] in
+            guard let self, let window, !isMutatingGroups, model.layout == original.layout,
+                model.groups.map(\.slot) == original.groups.map(\.slot),
+                model.groups.map(\.tabs) == original.groups.map(\.tabs)
+            else { return }
+            if model != original || tabSelection != selection {
+                model = original
+                tabSelection = selection
+                if let active {
+                    activate(active, focus: false, explicit: false)
+                } else {
+                    syncGroups()
+                    window.nextResponder = NSApp
+                    metadataChanged()
+                    validateToolbar()
+                }
+            }
+            if let field, field.window === window, field.isEnabled, !field.isHiddenOrHasHiddenAncestor,
+                window.makeFirstResponder(field)
+            {
+                if let input = field.currentEditor() as? NSTextView, let fieldRange, let fieldText,
+                    input.string.utf8.elementsEqual(fieldText.utf8),
+                    NSMaxRange(fieldRange) <= input.textStorage?.length ?? 0
+                {
+                    input.setSelectedRange(fieldRange)
+                }
+            } else if let responder, responder.window === window, !responder.isHiddenOrHasHiddenAncestor {
+                window.makeFirstResponder(responder)
+            } else {
+                window.makeFirstResponder(active?.keyboardFocusView)
+            }
+        }
+    }
     func restoreTabFocus(_ id: TabID?, responder: NSResponder?) {
         guard !isMutatingGroups else { return }
         if let id, let p = presentation(for: id) {

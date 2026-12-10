@@ -55,3 +55,7 @@ Apple 091 and 092 map to the pinned Cocoa accessibility and text-input patches a
 ## Apple input, accessibility and windows
 
 Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows. The relevant product paths include the Edit → Typing command, the Source display-direction menu, the patched Scintilla layout, editable Preview fields, Compare navigation, workspace tiling and localized presentation. The corresponding checks include BridgeChecks, PreviewNativeChecks, CompareControllerChecks, WorkspaceSidebarChecks, WindowLayoutChecks and the packaged string-catalog checks. Microphone input, assistive hardware and multi-display arrangements require separate observations.
+
+## Apple collection and outgoing text
+
+007 maps to AppendFavorites, AppendSelection and TextDocument. 008 maps to DragExcerpt and TTEditor. 004 and 010 map to MergeController, ShareReview and Sharing. 136 maps to RunController and the bounded selection reader in TTEditor. The native regression checks are WindowLayoutChecks, BridgeChecks, MergeControllerChecks and RunControllerChecks. The menu inventory is recorded in DocumentPinningChecks and menu-tree.json.

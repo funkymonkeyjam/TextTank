@@ -1385,7 +1385,7 @@ extension DocumentChecks {
             accounted += identities(
                 [
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
-                    "shareDocumentCopy:", "showFileInformation:",
+                    "shareDocumentCopy:", "reviewSelectionForSharing:", "dragExcerpt:", "showFileInformation:",
                     "copyForThisMacOnly:",
                     "copyLinkToThisLine:"
                 ].map {
@@ -1407,6 +1407,13 @@ extension DocumentChecks {
                     [
                         "action": $0, "object": "", "key": $0 == "nextSpellingIssue:" ? ";" : "",
                         "modifiers": "1048576", "target": "responder"
+                    ]
+                })
+            accounted += identities(
+                ["sharePatch", "shareSummary"].map {
+                    [
+                        "action": "performCompareCommand:", "object": $0, "key": "", "modifiers": "1048576",
+                        "target": "responder"
                     ]
                 })
             var removedRowsInFixture = 0

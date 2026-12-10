@@ -8,11 +8,27 @@ import TextTankCore
 @MainActor final class ShareSession: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     private static var active: [ObjectIdentifier: ShareSession] = [:]
     private let picker: NSSharingServicePicker
-    private weak var tab: EditorWindowController?
+    private weak var ownerWindow: NSWindow?
+    private let isCurrent: () -> Bool
+    private let reportFailure: () -> Void
     private let temporaryFile: ShareFile?
 
-    init(item: Any, temporaryFile: ShareFile? = nil, tab: EditorWindowController) {
-        self.tab = tab
+    convenience init(item: Any, temporaryFile: ShareFile? = nil, tab: EditorWindowController) {
+        self.init(
+            item: item, temporaryFile: temporaryFile, window: tab.hostWindow,
+            isCurrent: { [weak tab] in tab?.isActiveTab == true },
+            reportFailure: { [weak tab] in
+                tab?.showTransientStatus("The sharing service couldn’t complete the request.")
+            })
+    }
+
+    init(
+        item: Any, temporaryFile: ShareFile? = nil, window: NSWindow?, isCurrent: @escaping () -> Bool,
+        reportFailure: @escaping () -> Void
+    ) {
+        ownerWindow = window
+        self.isCurrent = isCurrent
+        self.reportFailure = reportFailure
         self.temporaryFile = temporaryFile
         picker = NSSharingServicePicker(items: [item])
         super.init()
@@ -20,7 +36,7 @@ import TextTankCore
     }
 
     func present(in view: NSView) {
-        guard let tab, tab.isActiveTab, view.window != nil, view.window === tab.hostWindow else {
+        guard let ownerWindow, view.window === ownerWindow, isCurrent() else {
             finish()
             return
         }
@@ -51,7 +67,7 @@ import TextTankCore
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) { finish() }
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
-        if (error as NSError).code != NSUserCancelledError { tab?.showTransientStatus(error.localizedDescription) }
+        if (error as NSError).code != NSUserCancelledError { reportFailure() }
         finish()
     }
 

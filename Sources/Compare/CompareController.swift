@@ -28,11 +28,12 @@ extension CompareProjection {
 @MainActor enum CompareCommand: String, CaseIterable {
     case previous, next, sideBySide, unified, linked, collapse, expandAll, whitespace, wrap, refresh, cancel
     case chooseDestination, selectChanges, selectAllChanges, clearChangeSelection, applySelected, showDestination,
-        exportPatch, copyPatch
+        exportPatch, copyPatch, sharePatch, shareSummary
     static var mergeCommands: [CompareCommand] {
         [.chooseDestination, .selectChanges, .selectAllChanges, .clearChangeSelection, .applySelected, .showDestination]
     }
-    static var patchCommands: [CompareCommand] { [.exportPatch, .copyPatch] }
+    static var patchCommands: [CompareCommand] { [.exportPatch, .copyPatch, .sharePatch, .shareSummary] }
+    var sharesComparison: Bool { self == .sharePatch || self == .shareSummary }
     var isMergeCommand: Bool { Self.mergeCommands.contains(self) || Self.patchCommands.contains(self) }
     var title: String {
         switch self {
@@ -54,6 +55,8 @@ extension CompareProjection {
         case .applySelected: return "Apply Selected Changes"
         case .showDestination: return "Show Destination"
         case .exportPatch: return "Export Unified Patch…"
+        case .sharePatch: return Strings.text("share.patch.command", "Share Unified Patch…")
+        case .shareSummary: return Strings.text("share.summary.command", "Share Change Summary…")
         case .copyPatch: return "Copy Patch"
         }
     }
@@ -83,7 +86,7 @@ extension CompareProjection {
         case .clearChangeSelection: return "circle"
         case .applySelected: return "checkmark"
         case .showDestination: return "doc.text"
-        case .exportPatch: return "square.and.arrow.up"
+        case .exportPatch, .sharePatch, .shareSummary: return "square.and.arrow.up"
         case .copyPatch: return "doc.on.doc"
         }
     }

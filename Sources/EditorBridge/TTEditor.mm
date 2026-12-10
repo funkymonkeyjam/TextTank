@@ -1624,6 +1624,20 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     [_engine message:SCI_REPLACETARGET wParam:data.length lParam:(sptr_t)data.bytes];
     [self closeUndoGroup];
 }
+- (NSString * _Nullable)selectedTextUpToBytes:(NSUInteger)limit {
+    [self assertThread];
+    const sptr_t count = [_engine message:SCI_GETSELECTIONS];
+    NSUInteger length = count > 0 ? (NSUInteger)(count - 1) : 0;
+    if (length > limit) return nil;
+    for (sptr_t i = 0; i < count; ++i) {
+        const sptr_t start = [_engine message:SCI_GETSELECTIONNSTART wParam:i];
+        const sptr_t end = [_engine message:SCI_GETSELECTIONNEND wParam:i];
+        if (end < start || (NSUInteger)(end - start) > limit - length) return nil;
+        length += (NSUInteger)(end - start);
+    }
+    NSString *text = self.selectedText;
+    return [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] == length ? text : nil;
+}
 - (NSString *)selectedText {
     [self assertThread];
     const sptr_t count = [_engine message:SCI_GETSELECTIONS];
@@ -3268,6 +3282,16 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
 - (NSAttributedString *)attributedTextForSelection:(BOOL)selection {
     [self assertThread]; [_engine message:SCI_COLOURISE wParam:0 lParam:-1];
     const sptr_t start=selection ? self.selectionStart : 0,end=selection ? self.selectionEnd : [_engine message:SCI_GETLENGTH];
+    return [self styledRangeFrom:start to:end maximumStyleRuns:NSUIntegerMax];
+}
+- (NSAttributedString *)displayedExcerptWithMaximumBytes:(NSInteger)maximumBytes maximumStyleRuns:(NSUInteger)maximumStyleRuns {
+    [self assertThread];
+    if (self.selectionCount != 1 || self.selectionIsRectangular) return nil;
+    const sptr_t start = self.selectionStart, end = self.selectionEnd;
+    if (end <= start || end - start > maximumBytes) return nil;
+    return [self styledRangeFrom:start to:end maximumStyleRuns:maximumStyleRuns];
+}
+- (NSAttributedString *)styledRangeFrom:(sptr_t)start to:(sptr_t)end maximumStyleRuns:(NSUInteger)maximumStyleRuns {
     NSMutableAttributedString *result=[[NSMutableAttributedString alloc] initWithString:@""];
     if (end<=start) return result;
     const size_t length=(size_t)(end-start);
@@ -3281,7 +3305,12 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     // The font and colours of a style are resolved once per call, not once per run.
     NSDictionary *attributes[256]={};
     [result beginEditing];
+    NSUInteger runs = 0;
     for (size_t p=0;p<length;) {
+        if (++runs > maximumStyleRuns) {
+            [result endEditing];
+            return nil;
+        }
         const unsigned char style=styles[p];size_t q=p+1;
         while (q<length && styles[q]==style) ++q;
         // Style runs normally align to scalar boundaries; extend malformed style

@@ -238,7 +238,15 @@ import EditorBridge
         let tab = try requireValue(untitled.presentation?.tabID, "fixture: the untitled tab")
         host.moveTabs([tab], target: tab, to: .second)
         _ = first.editor.replaceSelection("DIRTY")
-        host.activate(try requireValue(first.presentation, "fixture: the file's tab"))
+        // The native review reveals first.txt. Start on another tab for file-first cases.
+        let prior = try requireValue((untitledFirst ? first : second).presentation, "fixture: the active file's tab")
+        host.activate(prior)
+        if !untitledFirst {
+            let dirtyTab = try requireValue(first.presentation?.tabID, "fixture: the dirty file's tab")
+            require(host.selectTab(dirtyTab, gesture: .range), "fixture: select both file tabs")
+            if red { host.activate(try requireValue(untitled.presentation, "fixture: focus the second group")) }
+        }
+        let priorResponder = host.window?.firstResponder, tabSelection = host.tabSelection
         expectedUntitled = untitled.editor.text
         let layout = host.captureSessionLayout(), revision = untitled.editor.revision
         let open = documents.documents.map(ObjectIdentifier.init)
@@ -270,6 +278,9 @@ import EditorBridge
                 && second.isOpen,
             "after the cancelled quit every document is still open and registered")
         require(host.captureSessionLayout() == layout, "every tab is in its group and place, with its selection")
+        require(
+            host.tabSelection == tabSelection && host.window?.firstResponder === priorResponder,
+            "Cancel returns the selected tabs and keyboard focus to their original views")
         require(
             untitled.isDocumentEdited && !untitled.isHeldForQuit && untitled.editor.text == expectedUntitled
                 && untitled.editor.revision == revision && untitled.editor.selectionAnchor == 7

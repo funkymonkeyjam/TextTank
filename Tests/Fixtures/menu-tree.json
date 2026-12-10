@@ -468,11 +468,29 @@
     "title" : "Share Selection…"
   },
   {
-    "action" : "shareDocumentCopy:",
+    "action" : "reviewSelectionForSharing:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.19.1",
+    "target" : "responder",
+    "title" : "Review Selection Before Sharing…"
+  },
+  {
+    "action" : "dragExcerpt:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.2",
+    "target" : "responder",
+    "title" : "Drag Excerpt…"
+  },
+  {
+    "action" : "shareDocumentCopy:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.3",
     "target" : "responder",
     "title" : "Share Document…"
   },
@@ -3850,6 +3868,24 @@
     "position" : "5.23.1",
     "target" : "responder",
     "title" : "Copy Patch"
+  },
+  {
+    "action" : "performCompareCommand:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "sharePatch",
+    "position" : "5.23.2",
+    "target" : "responder",
+    "title" : "Share Unified Patch…"
+  },
+  {
+    "action" : "performCompareCommand:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "shareSummary",
+    "position" : "5.23.3",
+    "target" : "responder",
+    "title" : "Share Change Summary…"
   },
   {
     "action" : "submenuAction:",

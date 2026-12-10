@@ -2938,11 +2938,27 @@ int main(int argc, char **argv) {
         [ed setSelectionAnchor:6 caret:13];
         NSAttributedString *part=[ed attributedTextForSelection:YES];
         check([part.string isEqual:@"é \U0001F600"] && [part isEqualToAttributedString:reference(6,13)], "a selection bounded by multi-byte scalars exports exactly those scalars with their styles");
+        check([[ed displayedExcerptWithMaximumBytes:7 maximumStyleRuns:4] isEqualToAttributedString:part],
+              "drag excerpt preserves the currently displayed style and Unicode scalars");
+        check(![ed displayedExcerptWithMaximumBytes:6 maximumStyleRuns:4],
+              "excerpt refuses oversized input before collecting selected styles");
+        [ed setSelectionAnchor:0 caret:ed.byteLength];
+        check(![ed displayedExcerptWithMaximumBytes:ed.byteLength maximumStyleRuns:1],
+              "excerpt refuses excessive style runs");
         [ed setSelectionRanges:@[S(14,17),S(0,2)]];
         NSAttributedString *mainOnly=[ed attributedTextForSelection:YES];
+        check(![ed displayedExcerptWithMaximumBytes:32 maximumStyleRuns:32], "excerpt refuses multiple selections");
         check([mainOnly.string isEqual:@"int"] && [mainOnly isEqualToAttributedString:reference(14,17)], "with several selections the styled export is the main selection only");
         [ed setSelectionAnchor:3 caret:3];
         check([ed attributedTextForSelection:YES].length==0, "an empty selection exports an empty styled string");
+        check(![ed displayedExcerptWithMaximumBytes:32 maximumStyleRuns:32], "excerpt refuses an insertion point");
+        NSString *longSource = [@"z" stringByPaddingToLength:1000000 withString:@"z" startingAtIndex:0];
+        [ed loadDocumentText:longSource];
+        [ed setSelectionAnchor:ed.byteLength-1 caret:ed.byteLength];
+        const sptr_t styledThrough = [sv message:SCI_GETENDSTYLED];
+        NSAttributedString *one = [ed displayedExcerptWithMaximumBytes:1 maximumStyleRuns:1];
+        check([one.string isEqual:@"z"] && [sv message:SCI_GETENDSTYLED] == styledThrough,
+              "a one-byte excerpt near the document end never extends the lexer's styled prefix");
         ed.text=@"";
         check([ed attributedTextForSelection:NO].length==0, "an empty document exports an empty styled string");
         });

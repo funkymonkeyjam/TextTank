@@ -256,7 +256,8 @@ import EditorBridge
         let selectedMenu = editor.sourceActions?() ?? []
         check(
             selectedMenu.map(\.title) == [
-                "Share Selection…", "Copy for This Mac Only", lineTitle, "Check Spelling in Selection…",
+                "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", lineTitle,
+                "Check Spelling in Selection…",
                 "Check Spelling in Document…"
             ]
                 && !caretMenu.contains(where: plainTab.validateMenuItem),

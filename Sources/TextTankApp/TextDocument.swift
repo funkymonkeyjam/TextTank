@@ -1954,7 +1954,7 @@ import UniformTypeIdentifiers
     }
     /// Append at EOF without disturbing the destination selection. Only a previously clean document
     /// can be saved here. A capture never saves someone’s unrelated edits or reformats earlier lines.
-    func appendPassage(_ text: String) async throws -> String {
+    func appendPassage(_ text: String, favorite: AppendFavorite?) async throws -> (String, AppendFavorite?) {
         guard let url = fileURL, isOpen, !isHeldForQuit, preparingSave == nil else { throw FormFailure.busy }
         try editor.requireWritable()
         guard !text.isEmpty, !editor.containsNULByte, !text.utf8.contains(0) else {
@@ -1975,19 +1975,30 @@ import UniformTypeIdentifiers
         editor.endUndoGroup()
         guard applied else { throw DocumentActionError.changeRejected }
         let name = url.lastPathComponent
-        if previouslyEdited { return "Appended to “\(name)”. Save its tab to keep the changes." }
+        if previouslyEdited { return ("Appended to “\(name)”. Save its tab to keep the changes.", favorite) }
+        let savedFavorite: AppendFavorite?
         do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            savedFavorite = try await withCheckedThrowingContinuation { continuation in
+                appendSaveFavorite = favorite
                 prepareAndSave(
                     to: url, ofType: fileType ?? Self.plainTextType, for: .saveOperation, preserveWhitespace: true
                 ) { error in
-                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                    // Release this operation's identity before a later save can begin, even
+                    // when its owner has not yet returned to the suspended append task.
+                    let result = self.savedAppendFavorite
+                    self.savedAppendFavorite = nil
+                    self.appendSaveFavorite = nil
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: result)
+                    }
                 }
             }
         } catch {
             throw WorkspaceError.invalid("Appended in the “\(name)” tab. Saving failed. \(error.localizedDescription)")
         }
-        return "Appended and saved to “\(name)”."
+        return ("Appended and saved to “\(name)”.", savedFavorite)
     }
     func prepareAndSave(
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
@@ -2068,6 +2079,25 @@ import UniformTypeIdentifiers
         }
         return editor.applyEdits(replacements, expectedRevision: revision, expectedLength: edits.originalLength)
     }
+    private var appendSaveFavorite: AppendFavorite?
+    private var savedAppendFavorite: AppendFavorite?
+    private var trackFavoriteWrite = false
+    private var stagedFavoriteIdentity: FileSignature?
+
+    override func write(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType, originalContentsURL: URL?
+    ) throws {
+        try super.write(to: url, ofType: typeName, for: saveOperation, originalContentsURL: originalContentsURL)
+        if Thread.isMainThread {
+            try MainActor.assumeIsolated {
+                try appendSaveFavorite?.validate()
+                if trackFavoriteWrite {
+                    stagedFavoriteIdentity = try? WorkspaceStore.signature(
+                        ofRegularFileAt: Self.canonicalDiskURL(url), maximumBytes: Int.max)
+                }
+            }
+        }
+    }
     override func writeSafely(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType)
         throws
     {
@@ -2121,7 +2151,28 @@ import UniformTypeIdentifiers
             {
                 throw restriction
             }
+            let pinned =
+                inPlace && saveOperation == .saveOperation
+                ? AppendFavorites.shared.favoriteBeforeSaving(destination) : nil
+            if let appendSaveFavorite {
+                guard inPlace, destination.path.utf8.elementsEqual(appendSaveFavorite.path.utf8) else {
+                    throw FormFailure.changed
+                }
+                try appendSaveFavorite.validate()
+            }
+            trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil
+            defer {
+                trackFavoriteWrite = false
+                stagedFavoriteIdentity = nil
+            }
             try super.writeSafely(to: destination, ofType: typeName, for: saveOperation)
+            if let pinned { AppendFavorites.shared.didSave(pinned, staged: stagedFavoriteIdentity) }
+            if appendSaveFavorite != nil, let updated = try? AppendFavorite(at: destination),
+                updated.refersTo(stagedFavoriteIdentity)
+            {
+                savedAppendFavorite = updated
+            }
+
         }
         try dependencies.afterWrite?()
         if let history {
