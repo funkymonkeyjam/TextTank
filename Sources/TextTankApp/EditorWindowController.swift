@@ -242,6 +242,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     private var cachedSelectionKey: SelectionKey?
     private var cachedSelectedCount = 0
     private var cachedEndings = "LF"
+    var inspectedLineEndings: String {
+        guard let doc = document as? TextDocument, statusRevision == doc.editor.revision else { return "Calculating…" }
+        return cachedEndings.isEmpty ? "None" : cachedEndings
+    }
     private var statusSummaryItems: [StatusItem] = []
     private(set) var secondary: TTEditor?
     private var pendingSplitLayout: WorkspaceLayoutState.Tab?
@@ -724,6 +728,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Explicit action refreshes keep their immediate metrics capture.
     func refreshStatusDetails(for suppliedDocument: TextDocument? = nil, source: StatusRefreshSource = .explicit) {
         guard let doc = suppliedDocument ?? document as? TextDocument else { return }
+        if isActiveTab { host.fileInformation?.update() }
         pathBar.refresh(doc)
         updateStickyHeadings(doc)
         statusDetails.showsLargeFileAction = doc.deferredLargeFileLanguage != nil
@@ -2164,6 +2169,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly
         case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument
+        case #selector(showFileInformation(_:)): return canShowFileInformation
         case #selector(duplicateAsUntitled(_:)): return canDuplicateDocument
         case #selector(appendSelectionToFile(_:)): return canAppendSelection
         case #selector(pasteAsMarkdownTable(_:)), #selector(pasteAsMarkdownTableWithoutHeaders(_:)):

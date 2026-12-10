@@ -1385,7 +1385,7 @@ extension DocumentChecks {
             accounted += identities(
                 [
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
-                    "shareDocumentCopy:",
+                    "shareDocumentCopy:", "showFileInformation:",
                     "copyForThisMacOnly:",
                     "copyLinkToThisLine:"
                 ].map {

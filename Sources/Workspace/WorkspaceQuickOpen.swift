@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import os
 import TextTankCore
 
 /// A name-only inventory. General file decoding and reuse of an already-open document belong to the browser.
@@ -241,6 +242,20 @@ final class FileProbePool: @unchecked Sendable {
             return
         }
     }
+    /// Keep a typed metadata answer only if the same worker finished before the deadline.
+    func value<Value: Sendable>(
+        for url: URL, within seconds: TimeInterval,
+        read: @escaping @Sendable (URL) throws -> Value
+    ) -> Value? {
+        let captured = OSAllocatedUnfairLock<Value?>(initialState: nil)
+        let result = outcomes(for: [url], until: ProcessInfo.processInfo.systemUptime + seconds) { file in
+            guard let answer = try? read(file) else { return nil }
+            captured.withLock { $0 = answer }
+            return file.path
+        }
+        return result.first?.file == url.path ? captured.withLock { $0 } : nil
+    }
+
     /// One outcome a path, in order. Returns when every path has answered or cannot be asked,
     /// or at the deadline (in `ProcessInfo.systemUptime` seconds), whichever is first.
     func outcomes(for urls: [URL], until deadline: TimeInterval, probe: @escaping Probe) -> [Outcome] {

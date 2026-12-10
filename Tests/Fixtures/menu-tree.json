@@ -225,6 +225,15 @@
     "title" : "Duplicate Document"
   },
   {
+    "action" : "showFileInformation:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.3",
+    "target" : "responder",
+    "title" : "File Information"
+  },
+  {
     "action" : "saveCopy:",
     "key" : "",
     "modifiers" : "1048576",

@@ -830,3 +830,9 @@ The Scintilla content responder requests plain-text Services through its editor�
 ### Source accessibility and text input
 
 The pinned Cocoa layer converts Scintilla byte positions to AppKit UTF-16 positions and reports all selections. A sparse numeric index belongs to the document shared by cloned views. Edits invalidate affected checkpoints. The input client keeps provisional text in Scintilla’s tentative Undo history and verifies document generation before a later input callback can change that text. Native input and accessibility clients use the same source document.
+
+### File inspection, proxy dragging and reconnection
+
+The workspace owns one File Information panel and updates it when the active presentation changes. The inspector takes editing state from that presentation. It reads file metadata separately and checks the source identity before dispatching Finder’s Get Info service. Save checks current filesystem restrictions at the point of writing. The title-bar proxy uses the workspace’s represented URL and a bounded identity check during the drag.
+
+The external observer records a missing result without writing or reopening the file. The sheet and pickers capture the initiating document and pane. Locate compares a local candidate to the last saved fingerprint in cancellable chunks, then revalidates the original path, selected file and document before updating references through the existing relocation path. Missing-file Save Copy rechecks the separate destination after cancellable encoding. Ordinary Save retains its missing-path behavior.

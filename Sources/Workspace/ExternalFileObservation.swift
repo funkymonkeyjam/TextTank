@@ -45,7 +45,9 @@ import TextTankCore
     private var attemptedAutomatic: Candidate?
     private var policy: ExternalChangePolicy
     private(set) var notice: String?
+    private var missing: State?
     var actionTitle: String? {
+        if missing != nil { return "File Options…" }
         if candidate != nil { return "Reload…" }
         return largeFile != nil ? "Check Contents…" : nil
     }
@@ -94,6 +96,7 @@ import TextTankCore
             checking = false
             checkAgain = false
         }
+        missing = nil
         known = nil
         pendingContentCheck = nil
         largeFile = nil
@@ -140,6 +143,7 @@ import TextTankCore
             case .unavailable(let reason): message = "Could not verify disk file: " + reason
             }
             let previousAction = self.actionTitle, previouslyComparable = self.offersComparison
+            self.missing = result.status == .missing ? expected : nil
             self.largeFile = result.identity.flatMap {
                 result.digest == nil && $0.size > DocumentMonitor.maximumBytes
                     ? ContentCheck(state: expected, identity: $0) : nil
@@ -195,6 +199,14 @@ import TextTankCore
 
     @objc func reload(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace, document?.isOpen == true else { return }
+        if let missing {
+            guard state == missing, let pane = document?.presentation, let target = DocumentLocationTarget(pane) else {
+                check(prioritized: true)
+                return
+            }
+            target.reviewMissingFile()
+            return
+        }
         if let largeFile {
             pendingContentCheck = largeFile.state == state ? largeFile : nil
             check(prioritized: true)

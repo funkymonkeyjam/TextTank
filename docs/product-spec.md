@@ -71,3 +71,9 @@ The source editor accepts provisional and committed text through NSTextInputClie
 ## Source selection and macOS Services (053)
 
 TextTank → Services offers installed plain-text services for one focused source selection. A send-only service may receive read-only text. Replacing a passage requires a writable source, the original pane, document revision and selection, and a result that fits the document encoding. One Undo restores the passage. DS-42, DS-52, DS-70, DS-73, DS-106 and DS-107 apply.
+
+## File information and missing documents
+
+File → Document → File Information shows the active tab’s saved path, byte size, modification date and POSIX permissions alongside its current encoding, line endings and editing mode. Refresh checks the disk again. Get Info in Finder is explicit. An untitled buffer has editor information only. A restricted file can be duplicated as an independent editable draft within the existing duplication limit.
+
+Dragging the title-bar file icon offers the saved file URL. Save first to include newer edits. A missing-file notice offers File Options. Locate verifies a selected file against the last saved bytes and reconnects the open document. Save Copy writes the current editor contents separately. Keep Editing dismisses the review. Ordinary Save can recreate the original path. DS-D1, DS-42, DS-52, DS-70–73, DS-90, DS-97, DS-100 and DS-107 apply.

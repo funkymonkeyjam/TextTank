@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "document.proxy.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the saved file. Save first to include your latest edits."
+          }
+        }
+      }
+    },
     "common.cancel": {
       "extractionState": "manual",
       "localizations": {

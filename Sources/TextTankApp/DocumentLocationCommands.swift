@@ -42,11 +42,16 @@ import TextTankCore
         }
     }
 
+    var isCurrent: Bool {
+        pane.document === document && pane.host.active === pane && !pane.isRetired
+            && !pane.host.isMutatingGroups && !pane.host.tabCommands.isBusy && !pane.host.tabCommands.isReopening
+            && document.canChangeLocation && !CompareCommandScope.blocksWorkspace && document.fileURL == original
+            && document.diskURL == source
+            && document.editor.revision == revision && document.loadEpoch == epoch && document.format == format
+    }
+
     func submit(_ destination: URL, completion: @escaping (String?) -> Void) {
-        guard pane.document === document, pane.host.active === pane, !pane.isRetired,
-            document.canChangeLocation, document.fileURL == original, document.diskURL == source,
-            document.editor.revision == revision, document.loadEpoch == epoch, document.format == format,
-            !CompareCommandScope.blocksWorkspace
+        guard isCurrent
         else {
             completion("The document changed. Cancel and try again.")
             return

@@ -170,7 +170,7 @@ import EditorBridge
         activateTab()
         waitForNotice("missing")
         check(
-            doc.externalFile.actionTitle == nil && doc.editor.text == "€3",
+            doc.externalFile.actionTitle == "File Options…" && doc.editor.text == "€3",
             "missing file retains editor bytes with no destructive action")
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: secret)
         activateTab()

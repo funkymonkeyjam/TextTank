@@ -2443,5 +2443,84 @@ extension DocumentChecks {
                 plain.editor.statusInfo.tabWidth == 8,
                 "a document still on the old default takes the new one")
         }
+        section("File Information follows the active document without reading editor contents", #line) {
+            let url = root.appendingPathComponent("document-information-note.txt")
+            let bytes = Data("saved\r\n".utf8)
+            try bytes.write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: url.path)
+            let (doc, pane, _) = try tab("file-information")
+            defer { doc.close() }
+            doc.fileURL = url
+            try doc.read(from: url, ofType: "Plain Text")
+            let editor = pane.activeEditor
+            _ = editor.setSelectionAnchor(editor.byteLength, caret: editor.byteLength)
+            _ = editor.replaceSelection("unsaved\n")
+            pane.host.activate(pane)
+            pane.showFileInformation(nil)
+            let inspector = try requireValue(pane.host.fileInformation, "File Information opens for the saved tab")
+            defer { inspector.form.close() }
+            // Metadata remains available when permissions deny file-content reads.
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: url.path) }
+            let inaccessible = try FileInformationMetadata.read(url)
+            check(
+                inaccessible.mode == 0 && inaccessible.restriction == .permissions,
+                "file information explains permission denial even when the file cannot be opened for reading")
+            try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: url.path)
+            inspector.update(force: true)
+            let panel = inspector.form.window
+            let content = try requireValue(panel.contentView, "File Information panel content")
+            let views = descendants(content)
+            @MainActor func value(_ name: String) -> String? {
+                (views.first { $0.identifier?.rawValue == "document.information." + name } as? NSTextField)?.stringValue
+            }
+            let finder = try requireValue(
+                views.compactMap { $0 as? NSButton }.first {
+                    $0.identifier?.rawValue == "document.information.finder"
+                }, "explicit scoped Finder action")
+            try require(
+                spinUntil("metadata for the saved file and mixed editor line endings") {
+                    finder.isEnabled && value("Line endings") == "Mixed EOL"
+                }, "disk metadata and editor status arrived")
+            let expectedSize = Int64(bytes.count).formatted(.byteCount(style: .file, allowedUnits: .bytes))
+            check(
+                value("Size") == expectedSize && value("POSIX permissions") == "0640 (rw-r-----)"
+                    && value("Path") == doc.diskURL?.path && value("Modified") != "—",
+                "the saved path, size, modification time and POSIX permissions come from disk")
+            check(
+                value("Encoding") == "UTF-8" && value("Editing") == "Editable"
+                    && editor.checkedUTF8Data == bytes + Data("unsaved\n".utf8)
+                    && (try? Data(contentsOf: url)) == bytes,
+                "the editor format and dirty text remain independent of the saved bytes")
+            let entered = DispatchSemaphore(value: 0), resume = DispatchSemaphore(value: 0)
+            let finished = DispatchSemaphore(value: 0)
+            inspector.read = { source in
+                let sample = try FileInformationMetadata.read(source)
+                entered.signal()
+                _ = resume.wait(timeout: .now() + 5)
+                finished.signal()
+                return sample
+            }
+            inspector.update(force: true)
+            try require(
+                spinUntil("file metadata worker started") { entered.wait(timeout: .now()) == .success },
+                "metadata check is independent of the main thread")
+            let (draft, draftPane, _) = try tab("inspector-draft")
+            defer { draft.close() }
+            draftPane.host.activate(draftPane)
+            resume.signal()
+            try require(
+                spinUntil("delayed result released") { finished.wait(timeout: .now()) == .success },
+                "stale file worker returned")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            check(
+                value("Path") == "Unsaved document" && value("Size") == "—" && !finder.isEnabled,
+                "switching to an untitled tab removes all saved file actions and rejects the previous result")
+            panel.cancelOperation(nil)
+            check(pane.host.fileInformation == nil && !panel.isVisible, "Escape dismisses the inspector")
+            _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+            check(editor.checkedUTF8Data == bytes, "one Undo still reverses the edit made before inspection")
+        }
+
     }
 }

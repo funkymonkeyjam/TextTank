@@ -93,7 +93,7 @@ import Darwin
             doc.externalFile.notice?.contains("missing") == true
         }
         check(
-            doc.isDocumentEdited && doc.editor.text == dirty && doc.externalFile.actionTitle == nil,
+            doc.isDocumentEdited && doc.editor.text == dirty && doc.externalFile.actionTitle == "File Options…",
             "rename away preserves unsaved text and makes no claim about destination")
         try write("reappeared", to: file)
         view.host.activate(view, focus: false)

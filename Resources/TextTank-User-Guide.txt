@@ -27,6 +27,8 @@ Choose File → Document → Rename… or use the filename in the path bar. Type
 
 Choose File → Document → Move To… to pick another folder. A synced folder may upload the saved file. Download online-only files in Finder first. TextTank leaves your edits open and won’t replace a file with the same name. If it reports a copy left at the destination, check both files before trying again.
 
+To drag a saved document to Finder or another app, hover over its window title and drag the file icon. The destination receives the saved file. Save first to include newer edits. On APFS, an atomic Save can replace the file’s underlying identity. An older Finder alias may still open it at its previous path and then lose track after a rename or move. If that happens, make a new alias in Finder for the saved file.
+
 Share and duplicate
 File → Share → Share Selection… opens the Mac share picker for just the selected text. Choose a destination in the Mac share picker or press Escape to cancel. File → Share → Share Document… shares a copy. If a saved document has edits, choose Current Copy to include your edits or Last Saved File to leave them out. If the file changed elsewhere, review it first. Neither choice saves your edits. To add Share Document to the toolbar, choose View → Customize Toolbar….
 
@@ -167,3 +169,9 @@ Read-only documents allow review only. TextTank never corrects as you type or ch
 Use a macOS Service on selected text
 
 Select one passage in the source editor and choose TextTank > Services. The service you choose receives that passage. Available actions depend on the apps and Services enabled on your Mac. A service that returns text can replace the passage in one Undo step. Keep the same passage selected while it works. Read-only documents support actions that only receive text. The limit is 16 MiB each for the selection and the returned text.
+
+Inspect or locate a file
+
+Choose File > Document > File Information to see the saved file’s path, size, date and permissions. The Current Editor section shows the active tab’s encoding, line endings and editing mode. Choose Refresh to check again, or Get Info in Finder for more details. Duplicate Document opens an editable draft when a file is locked.
+
+If the file disappears from its original location, choose File Options in the status row or File > External Changes > Check for External Changes. Keep Editing leaves your edits open. Locate reconnects a file with the last saved contents. Save Copy writes a separate file. Ordinary Save recreates the original file when its folder is available.

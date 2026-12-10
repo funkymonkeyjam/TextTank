@@ -64,6 +64,7 @@ extension AppDelegate {
         document.addItem(title: "Rename…", action: #selector(EditorWindowController.renameOpenDocument(_:)))
         document.addItem(title: "Move To…", action: #selector(EditorWindowController.moveOpenDocument(_:)))
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
+        document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
