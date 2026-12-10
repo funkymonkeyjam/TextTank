@@ -82,11 +82,52 @@ extension DocumentChecks {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             let original = folder.appendingPathComponent("name.txt")
             let saved = Data("saved\r\nsecond\r".utf8)
-            try saved.write(to: original)
+            try Data("before saving".utf8).write(to: original)
+            var tagged = original
+            var attributes = URLResourceValues()
+            let tags = ["Metadata exercise", "Résumé"]
+            attributes.tagNames = tags
+            try tagged.setResourceValues(attributes)
+            let annotation = Data([0, 66, 255, 0, 19])
+            let key = "app.texttank.test-annotation"
+            try require(
+                annotation.withUnsafeBytes { setxattr(original.path, key, $0.baseAddress, $0.count, 0, 0) } == 0,
+                "fixture sets binary file annotation")
+            try files.setAttributes([.posixPermissions: 0o640], ofItemAtPath: original.path)
+            let alias = folder.appendingPathComponent("Original alias")
+            let bookmark = try original.bookmarkData(options: .suitableForBookmarkFile)
+            try URL.writeBookmarkData(bookmark, to: alias)
+            func checkMetadata(at url: URL, using savedAlias: URL, after operation: String) throws {
+                var fresh = URL(fileURLWithPath: url.path)
+                fresh.removeAllCachedResourceValues()
+                let names = try fresh.resourceValues(forKeys: [.tagNamesKey]).tagNames ?? []
+                check(Set(names) == Set(tags), "Finder tags survive \(operation)")
+                var bytes = [UInt8](repeating: 0, count: annotation.count)
+                check(
+                    getxattr(url.path, key, &bytes, bytes.count, 0, 0) == annotation.count && Data(bytes) == annotation,
+                    "binary extended attribute survives \(operation)")
+                let mode = try files.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+                check(mode?.intValue == 0o640, "file permissions survive \(operation)")
+                let target = try URL(resolvingAliasFileAt: savedAlias, options: [.withoutUI, .withoutMounting])
+                let targetIdentity = try WorkspaceStore.signature(ofRegularFileAt: target)
+                check(
+                    try targetIdentity == WorkspaceStore.signature(ofRegularFileAt: url)
+                        && Data(contentsOf: target) == saved,
+                    "preexisting Finder alias reaches saved bytes after \(operation)")
+            }
             let doc = try DocumentFactory.openCaptured(
                 WorkspaceStore.captureRegularFile(original), from: original,
                 display: false)
             defer { doc.close() }
+            edit(doc, String(decoding: saved, as: UTF8.self))
+            let saveURL = try requireValue(doc.fileURL, "open file URL for native Save")
+            try doc.writeSafely(to: saveURL, ofType: "Plain Text", for: .saveOperation)
+            try checkMetadata(at: original, using: alias, after: "Save")
+            // Native safe Save can replace the inode. An alias created for that new version
+            // must follow both renames, even if an older alias relies on the previous path.
+            let renameAlias = folder.appendingPathComponent("Saved version alias")
+            let savedBookmark = try original.bookmarkData(options: .suitableForBookmarkFile)
+            try URL.writeBookmarkData(savedBookmark, to: renameAlias)
             let pane = try requireValue(doc.presentation, "file-backed presentation")
             let host = pane.host
             host.activate(pane, focus: false)
@@ -133,8 +174,10 @@ extension DocumentChecks {
             check(
                 try files.contentsOfDirectory(atPath: base.path).contains("NAME.txt"),
                 "actual directory spelling changed")
+            try checkMetadata(at: changeCase, using: renameAlias, after: "case-only Rename")
             let failure = try attempt(renamed)
             try require(failure == nil, "rename succeeds: \(failure ?? "")")
+            try checkMetadata(at: renamed, using: renameAlias, after: "Rename")
             check(
                 try doc.diskURL == renamed && Data(contentsOf: renamed) == saved && doc.diskState() == .unchanged
                     && !files.fileExists(atPath: changeCase.path), "saved bytes and baseline follow the file")
@@ -177,6 +220,94 @@ extension DocumentChecks {
             check(
                 try attempt(changeCase) != nil && Data(contentsOf: renamed) == saved,
                 "refuse same-byte inode replacement")
+        }
+
+        section("The active title-bar proxy offers only the current saved file", #line) {
+            let url = area.appendingPathComponent("proxy.txt")
+            let saved = Data("disk bytes".utf8)
+            try saved.write(to: url)
+            let doc = try DocumentFactory.openCaptured(
+                WorkspaceStore.captureRegularFile(url), from: url, display: false)
+            defer { doc.close() }
+            let pane = try requireValue(doc.presentation, "file-backed tab")
+            let host = pane.host
+            host.activate(pane, focus: false)
+            let window = try requireValue(host.window, "proxy window")
+            let event = try requireValue(
+                NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+                "source event")
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            @MainActor func drag() -> Bool {
+                window.delegate?.window?(window, shouldDragDocumentWith: event, from: .zero, with: board) == true
+            }
+            check(drag(), "a clean file can be dragged from the title bar")
+            board.clearContents()
+            let represented = try requireValue(doc.fileURL, "represented saved URL")
+            board.setPropertyList([represented.path], forType: .init("NSFilenamesPboardType"))
+            let nativeGeneration = board.changeCount, nativeTypes = board.pasteboardItems?.first?.types
+            check(
+                drag() && board.changeCount == nativeGeneration && board.pasteboardItems?.first?.types == nativeTypes,
+                "AppKit's verified native file item retains its original pasteboard ownership and representations")
+            board.clearContents()
+            let mixed = NSPasteboardItem()
+            mixed.setString(represented.absoluteString, forType: .fileURL)
+            mixed.setString("unrelated synthetic data", forType: .string)
+            board.writeObjects([mixed])
+            check(!drag(), "a file item with extra text is refused")
+            board.clearContents()
+            board.writeObjects([represented as NSURL, area.appendingPathComponent("other.txt") as NSURL])
+            check(!drag(), "two offered files cannot be dragged as one document")
+            board.clearContents()
+            board.setString("https://example.invalid" + represented.path, forType: .fileURL)
+            check(!drag(), "a nonfile URL with the same path is refused")
+            let responder = window.firstResponder
+            edit(doc, "only in the editor")
+            let selection = doc.editor.selectionSnapshot
+            board.clearContents()
+            check(drag(), "an edited file can be dragged from the title bar")
+            let offered = board.string(forType: .fileURL).flatMap(URL.init(string:))
+            check(
+                try board.pasteboardItems?.count == 1 && board.types?.contains(.string) == false
+                    && offered == doc.fileURL && Data(contentsOf: url) == saved
+                    && doc.isDocumentEdited && doc.editor.text == "only in the editor"
+                    && doc.editor.selectionSnapshot == selection && window.firstResponder === responder,
+                "the drag writes one disk URL and preserves bytes, focus, selection and edits")
+            let icon = try requireValue(window.standardWindowButton(.documentIconButton), "system document icon")
+            check(
+                icon.toolTip?.contains("saved file") == true && icon.accessibilityHelp() == icon.toolTip,
+                "native tooltip and accessibility help describe the disk version")
+            board.clearContents()
+            board.setString(area.appendingPathComponent("other.txt").absoluteString, forType: .fileURL)
+            check(!drag(), "a stale native drag URL is refused")
+            board.clearContents()
+            try saved.write(to: url, options: .atomic)
+            check(!drag(), "a same-byte replacement file is refused")
+            doc.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+            check(doc.editor.checkedUTF8Data == saved, "one Undo restores pre-drag editor bytes")
+            let link = area.appendingPathComponent("proxy-link.txt")
+            try files.createSymbolicLink(at: link, withDestinationURL: url)
+            let linked = try DocumentFactory.openCaptured(
+                WorkspaceStore.captureRegularFile(url), from: link, display: false)
+            defer { linked.close() }
+            let linkedPane = try requireValue(linked.presentation, "tab opened via symbolic link")
+            host.activate(linkedPane, focus: false)
+            check(
+                drag() && board.string(forType: .fileURL).flatMap(URL.init(string:)) == linked.fileURL,
+                "a drag from a symbolic link preserves the opened spelling")
+            try files.removeItem(at: link)
+            let other = area.appendingPathComponent("proxy-other.txt")
+            try saved.write(to: other)
+            try files.createSymbolicLink(at: link, withDestinationURL: other)
+            check(!drag(), "a retargeted symbolic link cannot offer another file")
+            let draft = TextDocument()
+            defer { draft.close() }
+            draft.makeWindowControllers()
+            let draftPane = try requireValue(draft.presentation, "untitled tab")
+            host.activate(draftPane, focus: false)
+            check(window.representedURL == nil && !drag(), "an untitled active tab cannot offer the previous file")
         }
 
         section("Cross-volume transfer verifies a private copy before retiring the source", #line) {
@@ -1310,6 +1441,121 @@ extension DocumentChecks {
             moved.close()
         }
 
+        section("missing-file choices preserve the editor and Locate verifies saved bytes", #line) {
+            let folder = area.appendingPathComponent("located", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let original = folder.appendingPathComponent("before.txt")
+            let moved = folder.appendingPathComponent("after.txt")
+            let other = folder.appendingPathComponent("other.txt")
+            let copy = folder.appendingPathComponent("saved copy.txt")
+            let bytes = Data("saved\r\n".utf8)
+            try bytes.write(to: original)
+            try Data("wrong\r\n".utf8).write(to: other)
+            let doc = try DocumentFactory.openCaptured(
+                WorkspaceStore.captureRegularFile(original), from: original, display: false)
+            defer { doc.close() }
+            let pane = try requireValue(doc.presentation, "saved document presentation")
+            pane.host.activate(pane, focus: false)
+            edit(doc, "edited 👩🏽‍💻\r\n")
+            let edited = doc.editor.checkedUTF8Data, revision = doc.editor.revision, recovery = doc.recoveryID
+            let old = try requireValue(doc.diskURL, "original canonical path")
+            try files.moveItem(at: original, to: moved)
+            let target = try requireValue(DocumentLocationTarget(pane), "missing document and source pane")
+            let window = try requireValue(pane.hostWindow, "missing file workspace")
+            doc.checkExternalChanges(nil)
+            try require(spinUntil("missing-file check") { window.attachedSheet != nil }, "file check completes")
+            let sheet = try requireValue(window.attachedSheet, "checking a missing file offers its choices")
+            @MainActor func controls(_ view: NSView) -> [NSButton] {
+                (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(controls)
+            }
+            let buttons = sheet.contentView.map(controls) ?? []
+            check(
+                ["Locate…", "Save Copy…", "Keep Editing"].allSatisfy { title in buttons.contains { $0.title == title }
+                },
+                "Locate, Save Copy and Keep Editing are reachable from the document sheet")
+            try requireValue(buttons.first { $0.title == "Keep Editing" }, "keep-editing button").performClick(nil)
+            try require(spinUntil("keep editing") { window.attachedSheet == nil }, "missing file review closes")
+            target.saveCopy(to: original)
+            check(!files.fileExists(atPath: original.path), "Save Copy must use a separate path")
+            if pathconf(folder.path, _PC_CASE_SENSITIVE) == 0 {
+                target.saveCopy(to: folder.appendingPathComponent("BEFORE.TXT"))
+                check(!files.fileExists(atPath: original.path), "case-only copy cannot recreate original")
+            }
+            let dangling = folder.appendingPathComponent("link")
+            try files.createSymbolicLink(at: dangling, withDestinationURL: original)
+            target.saveCopy(to: dangling)
+            check(
+                !files.fileExists(atPath: original.path) && isSymbolicLink(dangling),
+                "Save Copy preserves a dangling alias")
+            target.saveCopy(to: copy)
+            let preparing = try requireValue(
+                StatusOperationCenter.shared.operations.last, "cancellable copy preparation")
+            StatusOperationCenter.shared.cancel(preparing.id)
+            try require(
+                spinUntil("copy cancelled") { StatusOperationCenter.shared.operations.isEmpty }, "cancel completed")
+            check(
+                !files.fileExists(atPath: copy.path) && doc.editor.revision == revision,
+                "Cancel preserves destination and editor")
+            target.saveCopy(to: copy)
+            let competing = Data("published by another writer".utf8)
+            try competing.write(to: copy)
+            try require(
+                spinUntil("copy collision rechecked") { StatusOperationCenter.shared.operations.isEmpty },
+                "copy revalidated")
+            check(try Data(contentsOf: copy) == competing, "late destination creation is never overwritten")
+            target.saveCopy(to: copy)
+            try bytes.write(to: copy, options: .atomic)
+            try require(
+                spinUntil("copy replacement rechecked") { StatusOperationCenter.shared.operations.isEmpty },
+                "replacement revalidated")
+            check(try Data(contentsOf: copy) == bytes, "late replacement of reviewed destination is preserved")
+            try files.removeItem(at: copy)
+            let chosen = folder.appendingPathComponent("chosen", isDirectory: true)
+            try files.createDirectory(at: chosen, withIntermediateDirectories: false)
+            let child = chosen.appendingPathComponent("copy.txt")
+            target.saveCopy(to: child)
+            try files.moveItem(at: chosen, to: folder.appendingPathComponent("moved folder"))
+            try files.createDirectory(at: chosen, withIntermediateDirectories: false)
+            try require(
+                spinUntil("copy folder rechecked") { StatusOperationCenter.shared.operations.isEmpty },
+                "copy folder revalidated")
+            check(!files.fileExists(atPath: child.path), "a replacement folder never receives the copy")
+            target.saveCopy(to: copy)
+            try require(spinUntil("separate copy ready") { files.fileExists(atPath: copy.path) }, "Save Copy completes")
+            check(
+                try Data(contentsOf: copy) == edited && doc.diskURL == old && doc.isDocumentEdited,
+                "Save Copy preserves unsaved bytes and leaves the missing source open")
+            target.locate(at: other)
+            try require(
+                spinUntil("wrong located file") { StatusOperationCenter.shared.operations.isEmpty }, "Locate finished")
+            check(
+                doc.diskURL == old && doc.editor.revision == revision,
+                "same-size different bytes cannot rebind the document")
+            target.locate(at: moved)
+            let verification = try requireValue(StatusOperationCenter.shared.operations.last, "cancellable Locate")
+            StatusOperationCenter.shared.cancel(verification.id)
+            try require(spinUntil("cancel Locate") { !doc.checkingFileLocation }, "Locate cancellation completed")
+            check(doc.diskURL == old, "cancelled Locate keeps old binding")
+            target.locate(at: moved)
+            try bytes.write(to: original)
+            try require(spinUntil("original returned") { !doc.checkingFileLocation }, "returned original rechecked")
+            check(doc.diskURL == old, "Locate refuses a reappearing original")
+            try files.removeItem(at: original)
+            target.locate(at: moved)
+            let expected = TextDocument.canonicalDiskURL(moved)
+            try require(
+                spinUntil("located document") { doc.diskURL == expected }, "Locate adopts only matching saved bytes")
+            check(
+                try Data(contentsOf: moved) == bytes && !files.fileExists(atPath: original.path)
+                    && doc.editor.checkedUTF8Data == edited && doc.editor.revision == revision && doc.isDocumentEdited
+                    && doc.recoveryID == recovery,
+                "locating the external move preserves the open document and both disk paths")
+            check(
+                doc.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                    && doc.editor.checkedUTF8Data == bytes,
+                "one Undo restores the pre-edit bytes after Locate")
+        }
+
         // F6
         section("saving back to a missing or changed file", #line) {
             let folder = area.appendingPathComponent("missing", isDirectory: true)
@@ -1366,6 +1612,73 @@ extension DocumentChecks {
                 files.fileExists(atPath: blockedURL.path, isDirectory: &isDirectory) && isDirectory.boolValue
                     && blocked.isDocumentEdited, "the folder is left alone and the edits are kept")
             blocked.close()
+        }
+
+        section("Finder lock, file permissions and the editor switch are independent", #line) {
+            let url = area.appendingPathComponent("lock-status/original.txt")
+            let saved = Data("saved\r\n".utf8), text = "unsaved 👩‍💻\r\n"
+            let document = try loaded(url, saved)
+            defer { document.close() }
+            let recovery = document.recoveryID
+            @MainActor func checkPresentedSaveError(_ reason: FileWriteRestriction) throws {
+                var done = false
+                var presented: NSError?
+                document.save(to: url, ofType: "Plain Text", for: .saveOperation) { error in
+                    if let error { presented = document.willPresentError(error) as NSError }
+                    done = true
+                }
+                try require(spinUntil("native Save completion") { done }, "the restricted Save completes")
+                check(
+                    presented?.localizedDescription == reason.errorDescription
+                        && presented?.localizedRecoverySuggestion == reason.recoverySuggestion,
+                    "the presented Save error names the verified restriction and a recovery action")
+            }
+            edit(document, text)
+            let revision = document.editor.revision, selection = document.editor.selectionSnapshot
+            document.editor.readOnly = true
+            check(try FileWriteRestriction.inspect(url) == nil, "editor Read Only does not set a disk restriction")
+            document.editor.readOnly = false
+            defer {
+                _ = chflags(url.path, 0)
+                _ = chmod(url.path, 0o600)
+            }
+            try require(chflags(url.path, UInt32(UF_IMMUTABLE)) == 0, "set the owned Finder lock")
+            check(try FileWriteRestriction.inspect(url) == .finderLock, "user immutable is identified as a Finder lock")
+            rejects("Save rechecks a Finder lock set after open", expecting: FileWriteRestriction.finderLock) {
+                try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            }
+            try checkPresentedSaveError(.finderLock)
+            let copy = url.deletingLastPathComponent().appendingPathComponent("copy.txt")
+            try document.writeSafely(to: copy, ofType: "Plain Text", for: .saveToOperation)
+            check(
+                try Data(contentsOf: copy) == Data(text.utf8), "Save Copy to a writable destination remains available")
+            try require(
+                chflags(url.path, 0) == 0 && chmod(url.path, 0o400) == 0, "switch from lock to permission denial")
+            check(
+                try FileWriteRestriction.inspect(url) == .permissions,
+                "fresh permissions are distinct from the Finder lock")
+            rejects("Save reports current write permission failure", expecting: FileWriteRestriction.permissions) {
+                try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            }
+            try checkPresentedSaveError(.permissions)
+            check(
+                try Data(contentsOf: url) == saved && document.editor.checkedUTF8Data == Data(text.utf8)
+                    && document.editor.revision == revision && document.editor.selectionSnapshot == selection
+                    && document.recoveryID == recovery && document.isDocumentEdited,
+                "failed saves preserve exact disk and buffer bytes, selection, revision and recovery identity")
+            try require(chmod(url.path, 0o600) == 0, "restore write access")
+            let folder = url.deletingLastPathComponent()
+            try require(chmod(folder.path, 0o500) == 0, "temporarily restrict the writable file’s folder")
+            defer { _ = chmod(folder.path, 0o700) }
+            check(try FileWriteRestriction.inspect(url) == .folderPermissions, "folder access is reported separately")
+            rejects("native Save respects current directory permissions") {
+                try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            }
+            try require(chmod(folder.path, 0o700) == 0, "restore folder access")
+            try document.writeSafely(to: url, ofType: "Plain Text", for: .saveOperation)
+            check(try Data(contentsOf: url) == Data(text.utf8), "Save rechecks and accepts restored access")
+            document.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+            check(document.editor.checkedUTF8Data == saved, "one Undo still restores the original bytes")
         }
 
         // F10

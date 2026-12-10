@@ -378,6 +378,7 @@ struct CommandRecents: Equatable {
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
+        case "showFileInformation:": return ("Shows the saved file and current editor details", nil)
         case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)
         case "renameOpenDocument:": return ("Renames the saved file without saving edits", nil)
         case "duplicateAsUntitled:": return ("Creates an independent untitled copy with current edits", nil)

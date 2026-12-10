@@ -135,3 +135,7 @@ Check one reversed multiline selection with emoji and combining marks from Edit 
 ## Named Workspaces (DS-20–25, 41–45, 52, 67, 70–74, 90–92, 97, 100, 107)
 
 Open File → Workspace → Named Workspaces… by menu and command search. Check Tab and Shift-Tab, Escape, readable names and small frames in both appearances. Save a pinned split, two groups, a search and an untitled edit. Confirm no document text is stored. Check rename, duplicate names, stale definitions, Locate and cancelled and confirmed deletion. Reopen with missing, linked and unavailable files, first into an empty host, then beside edited tabs. Verify Undo, selections and focus. Scroll long results by keyboard. Check that Git marks pause, preview assets stay local, and workspace searches load only by explicit request. Verify current folder scope before Search.
+
+## File workflows (DS-107)
+
+With disposable files, inspect a saved tab, an edited tab and an untitled tab. Check saved size against current encoding and line endings. Try a Finder-locked file, a file without write permission and an editable duplicate. Verify hover and accessibility help on the title-bar icon, then drag it to a private local drop target. For a moved file, use File Options to keep editing, save a separate copy or locate matching saved bytes. Check Escape, keyboard focus, both appearances, a narrow window, shared views and Undo. Ordinary Save should recreate a deleted original. Physical drag, live providers, Finder service routing, screen readers and other volumes need their own observations.

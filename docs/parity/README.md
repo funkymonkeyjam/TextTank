@@ -47,3 +47,7 @@ Apple 041 maps to NamedWorkspace, NamedWorkspaceOpen, NamedWorkspacePanel, Named
 ## Apple editing and keyboard access
 
 Apple 091 and 092 map to the pinned Cocoa accessibility and text-input patches and native BridgeChecks. Apple 095 maps to PreviewMarkdownEditor, PreviewNativeChecks and the existing tab-group and Compare native checks. Apple 053 maps to TextServices, EditorWindowController and DocumentOpenSaveChecks. Physical assistive technology, third-party input methods and the behavior of individual external service providers require separate verification.
+
+## Apple file workflows
+
+125 maps to the existing native safe Save and DocumentRelocation. The metadata fixture in DocumentOpenSaveChecks covers Finder tags, binary extended attributes, POSIX mode and Finder alias resolution. 026 and 029 map to FileInformation, FileWriteRestriction, TextDocument, DocumentWindowMenuChecks and DocumentOpenSaveChecks. 027 maps to WorkspaceWindowController and the private proxy pasteboard checks. 038 maps to MissingDocument, ExternalFileObservation, DocumentLocationCommands and DocumentOpenSaveChecks. ExternalFileObservationChecks and ExternalFileWatchChecks exercise the missing-path status action.

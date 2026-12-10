@@ -343,8 +343,11 @@ final class StatusBadgeRow: NSView, NSMenuDelegate {
         diskAction.isHidden = observer.actionTitle == nil
         if let title = observer.actionTitle {
             diskAction.title = title
-            diskAction.setAccessibilityLabel(
-                title == "Reload…" ? "Reload changed file from disk" : "Check file contents on disk")
+            switch title {
+            case "Reload…": diskAction.setAccessibilityLabel("Reload changed file from disk")
+            case "File Options…": diskAction.setAccessibilityLabel("Review options for missing file")
+            default: diskAction.setAccessibilityLabel("Check file contents on disk")
+            }
         }
         needsLayout = true
     }

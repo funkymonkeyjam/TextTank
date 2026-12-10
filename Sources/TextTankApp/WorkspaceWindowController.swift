@@ -1,11 +1,12 @@
 import AppKit
+import UniformTypeIdentifiers
 import TextTankCore
 import EditorBridge
 import NativeSearch
 
 /// The sole native-window owner. Its NSWindowController.document is always nil.
 final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NSToolbarItemValidation,
-    NSMenuItemValidation
+    NSMenuItemValidation, NSWindowDelegate
 {
     private static var fallback: WorkspaceWindowController?
     static var current: WorkspaceWindowController {
@@ -43,6 +44,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         guard editors.count == 2 else { return nil }
         return (editors[0], editors[1])
     }
+    var fileInformation: FileInformation?
     let visitHistory = VisitHistory()
     var active: EditorWindowController? { model.activeTab.flatMap { presentation(for: $0.id) } }
     private var openIDs: Set<DocumentID> { Set(documents.keys) }
@@ -113,6 +115,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
+        window.delegate = self
         window.animationBehavior = RuntimeEnvironment.current.windowAnimation ?? .none
         window.title = "TextTank"
         window.center()
@@ -873,9 +876,67 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             window?.representedURL = nil
             window?.isDocumentEdited = false
         }
+        fileInformation?.update()
+        if let icon = window?.standardWindowButton(.documentIconButton) {
+            let help = Strings.text(
+                "document.proxy.help", "Drag the saved file. Save first to include your latest edits.")
+            icon.toolTip = help
+            icon.setAccessibilityHelp(help)
+        }
         refreshTitleContext()
         groupSurfaces.values.forEach { $0.refresh() }
     }
+
+    // DS-52, DS-73, DS-97, DS-107. AppKit suppresses an edited window's proxy drag
+    // by default. The active editor can offer its saved file without saving the edits.
+    func window(
+        _ window: NSWindow, shouldDragDocumentWith event: NSEvent, from dragImageLocation: NSPoint,
+        with pasteboard: NSPasteboard
+    ) -> Bool {
+        guard window === self.window, event.window === window, !hasAttachedSheet, !isMutatingGroups,
+            !tabCommands.isBusy, !tabCommands.isReopening, !CompareCommandScope.blocksWorkspace,
+            let doc = active?.document as? TextDocument, doc.canChangeLocation,
+            let represented = window.representedURL, represented == doc.fileURL,
+            let disk = doc.diskURL, let identity = doc.diskReadIdentity
+        else { return false }
+        let generation = pasteboard.changeCount
+        guard let items = pasteboard.pasteboardItems,
+            items.isEmpty || (items.count == 1 && Self.proxyItem(items[0], represents: represented))
+        else { return false }
+        // The delegate must answer synchronously. Bound the wait even for an unplugged
+        // volume, inspect only this URL, and never request document contents.
+        let expected = "file:\(identity.device):\(identity.inode)"
+        let result = FileProbePool.shared.outcomes(
+            for: [represented], until: ProcessInfo.processInfo.systemUptime + 0.08
+        ) {
+            url in
+            try? FileResidency.withoutDownloads {
+                try FileResidency.requireLocal(disk)
+                guard QuickOpenList.inspect(url) == expected,
+                    url.path == disk.path || QuickOpenList.inspect(disk) == expected
+                else { return nil }
+                return url.path
+            }
+        }
+        guard result.first?.file == represented.path, pasteboard.changeCount == generation else { return false }
+        // Preserve AppKit's file representations and any associated access grants.
+        return !items.isEmpty || pasteboard.writeObjects([represented as NSURL])
+    }
+
+    private static func proxyItem(_ item: NSPasteboardItem, represents url: URL) -> Bool {
+        guard let payload = item.string(forType: .fileURL), let offered = URL(string: payload),
+            (try? WorkspaceStore.validateLocalURL(offered)) != nil, offered.path == url.path
+        else { return false }
+        // The native proxy can also publish its one filename as a legacy property list.
+        // Inspect the item's declared types; the board-wide types include synthesized flavors.
+        return item.types.allSatisfy { type in
+            if type == .fileURL { return true }
+            let names = UTType(type.rawValue)?.tags[.init(rawValue: "com.apple.nspboard-type")]
+            return names?.contains("NSFilenamesPboardType") == true
+                && item.propertyList(forType: type) as? [String] == [url.path]
+        }
+    }
+
     /// A tab changed between Source, Preview and Both, or its document gained or lost a preview.
     /// Only the strips are brought up to date; their controls are reused, so focus stays put.
     func tabViewModeChanged() {

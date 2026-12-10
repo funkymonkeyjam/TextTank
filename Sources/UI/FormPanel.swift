@@ -102,7 +102,14 @@ import AppKit
                 })
             else { return false }
             let step = flags.isEmpty ? 1 : visible.count - 1
-            return window.makeFirstResponder(visible[(index + step) % visible.count])
+            let destination = visible[(index + step) % visible.count]
+            // A selectable label edits through AppKit's field editor. Asking the window
+            // to focus the label itself can return true while leaving focus on the panel.
+            if let field = destination as? NSTextField, field.isSelectable && !field.isEditable {
+                field.selectText(nil)
+                return field.currentEditor().map { $0 === window.firstResponder } ?? false
+            }
+            return window.makeFirstResponder(destination)
         }
     }
     func setActionEnabled(_ identifier: String, _ enabled: Bool) {

@@ -117,6 +117,15 @@ import UniformTypeIdentifiers
     }
     override func willPresentError(_ error: Error) -> Error {
         let presented = super.willPresentError(error) as NSError
+        // NSDocument wraps a write failure in a generic “could not be saved” description.
+        // Keep its file context while presenting the verified restriction to the person saving.
+        let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey]
+        if let restriction = underlying as? FileWriteRestriction ?? error as? FileWriteRestriction {
+            var info = presented.userInfo
+            info[NSLocalizedDescriptionKey] = restriction.errorDescription
+            info[NSLocalizedRecoverySuggestionErrorKey] = restriction.recoverySuggestion
+            return NSError(domain: presented.domain, code: presented.code, userInfo: info)
+        }
         guard let conflict = lastSaveConflict,
             (error as NSError).userInfo[DocumentActionError.saveConflictAttemptKey] as? String == conflict.id.uuidString
         else { return presented }
@@ -325,6 +334,7 @@ import UniformTypeIdentifiers
     /// SHA-256 of the bytes last read or saved. No copy of the file is kept.
     private var diskDigest: String?
     private(set) var diskReadIdentity: FileSignature?
+    var checkingFileLocation = false
     private var relocation: DocumentRelocation?
     private var adoptingLocation: URL?
     var hasPendingRelocation: Bool { relocation != nil }
@@ -354,28 +364,7 @@ import UniformTypeIdentifiers
                     completion("The file moved to “\(destination.path)”. Check its location in Finder.")
                     return
                 }
-                self.diskReadIdentity = identity
-                diskSignature = nil
-                adoptingLocation = destination
-                fileURL = destination
-                adoptingLocation = nil
-                rescheduleRecovery()
-                refreshGitChanges()
-                let host = presentation?.host
-                host?.visitHistory.relocated(from: original, to: destination)
-                host?.metadataChanged()
-                presentations.forEach { $0.refreshStatusDetails(for: self) }
-                if AppStorage.permitsLegacyDefaults {
-                    NSDocumentController.shared.noteNewRecentDocumentURL(destination)
-                }
-                let browser = EditorServices.current?.workspaceBrowser
-                do {
-                    try browser?.store.noteRecent(destination, replacing: original)
-                    presentation?.showTransientStatus("File moved to “\(destination.path)”.")
-                } catch {
-                    presentation?.showTransientStatus("The file moved, but Recent Files couldn’t be updated.")
-                }
-                browser?.relocated(self, from: old, to: destination)
+                adoptVerifiedLocation(destination, identity: identity, original: original, previousDiskURL: old)
                 completion(nil)
             } catch is CancellationError {
                 completion("Move cancelled. The file stayed in its original folder.")
@@ -384,6 +373,30 @@ import UniformTypeIdentifiers
             }
         }
     }
+    /// The filesystem move or explicit Locate has already succeeded. Neither path reloads the editor.
+    func adoptVerifiedLocation(_ destination: URL, identity: FileSignature, original: URL, previousDiskURL: URL) {
+        diskReadIdentity = identity
+        diskSignature = nil
+        adoptingLocation = destination
+        fileURL = destination
+        adoptingLocation = nil
+        rescheduleRecovery()
+        refreshGitChanges()
+        let host = presentation?.host
+        host?.visitHistory.relocated(from: original, to: destination)
+        host?.metadataChanged()
+        presentations.forEach { $0.refreshStatusDetails(for: self) }
+        if AppStorage.permitsLegacyDefaults { NSDocumentController.shared.noteNewRecentDocumentURL(destination) }
+        let browser = EditorServices.current?.workspaceBrowser
+        do {
+            try browser?.store.noteRecent(destination, replacing: original)
+            presentation?.showTransientStatus("File location updated to “\(destination.path)”.")
+        } catch {
+            presentation?.showTransientStatus("File location updated. Recent Files couldn’t be updated.")
+        }
+        browser?.relocated(self, from: previousDiskURL, to: destination)
+    }
+
     /// Settled metadata of a file known to hold those bytes, when there is one. While the file
     /// still has exactly this metadata it need not be read again; nil means read and hash.
     private var diskSignature: FileSignature?
@@ -453,6 +466,7 @@ import UniformTypeIdentifiers
     private struct SaveContents: Sendable {
         let diskBytes: Data
         let edits: ProjectWhitespaceEdits?
+        var stagedNewCopy: PreparedPrivateFile?
     }
     /// False if edits arrived during a save, so Scintilla's save point no longer identifies the disk bytes.
     private var savepointMatchesDisk = true
@@ -793,6 +807,9 @@ import UniformTypeIdentifiers
             case .missing: title = "File is missing"
             case .changed: title = "File changed outside TextTank"
             }
+            if self == .missing {
+                return (title, "Your edits are here. Save recreates the file at its original location.")
+            }
             let detail =
                 self == .unchanged
                 ? "The on-disk bytes match the last read or save."
@@ -844,7 +861,9 @@ import UniformTypeIdentifiers
             (item as? NSMenuItem)?.toolTip = reason
             return reason == nil
         }
-        if item.action == #selector(checkExternalChanges(_:)) { return fileURL != nil }
+        if item.action == #selector(checkExternalChanges(_:)) {
+            return !checkingFileLocation && presentation?.canRelocateDocument == true
+        }
         if item.action == #selector(toggleReadOnly(_:)) {
             (item as? NSMenuItem)?.state = editor.readOnly ? .on : .off
             return true
@@ -862,16 +881,8 @@ import UniformTypeIdentifiers
         EditorServices.current?.compare?.chooseEarlierVersion(of: self)
     }
     @objc func checkExternalChanges(_ sender: Any?) {
-        guard !CompareCommandScope.blocksWorkspace else { return }
-        guard fileURL != nil else { return }
-        do {
-            let state = try diskState()
-            let alert = TTAlert()
-            let text = state.alertText
-            alert.messageText = text.title
-            alert.informativeText = text.detail
-            alert.runModal()
-        } catch { presentError(error) }
+        guard let pane = presentation, let target = DocumentLocationTarget(pane) else { return }
+        target.checkFile()
     }
     /// Explicit reinterpretation is a reload, not encoding conversion. Unsaved edits
     /// require a native confirmation before this method is called with discard=true.
@@ -1036,7 +1047,10 @@ import UniformTypeIdentifiers
         NSSound.beep()
         windowControllers.compactMap { $0 as? EditorWindowController }.forEach {
             $0.showTransientStatus(
-                "Read Only is on, so this document cannot be edited. Choose File > Read Only to turn it off.")
+                fileURL == nil
+                    ? "Read Only is on. Choose File > Read Only to edit this document."
+                    : "Read Only is on. Choose File > Read Only to edit, or File > Document > File Information to check disk access."
+            )
         }
     }
     /// Shows the save state now. A recovery failure stays on screen until a later write succeeds.
@@ -1975,9 +1989,10 @@ import UniformTypeIdentifiers
         }
         return "Appended and saved to “\(name)”."
     }
-    private func prepareAndSave(
+    func prepareAndSave(
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
-        preserveWhitespace: Bool, completionHandler: @escaping (Error?) -> Void
+        preserveWhitespace: Bool, stageNewCopy: Bool = false, validateCopy: (() throws -> Void)? = nil,
+        completionHandler: @escaping (Error?) -> Void
     ) {
         guard preparingSave == nil, relocation == nil else {
             completionHandler(FormFailure.busy)
@@ -1985,7 +2000,13 @@ import UniformTypeIdentifiers
         }
         let source = saveSource(url, for: saveOperation), bytes = editor.checkedUTF8Data
         let work = Task.detached(priority: .userInitiated) {
-            try Self.prepareSave(source, bytes: bytes, preserveWhitespace: preserveWhitespace)
+            var contents = try Self.prepareSave(source, bytes: bytes, preserveWhitespace: preserveWhitespace)
+            if stageNewCopy {
+                contents.stagedNewCopy = try PrivateFileStore.prepareNewDocumentCopy(contents.diskBytes, to: url) {
+                    Task.isCancelled
+                }
+            }
+            return contents
         }
         preparingSave = work
         let status = StatusOperationCenter.shared.begin(
@@ -2004,6 +2025,20 @@ import UniformTypeIdentifiers
                     throw DocumentActionError.changedDuringSavePreparation
                 }
                 preparedSave = (source, try result.get())
+                if let validateCopy {
+                    // A missing-file Save Copy must never become an in-place NSDocument save.
+                    // Revalidate the reviewed document and both paths immediately before this write.
+                    defer { preparedSave = nil }
+                    preparingSave = nil
+                    try validateCopy()
+                    if let staged = try result.get().stagedNewCopy {
+                        try staged.commit(requireMissing: true)
+                    } else {
+                        try writeSafely(to: url, ofType: typeName, for: .saveToOperation)
+                    }
+                    completionHandler(nil)
+                    return
+                }
                 super.save(to: url, ofType: typeName, for: saveOperation) { error in
                     self.preparedSave = nil
                     self.preparingSave = nil
@@ -2079,6 +2114,13 @@ import UniformTypeIdentifiers
         do {
             inPlaceWriteURL = inPlace && Thread.isMainThread ? destination : nil
             defer { inPlaceWriteURL = nil }
+            // A directory ACL can grant specific replacement rights. Leave that decision to AppKit,
+            // which also reports the folder when atomic replacement is denied.
+            if inPlace, let restriction = try FileWriteRestriction.inspect(destination),
+                restriction != .folderPermissions
+            {
+                throw restriction
+            }
             try super.writeSafely(to: destination, ofType: typeName, for: saveOperation)
         }
         try dependencies.afterWrite?()

@@ -424,7 +424,7 @@ package enum PreparedFileIdentity: Equatable, Sendable {
     case regular(
         device: Int64, inode: UInt64, length: Int64, modified: Int64, modifiedNS: Int64,
         changed: Int64, changedNS: Int64)
-    static func inspect(_ directory: Int32, _ name: String) throws -> PreparedFileIdentity {
+    package static func inspect(_ directory: Int32, _ name: String) throws -> PreparedFileIdentity {
         var info = stat()
         if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
             return try regularFile(info)
@@ -493,7 +493,7 @@ package final class PreparedPrivateFile: @unchecked Sendable {
         else { throw FileOperationFailure(errno, operation: "retain patch permissions", path: url.path) }
     }
     /// All throwing checks precede rename. Success is committed; no fallible step follows it.
-    package func commit() throws {
+    package func commit(requireMissing: Bool = false) throws {
         lock.lock()
         defer { lock.unlock() }
         guard !terminal else { throw PreparedOutputFailure.alreadyUsed }
@@ -510,9 +510,11 @@ package final class PreparedPrivateFile: @unchecked Sendable {
         else {
             throw PreparedOutputFailure.changed
         }
-        guard renameat(directory, temporary, directory, url.lastPathComponent) == 0 else {
-            throw FileOperationFailure(errno, operation: "publish patch", path: url.path)
-        }
+        let result =
+            requireMissing
+            ? renameatx_np(directory, temporary, directory, url.lastPathComponent, UInt32(RENAME_EXCL))
+            : renameat(directory, temporary, directory, url.lastPathComponent)
+        guard result == 0 else { throw FileOperationFailure(errno, operation: "publish file", path: url.path) }
     }
 }
 
@@ -525,8 +527,29 @@ extension PrivateFileStore {
         closeFile: @Sendable (Int32) -> Int32 = { close($0) },
         writeChunk: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int = { Darwin.write($0, $1, $2) }
     ) throws -> PreparedPrivateFile {
+        try stageOutput(
+            data, to: url, effectiveLimit: min(SizePolicy.standard.privateOutput, maximumBytes),
+            expectedTarget: expectedTarget, isCancelled: isCancelled, synchronize: synchronize, closeFile: closeFile,
+            writeChunk: writeChunk)
+    }
+
+    /// The editor has already captured and encoded this document. Stage the exact bytes off the main
+    /// thread, with exclusive publication. Private patch/export callers retain their independent cap.
+    package static func prepareNewDocumentCopy(_ data: Data, to url: URL, isCancelled: @Sendable () -> Bool) throws
+        -> PreparedPrivateFile
+    {
+        try stageOutput(
+            data, to: url, effectiveLimit: data.count, expectedTarget: .missing, isCancelled: isCancelled,
+            synchronize: { fsync($0) }, closeFile: { close($0) }, writeChunk: { Darwin.write($0, $1, $2) })
+    }
+
+    private static func stageOutput(
+        _ data: Data, to url: URL, effectiveLimit: Int,
+        expectedTarget: PreparedFileIdentity?, isCancelled: @Sendable () -> Bool,
+        synchronize: @Sendable (Int32) -> Int32, closeFile: @Sendable (Int32) -> Int32,
+        writeChunk: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int
+    ) throws -> PreparedPrivateFile {
         guard !isCancelled() else { throw PreparedOutputFailure.cancelled }
-        let effectiveLimit = min(SizePolicy.standard.privateOutput, maximumBytes)
         guard effectiveLimit >= 0, data.count <= effectiveLimit else {
             throw PrivateFileError.tooLarge(limit: effectiveLimit, url: url)
         }
