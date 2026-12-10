@@ -238,6 +238,13 @@ __attribute__((objc_subclassing_restricted))
 /// One-based display coordinates, with tab stops matching the status bar. Coordinates beyond the text
 /// resolve to the last line or its end. Navigation does not change text, Undo, or the saved selection of another view.
 - (void)showLine:(NSInteger)line column:(NSInteger)column NS_SWIFT_NAME(show(line:column:));
+/// Strict one-based logical source coordinates. Tabs use the supplied width; each Unicode
+/// scalar advances one column. Returns NSNotFound for a missing boundary or a prefix over 64 KiB.
+- (NSInteger)exactByteAtLine:(NSInteger)line column:(NSInteger)column tabWidth:(NSInteger)tabWidth NS_SWIFT_NAME(exactByte(line:column:tabWidth:));
+@property(nonatomic, readonly) NSInteger locationTabWidth;
+@property(nonatomic, readonly) BOOL hasLinkableSelection;
+/// Selects known byte boundaries, unfolding both endpoints and scrolling the caret into view.
+- (void)revealLocationAnchor:(NSInteger)anchor caret:(NSInteger)caret NS_SWIFT_NAME(revealLocation(anchor:caret:));
 /// Shows a one-based line (and column) without making the jump final: the caret goes there and
 /// is scrolled into view, and folding is left exactly as it is. A line hidden in a fold is shown
 /// by the nearest visible fold header that holds it. Returns the one-based line the caret is

@@ -1073,6 +1073,17 @@ import EditorBridge
         try textConversions(in: folder)
         try normalization(in: folder)
         try headingLinks(in: folder.appendingPathComponent("links"), host: host)
+        let links = folder.appendingPathComponent("document-links")
+        let linkRoots = try MarkdownDocumentLinkChecks.prepare(links)
+        for root in linkRoots { try browser.store.addFolder(root) }
+        do {
+            defer { for root in linkRoots { try? browser.store.removeFolder(root) } }
+            let (doc, pane) = try open("Origin.md", MarkdownDocumentLinkChecks.original, in: links)
+            defer { doc.close() }
+            try MarkdownDocumentLinkChecks.run(owner: pane, editor: pane.activeEditor, root: links) { result, message in
+                try require(result, message)
+            }
+        }
         try namedHistory(in: folder, host: host, app: app)
         let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
         let (_, plainTab) = try open("plain.txt", lines, in: folder)

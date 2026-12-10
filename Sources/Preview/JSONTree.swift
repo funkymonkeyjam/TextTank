@@ -124,12 +124,28 @@ package struct JSONTree: Sendable, Equatable {
     package fileprivate(set) var nodes: [JSONNode] = []
     /// Child node indices, grouped by parent; see `JSONNode.childRange`.
     fileprivate var childOrder: [Int] = []
+    /// The precise outline, built while parsing: quoted member names and preorder tokens
+    /// for scalars (0), objects (1), arrays (2) and container ends (3). A valid JSON name
+    /// cannot contain a literal control byte, so the tokens and names are unambiguous.
+    /// Includes duplicate names and partial trees. At most two tokens per node plus the
+    /// source bytes of member names; scalar values and whitespace are not copied.
+    fileprivate var outlineShape: [UInt8] = []
     fileprivate let source: [UInt8]
 
     fileprivate init(source: [UInt8]) { self.source = source }
 
     /// The index of the outermost value, or nil when none was parsed.
     package var root: Int? { nodes.isEmpty ? nil : 0 }
+
+    package func hasSameOutlineShape(as other: Self) -> Bool {
+        guard outlineShape.count == other.outlineShape.count else { return false }
+        guard !outlineShape.isEmpty else { return true }
+        return outlineShape.withUnsafeBytes { lhs in
+            other.outlineShape.withUnsafeBytes { rhs in
+                memcmp(lhs.baseAddress!, rhs.baseAddress!, lhs.count) == 0
+            }
+        }
+    }
 
     /// The indices of a container's children, in document order.
     package func children(of index: Int) -> ArraySlice<Int> { childOrder[nodes[index].childRange] }
@@ -464,6 +480,12 @@ private struct JSONTreeParser {
         pendingKey = nil
         if !open.isEmpty { open[open.count - 1].childCount += 1 }
         tree.nodes.append(node)
+        if let key = node.keyRange { tree.outlineShape.append(contentsOf: bytes[key]) }
+        switch kind {
+        case .object: tree.outlineShape.append(1)
+        case .array: tree.outlineShape.append(2)
+        default: tree.outlineShape.append(0)
+        }
         return tree.nodes.count - 1
     }
 
@@ -483,6 +505,7 @@ private struct JSONTreeParser {
     /// Records the innermost container's children and makes it a finished child of its parent.
     private mutating func finishContainer(end: Int) {
         guard let container = open.popLast() else { return }
+        tree.outlineShape.append(3)
         let firstChild = tree.childOrder.count
         tree.childOrder.append(contentsOf: finishedChildren[container.firstFinishedChild...])
         finishedChildren.removeSubrange(container.firstFinishedChild...)

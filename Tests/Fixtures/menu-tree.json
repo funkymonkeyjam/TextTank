@@ -702,13 +702,49 @@
     "title" : "Copy Link to This Line"
   },
   {
-    "action" : "copyLinkToHeading:",
+    "action" : "copyLinkToRange:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.6.3",
     "target" : "responder",
+    "title" : "Copy Link to Selection"
+  },
+  {
+    "action" : "copyLinkToSymbol:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.4",
+    "target" : "responder",
+    "title" : "Copy Link to Symbol…"
+  },
+  {
+    "action" : "copyLinkToHeading:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.5",
+    "target" : "responder",
     "title" : "Copy Link to Heading"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.6",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "performTabCommand:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "copyPathAs",
+    "position" : "2.6.7",
+    "target" : "explicit",
+    "title" : "Copy Path As…"
   },
   {
     "action" : "submenuAction:",
@@ -1782,11 +1818,20 @@
     "title" : "Insert Snippet…"
   },
   {
-    "action" : "manageSnippets:",
+    "action" : "insertDocumentLink:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.23.5",
+    "target" : "responder",
+    "title" : "Insert Document Link…"
+  },
+  {
+    "action" : "manageSnippets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.6",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },
@@ -1795,7 +1840,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.6",
+    "position" : "2.23.7",
     "target" : "explicit",
     "title" : "Emoji & Symbols"
   },

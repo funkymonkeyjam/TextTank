@@ -331,16 +331,19 @@ struct TextOpenRequest {
 
     // Check path delimiters as bytes. A combining mark can join the preceding slash
     // into one Character and hide a second leading slash from String.hasPrefix.
-    private static func validPath(_ path: String) -> Bool {
+    static func validPath(_ path: String) -> Bool {
         path.utf8.starts(with: "/".utf8) && !path.utf8.starts(with: "//".utf8) && !path.utf8.contains(0)
     }
 
-    static func link(to file: URL, line: Int, column: Int) -> String? {
+    static func encodedLocalPath(_ file: URL) -> String? {
         // Escape even "+" and "?" so the URL is unambiguous in other apps and query parsers.
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/")
-        guard file.isFileURL, (file.host ?? "").isEmpty, line > 0, column > 0,
-            validPath(file.path), let path = file.path.addingPercentEncoding(withAllowedCharacters: allowed)
-        else { return nil }
+        guard file.isFileURL, (file.host ?? "").isEmpty, validPath(file.path) else { return nil }
+        return file.path.addingPercentEncoding(withAllowedCharacters: allowed)
+    }
+
+    static func link(to file: URL, line: Int, column: Int) -> String? {
+        guard line > 0, column > 0, let path = encodedLocalPath(file) else { return nil }
         let link = "\(openPrefix)path=\(path)&line=\(line)&column=\(column)"
         return link.utf8.count <= maximumLinkBytes ? link : nil
     }
@@ -393,13 +396,16 @@ struct TextOpenRequest {
         return url
     }
     /// The document decoder enforces the encoding. Reject binary control bytes before registering a document.
-    static func textFile(_ file: URL) throws -> CapturedFileRead {
-        let captured = try WorkspaceStore.captureRegularFile(file, maximumBytes: Int.max)
+    static func textFile(_ file: URL, maximumBytes: Int = Int.max, as encoding: FileEncoding? = nil) throws
+        -> CapturedFileRead
+    {
+        let captured = try WorkspaceStore.captureRegularFile(file, maximumBytes: maximumBytes)
         let bytes = captured.data
-        let le = bytes.starts(with: [0xff, 0xfe]), be = bytes.starts(with: [0xfe, 0xff])
+        let hasLE = bytes.starts(with: [0xff, 0xfe]), hasBE = bytes.starts(with: [0xfe, 0xff])
+        let le = encoding.map { $0 == .utf16LE } ?? hasLE, be = encoding.map { $0 == .utf16BE } ?? hasBE
         let binary = bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
             if le || be {
-                var i = 2
+                var i = (le && hasLE) || (be && hasBE) ? 2 : 0
                 while i + 1 < raw.count {
                     let word = le ? UInt16(raw[i]) | UInt16(raw[i + 1]) << 8 : UInt16(raw[i]) << 8 | UInt16(raw[i + 1])
                     if word < 32 && !(9...13).contains(word) { return true }

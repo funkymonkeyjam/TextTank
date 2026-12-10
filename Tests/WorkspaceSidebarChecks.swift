@@ -24,13 +24,7 @@ import EditorBridge
         let url = folder.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(text.utf8).write(to: url)
-        let document = TextDocument()
-        document.fileURL = url
-        document.fileType = TextDocument.plainTextType
-        NSDocumentController.shared.addDocument(document)
-        try document.read(from: Data(text.utf8), ofType: TextDocument.plainTextType)
-        document.makeWindowControllers()
-        document.showWindows()
+        let document = try DocumentFactory.openCaptured(WorkspaceStore.captureRegularFile(url), from: url)
         return (document, try requireValue(document.presentation, "fixture: tab adapter for \(name)"))
     }
     private static func item(_ path: [String]) throws -> NSMenuItem {
@@ -244,8 +238,11 @@ import EditorBridge
         _ = editor.replaceSelection("typed ")
         _ = editor.setSelectionAnchor(40, caret: 55)
         window.makeFirstResponder(plainTab.keyboardFocusView)
-        let sourceCommands = SourceAction.allCases.map { $0.item() }
-        check(sourceCommands.allSatisfy(plainTab.validateMenuItem), "the saved source owns all selection actions")
+        let sourceCommands = SourceAction.allCases.filter { $0 != .symbolLink }.map { $0.item() }
+        check(
+            sourceCommands.allSatisfy(plainTab.validateMenuItem)
+                && !plainTab.validateMenuItem(SourceAction.symbolLink.item()),
+            "a saved plain-text selection offers range linking and has no indexed symbol command")
         _ = editor.setSelectionAnchor(55, caret: 55)
         let lineTitle = "Copy Link to Line \(editor.statusInfo.line)"
         let caretMenu = editor.sourceActions?() ?? []
@@ -256,7 +253,7 @@ import EditorBridge
         let selectedMenu = editor.sourceActions?() ?? []
         check(
             selectedMenu.map(\.title) == [
-                "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", lineTitle,
+                "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", lineTitle, "Copy Link to Selection",
                 "Check Spelling in Selection…",
                 "Check Spelling in Document…"
             ]

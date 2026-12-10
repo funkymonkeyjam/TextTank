@@ -25,6 +25,26 @@ struct OpenTextTankFileIntent: AppIntent {
     }
 }
 
+struct OpenTextTankLocationIntent: AppIntent {
+    static var title: LocalizedStringResource { "Open at Location in TextTank" }
+    static var description: IntentDescription {
+        "Open a saved text file at a one-based line and column. Tabs expand to editor columns."
+    }
+    static var supportedModes: IntentModes { .foreground }
+
+    @Parameter(title: "File", supportedContentTypes: [.text, .plainText]) var file: IntentFile
+    @Parameter(title: "Line") var line: Int
+    @Parameter(title: "Column", default: 1) var column: Int
+
+    @MainActor func perform() async throws -> some IntentResult {
+        guard let url = file.fileURL, !file.removedOnCompletion else {
+            throw AutomationError.invalid("Choose a saved local text file.")
+        }
+        try await TextTankApplication.openSuppliedLocation(url, line: line, column: column)
+        return .result()
+    }
+}
+
 struct TextTankAutomationNames: DynamicOptionsProvider {
     func results() async throws -> [String] {
         let library = try AutomationLibrary.forSuppliedText()

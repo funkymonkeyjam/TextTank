@@ -47,7 +47,8 @@ import AppKit
     private var displayed: [Row] = []
     private var activating = false
     private var chooseButton: NSButton!
-    init(title: String, identifier: String, action: String, filterLabel: String) {
+    private var cancelButton: NSButton!
+    init(title: String, identifier: String, action: String, filterLabel: String, cycleKeyboardFocus: Bool = false) {
         form = FormPanel(title: title, identifier: identifier, size: NSSize(width: 620, height: 420))
         super.init()
         form.retainPresentationOwner(self)
@@ -79,8 +80,20 @@ import AppKit
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
         chooseButton = form.button(action, identifier: identifier + ".choose") { [weak self] in self?.activate() }
         chooseButton.keyEquivalent = "\r"
-        form.button("Cancel", identifier: identifier + ".cancel", cancel: true) { [weak self] in self?.form.close() }
+        cancelButton = form.button("Cancel", identifier: identifier + ".cancel", cancel: true) { [weak self] in
+            self?.form.close()
+        }
+        if cycleKeyboardFocus { self.cycleKeyboardFocus() }
         form.window.initialFirstResponder = filter
+    }
+    func cycleKeyboardFocus(including additional: [NSView] = []) {
+        form.cycleTab(through: [filter, table] + additional + [chooseButton, cancelButton])
+    }
+    func setActionTitle(_ title: String) {
+        chooseButton.title = title
+        let label = Strings.formAction(title, scope: form.window.title)
+        chooseButton.setAccessibilityLabel(label)
+        chooseButton.cell?.setAccessibilityLabel(label)
     }
     func show(parent: NSWindow? = nil) {
         refresh()

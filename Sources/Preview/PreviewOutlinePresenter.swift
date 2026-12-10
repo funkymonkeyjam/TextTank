@@ -90,6 +90,10 @@ private struct JSONNodeMatcher {
     /// The nodes whose rows are open, kept in step by the outline view's notifications. A new
     /// parse reads this instead of asking every row of a long tree whether it is open.
     private var openNodes: Set<Int> = []
+    /// AppKit asks for every immediate child of an expanded item in succession.
+    /// Keep its slice for those calls instead of fetching the same parent node for each row.
+    private var lastParent: JSONOutlineItem?
+    private var lastChildren: ArraySlice<Int> = []
 
     /// One step from a value to one of its children: the member's name and which of the members
     /// with that name it is (names may repeat), or the position in an array.
@@ -148,11 +152,27 @@ private struct JSONNodeMatcher {
         restoring = true
         defer { restoring = false }
         let oldTree = tree
-        let open = oldTree.map(openRowNodes(in:)) ?? []
         let selected = selectedNode
+        if let oldTree, openNodes.count <= Self.rememberedRows, oldTree.hasSameOutlineShape(as: newTree) {
+            // Every item has the same parent, name or array index, children and expandability.
+            // Keep AppKit’s row objects; cells now draw values and locations from the new tree.
+            tree = newTree
+            lastParent = nil
+            lastChildren = []
+            let visible = outlineView.rows(in: outlineView.visibleRect)
+            if visible.length > 0 {
+                outlineView.reloadData(
+                    forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)),
+                    columnIndexes: IndexSet(integersIn: 0..<outlineView.numberOfColumns))
+            }
+            return
+        }
+        let open = oldTree.map(openRowNodes(in:)) ?? []
         tree = newTree
         items = Array(repeating: nil, count: newTree.nodes.count)
         openNodes = []
+        lastParent = nil
+        lastChildren = []
         outlineView.reloadData()
         guard let root = newTree.root else { return }
         guard let oldTree, oldTree.root != nil else {
@@ -293,10 +313,16 @@ private struct JSONNodeMatcher {
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let tree, let root = tree.root else { return NSNull() }
-        guard let parent = item as? JSONOutlineItem else { return self.item(root) }
-        let children = tree.children(of: parent.node)
-        return self.item(children[children.startIndex + index])
+        guard let parent = item as? JSONOutlineItem else {
+            guard let root = tree?.root else { return NSNull() }
+            return self.item(root)
+        }
+        if parent !== lastParent {
+            guard let tree else { return NSNull() }
+            lastChildren = tree.children(of: parent.node)
+            lastParent = parent
+        }
+        return self.item(lastChildren[lastChildren.startIndex + index])
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {

@@ -67,6 +67,16 @@ package enum TextTankApplication {
 }
 
 extension TextTankApplication {
+    @MainActor package static func openSuppliedLocation(_ url: URL, line: Int, column: Int) async throws {
+        guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
+            line > 0, column > 0
+        else { throw AutomationError.invalid("Choose a local file and enter a positive line and column.") }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        try Task.checkCancellation()
+        _ = try await ExactLocation.open(file: url, line: line, column: column)
+    }
+
     /// Explicit Shortcuts file input follows the same bounded local-text open path as the URL and tt tool.
     @MainActor package static func openSuppliedTextFile(_ url: URL) throws {
         guard url.isFileURL else { throw TextOpenRequest.invalidURL }

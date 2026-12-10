@@ -2105,6 +2105,40 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     // MARK: JSON
 
     private static func json(root: URL) throws {
+        // Two alike-shaped objects exchange positions. Selection and disclosure must follow
+        // the member's name on that reload, including when the other object has the same keys.
+        let probe = PreviewOutlinePresenter()
+        let probeOutline = probe.outlineView
+        func present(_ source: String) {
+            switch JSONTree.parse(source) {
+            case .parsed(let tree), .invalid(let tree, _): probe.show(tree)
+            default: check(false, "JSON refresh fixture parsed")
+            }
+        }
+        present(#"{"A":{"x":1},"B":{"x":2}}"#)
+        probeOutline.expandItem(probeOutline.item(atRow: 1))
+        probeOutline.selectRowIndexes([2], byExtendingSelection: false)
+        let existingItem = probeOutline.item(atRow: 2) as? NSObject
+        present(#"{"A":{"x":"new"},"B":{"x":2}}"#)
+        check(
+            (probeOutline.item(atRow: 2) as? NSObject) === existingItem && probeOutline.selectedRow == 2
+                && probe.value(of: 2) == "new",
+            "same-shape edits retain native row identity, selection and the current scalar display")
+        present(#"{"B":{"x":2},"A":{"x":"moved"}}"#)
+        check(
+            probeOutline.selectedRow == 3 && probeOutline.isItemExpanded(probeOutline.item(atRow: 2))
+                && !probeOutline.isItemExpanded(probeOutline.item(atRow: 1)) && probe.value(of: 4) == "moved",
+            "reordered equal-shape siblings keep the selected child under the originally expanded member")
+        present(#"{"B":{"x":2},"C":{"x":0}}"#)
+        check(
+            probeOutline.selectedRow == -1 && probeOutline.numberOfRows == 3,
+            "a renamed member inherits neither disclosure nor selection")
+        probeOutline.collapseItem(probeOutline.item(atRow: 0))
+        present(#"{"C":{"x":0},"B":{"x":2"#)
+        check(
+            probeOutline.numberOfRows == 1 && !probeOutline.isItemExpanded(probeOutline.item(atRow: 0)),
+            "the manually closed root stays closed on a reordered partial tree")
+
         let text = """
             {
               "a": 1,

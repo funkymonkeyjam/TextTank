@@ -39,6 +39,14 @@ Right-click in the source editor to share the selection, copy it for this Mac on
 
 Copy Link to This Line puts the saved file’s full local path and the caret’s line and column on the clipboard. Anyone who receives the link can read the path. The link needs access to the same path and can break if the file moves. Edits can change what appears at that location. Use Edit → Copy Options → Copy Link to Heading for Markdown heading links.
 
+In Edit → Copy Options, Copy Link to Selection records both ends of one selection, its direction and its file version. It includes the full local path. An edited version must still be open. Copy Link to Symbol… lets you choose an indexed heading or declaration in a saved file up to 2 MiB. The link includes its name and the full path. Opening it searches that file again, so a definition can move. Choose by line and byte position when names repeat.
+
+In a saved Markdown source, use Edit → Typing → Insert Document Link…. Select a workspace file, then the file itself or one of its headings. Review the relative destination and choose Insert. Selected single-line text becomes the label. Undo restores the original text.
+
+Use Copy Path As… in a tab’s context menu or Edit → Copy Options. Choose the filename, the path relative to the displayed workspace folder, a file URL, or a POSIX shell-quoted absolute path. For nested folders TextTank uses the closest containing workspace folder. The shell format copies text only.
+
+In Shortcuts, Open at Location in TextTank takes a saved local file, line and column. Both start at 1. A Unicode scalar occupies one column and tabs expand to tab stops. A location inside a tab or past the end of a line is refused. Exact positions must fall within the first 64 KiB of their line. For files larger than 8 MiB, open the file in TextTank first.
+
 Named Workspaces
 Choose File → Workspace → Named Workspaces… and type a new name. Save Current remembers saved document paths, pins, groups, viewing positions, zoom, splits, preview and sidebar state, workspace folders and all global saved searches, including their search terms. Those paths and terms stay in a private file on this Mac. It leaves out document text, replacement text and untitled tabs. Use Save Session Snapshot… if you need a copy that includes unsaved text.
 

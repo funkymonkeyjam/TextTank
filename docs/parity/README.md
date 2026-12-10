@@ -59,3 +59,7 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 ## Apple collection and outgoing text
 
 007 maps to AppendFavorites, AppendSelection and TextDocument. 008 maps to DragExcerpt and TTEditor. 004 and 010 map to MergeController, ShareReview and Sharing. 136 maps to RunController and the bounded selection reader in TTEditor. The native regression checks are WindowLayoutChecks, BridgeChecks, MergeControllerChecks and RunControllerChecks. The menu inventory is recorded in DocumentPinningChecks and menu-tree.json.
+
+## Apple links and locations
+
+012 and 055 map to RangeLink, DocumentOpening, TTEditor and the Open at Location App Intent. 013 maps to SymbolLink and the native definition index. DocumentOpenSaveChecks covers strict coordinates and file-local definition resolution. 015 maps to MarkdownDocumentLink, MarkdownHeadingLink and MarkdownDocumentLinkChecks. 046 maps to CopyPathFormat, TabCommands and TabCommandNativeChecks. The native menu fixture retains the existing line link, heading link and Copy File Path.

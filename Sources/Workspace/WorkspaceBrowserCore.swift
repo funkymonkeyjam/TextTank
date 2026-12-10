@@ -32,8 +32,8 @@ package struct WorkspaceBrowserState: Codable, Equatable {
         let path = Self.identity(file)
         return folders.filter {
             let folder = Self.identity($0)
-            return path.hasPrefix(folder == "/" ? folder : folder + "/")
-        }.max { Self.identity($0).count < Self.identity($1).count }
+            return path.utf8.starts(with: (folder == "/" ? folder : folder + "/").utf8)
+        }.max { Self.identity($0).utf8.count < Self.identity($1).utf8.count }
     }
     package func gitFolder(for file: URL) -> URL? {
         guard let enabled = gitFolders, !enabled.isEmpty, let root = workspaceFolder(for: file) else { return nil }

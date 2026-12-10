@@ -1387,7 +1387,7 @@ extension DocumentChecks {
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
                     "shareDocumentCopy:", "reviewSelectionForSharing:", "dragExcerpt:", "showFileInformation:",
                     "copyForThisMacOnly:",
-                    "copyLinkToThisLine:"
+                    "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:"
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })
@@ -1409,6 +1409,12 @@ extension DocumentChecks {
                         "modifiers": "1048576", "target": "responder"
                     ]
                 })
+            accounted += identities([
+                [
+                    "action": "performTabCommand:", "object": "copyPathAs", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ]
+            ])
             accounted += identities(
                 ["sharePatch", "shareSummary"].map {
                     [

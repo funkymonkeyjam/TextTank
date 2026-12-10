@@ -471,7 +471,7 @@ import UniformTypeIdentifiers
     /// False if edits arrived during a save, so Scintilla's save point no longer identifies the disk bytes.
     private var savepointMatchesDisk = true
     /// Ordinary dirty state shared by editor-change and format-change callbacks.
-    private var hasUnsavedState: Bool { editor.modified || format != savedFormat || !savepointMatchesDisk }
+    var hasUnsavedState: Bool { editor.modified || format != savedFormat || !savepointMatchesDisk }
     /// Recovery also keeps an untouched restored document: its framework dirty flag is independent
     /// of the freshly loaded editor's save point and format checkpoint. Keep this broader rule distinct.
     private var shouldKeepRecoveryCopy: Bool {

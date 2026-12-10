@@ -141,8 +141,15 @@ extension AppDelegate {
         copyOptions.addItem(SourceAction.localCopy.item())
         copyOptions.addItem(.separator())
         copyOptions.addItem(SourceAction.lineLink.item())
+        copyOptions.addItem(SourceAction.rangeLink.item())
+        copyOptions.addItem(SourceAction.symbolLink.item())
         copyOptions.addItem(
             title: "Copy Link to Heading", action: #selector(EditorWindowController.copyLinkToHeading(_:)))
+        copyOptions.addItem(.separator())
+        let pathItem = copyOptions.addItem(
+            title: TabCommand.copyPathAs.title, action: #selector(performTabCommand(_:)),
+            target: self, representedObject: TabCommand.copyPathAs.rawValue)
+        pathItem.identifier = NSUserInterfaceItemIdentifier("tabs.command.copyPathAs")
         edit.addSubmenu(automations.pasteThroughMenu())
         edit.addItem(
             title: EditorCommand.selectAll.title, action: #selector(NSText.selectAll(_:)),
@@ -241,6 +248,9 @@ extension AppDelegate {
             target: settings)
         typing.addItem(
             title: "Insert Snippet…", action: #selector(SnippetController.insertSnippet(_:)), target: snippets)
+        typing.addItem(
+            title: Strings.text("links.insert", "Insert Document Link…"),
+            action: #selector(EditorWindowController.insertDocumentLink(_:)))
         typing.addItem(
             title: "Manage Snippets…", action: #selector(SnippetController.manageSnippets(_:)), target: snippets)
         typing.addItem(
@@ -424,7 +434,7 @@ extension AppDelegate {
         var closeSeveral: NSMenu?
         for section in TabCommandController.sections {
             window.addItem(.separator())
-            for command in section {
+            for command in section where command != .copyPathAs {
                 var window = window
                 if several.contains(command) {
                     let submenu = closeSeveral ?? window.addSubmenu(titled: "Close Multiple Tabs")
@@ -527,7 +537,7 @@ extension NSMenu {
 }
 
 @MainActor enum SourceAction: CaseIterable {
-    case share, dragExcerpt, localCopy, lineLink, spellSelection, spellDocument
+    case share, dragExcerpt, localCopy, lineLink, rangeLink, symbolLink, spellSelection, spellDocument
 
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
@@ -552,6 +562,14 @@ extension NSMenu {
             title = "Check Spelling in Document…"
             action = #selector(EditorWindowController.checkDocumentSpelling(_:))
             help = "Review spelling from the start of this document with the Mac spelling checker, up to 1 MB."
+        case .rangeLink:
+            title = Strings.text("links.copyRange", "Copy Link to Selection")
+            action = #selector(EditorWindowController.copyLinkToRange(_:))
+            help = "The link includes the selection’s location and the full local file path."
+        case .symbolLink:
+            title = Strings.text("links.copySymbol", "Copy Link to Symbol…")
+            action = #selector(EditorWindowController.copyLinkToSymbol(_:))
+            help = "Choose a heading or declaration. The link includes its name and the full local file path."
         case .lineLink:
             title = "Copy Link to This Line"
             action = #selector(EditorWindowController.copyLinkToThisLine(_:))

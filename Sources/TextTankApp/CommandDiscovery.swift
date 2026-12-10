@@ -385,6 +385,9 @@ struct CommandRecents: Equatable {
             return ("Reviews this document with the Mac spelling checker, up to 1 MB", nil)
         case "stopSpelling:": return ("Stops the current spelling check", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
+        case "copyLinkToRange:": return ("Copies a selection location and the full local file path", nil)
+        case "copyLinkToSymbol:": return ("Copies a symbol name and the full local file path", nil)
+        case "insertDocumentLink:": return ("Choose a file and optional heading • Edits Markdown", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
@@ -431,7 +434,8 @@ struct CommandRecents: Equatable {
         case "performTabCommand:":
             switch item.representedObject as? String {
             case TabCommand.reveal.rawValue: return ("Reads active file path • Shows it in Finder", nil)
-            case TabCommand.copyPath.rawValue: return ("Reads active file path • Writes clipboard", nil)
+            case TabCommand.copyPath.rawValue, TabCommand.copyPathAs.rawValue:
+                return ("Reads active file path • Writes clipboard", nil)
             default: return ("Reads workspace tabs • Changes tab order, selection or open documents", nil)
             }
         case "moveFocusToNextArea:", "moveFocusToPreviousArea:":

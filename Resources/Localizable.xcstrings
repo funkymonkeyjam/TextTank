@@ -4351,6 +4351,424 @@
           }
         }
       }
+    },
+    "path.filename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filename"
+          }
+        }
+      }
+    },
+    "path.relative": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace-Relative Path"
+          }
+        }
+      }
+    },
+    "path.url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File URL"
+          }
+        }
+      }
+    },
+    "path.shell": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shell-Quoted Path"
+          }
+        }
+      }
+    },
+    "path.copySheet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path As"
+          }
+        }
+      }
+    },
+    "path.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "path.find": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a path format"
+          }
+        }
+      }
+    },
+    "path.outside": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is outside the workspace folders."
+          }
+        }
+      }
+    },
+    "path.base": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative to this workspace folder"
+          }
+        }
+      }
+    },
+    "links.insert": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Document Link…"
+          }
+        }
+      }
+    },
+    "links.copyRange": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link to Selection"
+          }
+        }
+      }
+    },
+    "links.copySymbol": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link to Symbol…"
+          }
+        }
+      }
+    },
+    "link.insert.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save this Markdown document to give relative links a starting folder."
+          }
+        }
+      }
+    },
+    "link.insert.selection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a caret or select a single line of up to 4 KB for the link label."
+          }
+        }
+      }
+    },
+    "link.insert.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document link insertion is not recorded in macros."
+          }
+        }
+      }
+    },
+    "link.insert.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Document Link"
+          }
+        }
+      }
+    },
+    "link.insert.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Document Link"
+          }
+        }
+      }
+    },
+    "link.insert.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose File"
+          }
+        }
+      }
+    },
+    "link.insert.files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search workspace files"
+          }
+        }
+      }
+    },
+    "link.insert.back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Another File"
+          }
+        }
+      }
+    },
+    "link.insert.noRoots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a workspace folder to search its files."
+          }
+        }
+      }
+    },
+    "link.insert.searching": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading workspace file names…"
+          }
+        }
+      }
+    },
+    "link.insert.noFiles": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching files"
+          }
+        }
+      }
+    },
+    "link.insert.moreFiles": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the first 200 matches. Refine the search."
+          }
+        }
+      }
+    },
+    "link.insert.chooseFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file to see its link and any available headings."
+          }
+        }
+      }
+    },
+    "link.insert.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial results. Some files or folders were unavailable or the scan reached its limit."
+          }
+        }
+      }
+    },
+    "link.insert.ambiguous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several open documents refer to this file. Close the other version to choose a heading."
+          }
+        }
+      }
+    },
+    "link.insert.indexLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The heading index could not include every heading within its limits."
+          }
+        }
+      }
+    },
+    "link.insert.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert"
+          }
+        }
+      }
+    },
+    "link.insert.headings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search this file’s headings"
+          }
+        }
+      }
+    },
+    "link.insert.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the chosen file…"
+          }
+        }
+      }
+    },
+    "link.insert.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the file or a heading. Each row shows the relative destination."
+          }
+        }
+      }
+    },
+    "link.insert.onlyFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the file link is available."
+          }
+        }
+      }
+    },
+    "link.insert.moreHeadings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter to find headings beyond the first 200 results."
+          }
+        }
+      }
+    },
+    "link.insert.noHeading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching target"
+          }
+        }
+      }
+    },
+    "path.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Path As…"
+          }
+        }
+      }
+    },
+    "link.symbol.navigationChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The starting view or document changed. Open the symbol link again when you’re ready to navigate."
+          }
+        }
+      }
+    },
+    "link.location.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t show this location. Try again when you’re ready to navigate."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
