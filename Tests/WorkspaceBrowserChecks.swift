@@ -919,18 +919,21 @@ import os
                 try Data(contentsOf: corruptURL) == corruptBytes,
                 "opening document preserves corrupt workspace evidence")
             let watched = try corruptController.open(fresh)
-            // F86/F227: one inspection, with the clock injected so the sample counts as settled.
-            let later = WorkspaceStore.currentSecond() + 60
+            // Document opens can outlast the settling window. Exercise both sides using the file's own timestamps.
+            var freshStat = stat()
+            try require(stat(fresh.path, &freshStat) == 0, "fixture: stat the monitored file")
+            let lastWrite = Int64(max(freshStat.st_mtimespec.tv_sec, freshStat.st_ctimespec.tv_sec))
+            let freshnessBoundary = lastWrite + FileSignature.settleSeconds
             let freshDigest = WorkspaceStore.fingerprint(Data("fresh".utf8))
             func openDescriptors() -> Int {
                 (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1
             }
             let descriptorsBefore = openDescriptors()
-            let unsettled = DocumentMonitor.inspect(fresh, expected: freshDigest)
+            let unsettled = DocumentMonitor.inspect(fresh, expected: freshDigest, now: freshnessBoundary)
             check(
                 unsettled.status == .unchanged && unsettled.readFile && unsettled.sample == nil,
                 "a file written a moment ago is read and leaves nothing to reuse")
-            let firstLook = DocumentMonitor.inspect(fresh, expected: freshDigest, now: later)
+            let firstLook = DocumentMonitor.inspect(fresh, expected: freshDigest, now: freshnessBoundary + 1)
             check(
                 firstLook.status == .unchanged && firstLook.readFile && firstLook.sample?.digest == freshDigest,
                 "the first inspection reads and hashes the file")
@@ -942,8 +945,7 @@ import os
             check(
                 otherBaseline.status == .changed && !otherBaseline.readFile,
                 "a new baseline is compared with the known digest without reading the file")
-            var freshStat = stat()
-            try require(stat(fresh.path, &freshStat) == 0, "fixture: stat the monitored file")
+            let later = WorkspaceStore.currentSecond() + 60
             let inPlace = try FileHandle(forWritingTo: fresh)
             try inPlace.write(contentsOf: Data("FRESH".utf8))
             try inPlace.close()

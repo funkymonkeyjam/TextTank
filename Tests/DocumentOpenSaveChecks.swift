@@ -1940,6 +1940,63 @@ extension DocumentChecks {
                     progress: Progress(totalUnitCount: 1))
             }
         }
+        section("symbol navigation from a loading Preview", #line) {
+            let file = area.appendingPathComponent("one-heading.md")
+            try Data("# Arrival\n".utf8).write(to: file)
+            let doc = try TextOpenRequest(path: file.path, line: nil).open()
+            defer { doc.close() }
+            let pane = try requireValue(doc.presentation, "symbol tab")
+            let window = try requireValue(pane.hostWindow, "symbol window")
+            let delegate = AppDelegate()
+            delegate.workspaceWindow = pane.host
+            delegate.noteActive(pane)
+            try require(doc.applyLanguage("markdown", using: delegate.languages), "fixture: apply the Markdown profile")
+            let link = try SymbolLink(file: file, grammar: "markdown", name: "Arrival", encoding: .utf8)
+            guard case .parsed(let table) = DelimitedTable.parse(Data("item,value".utf8), delimiter: ",") else {
+                throw WorkspaceError.invalid("Preview table fixture did not parse.")
+            }
+            for movesToField in [true, false] {
+                _ = pane.setViewMode(.preview)
+                let preview = try requireValue(pane.previewCoordinator?.pane, "loading symbol origin")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
+                preview.addSubview(field)
+                defer { field.removeFromSuperview() }
+                let selection = pane.activeEditor.selectionSnapshot
+                var outcome: Result<Void, Error>?
+                Task { @MainActor in
+                    preview.show(.message("Loading"), documentURL: nil)
+                    window.makeFirstResponder(preview)
+                    // This runs at the first suspension after the navigator captures its origin.
+                    Task { @MainActor in
+                        if movesToField { window.makeFirstResponder(field) }
+                        preview.show(.table(table), documentURL: nil)
+                    }
+                    do {
+                        try await delegate.symbolLinks.open(link, in: delegate)
+                        outcome = .success(())
+                    } catch { outcome = .failure(error) }
+                }
+                try require(spinUntil("symbol navigation completed") { outcome != nil }, "symbol navigation completed")
+                let resolved = try requireValue(outcome, "symbol result")
+                if movesToField {
+                    guard case .failure(let error) = resolved else {
+                        throw WorkspaceError.invalid("Symbol navigation took focus from a chosen field.")
+                    }
+                    check(
+                        error.localizedDescription.contains("symbol link again") && field.currentEditor() != nil
+                            && window.firstResponder === field.currentEditor() && pane.viewMode == .preview
+                            && pane.activeEditor.selectionSnapshot == selection,
+                        "a chosen field keeps its focus and selection with an actionable symbol link error")
+                } else {
+                    try resolved.get()
+                    check(
+                        pane.viewMode == .both && pane.sourceOwnsCommandFocus
+                            && pane.activeEditor.selectedText == "Arrival"
+                            && !doc.isDocumentEdited,
+                        "an automatic Preview handoff preserves unique symbol navigation to Source")
+                }
+            }
+        }
     }
     @MainActor private static func checkSourceCopy(_ doc: TextDocument, disk: Data) throws {
         let pane = try requireValue(doc.presentation, "fixture: open source for clipboard commands")
@@ -2003,6 +2060,33 @@ extension DocumentChecks {
         check(editor.checkedUTF8Data == disk, "one Undo still reaches the edit preceding local copy")
     }
 
+    @MainActor static func checkPreviewNavigationFocus(_ pane: EditorWindowController) throws {
+        let preview = try requireValue(pane.previewCoordinator?.pane, "mounted Preview")
+        let window = try requireValue(pane.hostWindow, "mounted Preview window")
+        guard case .parsed(let table) = DelimitedTable.parse(Data("item,value".utf8), delimiter: ",") else {
+            throw WorkspaceError.invalid("Preview table fixture did not parse.")
+        }
+        preview.show(.message("Loading"), documentURL: nil)
+        try require(window.makeFirstResponder(preview), "loading Preview has keyboard focus")
+        let origin = ExactLocation.navigationStillCurrent()
+        preview.show(.table(table), documentURL: nil)
+        check(
+            window.firstResponder === preview.tablePresenter?.tableView && origin(),
+            "rendering moves focus from loading Preview to its presenter and keeps the pending location")
+
+        preview.show(.message("Loading"), documentURL: nil)
+        try require(window.makeFirstResponder(preview), "loading Preview regains focus")
+        let otherOrigin = ExactLocation.navigationStillCurrent()
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
+        preview.addSubview(field)
+        defer { field.removeFromSuperview() }
+        try require(window.makeFirstResponder(field), "different field accepts focus during loading")
+        preview.show(.table(table), documentURL: nil)
+        check(
+            field.currentEditor() != nil && window.firstResponder === field.currentEditor() && !otherOrigin(),
+            "choosing a field during Preview loading keeps its keyboard focus and cancels the pending location")
+    }
+
     @MainActor static func checkRangeLink(in folder: URL) throws {
         let data = Data("prefix\r\n甲\t🍋e\u{301}\r\nשלום xyz".utf8)
         let file = folder.appendingPathComponent("range +&%#? 雪.md")
@@ -2058,6 +2142,7 @@ extension DocumentChecks {
         other.close()
         opened.showWindows()
         _ = pane.setViewMode(.preview)
+        try checkPreviewNavigationFocus(pane)
         check(
             try request(raw) === opened && pane.viewMode == .both && pane.sourceOwnsCommandFocus,
             "a valid range reveals Source from a Preview-only tab")

@@ -206,6 +206,10 @@ extension EditorWindowController {
 /// Resolve first. A missing definition or cancelled duplicate choice must never publish a new tab.
 @MainActor final class SymbolLinkNavigator {
     nonisolated static let tooLarge = WorkspaceError.invalid("Symbol links support files up to 2 MiB.")
+    private static let navigationChanged = WorkspaceError.invalid(
+        Strings.text(
+            "link.symbol.navigationChanged",
+            "The starting view or document changed. Open the symbol link again when you’re ready to navigate."))
     private(set) var picker: ChoicePanel?
     private(set) var loading = false
 
@@ -259,13 +263,13 @@ extension EditorWindowController {
         }
         let origin = host.active, editor = origin?.activeEditor
         let caret = editor?.selectionCaret, anchor = editor?.selectionAnchor, originalRevision = editor?.revision
-        let responder = host.window?.firstResponder
+        let navigationStillCurrent = ExactLocation.navigationStillCurrent()
         func requireOrigin() throws {
             guard host.active === origin, origin?.activeEditor === editor, editor?.selectionCaret == caret,
                 editor?.selectionAnchor == anchor, editor?.revision == originalRevision,
                 !host.isMutatingGroups, !host.tabCommands.isBusy, !host.tabCommands.isTerminating,
                 !TextDocument.quitIsCertain, !CompareCommandScope.blocksWorkspace
-            else { throw FormFailure.documentChanged }
+            else { throw Self.navigationChanged }
         }
         loading = true
         defer { loading = false }
@@ -321,8 +325,9 @@ extension EditorWindowController {
             }
         }
         try validateTarget()
-        guard app.canManageWorkspaces, host.window?.firstResponder === responder else {
-            throw FormFailure.documentChanged
+        // Once shown, the duplicate chooser owns keyboard focus and revalidates its target separately.
+        guard app.canManageWorkspaces, navigationStillCurrent() else {
+            throw Self.navigationChanged
         }
         guard let first = matches.first else {
             throw WorkspaceError.invalid(

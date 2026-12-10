@@ -4747,6 +4747,28 @@
           }
         }
       }
+    },
+    "link.symbol.navigationChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The starting view or document changed. Open the symbol link again when you’re ready to navigate."
+          }
+        }
+      }
+    },
+    "link.location.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t show this location. Try again when you’re ready to navigate."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

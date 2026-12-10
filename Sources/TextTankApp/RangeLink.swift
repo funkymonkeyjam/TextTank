@@ -123,6 +123,10 @@ struct SourceRangeLink {
     private static var opening = false
     private nonisolated static let stale = WorkspaceError.invalid(
         "The file or its text has changed. Copy a new range link.")
+    private static let unavailable = WorkspaceError.invalid(
+        Strings.text(
+            "link.location.unavailable",
+            "TextTank couldn’t show this location. Try again when you’re ready to navigate."))
     private static let outside = WorkspaceError.invalid(
         "This location is outside the text, inside a tab, or beyond 64 KiB on its line.")
     /// Compare the source of an asynchronous navigation before publishing the destination.
@@ -134,7 +138,10 @@ struct SourceRangeLink {
         // Large multiple selections stay bounded. For ordinary selections, compare the actual
         // state because a paint-only Scintilla notification can advance the generation.
         let selection = (editor?.selectionCount ?? 0) <= 1024 ? editor?.selectionSnapshot : nil
-        let responder = host.window?.firstResponder, key = NSApp.keyWindow
+        let window = host.window, responder = window?.firstResponder, key = NSApp.keyWindow
+        let preview = pane?.previewCoordinator?.pane
+        let loading = preview.flatMap { responder === $0 && $0.focusView === $0 ? $0 : nil }
+        let focusGeneration = loading?.automaticFocusGeneration
         return {
             guard host.acceptsDocumentCreation, !host.tabCommands.isBusy, !host.tabCommands.isReopening,
                 !host.tabCommands.isTerminating, !host.hasAttachedSheet, NSApp.modalWindow == nil,
@@ -142,8 +149,14 @@ struct SourceRangeLink {
                 !CompareCommandScope.blocksWorkspace, host.model == model, host.tabSelection == tabs,
                 host.active === pane, pane?.activeEditor === editor, pane?.viewMode == mode,
                 editor?.revision == revision,
-                host.window?.firstResponder === responder, NSApp.keyWindow === key
+                host.window === window, NSApp.keyWindow === key
             else { return false }
+            if window?.firstResponder !== responder {
+                guard let loading, pane?.previewCoordinator?.pane === loading,
+                    loading.automaticFocusGeneration != focusGeneration,
+                    let handedOff = loading.automaticFocusResponder, window?.firstResponder === handedOff
+                else { return false }
+            }
             if let selection {
                 return (editor?.selectionCount ?? 0) <= 1024 && editor?.selectionSnapshot == selection
             }
@@ -164,7 +177,7 @@ struct SourceRangeLink {
             anchor.line > 0, anchor.column > 0, caret.line > 0, caret.column > 0
         else { throw outside }
         let stillCurrent = navigationStillCurrent()
-        guard stillCurrent(), !opening else { throw FormFailure.busy }
+        guard stillCurrent(), !opening else { throw unavailable }
         opening = true
         defer { opening = false }
         let (url, canonical, initialIdentity) = try await Task.detached {
@@ -183,7 +196,7 @@ struct SourceRangeLink {
         ) {
             guard !document.isClosed, !document.isHeldForQuit, !document.quitCloseDeferred,
                 !document.hasPendingRelocation
-            else { throw FormFailure.busy }
+            else { throw unavailable }
             let editor = document.presentation?.activeEditor ?? document.editor
             if let range {
                 guard SourceRangeLink.version(of: document) == range.version,
@@ -202,7 +215,7 @@ struct SourceRangeLink {
         }
 
         try Task.checkCancellation()
-        guard stillCurrent() else { throw FormFailure.busy }
+        guard stillCurrent() else { throw unavailable }
         func existing() throws -> TextDocument? {
             let registered = controller.documents.compactMap { $0 as? TextDocument }.filter(\.isOpen)
             let exact = registered.filter { $0.diskURL == canonical }
@@ -220,7 +233,7 @@ struct SourceRangeLink {
                     "This file is open under a different path. Use the path of the open document.")
             }
             // An unregistered document can still be owned by AppKit during quit review.
-            guard controller.document(for: url) == nil else { throw FormFailure.busy }
+            guard controller.document(for: url) == nil else { throw unavailable }
             return nil
         }
         var document = try existing()
@@ -241,7 +254,7 @@ struct SourceRangeLink {
                 }
             }.value
             try Task.checkCancellation()
-            guard stillCurrent() else { throw FormFailure.busy }
+            guard stillCurrent() else { throw unavailable }
             document = try existing()
             if document == nil {
                 let width = projectWidth ?? EditorServices.current?.settings?.value.tabWidth

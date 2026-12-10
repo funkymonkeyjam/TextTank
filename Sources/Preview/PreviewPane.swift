@@ -189,12 +189,23 @@ import TextTankCore
         passFocusToPresenter()
     }
 
+    private(set) weak var automaticFocusResponder: NSResponder?
+    private(set) var automaticFocusGeneration: UInt = 0
+
     /// While the pane showed only a sentence it held the keyboard itself. Once a presenter is
     /// showing, the keyboard belongs to it, so that arrow keys scroll and select.
     private func passFocusToPresenter() {
         connectKeyViews()
         guard let window, window.firstResponder === self, focusView !== self else { return }
-        window.makeFirstResponder(focusView)
+        let presenter = focusView
+        if window.makeFirstResponder(presenter), let focused = window.firstResponder as? NSView,
+            focused.isDescendant(of: presenter)
+        {
+            // WebKit can delegate focus to an internal view. Keep the actual result of
+            // this automatic handoff so pending navigation can distinguish it from a click.
+            automaticFocusResponder = focused
+            automaticFocusGeneration &+= 1
+        }
     }
 
     /// Makes `view` the one presenter that is visible, or none.
@@ -305,6 +316,7 @@ import TextTankCore
 
     /// Stops all work and releases the presenters, the web view among them.
     func tearDown() {
+        automaticFocusResponder = nil
         webPresenter?.tearDown()
         webPresenter = nil
         tablePresenter = nil
