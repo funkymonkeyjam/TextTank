@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import TextTankCore
 import EditorBridge
 import NativeSearch
@@ -898,9 +899,10 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
             let represented = window.representedURL, represented == doc.fileURL,
             let disk = doc.diskURL, let identity = doc.diskReadIdentity
         else { return false }
-        if let offered = pasteboard.string(forType: .fileURL), URL(string: offered)?.path != represented.path {
-            return false
-        }
+        let generation = pasteboard.changeCount
+        guard let items = pasteboard.pasteboardItems,
+            items.isEmpty || (items.count == 1 && Self.proxyItem(items[0], represents: represented))
+        else { return false }
         // The delegate must answer synchronously. Bound the wait even for an unplugged
         // volume, inspect only this URL, and never request document contents.
         let expected = "file:\(identity.device):\(identity.inode)"
@@ -916,9 +918,23 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
                 return url.path
             }
         }
-        guard result.first?.file == represented.path else { return false }
-        pasteboard.declareTypes([.fileURL], owner: nil)
-        return pasteboard.setString(represented.absoluteString, forType: .fileURL)
+        guard result.first?.file == represented.path, pasteboard.changeCount == generation else { return false }
+        // Preserve AppKit's file representations and any associated access grants.
+        return !items.isEmpty || pasteboard.writeObjects([represented as NSURL])
+    }
+
+    private static func proxyItem(_ item: NSPasteboardItem, represents url: URL) -> Bool {
+        guard let payload = item.string(forType: .fileURL), let offered = URL(string: payload),
+            (try? WorkspaceStore.validateLocalURL(offered)) != nil, offered.path == url.path
+        else { return false }
+        // The native proxy can also publish its one filename as a legacy property list.
+        // Inspect the item's declared types; the board-wide types include synthesized flavors.
+        return item.types.allSatisfy { type in
+            if type == .fileURL { return true }
+            let names = UTType(type.rawValue)?.tags[.init(rawValue: "com.apple.nspboard-type")]
+            return names?.contains("NSFilenamesPboardType") == true
+                && item.propertyList(forType: type) as? [String] == [url.path]
+        }
     }
 
     /// A tab changed between Source, Preview and Both, or its document gained or lost a preview.

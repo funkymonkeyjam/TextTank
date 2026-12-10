@@ -2482,6 +2482,31 @@ extension DocumentChecks {
                 spinUntil("metadata for the saved file and mixed editor line endings") {
                     finder.isEnabled && value("Line endings") == "Mixed EOL"
                 }, "disk metadata and editor status arrived")
+            let path = try requireValue(
+                views.compactMap { $0 as? NSTextField }.first {
+                    $0.identifier?.rawValue == "document.information.Path"
+                },
+                "the saved path field")
+            let close = try requireValue(
+                views.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "document.information.close" },
+                "the close button")
+            let tabEvent = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: "\t",
+                    charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "an owned Tab event")
+            try require(panel.makeFirstResponder(close), "focus Close")
+            panel.sendEvent(tabEvent)
+            let selection = try requireValue(path.currentEditor() as? NSTextView, "Tab reaches the full saved path")
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            check(
+                panel.firstResponder === selection
+                    && selection.writeSelection(to: board, types: selection.writablePasteboardTypes)
+                    && board.string(forType: .string) == doc.diskURL?.path && !path.isEditable,
+                "the full saved path including visually truncated parts can be copied by keyboard")
+            panel.sendEvent(tabEvent)
+            check(panel.firstResponder === finder, "Tab exits the selected path and reaches Finder")
             let expectedSize = Int64(bytes.count).formatted(.byteCount(style: .file, allowedUnits: .bytes))
             check(
                 value("Size") == expectedSize && value("POSIX permissions") == "0640 (rw-r-----)"

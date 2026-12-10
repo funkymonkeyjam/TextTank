@@ -244,6 +244,25 @@ extension DocumentChecks {
                 window.delegate?.window?(window, shouldDragDocumentWith: event, from: .zero, with: board) == true
             }
             check(drag(), "a clean file can be dragged from the title bar")
+            board.clearContents()
+            let represented = try requireValue(doc.fileURL, "represented saved URL")
+            board.setPropertyList([represented.path], forType: .init("NSFilenamesPboardType"))
+            let nativeGeneration = board.changeCount, nativeTypes = board.pasteboardItems?.first?.types
+            check(
+                drag() && board.changeCount == nativeGeneration && board.pasteboardItems?.first?.types == nativeTypes,
+                "AppKit's verified native file item retains its original pasteboard ownership and representations")
+            board.clearContents()
+            let mixed = NSPasteboardItem()
+            mixed.setString(represented.absoluteString, forType: .fileURL)
+            mixed.setString("unrelated synthetic data", forType: .string)
+            board.writeObjects([mixed])
+            check(!drag(), "a file item with extra text is refused")
+            board.clearContents()
+            board.writeObjects([represented as NSURL, area.appendingPathComponent("other.txt") as NSURL])
+            check(!drag(), "two offered files cannot be dragged as one document")
+            board.clearContents()
+            board.setString("https://example.invalid" + represented.path, forType: .fileURL)
+            check(!drag(), "a nonfile URL with the same path is refused")
             let responder = window.firstResponder
             edit(doc, "only in the editor")
             let selection = doc.editor.selectionSnapshot
