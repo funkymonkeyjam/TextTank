@@ -24,20 +24,7 @@ private actor NamedWorkspaceReader {
     // No symbolically linked component, including an ancestor replaced since capture.
     // Verify the actual mount and object before admitting anything to the browser or editor.
     nonisolated static func inspect(_ url: URL, directory: Bool) throws -> FileSignature {
-        var entry = stat()
-        guard lstat(url.path, &entry) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        guard entry.st_mode & S_IFMT == (directory ? S_IFDIR : S_IFREG) else { throw WorkspaceError.unsafeLocation }
-        guard entry.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
-        let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK | (directory ? O_DIRECTORY : 0)
-        let fd = Darwin.open(FileResidency.noFollowPath(url.path), flags)
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(fd) }
-        var info = stat(), volume = statfs()
-        guard fstat(fd, &info) == 0, info.st_dev == entry.st_dev, info.st_ino == entry.st_ino,
-            fstatfs(fd, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0
-        else { throw WorkspaceError.unsafeLocation }
-        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
-        return FileSignature(info)
+        try FileSignature(WorkspaceLocationIdentity.metadata(url, directory: directory))
     }
 
     func prepare(_ definition: NamedWorkspace, openPaths: Set<String>, openFiles: [FileSignature]) throws -> Result {

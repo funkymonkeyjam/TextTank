@@ -26,6 +26,12 @@ import AppKit
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
+        controller.reviewFavoriteSession = { [weak self] favorite in
+            let read = try FileResidency.withoutDownloads { try WorkspaceStore.captureRegularFile(favorite.url) }
+            guard favorite.refersTo(read.sample.readIdentity) else { throw NavigationFavorite.stale }
+            let session = try WorkspaceSession.decode(read.data)
+            self?.workspace.openSession(at: favorite.url, captured: session)
+        }
         controller.languageTools.searchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.currentDocument = { [weak self] in self?.currentDocument }
         return controller
@@ -61,7 +67,7 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
-        case #selector(manageNamedWorkspaces(_:)): return canManageWorkspaces
+        case #selector(manageNamedWorkspaces(_:)), #selector(manageNamedBookmarkSets(_:)): return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
         case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil
@@ -85,6 +91,8 @@ import AppKit
         case #selector(findNextShared(_:)), #selector(findPreviousShared(_:)),
             #selector(nextDocumentTab(_:)), #selector(previousDocumentTab(_:)):
             return currentDocumentController != nil
+        case #selector(showTabOverview(_:)):
+            return knownWorkspace != nil && canShowTabOverview
         case #selector(showDocumentTabs(_:)): return knownWorkspace?.presentations.isEmpty == false
         default:
             return true

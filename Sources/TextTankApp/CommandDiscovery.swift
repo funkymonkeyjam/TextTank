@@ -390,6 +390,10 @@ struct CommandRecents: Equatable {
         case "insertDocumentLink:": return ("Choose a file and optional heading • Edits Markdown", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
+        case "manageNamedBookmarkSets:":
+            return (Strings.text("bookmarks.sets.discovery", "Organize and revisit saved lines across files"), nil)
+        case "showTabOverview:":
+            return ("Filter open views by project, edited or pinned state and move them between groups", nil)
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "dragExcerpt:": return ("Prepares the selection as styled and plain text for dragging", nil)
@@ -421,6 +425,7 @@ struct CommandRecents: Equatable {
             return ("Reads active document and its earlier versions • Shows differences", nil)
         case "clearLocalHistory:":
             return ("Reads local history • Deletes kept earlier versions after confirmation", nil)
+        case "createBeside:": return ("Reads the chosen location • Creates a reviewed file or folder", nil)
         case "saveSession:": return ("Reads workspace documents • Writes a saved session", nil)
         case "openSession:": return ("Reads saved session • Opens workspace documents", nil)
         case "exportUDL", "exportStyled:": return ("Reads language or styled text • Writes chosen file", nil)

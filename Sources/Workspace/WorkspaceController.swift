@@ -95,10 +95,10 @@ import AppKit
     }
     /// The review-and-restore prompt for one snapshot file. Also reached when a snapshot is
     /// opened from Finder or File > Open, so it is never shown as an editable JSON document.
-    func openSession(at url: URL) {
+    func openSession(at url: URL, captured: WorkspaceSession? = nil) {
         guard !CompareCommandScope.blocksWorkspace else { return }
         do {
-            let session = try WorkspaceStore.load(from: url)
+            let session = try captured ?? WorkspaceStore.load(from: url)
             // The first prompt is built from the session alone. The files it names are read
             // only if the person asks, off the main thread, and the same prompt then returns
             // with one status line per document.

@@ -95,3 +95,11 @@ Tools → Run Commands reviews expanded selection arguments and extension standa
 ## Local links and exact locations
 
 A saved Source selection can produce a version-checked link with directional anchor and caret. A named definition link resolves within one file and asks the user to distinguish repeated names. The Markdown authoring sheet inserts a reviewed relative link as a single source edit. Copy Path As offers four clipboard formats from the captured tab. Shortcuts accepts a local text file and strict one-based line and column. All five flows preserve ordinary editing, clipboard and existing point-link behavior. DS-20–24, DS-42, DS-52, DS-70–74, DS-90, DS-97 and DS-107 apply.
+
+A saved tab or browser folder can create an empty file or folder in its reviewed destination. Creation revalidates the captured source and parent and refuses an existing name. File → Workspace and both context menus use the same action. DS-20, DS-21, DS-42, DS-70, DS-73 and DS-107 apply.
+
+Workspace Browser Favorites keeps ordered file and folder references independently of open tabs and recent files. Control-Return exposes navigation, membership and ordering actions. A folder opens a file chooser at its location. DS-D11, DS-20–24, DS-42, DS-67, DS-70–73, DS-90 and DS-107 apply.
+
+## Workspace navigation and bookmark sets
+
+042 reviews named-workspace path changes before Apply. 045 creates a new file or subfolder at a reviewed parent with exclusive creation. 048 arranges selected open views across existing groups and refuses clone collisions. 018 stores named sets of local line references and optional notes, checks the file version before navigation and requires explicit Locate for uncertainty. Each command preserves document bytes, recovery and shared Scintilla Undo. DS-20–24, DS-41–45, DS-52, DS-67, DS-70–74, DS-90, DS-97 and DS-107 apply.

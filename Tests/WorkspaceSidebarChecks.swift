@@ -475,7 +475,8 @@ import EditorBridge
             "The saved folder offers its local language server controls")
         check(
             rootMenu.items.map(\.title) == [
-                "Open", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks", "Language Server…"
+                "Open", "New File or Folder Here…", "Refresh", "Add Folder…", "Remove Folder", "Git Change Marks",
+                "Language Server…", "Add to Favorites"
             ]
                 && rootMenu.items.allSatisfy(browser.validateMenuItem),
             "the saved root offers folder actions and the opt-in Git Change Marks command")
@@ -901,13 +902,150 @@ import EditorBridge
         check(host.setEditorLayout(.single), "fixture: one group again")
         host.activate(plainTab)
         try browser.addChosenFolder(folder)
+        try sidebarFavorites(in: root, browser: browser, window: window)
         try checkLanguageServer(in: folder, browser: browser, menu: browser.contextMenu(forRow: try row("sidebar")))
+        try createBeside(in: folder, browser: browser, host: host, folderRow: try row("sidebar"))
         try browser.store.removeFolder(folder)
         check(
             snapshot().revision == before.revision
                 && editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo")) && editor.text == lines,
             "after all of it the document is unedited and Undo still steps back the one edit made before")
         _ = notes
+    }
+    private static func sidebarFavorites(in root: URL, browser: WorkspaceBrowserController, window: NSWindow) throws {
+        let left = root.appendingPathComponent("left"), right = root.appendingPathComponent("right")
+        let fm = FileManager.default
+        for folder in [left, right] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let first = left.appendingPathComponent("Names.txt"), second = right.appendingPathComponent("Names.txt")
+        for file in [first, second] { try Data("fixture".utf8).write(to: file) }
+        let outline = browser.outline
+        let original = browser.store.state
+        let originalChooser = browser.chooseFavoriteURL
+        defer { browser.chooseFavoriteURL = originalChooser }
+        func selectedTitle() -> String? {
+            browser.outlineView(outline, objectValueFor: nil, byItem: outline.item(atRow: outline.selectedRow))
+                as? String
+        }
+        func action(_ title: String) throws -> NSMenuItem {
+            try requireValue(browser.contextMenu(forRow: outline.selectedRow).item(withTitle: title), title)
+        }
+        window.makeFirstResponder(outline)
+        try browser.addFavorite(at: first)
+        try browser.addFavorite(at: second)
+        check(selectedTitle()?.contains(right.path) == true, "Equal favorite basenames expose their parent paths")
+        let move = try action("Move Favorite Up")
+        check(
+            choose(move) && window.firstResponder === outline && selectedTitle()?.contains(right.path) == true,
+            "Moving a favorite keeps it selected with the keyboard in the outline")
+        check(
+            !browser.validateMenuItem(move) && browser.statusText.contains("position 1"),
+            "A stale row menu cannot redirect a second move; new position announced")
+        let disk = WorkspaceBrowserStore(url: browser.store.url)
+        check(
+            disk.state.navigationFavorites?.map(\.url.lastPathComponent) == ["Names.txt", "Names.txt"]
+                && disk.state.navigationFavorites?.first?.path == second.standardizedFileURL.path,
+            "Private store reload preserves the chosen order")
+        try browser.addFavorite(at: right)
+        let folderFavorite = try requireValue(browser.store.state.navigationFavorites?.last, "folder favorite")
+        var openedPanel = false
+        browser.chooseFavoriteURL = { panel, owner, done in
+            openedPanel =
+                panel.directoryURL?.standardizedFileURL.path == right.standardizedFileURL.path
+                && !panel.canCreateDirectories && owner === window
+            done(nil)
+        }
+        outline.keyDown(with: try key(36, "\r", in: window))
+        check(
+            openedPanel && window.firstResponder === outline && browser.store.state.folders == original.folders
+                && browser.store.state.gitFolders == original.gitFolders
+                && browser.store.state.languageTools == original.languageTools,
+            "Return browses the folder; Cancel preserves focus, permissions and roots")
+        try fm.moveItem(at: right, to: root.appendingPathComponent("moved"))
+        try fm.createDirectory(at: right, withIntermediateDirectories: false)
+        openedPanel = false
+        rejects("Replacement folder cannot be visited") { try browser.visitFavorite(folderFavorite) }
+        check(!openedPanel, "Replaced folder receives no open panel")
+        check(try choose(action("Remove from Favorites")), "A stale favorite can still be removed")
+        let fileFavorite = try requireValue(browser.store.state.navigationFavorites?.first, "missing file favorite")
+        rejects("A replaced parent cannot direct the file favorite elsewhere") {
+            try browser.visitFavorite(fileFavorite)
+        }
+        try Data("unrelated".utf8).write(to: second)
+        rejects("A replacement with an equal name cannot open") { try browser.visitFavorite(fileFavorite) }
+        try browser.addFavorite(at: first)
+        check(try choose(action("Remove from Favorites")), "Removing a file keeps disk bytes")
+        check(try choose(action("Remove from Favorites")), "Removing last favorite selects the group")
+        check(
+            selectedTitle() == "Favorites" && window.firstResponder === outline
+                && browser.store.state.navigationFavorites == nil
+                && (try? Data(contentsOf: first)) == Data("fixture".utf8),
+            "Empty list retains focus and keeps favorite file bytes")
+    }
+    private static func createBeside(
+        in folder: URL, browser: WorkspaceBrowserController, host: WorkspaceWindowController, folderRow: Int
+    ) throws {
+        let manager = FileManager.default
+        let work = folder.appendingPathComponent("creation-checks", isDirectory: true)
+        try manager.createDirectory(at: work, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: work) }
+        let anchor = work.appendingPathComponent("anchor")
+        let sentinel = Data("existing bytes".utf8)
+        try sentinel.write(to: anchor)
+        let signature = try requireValue(
+            WorkspaceStore.captureRegularFile(anchor).sample.readIdentity, "fixture: anchor identity")
+        let pinned = try SiblingDirectory(parent: work, source: anchor, identity: signature)
+        rejects("045 exclusive creation refuses an existing file") { _ = try pinned.create("anchor", folder: false) }
+        rejects("045 refuses a slash followed by a combining mark") {
+            _ = try pinned.create("../\u{301}escape", folder: true)
+        }
+        check(try Data(contentsOf: anchor) == sentinel, "045 collision preserves every source byte")
+        let link = work.appendingPathComponent("link")
+        try manager.createSymbolicLink(at: link, withDestinationURL: anchor)
+        rejects("045 exclusive creation refuses a destination symlink") { _ = try pinned.create("link", folder: false) }
+        try manager.moveItem(at: anchor, to: work.appendingPathComponent("old"))
+        try Data().write(to: anchor)
+        rejects("045 rejects replacement of the source file") { _ = try pinned.create("refused", folder: false) }
+        let directory = try SiblingDirectory(parent: work, source: nil, identity: nil)
+        let moved = folder.appendingPathComponent("moved", isDirectory: true)
+        try manager.moveItem(at: work, to: moved)
+        defer { try? manager.removeItem(at: moved) }
+        try manager.createDirectory(at: work, withIntermediateDirectories: false)
+        rejects("045 rejects replacement of the selected directory") {
+            _ = try directory.create("refused", folder: true)
+        }
+        check(
+            !manager.fileExists(atPath: work.appendingPathComponent("refused").path)
+                && !manager.fileExists(atPath: moved.appendingPathComponent("refused").path),
+            "045 a stale review writes to neither directory")
+
+        let rootMenu = browser.contextMenu(forRow: folderRow)
+        let item = try requireValue(
+            rootMenu.item(withTitle: WorkspaceBrowserController.createTitle), "045 folder context action")
+        check(choose(item), "045 captured browser folder opens creation review")
+        let form = try requireValue(
+            FormPanel.visible.first { $0.window.identifier?.rawValue == "workspace.createBeside" }, "045 creation sheet"
+        )
+        let controls = descendants(try requireValue(form.window.contentView, "045 content"))
+        let name = try requireValue(
+            controls.compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "create.name" },
+            "045 accessible name")
+        let kind = try requireValue(controls.compactMap { $0 as? NSPopUpButton }.first, "045 file or folder choice")
+        let submit = try requireValue(
+            controls.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "create.apply" },
+            "045 explicit Create")
+        check(
+            !submit.isEnabled && name.accessibilityLabel() != nil && kind.accessibilityLabel() != nil,
+            "045 empty name cannot create and controls have accessible names")
+        kind.selectItem(at: 1)
+        name.stringValue = "subfolder"
+        name.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: name))
+        submit.performClick(nil)
+        var folderFlag = ObjCBool(false)
+        let made = folder.appendingPathComponent("subfolder", isDirectory: true)
+        check(
+            manager.fileExists(atPath: made.path, isDirectory: &folderFlag) && folderFlag.boolValue,
+            "045 explicit Create makes a subfolder inside the captured sidebar folder")
+        try manager.removeItem(at: made)
     }
     private static func checkLanguageServer(in folder: URL, browser: WorkspaceBrowserController, menu: NSMenu) throws {
         let item = try requireValue(menu.item(withTitle: "Language Server…"), "saved folder language action")

@@ -194,6 +194,11 @@ import EditorBridge
                 item.isEnabled = stateFor(item).enabled
             }
         }
+        if let browser = EditorServices.current?.workspaceBrowser,
+            let location = browser.siblingTab(target, in: host), blockedReason() == nil
+        {
+            menu.insertItem(browser.createItem(for: location), at: 1)
+        }
         addViewModeItems(to: menu, target: target)
         if let compare = EditorServices.current?.compare {
             compare.addTabItems(to: menu) { [weak host] in

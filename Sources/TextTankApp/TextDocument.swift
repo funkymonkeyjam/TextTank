@@ -2154,19 +2154,25 @@ import UniformTypeIdentifiers
             let pinned =
                 inPlace && saveOperation == .saveOperation
                 ? AppendFavorites.shared.favoriteBeforeSaving(destination) : nil
+            let favoriteBrowser =
+                inPlace && saveOperation == .saveOperation ? EditorServices.current?.workspaceBrowser : nil
+            let navigationFavorite = favoriteBrowser?.favoriteBeforeSaving(destination)
             if let appendSaveFavorite {
                 guard inPlace, destination.path.utf8.elementsEqual(appendSaveFavorite.path.utf8) else {
                     throw FormFailure.changed
                 }
                 try appendSaveFavorite.validate()
             }
-            trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil
+            trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil || navigationFavorite != nil
             defer {
                 trackFavoriteWrite = false
                 stagedFavoriteIdentity = nil
             }
             try super.writeSafely(to: destination, ofType: typeName, for: saveOperation)
             if let pinned { AppendFavorites.shared.didSave(pinned, staged: stagedFavoriteIdentity) }
+            if let navigationFavorite {
+                favoriteBrowser?.didSaveFavorite(navigationFavorite, staged: stagedFavoriteIdentity)
+            }
             if appendSaveFavorite != nil, let updated = try? AppendFavorite(at: destination),
                 updated.refersTo(stagedFavoriteIdentity)
             {

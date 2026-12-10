@@ -914,6 +914,7 @@ extension DocumentChecks {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try checkTextURL(in: folder, delegate: AppDelegate())
             try checkRangeLink(in: folder)
+            try checkNamedBookmarkSets(in: folder)
         }
         section("invalid editor bytes preserve saved files and recovery", #line) {
             let source = area.appendingPathComponent("checked-capture.txt"), disk = Data("saved file".utf8)
@@ -2222,6 +2223,89 @@ extension DocumentChecks {
                 && huge.exactByte(line: 1, column: 65_538, tabWidth: 4) == NSNotFound
                 && huge.exactByte(line: 2, column: 4, tabWidth: 4) == huge.byteLength,
             "long lines bound the inspected prefix while later lines remain addressable")
+    }
+
+    @MainActor static func checkNamedBookmarkSets(in root: URL) throws {
+        let url = root.appendingPathComponent("named mark #1.txt")
+        let body = Data("private fixture\r\nsecond line\r\nthird".utf8)
+        try body.write(to: url)
+        let document = try TextOpenRequest(path: url.path, line: nil).open()
+        defer { if !document.isClosed { document.close() } }
+        let pane = try requireValue(document.presentation, "bookmark set source")
+        pane.clone(nil)
+        let editor = try requireValue(pane.secondary, "bookmark set clone")
+        check(
+            editor.setBookmarks([0, 1, 2]) && editor.firstBookmarkLines(2) == [0, 1],
+            "existing line bookmark selection has a bounded prefix shared by clone and primary")
+        var mark = try NamedLineBookmark.capture(document: document, editor: editor, line: 2)
+        mark.note = "Private annotation."
+        var second = mark
+        second.id = UUID()
+        second.note = nil
+        let set = NamedBookmarkSet(name: "Review", marks: [mark, second])
+        var library = NamedBookmarkLibrary(sets: [set])
+        let store = NamedBookmarkStore(url: root.appendingPathComponent("private-bookmarks/sets.json"))
+        try store.save(library, replacing: NamedBookmarkLibrary())
+        let stored = try Data(contentsOf: store.url)
+        let mode = try FileManager.default.attributesOfItem(atPath: store.url.path)[.posixPermissions] as? NSNumber
+        check(
+            try store.read() == library && mode?.intValue == 0o600
+                && !String(decoding: stored, as: UTF8.self).contains("private fixture"),
+            "duplicate labels retain different IDs and only supplied local notes are stored")
+        func visit(_ mark: NamedLineBookmark) throws -> TextDocument {
+            var result: Result<TextDocument, Error>?
+            Task { @MainActor in
+                do { result = .success(try await ExactLocation.open(bookmark: mark)) } catch {
+                    result = .failure(error)
+                }
+            }
+            try require(spinUntil("bookmark navigation finished") { result != nil }, "bookmark navigation finished")
+            return try requireValue(result, "bookmark navigation result").get()
+        }
+        let originalMarkers = editor.bookmarkLines
+        check(
+            try visit(mark) === document && editor.historyLine(at: editor.selectionCaret) == 2
+                && editor.bookmarkLines == originalMarkers && editor.checkedUTF8Data == body,
+            "Go to Bookmark selects the correct physical line through a clone without changing normal markers")
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        editor.replaceSelection("inserted\n")
+        let before = editor.selectionSnapshot
+        rejects("changed text requires explicit Locate") { _ = try visit(mark) }
+        check(editor.selectionSnapshot == before, "failed stale navigation leaves caret and Undo untouched")
+        let updated = mark.located(at: try NamedLineBookmark.capture(document: document, editor: editor, line: 3))
+        check(
+            updated.label == mark.label && updated.id == mark.id && updated.note == mark.note && updated.line == 3,
+            "Locate preserves label, note and identity while replacing the reviewed source line")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.checkedUTF8Data == body, "a bookmark never inserts an Undo step")
+        let untitled = DocumentFactory.makeUntitled()
+        rejects("untitled bookmarks require a saved local target") {
+            _ = try NamedLineBookmark.capture(document: untitled, editor: untitled.editor, line: 1)
+        }
+        untitled.close()
+        let previous = library
+        let compact = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: stored))
+        try compact.write(to: store.url, options: .atomic)
+        check(try store.read() == previous, "compact existing JSON reads with the same marks")
+        library.sets[0].marks[0].note = nil
+        try store.save(library, replacing: previous)
+        rejects("stale bookmark writers cannot reintroduce a cleared note") {
+            try store.save(previous, replacing: previous)
+        }
+        check(
+            try !String(decoding: Data(contentsOf: store.url), as: UTF8.self).contains("Private annotation."),
+            "clearing a note removes it from the private library")
+        document.close()
+        let reopened = try visit(mark)
+        check(
+            reopened.editor.historyLine(at: reopened.editor.selectionCaret) == 2,
+            "a saved bookmark opens its closed document at the verified line")
+        try store.save(NamedBookmarkLibrary(), replacing: library)
+        reopened.close()
+        try body.write(to: url, options: .atomic)
+        let count = NSDocumentController.shared.documents.count
+        rejects("an equal-byte file replacement requires explicit Locate") { _ = try visit(mark) }
+        check(NSDocumentController.shared.documents.count == count, "refusing a stale cold bookmark leaves no new tab")
     }
 
     @MainActor static func checkTextURL(in root: URL, delegate: AppDelegate) throws {

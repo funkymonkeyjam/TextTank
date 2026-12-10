@@ -153,3 +153,9 @@ With two disposable local files, pin an append destination, append again, then r
 ## Links and locations
 
 With disposable files, select a backward multiline range and use Edit → Copy Options → Copy Link to Selection. Reopen it, edit the file and try the old link again. Use Copy Link to Symbol… on a repeated heading and choose either occurrence by location. In a saved Markdown source, use Edit → Typing → Insert Document Link…, inspect the relative path and Undo the insertion. Use a tab’s Copy Path As… menu for the four representations. In Shortcuts, Open at Location in TextTank accepts a file, line and column. See the bundled guide for units and size limits.
+
+## Workspace navigation (DS-107)
+
+Use disposable files and an isolated support directory. Save a named workspace, move its folder and inspect the proposed paths before Apply. Check Cancel, changed identities and old definitions. In Workspace Browser, favorite two files, reorder them with the keyboard, close the tabs and reopen a favorite. Replace one on disk and verify that opening it requires a fresh choice. Invoke New File or Folder Here from a saved tab and a sidebar folder. Check the parent, cancel once and try an existing name before creating a new item.
+
+In Tab Overview filter for edited and pinned views, then move a selection to a second editor group. A duplicate view of the same document must get a conflict message. In Named Bookmark Sets, add a labeled bookmark and note, revisit the file and test Locate Here after changing its contents. Clear the note, cancel an edit and remove a set. Verify ordinary bookmarks, bytes, Undo and focus throughout.

@@ -102,6 +102,7 @@ extension AppDelegate {
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
         workspaceFiles.addItem(workspaceBrowser.menuItem(.quickLook))
+        workspaceFiles.addItem(workspaceBrowser.createItem())
         workspaceFiles.addItem(workspaceBrowser.menuItem(.addFolder))
         workspaceFiles.addItem(workspaceBrowser.recentFilesMenuItem())
         workspaceFiles.addItem(.separator())
@@ -299,6 +300,10 @@ extension AppDelegate {
         for value: EditorCommand in [
             .bookmarkCutLines, .bookmarkCopyLines, .bookmarkDeleteLines, .bookmarkInvert, .bookmarkClearAll
         ] { bookmarks.addCommand(value) }
+        bookmarks.addItem(.separator())
+        bookmarks.addItem(
+            title: Strings.text("bookmarks.sets.command", "Named Bookmark Sets…"),
+            action: #selector(manageNamedBookmarkSets(_:)), target: self)
         find.addItem(.separator())
         find.addItem(languages.functionListMenuItem())
         find.addItem(
@@ -425,6 +430,9 @@ extension AppDelegate {
             title: "Previous Tab", action: #selector(previousDocumentTab(_:)), keyEquivalent: "\t",
             modifiers: [.control, .shift], target: self)
         window.addItem(title: "Open Documents…", action: #selector(showDocumentTabs(_:)))
+        window.addItem(
+            title: Strings.text("overview.title", "Tab Overview…"), action: #selector(showTabOverview(_:)), target: self
+        )
         // DS-73: the keyboard route between the window's areas, in one submenu.
         workspaceWindow.areaFocus.addMenuItems(to: window.addSubmenu(titled: WindowAreaFocusController.menuTitle))
         // DS-23: AppKit lists the open windows at the end of this menu, so its own commands must

@@ -304,6 +304,7 @@ __attribute__((objc_subclassing_restricted))
 /// Restores view metadata only, clamping offsets to UTF-8 boundaries and visible lines.
 - (void)restoreClosedTabViewWithAnchor:(NSInteger)anchor caret:(NSInteger)caret firstVisibleLine:(NSInteger)firstVisibleLine NS_SWIFT_NAME(restoreClosedTabView(anchor:caret:firstVisibleLine:));
 @property(nonatomic, readonly) NSArray<NSNumber *> *bookmarkLines;
+- (NSArray<NSNumber *> *)firstBookmarkLines:(NSInteger)maximum NS_SWIFT_NAME(firstBookmarkLines(_:));
 /// bookmarkLines.count without building the array.
 @property(nonatomic, readonly) NSInteger bookmarkCount;
 @property(nonatomic, readonly) BOOL hasBookmarks;

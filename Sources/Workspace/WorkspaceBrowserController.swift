@@ -60,6 +60,18 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
 {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
+        switch item.action {
+        case #selector(addNavigationFavorite(_:)):
+            return favoriteCandidate(actionRow(item)) != nil || (actionRow(item) as? Section) === favorites
+        case #selector(removeNavigationFavorite(_:)):
+            return favoriteIndex(item) != nil
+        case #selector(moveFavoriteUp(_:)):
+            return favoriteIndex(item).map { $0 > 0 } == true
+        case #selector(moveFavoriteDown(_:)):
+            return favoriteIndex(item).map { $0 + 1 < favoriteRows.count } == true
+        default: break
+        }
+        if item.action == #selector(createBeside(_:)) { return canCreateBeside(item) }
         if item.action == #selector(quickLookSelected(_:)) { return previewSource(item) != nil }
         if item.action == #selector(openSelected(_:)) { return actionRow(item) != nil }
         if item.action == #selector(toggleGitMarks(_:)) {
@@ -168,6 +180,18 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     private let openFiles = Section("Open Files")
     private let folders = Section("Folders")
+    private let favorites = Section(Strings.text("favorites.section", "Favorites"))
+    private final class FavoriteRow: NSObject {
+        let value: NavigationFavorite
+        init(_ value: NavigationFavorite) { self.value = value }
+    }
+    private var favoriteRows: [FavoriteRow] = []
+    var reviewFavoriteSession: (NavigationFavorite) throws -> Void = { _ in
+        throw WorkspaceError.invalid("Session review is unavailable.")
+    }
+    var chooseFavoriteURL: (NSOpenPanel, NSWindow, @escaping (URL?) -> Void) -> Void = { panel, window, done in
+        panel.beginSheetModal(for: window) { response in done(response == .OK ? panel.url : nil) }
+    }
     /// A tracked menu acts on its original row even if another document opens or closes.
     private final class MenuRow: NSObject {
         weak var item: AnyObject?
@@ -474,9 +498,10 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         documents = NSDocumentController.shared.documents.compactMap { $0 as? TextDocument }
         // Fresh nodes every time: a node caches its listing, so this is what re-reads the disk.
         nodes = store.state.folders.map { WorkspaceBrowserNode(WorkspaceBrowserEntry(url: $0, directory: true)) }
+        favoriteRows = (store.state.navigationFavorites ?? []).map(FavoriteRow.init)
         refreshOmissions = (0, false)
         outline.reloadData()
-        for section in [openFiles, folders] {
+        for section in [openFiles, folders, favorites] {
             if section.expanded { outline.expandItem(section) } else { outline.collapseItem(section) }
         }
         if folders.expanded { restoreExpansion() }
@@ -572,7 +597,9 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     @objc func openSelected(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace else { return }
         guard let item = actionRow(sender) else { return }
-        if item is Section {
+        if let row = item as? FavoriteRow {
+            do { try visitFavorite(row.value) } catch { status.stringValue = error.localizedDescription }
+        } else if item is Section {
             if outline.isItemExpanded(item) { outline.collapseItem(item) } else { outline.expandItem(item) }
         } else if let document = item as? TextDocument {
             if document.isOpen { document.showWindows() }
@@ -684,6 +711,11 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             item.target = self
             item.representedObject = targetRow
         }
+        if let node = targetRow.item as? WorkspaceBrowserNode, let folder = siblingFolder(node, trackingMenu: true),
+            !CompareCommandScope.blocksWorkspace
+        {
+            menu.insertItem(createItem(for: folder), at: 1)
+        }
         if savedFile(targetRow.item) != nil, !CompareCommandScope.blocksWorkspace {
             let item = menuItem(.quickLook)
             item.representedObject = targetRow
@@ -704,33 +736,72 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
                 languageTools.session(for: node.entry.url)?.status
                 ?? "Choose and start a local language tool for this folder."
         }
+        let captured = targetRow.item
+        var actions: [(String, Selector)] = []
+        if captured is FavoriteRow {
+            actions = [
+                (Strings.text("favorites.moveUp", "Move Favorite Up"), #selector(moveFavoriteUp(_:))),
+                (Strings.text("favorites.moveDown", "Move Favorite Down"), #selector(moveFavoriteDown(_:))),
+                (Strings.text("favorites.remove", "Remove from Favorites"), #selector(removeNavigationFavorite(_:)))
+            ]
+        } else if (captured as? Section) === favorites {
+            actions = [(Strings.text("favorites.choose", "Add Favorite…"), #selector(addNavigationFavorite(_:)))]
+        } else if favoriteCandidate(captured) != nil {
+            actions = [(Strings.text("favorites.add", "Add to Favorites"), #selector(addNavigationFavorite(_:)))]
+        }
+        for (title, selector) in actions {
+            let item = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
+            item.target = self
+            item.representedObject = targetRow
+        }
         return menu
     }
     /// Row activation and Reopen Recent: a file that cannot be decoded automatically is answered
     /// with the encoding chooser. Returns nil when the person cancels or the file was a session
     /// snapshot handed to its restore prompt. `open(_:)` itself never asks.
-    @discardableResult func openOfferingEncoding(_ url: URL) throws -> TextDocument? {
+    @discardableResult func openOfferingEncoding(_ url: URL, favorite: NavigationFavorite? = nil) throws
+        -> TextDocument?
+    {
         // A session snapshot goes to its restore prompt here too, never to an editable JSON tab.
         if url.pathExtension.lowercased() == WorkspaceStore.sessionFileExtension,
             let controller = NSDocumentController.shared as? TextDocumentController
         {
-            controller.openSessionFile(url)
+            if let favorite { try reviewFavoriteSession(favorite) } else { controller.openSessionFile(url) }
             return nil
         }
-        do { return try open(url) } catch {
-            return try EncodingChoice.retry(url, after: error, choose: chooseEncoding) { try open(url, as: $0) }
+        do { return try open(url, favorite: favorite) } catch {
+            return try EncodingChoice.retry(url, after: error, choose: chooseEncoding) {
+                try open(url, as: $0, favorite: favorite)
+            }
         }
     }
     /// Read once through a nonblocking regular-file descriptor, then hand the
     /// captured bytes to NSDocument. This avoids a FIFO race between preflight
     /// and a second pathname open. Existing dirty documents are never reloaded.
-    @discardableResult func open(_ url: URL, as encoding: FileEncoding? = nil) throws -> TextDocument {
+    @discardableResult func open(_ url: URL, as encoding: FileEncoding? = nil, favorite: NavigationFavorite? = nil)
+        throws -> TextDocument
+    {
+        try favorite?.validateTarget()
         if let existing = NSDocumentController.shared.document(for: url) as? TextDocument {
+            if let favorite, !favorite.refersTo(existing.diskReadIdentity) { throw NavigationFavorite.stale }
             existing.showWindows()
             return existing
         }
-        let read = try WorkspaceStore.captureRegularFile(url)
-        let document = try DocumentFactory.openCaptured(read, from: url, as: encoding)
+        let read: CapturedFileRead
+        if favorite != nil {
+            read = try FileResidency.withoutDownloads { try WorkspaceStore.captureRegularFile(url) }
+        } else {
+            read = try WorkspaceStore.captureRegularFile(url)
+        }
+        if let favorite {
+            try favorite.validateTarget()
+            guard favorite.refersTo(read.sample.readIdentity) else { throw NavigationFavorite.stale }
+        }
+        let document = try DocumentFactory.openCaptured(
+            read, from: url,
+            expectedDiskURL: favorite.map {
+                URL(fileURLWithPath: FileResidency.noFollowPath($0.path), isDirectory: false)
+            }, as: encoding)
         reloadDocuments()
         if recordsSystemRecent { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         do { try store.noteRecent(url) } catch {
@@ -773,15 +844,19 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return node.children ?? []
     }
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard let item else { return 2 }
-        if let section = item as? Section { return section === openFiles ? documents.count : nodes.count }
+        guard let item else { return 3 }
+        if let section = item as? Section {
+            if section === favorites { return favoriteRows.count }
+            return section === openFiles ? documents.count : nodes.count
+        }
         guard let node = item as? WorkspaceBrowserNode, node.entry.directory else { return 0 }
         return children(node).count
     }
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let item else { return index == 0 ? openFiles : folders }
+        guard let item else { return [openFiles, folders, favorites][index] }
         if let section = item as? Section {
             if section === openFiles { return documents[index] }
+            if section === favorites { return favoriteRows[index] }
             return nodes[index]
         }
         guard let node = item as? WorkspaceBrowserNode else { preconditionFailure("A document has no children") }
@@ -797,7 +872,179 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         if let document = item as? TextDocument {
             return (document.isDocumentEdited ? "● " : "") + document.displayName
         }
+        if let favorite = (item as? FavoriteRow)?.value {
+            let name = favorite.url.lastPathComponent
+            let disambiguate = favoriteRows.contains {
+                $0.value != favorite && $0.value.url.lastPathComponent == name
+            }
+            return WorkspaceReferencePresentation.singleLine(
+                disambiguate ? name + " — " + favorite.url.deletingLastPathComponent().path : name)
+        }
         if let node = item as? WorkspaceBrowserNode { return node.entry.url.lastPathComponent }
         return nil
+    }
+}
+
+extension WorkspaceBrowserController {
+    private func favoriteCandidate(_ item: Any?) -> URL? {
+        if let document = item as? TextDocument, document.isOpen { return document.diskURL }
+        return (item as? WorkspaceBrowserNode)?.entry.url
+    }
+
+    private func favoriteIndex(_ sender: Any?) -> Int? {
+        guard let row = actionRow(sender) as? FavoriteRow else { return nil }
+        return (store.state.navigationFavorites ?? []).firstIndex(of: row.value)
+    }
+
+    private func selectFavorite(_ target: NavigationFavorite?) {
+        favorites.expanded = true
+        favoriteRows = (store.state.navigationFavorites ?? []).map(FavoriteRow.init)
+        outline.reloadItem(favorites, reloadChildren: true)
+        outline.expandItem(favorites)
+        let selected: AnyObject = favoriteRows.first(where: { $0.value == target }) as AnyObject? ?? favorites
+        let row = outline.row(forItem: selected)
+        if row >= 0 {
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+            outline.scrollRowToVisible(row)
+        }
+    }
+
+    func addFavorite(at url: URL, document: TextDocument? = nil) throws {
+        let favorite = try NavigationFavorite(at: url)
+        if let document, !favorite.refersTo(document.diskReadIdentity) { throw NavigationFavorite.stale }
+        var state = store.state
+        var saved = state.navigationFavorites ?? []
+        if let existing = saved.first(where: { $0.path.utf8.elementsEqual(favorite.path.utf8) }) {
+            guard existing == favorite else { throw NavigationFavorite.stale }
+        } else {
+            guard saved.count < NavigationFavorite.limit else {
+                throw WorkspaceError.invalid(
+                    Strings.text("favorites.limit", "Remove a sidebar favorite before adding another."))
+            }
+            saved.append(favorite)
+            state.navigationFavorites = saved
+            try store.save(state)
+        }
+        selectFavorite(favorite)
+        status.stringValue = String(
+            format: Strings.text("favorites.kept", "In Favorites: %@"),
+            WorkspaceReferencePresentation.singleLine(url.lastPathComponent))
+    }
+
+    @objc private func addNavigationFavorite(_ sender: Any?) {
+        guard !CompareCommandScope.blocksWorkspace, let source = actionRow(sender) else { return }
+        do {
+            if let url = favoriteCandidate(source) {
+                try addFavorite(at: url, document: source as? TextDocument)
+            } else if (source as? Section) === favorites, let window = outline.window {
+                let panel = NSOpenPanel()
+                panel.title = Strings.text("favorites.chooseTitle", "Add a Sidebar Favorite")
+                panel.prompt = Strings.text("favorites.choosePrompt", "Add")
+                panel.canCreateDirectories = false
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = true
+                panel.canDownloadUbiquitousContents = false
+                panel.resolvesAliases = false
+                chooseFavoriteURL(panel, window) { [weak self] url in
+                    guard let self, let url, isShown, !CompareCommandScope.blocksWorkspace else { return }
+                    do { try addFavorite(at: url) } catch { status.stringValue = error.localizedDescription }
+                }
+            }
+        } catch { status.stringValue = error.localizedDescription }
+    }
+
+    func visitFavorite(_ favorite: NavigationFavorite) throws {
+        guard store.state.navigationFavorites?.contains(favorite) == true else { throw NavigationFavorite.stale }
+        try favorite.validateTarget()
+        if favorite.directory {
+            guard let window = outline.window else { return }
+            let panel = NSOpenPanel()
+            panel.title = Strings.text("favorites.openFolder", "Open File in Favorite Folder")
+            panel.directoryURL = favorite.url
+            panel.canCreateDirectories = false
+            panel.canDownloadUbiquitousContents = false
+            panel.resolvesAliases = false
+            chooseFavoriteURL(panel, window) { [weak self] url in
+                guard let self, let url, isShown, !CompareCommandScope.blocksWorkspace else { return }
+                do {
+                    guard store.state.navigationFavorites?.contains(favorite) == true else {
+                        throw NavigationFavorite.stale
+                    }
+                    try favorite.validateTarget()
+                    _ = try openOfferingEncoding(url)
+                } catch { status.stringValue = error.localizedDescription }
+            }
+        } else {
+            _ = try openOfferingEncoding(favorite.url, favorite: favorite)
+        }
+    }
+
+    @objc private func moveFavoriteUp(_ sender: Any?) { changeFavorite(sender, offset: -1) }
+    @objc private func moveFavoriteDown(_ sender: Any?) { changeFavorite(sender, offset: 1) }
+    @objc private func removeNavigationFavorite(_ sender: Any?) { changeFavorite(sender, offset: nil) }
+
+    private func changeFavorite(_ sender: Any?, offset: Int?) {
+        guard !CompareCommandScope.blocksWorkspace, let index = favoriteIndex(sender),
+            var saved = store.state.navigationFavorites
+        else { return }
+        let favorite = saved[index]
+        let target: NavigationFavorite?
+        let message: String
+        if let offset {
+            let destination = index + offset
+            guard saved.indices.contains(destination) else { return }
+            saved.swapAt(index, destination)
+            target = favorite
+            message = String(
+                format: Strings.text("favorites.moved", "%@ moved to position %@."),
+                WorkspaceReferencePresentation.singleLine(favorite.url.lastPathComponent),
+                Strings.number(destination + 1))
+        } else {
+            saved.remove(at: index)
+            target = saved.indices.contains(index) ? saved[index] : saved.last
+            message = String(
+                format: Strings.text("favorites.removed", "Removed %@ from Favorites."),
+                WorkspaceReferencePresentation.singleLine(favorite.url.lastPathComponent))
+        }
+        do {
+            var state = store.state
+            state.navigationFavorites = saved.isEmpty ? nil : saved
+            try store.save(state)
+            selectFavorite(target)
+            status.stringValue = message
+        } catch { status.stringValue = error.localizedDescription }
+    }
+
+    func favoriteBeforeSaving(_ url: URL) -> NavigationFavorite? {
+        guard let favorites = store.state.navigationFavorites else { return nil }
+        let path = WorkspaceBrowserState.identity(url)
+        guard
+            let favorite = favorites.first(where: { $0.path.utf8.elementsEqual(path.utf8) }),
+            (try? favorite.validateTarget()) != nil
+        else { return nil }
+        return favorite
+    }
+
+    func didSaveFavorite(_ favorite: NavigationFavorite, staged: FileSignature?) {
+        guard var saved = store.state.navigationFavorites, let index = saved.firstIndex(of: favorite),
+            let updated = try? NavigationFavorite(at: favorite.url), updated.refersTo(staged)
+        else { return }
+        saved[index] = updated
+        var state = store.state
+        state.navigationFavorites = saved
+        do {
+            try store.save(state)
+            // Replace only the affected row. An ordinary Save cannot select or reveal a favorite.
+            if isShown, favoriteRows.indices.contains(index), favoriteRows[index].value == favorite {
+                let selected = outline.item(atRow: outline.selectedRow) as AnyObject?
+                let previous = favoriteRows[index]
+                favoriteRows[index] = FavoriteRow(updated)
+                outline.reloadItem(favorites, reloadChildren: true)
+                if let selected {
+                    let row = outline.row(forItem: selected === previous ? favoriteRows[index] : selected)
+                    if row >= 0 { outline.selectRowIndexes([row], byExtendingSelection: false) }
+                }
+            }
+        } catch { status.stringValue = error.localizedDescription }
     }
 }
