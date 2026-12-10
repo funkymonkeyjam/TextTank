@@ -661,8 +661,12 @@ extension AutomaticSessionChecks {
             redundantResult.session.files[0].path == moved.session.files[0].path,
             "document identities use the same path spelling as the session codec")
         var spellings = entry
-        let composed = root.appendingPathComponent("Café", isDirectory: true)
-        let decomposed = root.appendingPathComponent("Cafe\u{301}", isDirectory: true)
+        // Foundation's String-based file URL initializer decomposes both paths on macOS.
+        // Build these saved URL spellings from the actual UTF-8 filenames.
+        let composed = URL(fileURLWithFileSystemRepresentation: root.path + "/Café", isDirectory: true, relativeTo: nil)
+        let decomposed = URL(
+            fileURLWithFileSystemRepresentation: root.path + "/Cafe\u{301}", isDirectory: true, relativeTo: nil)
+        check(!composed.path.utf8.elementsEqual(decomposed.path.utf8), "the fixture contains distinct path bytes")
         spellings.folders = [composed]
         var alternateSearch = search.settings
         alternateSearch.folder = decomposed
@@ -673,6 +677,47 @@ extension AutomaticSessionChecks {
             exactReview.rows.count == 1
                 && exactResult.searches.first?.settings.folder?.path.utf8.elementsEqual(decomposed.path.utf8) == true,
             "a canonically equivalent but byte-distinct unreviewed search path is preserved")
+        let accentedSuffix = "Café %2F #?"
+        let accentedFolder = URL(
+            fileURLWithFileSystemRepresentation: composed.path + "/" + accentedSuffix, isDirectory: true,
+            relativeTo: nil)
+        spellings.folders.append(accentedFolder)
+        let accentedReview = try WorkspaceRelinkReview(spellings, from: composed, to: replacement)
+        check(
+            accentedReview.rows.count == 2
+                && accentedReview.rows.last?.destination.lastPathComponent.utf8.elementsEqual(accentedSuffix.utf8)
+                    == true,
+            "reviewed descendant paths preserve the saved suffix spelling")
+        let composedFile = URL(
+            fileURLWithFileSystemRepresentation: root.path + "/Résumé.txt", isDirectory: false, relativeTo: nil)
+        let fileJSON = try JSONEncoder().encode(other)
+        var fileFields = try required(JSONSerialization.jsonObject(with: fileJSON) as? [String: Any])
+        fileFields["path"] = composedFile.path
+        let savedFile = try JSONDecoder().decode(
+            LastSessionLayout.File.self, from: JSONSerialization.data(withJSONObject: fileFields))
+        spellings.session = try LastSessionLayout(files: [file, savedFile], layout: layout)
+        let preserved = try WorkspaceRelinkReview(spellings, from: composed, to: replacement)
+            .applied(includePathMatches: true)
+        check(
+            preserved.session.files[1].path.utf8.elementsEqual(composedFile.path.utf8),
+            "an unreviewed document decoded from a saved definition retains the exact recorded path")
+        try source.write(to: composedFile)
+        let selectedFile = try WorkspaceRelinkReview(spellings, from: composedFile, to: composedFile)
+        let stored = try selectedFile.applied(includePathMatches: false).session.files[1]
+        let reopen = URL(fileURLWithPath: stored.path, isDirectory: false)
+        check(
+            try stored.path.utf8.elementsEqual(composedFile.standardizedFileURL.path.utf8)
+                && WorkspaceLocationIdentity.inspect(reopen, directory: false) == selectedFile.rows.first?.identity,
+            "the stored session path reopens the reviewed document")
+        rejects("a different document at the session codec's spelling cannot be published") {
+            try selectedFile.requireCurrent(includePathMatches: false) { url, directory in
+                let identity = try WorkspaceLocationIdentity.inspect(url, directory: directory)
+                if url.path.utf8.elementsEqual(composedFile.path.utf8) { return identity }
+                return WorkspaceLocationIdentity(
+                    device: identity.device, inode: identity.inode &+ 1, createdSeconds: identity.createdSeconds,
+                    createdNanoseconds: identity.createdNanoseconds)
+            }
+        }
         let legacyReview = try WorkspaceRelinkReview(entry, from: folder, to: replacement)
         let legacyDefault = try legacyReview.applied(includePathMatches: false)
         check(

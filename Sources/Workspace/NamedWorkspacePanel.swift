@@ -138,7 +138,7 @@ import TextTankCore
         if let entry = selected {
             for folder in entry.folders { details.append(("Folder — \(folder.path)", folder, true)) }
             for file in entry.session.files {
-                details.append(("Document — \(file.path)", URL(fileURLWithPath: file.path, isDirectory: false), false))
+                details.append(("Document — \(file.path)", NamedWorkspace.documentURL(file), false))
             }
             for search in entry.searches {
                 if let folder = search.settings.folder {

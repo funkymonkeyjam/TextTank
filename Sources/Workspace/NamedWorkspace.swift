@@ -72,12 +72,20 @@ struct NamedWorkspace: Codable, Equatable, Sendable {
     // JSON object keys and Swift String equality otherwise collapse NFC/NFD names.
     fileprivate static func pathKey(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
 
+    fileprivate static func pathComponents(_ path: String) -> [String] {
+        path.utf8.split(separator: 47).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    static func documentURL(_ file: LastSessionLayout.File) -> URL {
+        URL(fileURLWithFileSystemRepresentation: file.path, isDirectory: false, relativeTo: nil)
+    }
+
     fileprivate var references: [(label: String, url: URL, directory: Bool)] {
         folders.map { (Strings.text("workspace.relink.folder", "Folder"), $0, true) }
             + session.files.map {
                 (
                     Strings.text("workspace.relink.document", "Document"),
-                    URL(fileURLWithPath: $0.path, isDirectory: false), false
+                    Self.documentURL($0), false
                 )
             }
             + searches.compactMap { search in
@@ -122,7 +130,7 @@ struct NamedWorkspace: Codable, Equatable, Sendable {
         // Use the session codec's full path, tab and reference checks, including IDs across cloned views.
         _ = try session.encoded()
         for file in session.files {
-            let url = URL(fileURLWithPath: file.path, isDirectory: false)
+            let url = Self.documentURL(file)
             try Self.checkPath(url)
             guard url.path == file.path, url.pathExtension.lowercased() != WorkspaceStore.sessionFileExtension
             else { throw WorkspaceError.invalid("Choose a document instead of a session snapshot.") }
@@ -169,9 +177,8 @@ struct NamedWorkspace: Codable, Equatable, Sendable {
     {
         var updated = self
         let files = try session.files.map { file in
-            let original = URL(fileURLWithPath: file.path, isDirectory: false)
-            return try LastSessionLayout.File(
-                id: file.id, url: paths[Self.pathKey(file.path)] ?? original, encoding: file.encoding)
+            guard let destination = paths[Self.pathKey(file.path)] else { return file }
+            return try LastSessionLayout.File(id: file.id, url: destination, encoding: file.encoding)
         }
         updated.session = try LastSessionLayout(files: files, layout: session.layout)
         updated.folders = folders.map { paths[Self.pathKey($0.path)] ?? $0 }
@@ -229,19 +236,24 @@ struct WorkspaceRelinkReview: Sendable {
         guard let selected = refs.first(where: { $0.url.path.utf8.elementsEqual(old.path.utf8) }) else {
             throw WorkspaceError.invalid("That location is no longer in this workspace. Choose another entry.")
         }
-        let root = old.pathComponents
+        let root = NamedWorkspace.pathComponents(old.path)
         self.original = entry
         self.rows = try refs.compactMap { ref in
             try Task.checkCancellation()
             let exact = old.path.utf8.elementsEqual(ref.url.path.utf8)
-            let components = ref.url.pathComponents
+            let components = NamedWorkspace.pathComponents(ref.url.path)
             guard
                 exact
                     || (selected.directory && components.count > root.count
                         && zip(components, root).allSatisfy { $0.utf8.elementsEqual($1.utf8) })
             else { return nil }
             let suffix = components.dropFirst(root.count).joined(separator: "/")
-            let destination = exact ? new : new.appendingPathComponent(suffix, isDirectory: ref.directory)
+            let destination =
+                exact
+                ? new
+                : URL(
+                    fileURLWithFileSystemRepresentation: (new.path.hasSuffix("/") ? new.path : new.path + "/") + suffix,
+                    isDirectory: ref.directory, relativeTo: nil)
             try NamedWorkspace.checkPath(destination)
             let expected = entry.identities?[NamedWorkspace.pathKey(ref.url.path)]
             let identity: WorkspaceLocationIdentity?
@@ -275,16 +287,28 @@ struct WorkspaceRelinkReview: Sendable {
         }
     }
 
-    func requireCurrent(includePathMatches: Bool) throws {
+    func requireCurrent(
+        includePathMatches: Bool,
+        inspect: (URL, Bool) throws -> WorkspaceLocationIdentity = WorkspaceLocationIdentity.inspect
+    ) throws {
         for row in chosenRows(includePathMatches: includePathMatches) {
             try Task.checkCancellation()
-            guard let identity = row.identity,
-                try WorkspaceLocationIdentity.inspect(row.destination, directory: row.directory) == identity
-            else {
-                throw WorkspaceError.invalid(
-                    Strings.text(
-                        "workspace.relink.invalidated",
-                        "A reviewed location changed. Use Locate to review its new location again."))
+            let changed = WorkspaceError.invalid(
+                Strings.text(
+                    "workspace.relink.invalidated",
+                    "A reviewed location changed. Use Locate to review its new location again."))
+            guard let identity = row.identity, try inspect(row.destination, row.directory) == identity else {
+                throw changed
+            }
+            // The existing session codec standardizes documents. Check the actual reopen spelling too
+            // when Foundation changes its bytes, both on Apply and immediately before publication.
+            if !row.directory {
+                let reopen = URL(fileURLWithPath: row.destination.standardizedFileURL.path, isDirectory: false)
+                if !reopen.path.utf8.elementsEqual(row.destination.path.utf8),
+                    (try? inspect(reopen, false)) != identity
+                {
+                    throw changed
+                }
             }
         }
     }
