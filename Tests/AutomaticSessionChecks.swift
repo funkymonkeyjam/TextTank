@@ -145,6 +145,7 @@ import EditorBridge
     static func run(app: NSApplication, controller: TextDocumentController) throws {
         precondition(!AppStorage.permitsLegacyDefaults && controller.documents.isEmpty)
         let root = AppStorage.supportDirectory
+        try namedWorkspaceChecks(in: root.appendingPathComponent("named-workspace-tests", isDirectory: true))
         let metadata = AppStorage.url(.lastSession)
         @MainActor func delegate() -> AppDelegate {
             let d = AppDelegate()
@@ -580,4 +581,122 @@ import EditorBridge
             "writer that never observed its target cannot publish")
     }
 
+}
+
+extension AutomaticSessionChecks {
+    private static func namedWorkspaceChecks(in root: URL) throws {
+        let folder = root.appendingPathComponent("Notes", isDirectory: true)
+        let nested = folder.appendingPathComponent("旅行", isDirectory: true)
+        let neighbor = root.appendingPathComponent("Notes Old", isDirectory: true)
+        let document = nested.appendingPathComponent("a #1.txt", isDirectory: false)
+        let sibling = neighbor.appendingPathComponent("a #1.txt", isDirectory: false)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let source = Data("PRIVATE-SOURCE-🚴\r\n".utf8)
+        try source.write(to: document)
+        let file = try LastSessionLayout.File(id: DocumentID(), url: document, encoding: .utf16LE)
+        let other = try LastSessionLayout.File(id: DocumentID(), url: sibling)
+        var tab = WorkspaceLayoutState.Tab(
+            documentID: file.id, isPinned: true, anchorByte: 4, caretByte: 2, firstVisibleLine: 3)
+        tab.viewMode = .both
+        tab.zoom = 4
+        let secondary = WorkspaceLayoutState.Tab(
+            documentID: other.id, isPinned: false, anchorByte: 0, caretByte: 0, firstVisibleLine: 0)
+        var layout = WorkspaceLayoutState(
+            layout: .twoColumns, focusedGroup: .second,
+            groups: [
+                .init(slot: .first, activeTabIndex: 0, tabs: [tab]),
+                .init(slot: .second, activeTabIndex: 1, tabs: [tab, secondary])
+            ])
+        layout.sidebarShown = true
+        layout.sidebarWidth = 294
+        let search = NamedFolderSearch(
+            id: UUID(), name: "Travel notes", settings: .init(folder: nested, options: .init(query: "City")))
+        let entry = NamedWorkspace(
+            id: UUID(), name: "Café", session: try LastSessionLayout(files: [file, other], layout: layout),
+            folders: [folder, nested, neighbor], searches: [search])
+        let url = root.appendingPathComponent("NamedWorkspaces.json", isDirectory: false)
+        let store = NamedWorkspaceStore(url: url)
+        check(try store.read().isEmpty, "a missing workspace library starts empty")
+        try store.save([entry], replacing: [])
+        let initial = try Data(contentsOf: url)
+        let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        check(
+            try NamedWorkspaceStore(url: url).read() == [entry] && permissions?.intValue == 0o600,
+            "private workspace round-trip keeps missing files, searches, pins, groups, clones and view state")
+        let json = String(decoding: initial, as: UTF8.self)
+        check(
+            !json.contains("PRIVATE-SOURCE") && !json.contains("\"text\"") && !json.contains("\"kept\"")
+                && !json.contains("\"untitled\"") && !json.contains("\"languageTools\""),
+            "workspace stores references without snapshot text, recovery records or commands")
+        var moved = entry
+        let replacement = root.appendingPathComponent("New #2", isDirectory: true)
+        let movedFolder = replacement.appendingPathComponent("旅行", isDirectory: true)
+        let movedDocument = movedFolder.appendingPathComponent("a #1.txt", isDirectory: false)
+        try moved.relocate(folder, to: replacement)
+        check(
+            moved.folders.map(\.path) == [replacement.path, movedFolder.path, neighbor.path]
+                && moved.session.files.map(\.path) == [movedDocument.path, sibling.path]
+                && moved.session.files.first?.encoding == .utf16LE && moved.session.layout == layout
+                && moved.searches.first?.settings.folder?.path == movedFolder.path
+                && moved.searches.first?.id == search.id,
+            "relocating a folder updates descendants and saved searches without crossing path boundaries")
+        let beforeCollision = moved
+        rejects("relocation onto another document fails") { try moved.relocate(movedDocument, to: sibling) }
+        rejects("relocation onto another folder fails") { try moved.relocate(replacement, to: neighbor) }
+        rejects("unknown location is stale") { try moved.relocate(folder, to: replacement) }
+        check(moved == beforeCollision, "a failed relocation never partially rewrites the definition")
+        try moved.relocate(movedDocument, to: document)
+        check(
+            moved.session.files == entry.session.files && moved.folders == beforeCollision.folders,
+            "locating a file alone preserves other references and encoding")
+        var invalid = entry
+        invalid.name = "Bad\nName"
+        rejects("a workspace name must fit on one line") { try invalid.validate() }
+        invalid = entry
+        invalid.id = UUID()
+        invalid.name = "CAFÉ"
+        rejects("workspace names are unique across case") { try store.save([entry, invalid], replacing: [entry]) }
+        invalid = entry
+        invalid.name = "Different"
+        rejects("workspace identities are unique") { try store.save([entry, invalid], replacing: [entry]) }
+        invalid = entry
+        invalid.folders = [try required(URL(string: "https://example.invalid/folder"))]
+        rejects("nonlocal workspace folders are rejected") { try invalid.validate() }
+        invalid.folders = (0...100).map { root.appendingPathComponent(String($0), isDirectory: true) }
+        rejects("workspace folder count is bounded") { try invalid.validate() }
+        invalid = entry
+        invalid.session = try LastSessionLayout(files: [file], untitled: [.init(id: other.id)], layout: layout)
+        rejects("untitled recovery links never enter a named workspace") { try invalid.validate() }
+        let kept = LastSessionLayout.KeptFile(
+            revision: 1, originalDigest: String(repeating: "0", count: 64), canonicalPath: document.path,
+            signature: try WorkspaceStore.signature(ofRegularFileAt: document), language: "text", lineEnding: "LF",
+            structureChoice: nil)
+        invalid.session = try LastSessionLayout(
+            files: [.init(id: file.id, url: document, kept: kept), other], layout: layout)
+        rejects("kept-file recovery records never enter a named workspace") { try invalid.validate() }
+        var extreme = layout
+        extreme.groups[0].tabs[0].firstVisibleLine = Int.max
+        invalid.session = try LastSessionLayout(files: [file, other], layout: extreme)
+        rejects("unbounded viewport coordinates are rejected") { try invalid.validate() }
+        var renamed = entry
+        renamed.name = "Cafe\u{301}"
+        try store.save([renamed], replacing: [entry])
+        rejects("canonically equivalent names with different bytes still conflict") {
+            try store.save([], replacing: [entry])
+        }
+        let latest = try store.read()
+        check(
+            latest.first?.name.utf8.elementsEqual(renamed.name.utf8) == true,
+            "a stale operation preserves the exact newer workspace spelling")
+        try store.save([], replacing: latest)
+        check(
+            try store.read().isEmpty && Data(contentsOf: document) == source,
+            "deleting a workspace leaves its actual file untouched")
+        for bytes in [Data([0xff]), Data("{\"version\":2,\"entries\":[]}".utf8)] {
+            try bytes.write(to: url, options: .atomic)
+            rejects("a bad or future workspace library is refused") { _ = try store.read() }
+            rejects("a refused library cannot be replaced as new") { try store.save([entry], replacing: []) }
+            check(try Data(contentsOf: url) == bytes, "unreadable workspace bytes remain intact")
+        }
+    }
 }

@@ -540,6 +540,15 @@
     "title" : "Open Session Snapshot…"
   },
   {
+    "action" : "manageNamedWorkspaces:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.21.6",
+    "target" : "explicit",
+    "title" : "Named Workspaces…"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",

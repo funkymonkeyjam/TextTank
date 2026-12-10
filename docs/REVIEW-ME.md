@@ -131,3 +131,7 @@ Use the bundled user guide sections Reminders and Finder and Apple Shortcuts. Tr
 ## Spelling (DS-20–25, 41–44, 52–53, 67, 70–74, 90, 97, 100, 106–107)
 
 Check one reversed multiline selection with emoji and combining marks from Edit → Spelling. Try Escape, Find Next, a longer replacement, Undo and Redo. Try a read-only tab, a cloned tab, a stale result and Stop while checking. Verify an existing Command-semicolon binding wins. Use an injected dictionary for Learn and Ignore. The live dictionary, language coverage, physical VoiceOver and third-party checker behavior require separate validation.
+
+## Named Workspaces (DS-20–25, 41–45, 52, 67, 70–74, 90–92, 97, 100, 107)
+
+Open File → Workspace → Named Workspaces… by menu and command search. Check Tab and Shift-Tab, Escape, readable names and small frames in both appearances. Save a pinned split, two groups, a search and an untitled edit. Confirm no document text is stored. Check rename, duplicate names, stale definitions, Locate and cancelled and confirmed deletion. Reopen with missing, linked and unavailable files, first into an empty host, then beside edited tabs. Verify Undo, selections and focus. Scroll long results by keyboard. Check that Git marks pause, preview assets stay local, and workspace searches load only by explicit request. Verify current folder scope before Search.

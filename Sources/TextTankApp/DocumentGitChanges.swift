@@ -89,7 +89,7 @@ struct GitMarkBaseline {
     func refresh(_ doc: TextDocument) {
         document = doc
         guard !doc.isClosed, let file = doc.fileURL,
-            let folder = EditorServices.current?.workspaceBrowser?.store.state.gitFolder(for: file),
+            let folder = EditorServices.current?.workspaceBrowser?.automaticGitState.gitFolder(for: file),
             doc.deferredLargeFileLanguage == nil, doc.editor.byteLength <= SizePolicy.standard.runIO
         else {
             if shown || key != nil {
@@ -150,7 +150,7 @@ struct GitMarkBaseline {
                 let result = await ReviewDiffEngine.compare(base.snapshot, diff)
                 try Task.checkCancellation()
                 guard self.generation == serial, !doc.isClosed, doc.fileURL == file, doc.editor.revision == version,
-                    EditorServices.current?.workspaceBrowser?.store.state.gitFolder(for: file) == folder
+                    EditorServices.current?.workspaceBrowser?.automaticGitState.gitFolder(for: file) == folder
                 else { return }
                 guard result.completeness == .complete else { throw FormFailure.changed }
                 func ranges(_ kind: ReviewChangeKind) -> [NSValue] {

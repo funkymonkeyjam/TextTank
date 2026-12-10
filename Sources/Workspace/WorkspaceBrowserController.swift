@@ -287,7 +287,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     private func recentURLs() -> [URL] {
         var seen = Set<String>()
-        return (store.state.recent + NSDocumentController.shared.recentDocumentURLs).filter {
+        return (store.state.recent + (recordsSystemRecent ? NSDocumentController.shared.recentDocumentURLs : [])).filter
+        {
             seen.insert($0.standardizedFileURL.path).inserted
         }.prefix(100).map { $0 }
     }
@@ -634,8 +635,22 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         else { return nil }
         return node
     }
+    // A named definition never authorizes launching Git. Keep the global opt-ins on disk.
+    private var pausedGitRoots = Set<String>()
+    var automaticGitState: WorkspaceBrowserState {
+        var value = store.state
+        value.gitFolders = value.gitFolders?.filter { !pausedGitRoots.contains(WorkspaceBrowserState.identity($0)) }
+        if value.gitFolders?.isEmpty == true { value.gitFolders = nil }
+        return value
+    }
+    func pauseAutomaticGitForWorkspace() {
+        pausedGitRoots = Set((store.state.gitFolders ?? []).map(WorkspaceBrowserState.identity))
+        guard !pausedGitRoots.isEmpty else { return }
+        host().refreshTitleContext()
+        refreshGitMarks()
+    }
     private func gitEnabled(for folder: URL) -> Bool {
-        store.state.gitFolders?.contains {
+        automaticGitState.gitFolders?.contains {
             WorkspaceBrowserState.identity($0) == WorkspaceBrowserState.identity(folder)
         } == true
     }
@@ -647,6 +662,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         guard !CompareCommandScope.blocksWorkspace, let root = removableRoot(for: sender)?.entry.url else { return }
         do {
             try store.setGitMarks(!gitEnabled(for: root), for: root)
+            pausedGitRoots.remove(WorkspaceBrowserState.identity(root))
+            host().refreshTitleContext()
             refreshGitMarks()
         } catch { TTAlert.present(error) }
     }

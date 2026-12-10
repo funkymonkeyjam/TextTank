@@ -53,6 +53,19 @@ import NativeSearch
             entry.name == "Project TODOs" && entry.settings.options.replacement.isEmpty && entry.settings.folder == nil
                 && author.lastOutcome == nil,
             "saving records the definition without running it or keeping replacement text")
+        author.workspaceSearches = [entry]
+        author.queryField.stringValue = "other"
+        let load = try requireValue(
+            try action(author, "Load Workspace Search").submenu?.items.first, "workspace search")
+        try dispatch(load)
+        check(
+            author.queryField.stringValue == entry.settings.options.query && author.lastOutcome == nil
+                && !author.isSearching && author.replacementField.stringValue == "private draft replacement",
+            "workspace search loads only after selection and never runs")
+        author.workspaceSearches = []
+        author.queryField.stringValue = "untouched"
+        try dispatch(load)
+        check(author.queryField.stringValue == "untouched", "retired workspace menu cannot load a definition")
         window.close()
         let reopened = FolderSearchController(preferencesURL: prefs)
         defer { reopened.window?.close() }
@@ -81,6 +94,22 @@ import NativeSearch
                 && reopened.recursiveButton.state == .off
                 && reopened.hiddenButton.state == .on && reopened.replacementField.stringValue == "keep my draft",
             "a named run restores matching options and leaves the replacement field alone")
+        var delayed: ((NSDocument?, Error?) -> Void)?
+        let priorOpen = reopened.openResultDocument
+        reopened.openResultDocument = { _, completion in delayed = completion }
+        reopened.activateResult(row: 0)
+        reopened.workspaceSearches = [entry]
+        try dispatch(requireValue(try action(reopened, "Load Workspace Search").submenu?.items.first, "load again"))
+        let message = reopened.status.stringValue
+        let callback = try requireValue(delayed, "previous result pending")
+        callback(nil, FormFailure.changed)
+        await Task.yield()
+        check(
+            reopened.lastOutcome == nil && reopened.status.stringValue == message
+                && reopened.numberOfRows(in: reopened.table) == 0,
+            "retired results cannot overwrite workspace search feedback")
+        reopened.openResultDocument = priorOpen
+        reopened.workspaceSearches = []
         try Data("TODO-2 TODO-3".utf8).write(to: b.appendingPathComponent("new.md"))
         try dispatch(action(reopened, "Project TODOs"))
         await waitUntil("named search sees a later edit") { !reopened.isSearching }

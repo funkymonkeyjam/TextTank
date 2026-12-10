@@ -59,6 +59,7 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
+        case #selector(manageNamedWorkspaces(_:)): return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
         case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil
@@ -188,6 +189,11 @@ import AppKit
         }
         return controller
     }()
+    var namedWorkspaceTask: Task<Void, Never>?
+    var canManageWorkspaces: Bool {
+        !reviewingTermination && !CompareCommandScope.blocksWorkspace && namedWorkspaceTask == nil
+            && knownWorkspace?.hasAttachedSheet != true && knownWorkspace?.isMutatingGroups != true
+    }
     private var reviewingTermination = false
     private weak var initializedCompare: CompareService?
     @MainActor lazy var compare: CompareService = {
@@ -813,6 +819,7 @@ import AppKit
             return .terminateNow
         }
         guard !reviewingTermination else { return .terminateLater }
+        namedWorkspaceTask?.cancel()
         reviewingTermination = true
         initializedCompare?.cancelPendingSavedComparisons()
         automaticSession?.beginReview(knownWorkspace)

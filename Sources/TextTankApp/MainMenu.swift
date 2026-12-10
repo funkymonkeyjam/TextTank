@@ -103,6 +103,7 @@ extension AppDelegate {
             title: "Save Session Snapshot…", action: #selector(WorkspaceController.saveSession(_:)), target: workspace)
         workspaceFiles.addItem(
             title: "Open Session Snapshot…", action: #selector(WorkspaceController.openSession(_:)), target: workspace)
+        workspaceFiles.addItem(title: "Named Workspaces…", action: #selector(manageNamedWorkspaces(_:)), target: self)
         file.addItem(.separator())
         file.addItem(title: "Page Setup…", action: #selector(NSDocument.runPageLayout(_:)))
         file.addItem(title: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")
