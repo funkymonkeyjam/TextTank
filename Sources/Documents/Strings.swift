@@ -23,36 +23,29 @@ package enum Strings {
     }
     package enum Unit: String, CaseIterable {
         case match, document, file, folder, bookmark, character, line, selection, rule, item, recoveryCopy
-        package var formats: (String, String) {
+        /// Raw test tools can run without the application bundle.
+        fileprivate var english: (one: String, other: String) {
             switch self {
-            case .match: return (text("count.match.one", "%@ match"), text("count.match.other", "%@ matches"))
-            case .document:
-                return (text("count.document.one", "%@ document"), text("count.document.other", "%@ documents"))
-            case .file: return (text("count.file.one", "%@ file"), text("count.file.other", "%@ files"))
-            case .folder: return (text("count.folder.one", "%@ folder"), text("count.folder.other", "%@ folders"))
-            case .bookmark:
-                return (text("count.bookmark.one", "%@ bookmark"), text("count.bookmark.other", "%@ bookmarks"))
-            case .character:
-                return (
-                    text("count.character.one", "%@ character"),
-                    text("count.character.other", "%@ characters")
-                )
-            case .line: return (text("count.line.one", "%@ line"), text("count.line.other", "%@ lines"))
-            case .selection:
-                return (text("count.selection.one", "%@ selection"), text("count.selection.other", "%@ selections"))
-            case .rule: return (text("count.rule.one", "%@ rule"), text("count.rule.other", "%@ rules"))
-            case .item: return (text("count.item.one", "%@ item"), text("count.item.other", "%@ items"))
-            case .recoveryCopy:
-                return (
-                    text("count.recoveryCopy.one", "%@ recovery copy"),
-                    text("count.recoveryCopy.other", "%@ recovery copies")
-                )
+            case .match: return ("%1$@ match", "%1$@ matches")
+            case .document: return ("%1$@ document", "%1$@ documents")
+            case .file: return ("%1$@ file", "%1$@ files")
+            case .folder: return ("%1$@ folder", "%1$@ folders")
+            case .bookmark: return ("%1$@ bookmark", "%1$@ bookmarks")
+            case .character: return ("%1$@ character", "%1$@ characters")
+            case .line: return ("%1$@ line", "%1$@ lines")
+            case .selection: return ("%1$@ selection", "%1$@ selections")
+            case .rule: return ("%1$@ rule", "%1$@ rules")
+            case .item: return ("%1$@ item", "%1$@ items")
+            case .recoveryCopy: return ("%1$@ recovery copy", "%1$@ recovery copies")
             }
         }
     }
-    static package func count(_ value: Int, _ unit: Unit) -> String {
-        let formats = unit.formats
-        return String(format: value == 1 ? formats.0 : formats.1, number(value))
+    static package func count(_ value: Int, _ unit: Unit, bundle: Bundle = .main) -> String {
+        let english = value == 1 ? unit.english.one : unit.english.other
+        let format = bundle.localizedString(forKey: "count.\(unit.rawValue)", value: english, table: nil)
+        // The catalog language chooses the plural rule. The user's region formats the displayed number.
+        let language = bundle.preferredLocalizations.first ?? bundle.developmentLocalization ?? "en"
+        return String(format: format, locale: Locale(identifier: language), number(value), Int64(value))
     }
     static package func found(_ matches: Int, documents: Int, truncated: Bool) -> String {
         let format: String

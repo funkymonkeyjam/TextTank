@@ -705,7 +705,7 @@ final class DocumentTabStrip: NSView {
                 c = Controls()
                 controls[tab.id] = c
                 c.select.isBordered = false
-                c.select.alignment = .left
+                c.select.alignment = .natural
                 c.select.image = NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil)
                 c.select.imagePosition = .imageLeading
                 c.select.lineBreakMode = .byTruncatingTail
@@ -910,33 +910,41 @@ final class DocumentTabStrip: NSView {
     private func layoutTabs(revealingActive: Bool = true) {
         // The list of open tabs appears exactly when the tabs are at the minimum width and still
         // do not fit; the scrolling area gives it room. Tabs that fit never show it.
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        func frame(_ leading: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, within total: CGFloat)
+            -> NSRect
+        {
+            NSRect(x: rtl ? total - leading - width : leading, y: y, width: width, height: height)
+        }
         let listed = overflowing
         overflow.isHidden = !listed
-        overflow.frame = NSRect(x: bounds.width - 32, y: (Self.height - 28) / 2, width: 28, height: 28)
+        overflow.frame = frame(bounds.width - 32, (Self.height - 28) / 2, 28, 28, within: bounds.width)
         let available = max(0, bounds.width - Self.buttonReserve * (listed ? 2 : 1))
         let width = max(Self.minimumTabWidth, min(220, available / CGFloat(max(1, order.count))))
         let tabEnd = min(available, CGFloat(order.count) * width)
-        newButton.frame = NSRect(x: tabEnd + 4, y: (Self.height - 28) / 2, width: 28, height: 28)
+        newButton.frame = frame(tabEnd + 4, (Self.height - 28) / 2, 28, 28, within: bounds.width)
         newButton.isEnabled = allowsSelection
-        scroll.frame = NSRect(x: 0, y: 0, width: available, height: bounds.height)
+        scroll.frame = frame(0, 0, available, bounds.height, within: bounds.width)
+        let rowWidth = max(CGFloat(order.count) * width, available)
+        row.frame = NSRect(x: 0, y: 0, width: rowWidth, height: Self.height)
         var x: CGFloat = 0, active = NSRect.zero
         for id in order {
             guard let c = controls[id] else { continue }
-            c.background.frame = NSRect(x: x, y: 0, width: width, height: Self.height)
+            c.background.frame = frame(x, 0, width, Self.height, within: rowWidth)
             // Four points separate the selection and close hit targets (DS-14/70/74). The mark,
             // when shown, is a third 28 by 28 target with the same four points on either side,
             // taken from the title, which truncates at its tail. A state symbol is 16 points wide
             // with the same four points on either side.
             let marks = layoutMarks(c, id: id, width: width)
             c.mode.isHidden = !marks.eye
-            c.select.frame = NSRect(x: x + 8, y: 0, width: marks.title, height: Self.height)
-            c.mode.frame = NSRect(x: x + width - 68, y: (Self.height - 28) / 2, width: 28, height: 28)
-            c.close.frame = NSRect(x: x + width - 36, y: (Self.height - 28) / 2, width: 28, height: 28)
+            c.select.frame = frame(x + 8, 0, marks.title, Self.height, within: rowWidth)
+            c.mode.frame = frame(x + width - 68, (Self.height - 28) / 2, 28, 28, within: rowWidth)
+            c.close.frame = frame(x + width - 36, (Self.height - 28) / 2, 28, 28, within: rowWidth)
             var next = x + width - 36 - (marks.eye ? 32 : 0)
             for (mark, shown) in [(c.comparison, marks.comparison), (c.outsideChange, c.changedOutside)] {
                 mark.isHidden = !shown
                 guard shown else { continue }
-                mark.frame = NSRect(x: next - 20, y: (Self.height - 16) / 2, width: 16, height: 16)
+                mark.frame = frame(next - 20, (Self.height - 16) / 2, 16, 16, within: rowWidth)
                 next -= 20
             }
             // An edited tab shows a filled dot where its close button is. Under the pointer, or
@@ -964,7 +972,6 @@ final class DocumentTabStrip: NSView {
             if group?.activeTab == id { active = c.background.frame }
             x += width
         }
-        row.frame = NSRect(x: 0, y: 0, width: max(x, scroll.frame.width), height: Self.height)
         if revealingActive { row.scrollToVisible(active) }
     }
     func revealOrganizationChange(_ id: TabID) {
@@ -1000,7 +1007,11 @@ final class DocumentTabStrip: NSView {
             return
         }
         let p = row.convert(point, from: self)
-        let slot = order.prefix { (controls[$0]?.background.frame.midX ?? 0) < p.x }.count
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let slot = order.prefix {
+            guard let midpoint = controls[$0]?.background.frame.midX else { return false }
+            return rtl ? midpoint > p.x : midpoint < p.x
+        }.count
         let raw = slot > old ? slot - 1 : slot
         let prefix = capture.tabs.prefix { $0.isPinned }.count
         let lower = capture.tabs[old].isPinned ? 0 : prefix
@@ -1008,10 +1019,9 @@ final class DocumentTabStrip: NSView {
         let final = min(upper, max(lower, raw))
         proposedIndex = final
         let insertion = final > old ? final + 1 : final
-        let x =
-            insertion == order.count
-            ? (order.last.flatMap { controls[$0]?.background.frame.maxX } ?? 0)
-            : (controls[order[insertion]]?.background.frame.minX ?? 0)
+        let atEnd = insertion == order.count
+        guard let edge = controls[order[atEnd ? insertion - 1 : insertion]]?.background.frame else { return }
+        let x = atEnd != rtl ? edge.maxX : edge.minX
         dropIndicator.frame = NSRect(x: x - 1, y: 0, width: 2, height: Self.height)
         row.addSubview(dropIndicator, positioned: .above, relativeTo: nil)
         dropIndicator.isHidden = false

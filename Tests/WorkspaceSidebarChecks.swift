@@ -310,6 +310,10 @@ import EditorBridge
         window.contentView?.layoutSubtreeIfNeeded()
         let sidebar = try requireValue(host.sidebarSplit.sidebar, "the sidebar is docked in the workspace window")
         check(
+            window.minFullScreenContentSize == NSSize(width: 800, height: 500)
+                && window.contentMinSize.width > window.minFullScreenContentSize.width,
+            "109 a full-screen tile can admit the editor groups and defer the sidebar")
+        check(
             host.isSidebarShown && browser.isShown && sidebar === browser.sidebarView && sidebar.window === window
                 && sidebar.isDescendant(of: window.contentView!),
             "choosing it shows the browser inside the workspace window's content")
@@ -574,6 +578,20 @@ import EditorBridge
                 && FileManager.default.fileExists(atPath: folder.appendingPathComponent("other.txt").path)
                 && !browser.validateMenuItem(rootRemove),
             "the context action removes only the saved root and expires with it")
+
+        // A right-to-left interface mirrors the sidebar and its draggable divider, including both stops.
+        let rtl = WorkspaceSidebarSplit(editorArea: NSView())
+        rtl.userInterfaceLayoutDirection = .rightToLeft
+        rtl.frame = NSRect(x: 0, y: 0, width: 1400, height: 500)
+        let rtlSidebar = NSView()
+        rtl.setSidebar(rtlSidebar)
+        for (x, expectedWidth) in [(1000.0, 399.0), (110.0, 480.0), (1340.0, 260.0)] {
+            rtl.setPosition(x, ofDividerAt: 0)
+            check(
+                abs(rtlSidebar.frame.maxX - rtl.bounds.maxX) < 0.5 && abs(rtlSidebar.frame.width - expectedWidth) < 0.5
+                    && abs(rtl.editorArea.frame.maxX + rtl.dividerThickness - rtlSidebar.frame.minX) < 0.5,
+                "110 RTL sidebar stays at leading edge; dragging respects its actual width and both limits")
+        }
 
         // The divider: minimum, maximum, and a width that is remembered.
         let split = host.sidebarSplit

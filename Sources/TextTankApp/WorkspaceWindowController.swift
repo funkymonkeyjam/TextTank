@@ -122,6 +122,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentMinSize = NSSize(width: 800, height: 500)
+        window.minFullScreenContentSize = window.contentMinSize
         window.routeCloseButtonToQuit()
         let root = WorkspaceFileDropView()
         window.contentView = root
@@ -263,11 +264,17 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     }
     func groupLabel(_ slot: GroupSlot) -> String {
         let position: String
+        let rtl = groupContainer.userInterfaceLayoutDirection == .rightToLeft
         switch model.layout {
         case .single: position = ""
-        case .twoColumns: position = slot == .first ? "Left" : "Right"
+        case .twoColumns: position = (slot == .first) != rtl ? "Left" : "Right"
         case .twoRows: position = slot == .first ? "Top" : "Bottom"
-        case .grid2x2: position = ["Top Left", "Top Right", "Bottom Left", "Bottom Right"][slot.rawValue - 1]
+        case .grid2x2:
+            let positions =
+                rtl
+                ? ["Top Right", "Top Left", "Bottom Right", "Bottom Left"]
+                : ["Top Left", "Top Right", "Bottom Left", "Bottom Right"]
+            position = positions[slot.rawValue - 1]
         }
         return "Group \(slot.rawValue)" + (position.isEmpty ? "" : ", " + position)
     }
@@ -308,6 +315,10 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         sidebarSplit.editorMinimumWidth = CGFloat(TabGroupGeometry.minimumContent(model.layout).width)
         guard let window else { return }
         window.contentMinSize = NSSize(width: minimum.width, height: minimum.height)
+        // Split View can defer the sidebar after entry. Let AppKit admit such a tile even
+        // when the current ordinary window includes the sidebar in its content minimum.
+        let editors = TabGroupGeometry.minimumContent(model.layout)
+        window.minFullScreenContentSize = NSSize(width: editors.width, height: editors.height)
         guard !window.styleMask.contains(.fullScreen) else { return }
         let size = window.contentView?.bounds.size ?? .zero
         if size.width < minimum.width || size.height < minimum.height {

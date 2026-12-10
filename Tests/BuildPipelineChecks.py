@@ -1096,9 +1096,28 @@ sys.exit(93)
                 if key in expected:
                     self.assertEqual(expected[key], value)
                 expected[key] = value
+        # Source display direction is a native Objective-C menu in the editor bridge.
+        bridge = (ROOT / 'Sources/EditorBridge/TTEditor.mm').read_text()
+        for key, value in re.findall(r'@"(source\.direction\.[^"]+)"(?: value:|, )@"([^"]+)"', bridge):
+            expected[key] = value
         catalog = json.loads((ROOT / 'Resources/Localizable.xcstrings').read_text())
-        actual = {key: value['localizations']['en']['stringUnit']['value']
-                  for key, value in catalog['strings'].items()}
+        english = {key: entry['localizations']['en'] for key, entry in catalog['strings'].items()}
+        actual = {key: entry['stringUnit']['value'] for key, entry in english.items() if 'substitutions' not in entry}
+        count_source = (ROOT / 'Sources/Documents/Strings.swift').read_text()
+        count_fallbacks = {
+            'count.' + unit: {'one': one, 'other': other}
+            for unit, one, other in re.findall(r'case \.(\w+): return \("(%1\$@ [^"]+)", "(%1\$@ [^"]+)"\)', count_source)
+        }
+        plurals = {}
+        for key, entry in english.items():
+            if 'substitutions' not in entry:
+                continue
+            self.assertEqual(entry['stringUnit']['value'], '%#@count@')
+            rule = entry['substitutions']['count']
+            self.assertEqual((rule['argNum'], rule['formatSpecifier']), (2, 'lld'))
+            plurals[key] = {form: data['stringUnit']['value'] for form, data in rule['variations']['plural'].items()}
+        self.assertTrue(count_fallbacks)
+        self.assertEqual(plurals, count_fallbacks)
         self.assertGreater(len(actual), 50)
         self.assertEqual(actual, expected)
         self.assertEqual(catalog['sourceLanguage'], 'en')

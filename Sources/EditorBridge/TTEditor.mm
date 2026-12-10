@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "TTEditor.h"
+#import <ApplicationServices/ApplicationServices.h>
 #include <atomic>
 #import "ScintillaView.h"
 #import "TTStructureLexer.h"
@@ -261,7 +262,8 @@ struct TTFrameMousePhase {
 };
 
 // Implemented by the pinned Scintilla Cocoa view but omitted from its public header.
-@interface SCIContentView (TTPasteDeclaration)
+@interface SCIContentView (TTNativeDeclarations)
+@property(nonatomic, weak, readonly) ScintillaView *owner;
 - (void)paste:(id)sender;
 @end
 
@@ -273,6 +275,10 @@ struct TTFrameMousePhase {
 @property(nonatomic) NSUInteger completionInputGeneration;
 @property(nonatomic, copy) NSString *directPairKey;
 @end
+// The pinned Cocoa layout supports automatic paragraph direction in addition to
+// Scintilla’s explicit L2R and R2L modes.
+static constexpr NSInteger TTAutomaticBidiDirection = 3;
+
 @implementation TTContentView
 - (id)validRequestorForSendType:(NSPasteboardType)sendType returnType:(NSPasteboardType)returnType {
     if ([sendType isEqual:NSPasteboardTypeString] && (!returnType || [returnType isEqual:NSPasteboardTypeString])) {
@@ -313,6 +319,8 @@ struct TTFrameMousePhase {
     const NSEventModifierFlags shortcuts = NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl;
     TTEditor *editor = self.editor;
     const NSEventModifierFlags wordModifiers = shortcuts | NSEventModifierFlagShift;
+    if ((key == '\r' || key == NSEnterCharacter) && (event.modifierFlags & wordModifiers) == NSEventModifierFlagControl &&
+        !self.hasMarkedText && !editor.completionListOpen && [self accessibilityPerformShowMenu]) return;
     if ((key == NSRightArrowFunctionKey || key == NSLeftArrowFunctionKey) &&
         (event.modifierFlags & wordModifiers) == (NSEventModifierFlagOption | NSEventModifierFlagShift) &&
         !self.hasMarkedText && [editor extendMacWordSelectionRight:key == NSRightArrowFunctionKey]) return;
@@ -360,6 +368,33 @@ struct TTFrameMousePhase {
 }
 // Keep Scintilla's native clipboard commands and selection validation. Paste Through
 // resolves responder-chain commands and saved automations against the clicked pane.
+- (void)changeSourceDisplayDirection:(NSMenuItem *)item {
+    ScintillaView *engine = self.owner;
+    if (engine && self.window.firstResponder == self && !self.isHiddenOrHasHiddenAncestor &&
+        item.tag >= SC_BIDIRECTIONAL_L2R && item.tag <= TTAutomaticBidiDirection)
+        [engine message:SCI_SETBIDIRECTIONAL wParam:item.tag];
+}
+- (NSMenuItem *)sourceDisplayDirectionMenu {
+    NSBundle *strings = NSBundle.mainBundle;
+    NSString *title = [strings localizedStringForKey:@"source.direction.title" value:@"Source Display Direction" table:nil];
+    NSMenuItem *parent = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
+    const auto current = [self.owner message:SCI_GETBIDIRECTIONAL];
+    const struct { NSInteger mode; NSString *key; NSString *fallback; } choices[] = {
+        {TTAutomaticBidiDirection, @"source.direction.auto", @"Automatic"},
+        {SC_BIDIRECTIONAL_L2R, @"source.direction.ltr", @"Left to Right"},
+        {SC_BIDIRECTIONAL_R2L, @"source.direction.rtl", @"Right to Left"}
+    };
+    for (const auto &choice : choices) {
+        NSString *label = [strings localizedStringForKey:choice.key value:choice.fallback table:nil];
+        NSMenuItem *item = [menu addItemWithTitle:label action:@selector(changeSourceDisplayDirection:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = choice.mode;
+        item.state = current == choice.mode ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    parent.submenu = menu;
+    return parent;
+}
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     if (self.window.firstResponder != self) [self.window makeFirstResponder:self];
     NSMenu *menu = [super menuForEvent:event];
@@ -377,6 +412,7 @@ struct TTFrameMousePhase {
         [menu addItem:NSMenuItem.separatorItem];
         for (NSMenuItem *action in actions) [menu addItem:action];
     }
+    [menu addItem:[self sourceDisplayDirectionMenu]];
     NSMenu *extra = editor.menu;
     if (!extra) return menu;
     // The extra menu fills itself in when it is about to open; ask for that now.
@@ -924,7 +960,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         [self addSubview:_engine];
         _engine.delegate = self;
         [_engine message:SCI_SETCODEPAGE wParam:SC_CP_UTF8];
-        [_engine message:SCI_SETBIDIRECTIONAL wParam:SC_BIDIRECTIONAL_L2R];
+        [_engine message:SCI_SETBIDIRECTIONAL wParam:TTAutomaticBidiDirection];
         __weak TTEditor *weakEditor = self;
         _accessibilityDisplayObserver = [NSWorkspace.sharedWorkspace.notificationCenter
             addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
@@ -2430,6 +2466,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [storage addTextLayoutManager:layout];
     layout.textContainer = [[NSTextContainer alloc] initWithSize:NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX)];
     auto direction = right ? NSTextSelectionNavigationDirectionRight : NSTextSelectionNavigationDirectionLeft;
+    const auto displayDirection = [engine message:SCI_GETBIDIRECTIONAL];
     sptr_t cursor = caret;
     constexpr sptr_t radius = 1024;
     while (true) { @autoreleasepool {
@@ -2438,7 +2475,11 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         while (start && ([engine message:SCI_GETCHARAT wParam:start] & 0xc0) == 0x80) --start;
         while (end < size && ([engine message:SCI_GETCHARAT wParam:end] & 0xc0) == 0x80) ++end;
         NSMutableParagraphStyle *paragraph = nil;
-        if (cursor == caret && start > 0) {
+        if (displayDirection == SC_BIDIRECTIONAL_L2R || displayDirection == SC_BIDIRECTIONAL_R2L) {
+            paragraph = [[NSMutableParagraphStyle alloc] init];
+            paragraph.baseWritingDirection = displayDirection == SC_BIDIRECTIONAL_R2L ?
+                NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight;
+        } else if (cursor == caret && start > 0) {
             const sptr_t line = [engine message:SCI_LINEFROMPOSITION wParam:caret];
             const sptr_t lineStart = [engine message:SCI_POSITIONFROMLINE wParam:line];
             if (lineStart < start) {
@@ -2454,7 +2495,8 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         if (paragraph) {
             NSMutableAttributedString *fragment = [[NSMutableAttributedString alloc] initWithString:text];
             [fragment addAttribute:NSParagraphStyleAttributeName value:paragraph
-                range:[text paragraphRangeForRange:NSMakeRange(0, 0)]];
+                range:displayDirection == TTAutomaticBidiDirection ? [text paragraphRangeForRange:NSMakeRange(0, 0)] :
+                    NSMakeRange(0, text.length)];
             storage.attributedString = fragment;
         } else {
             storage.attributedString = [[NSAttributedString alloc] initWithString:text];
@@ -3828,6 +3870,30 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     frame.targetUnchanged = true;
     return YES;
 }
+// Scintilla draws its own insertion point. Report it only for the active text
+// responder, in Quartz global points measured from the primary screen's top.
+- (void)updateSystemZoomFocus {
+    NSWindow *window = self.window;
+    if (!window.isKeyWindow || window.firstResponder != _engine.content || !UAZoomEnabled()) return;
+    NSScrollView *scroll = _engine.scrollView;
+    NSClipView *clip = scroll.contentView;
+    NSRect viewport = [clip convertRect:clip.visibleRect toView:scroll];
+    const sptr_t caret = [_engine message:SCI_GETCURRENTPOS];
+    NSRect marker = NSMakeRect([_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:caret],
+                               [_engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:caret],
+                               1, [_engine message:SCI_TEXTHEIGHT wParam:0]);
+    marker = NSIntersectionRect(marker, viewport);
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (!primary || NSIsEmptyRect(marker)) return;
+    auto globalRect = [&](NSRect rect) {
+        NSRect screenRect = [window convertRectToScreen:[scroll convertRect:rect toView:nil]];
+        screenRect.origin.y = NSMaxY(primary.frame) - NSMaxY(screenRect);
+        return NSRectToCGRect(screenRect);
+    };
+    const CGRect element = globalRect(viewport), insertionPoint = globalRect(marker);
+    UAZoomChangeFocus(&element, &insertionPoint, kUAZoomFocusTypeInsertionPoint);
+}
+
 - (void)notification:(SCNotification *)notification {
     const unsigned int code = notification->nmhdr.code;
     if (code == SCN_PAINTED && _pendingWrappedViewport) {
@@ -3912,6 +3978,9 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         [self reportMacroStep:step ?: TTUnrecordableStep(notification->message)];
     }
     if (code == SCN_FOCUSIN) { if (_onFocus) _onFocus(); [self scheduleStateNotification]; }
+    if (code == SCN_FOCUSIN || code == SCN_ZOOM ||
+        (code == SCN_UPDATEUI && (notification->updated & (SC_UPDATE_SELECTION | SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL))))
+        [self updateSystemZoomFocus];
     if (code == SCN_MODIFYATTEMPTRO && _onReadOnlyAttempt) _onReadOnlyAttempt();
     // Keep the line-number margin wide enough: zoom rescales its font, and added or removed lines
     // change the digit count. A margin width is view state, so setting it here edits nothing.

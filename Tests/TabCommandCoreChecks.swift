@@ -26,6 +26,13 @@ import Foundation
                     "modified subset " + command.rawValue)
                 check(plan.isCurrent(workspace: model, facts: facts), "fresh plan validates " + command.rawValue)
             }
+            for (command, expected) in [(TabCommand.closeLeft, [3, 4]), (.closeRight, [1])] {
+                let plan = try TabClosePlan.make(
+                    command, target: tabs[2].id, workspace: model, facts: facts, rightToLeft: true)
+                check(
+                    plan.tabs == expected.map { tabs[$0].id },
+                    "110 RTL closes tabs on the displayed side and keeps pinned tabs")
+            }
             let pinned = try TabClosePlan.make(.close, target: tabs[0].id, workspace: model, facts: facts)
             check(pinned.tabs == [tabs[0].id], "single Close includes pinned target")
             check(

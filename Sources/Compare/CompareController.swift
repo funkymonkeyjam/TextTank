@@ -3,6 +3,28 @@ import AppKit
 import TextTankCore
 import EditorBridge
 
+extension CompareProjection {
+    func lineDescription(_ range: ReviewByteRange, side: CompareSide) -> String {
+        let values = lines(side), name = side == .original ? "Original" : "Modified"
+        func index(_ offset: Int) -> Int {
+            var lo = 0, hi = values.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if values[mid].range.lower < offset { lo = mid + 1 } else { hi = mid }
+            }
+            return lo
+        }
+        if range.lower == range.upper {
+            if values.isEmpty { return name + ": no lines." }
+            let at = index(range.lower)
+            return at < values.count
+                ? String(format: "%@: before line %d.", name, at + 1)
+                : String(format: "%@: after line %d.", name, values.count)
+        }
+        return String(format: "%@: lines %d to %d.", name, index(range.lower) + 1, index(range.upper))
+    }
+}
+
 @MainActor enum CompareCommand: String, CaseIterable {
     case previous, next, sideBySide, unified, linked, collapse, expandAll, whitespace, wrap, refresh, cancel
     case chooseDestination, selectChanges, selectAllChanges, clearChangeSelection, applySelected, showDestination,
@@ -992,18 +1014,19 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         announcePosition()
     }
     private func announcePosition() {
-        guard let current = navigation.current else { return }
+        guard let current = navigation.current, let projection else { return }
+        let block = projection.changes.blocks[current]
         let kind: String
-        if let p = projection {
-            switch p.changes.blocks[current].kind {
-            case .insert: kind = "Inserted lines."
-            case .delete: kind = "Deleted lines."
-            case .modify: kind = "Modified lines."
-            }
-        } else {
-            kind = ""
+        switch block.kind {
+        case .insert: kind = "Inserted lines."
+        case .delete: kind = "Deleted lines."
+        case .modify: kind = "Modified lines."
         }
-        let position = String(format: "Change %ld of %ld. ", current + 1, navigation.count) + kind
+        let position = [
+            String(format: "Change %ld of %ld.", current + 1, navigation.count), kind,
+            projection.lineDescription(block.original, side: .original),
+            projection.lineDescription(block.modified, side: .modified)
+        ].joined(separator: " ")
         for pane in [left, right] {
             pane.editor.setAccessibilityHelp(
                 position

@@ -9,7 +9,11 @@ import EditorBridge
     private weak var comparison: CompareController?
     private(set) var destination: CompareSide?
     private var selectInitialChanges: Bool
-    private(set) var selectedBlocks = Set<Int>()
+    // A modeless palette must apply the selection the person reviewed when it opened.
+    private(set) var selectionRevision: UInt64 = 0
+    private(set) var selectedBlocks = Set<Int>() {
+        didSet { selectionRevision &+= 1 }
+    }
     private var selectionStamp: UUID?
     private(set) var isBusy = false
     private(set) var isCommitting = false
@@ -636,25 +640,6 @@ final class MergeSelectionSheet: NSWindowController, CompareWindowScope, NSWindo
         table.reloadData()
     }
     func numberOfRows(in tableView: NSTableView) -> Int { projection.changes.blocks.count }
-    private func lines(_ range: ReviewByteRange, side: CompareSide) -> String {
-        let values = projection.lines(side), name = side == .original ? "Original" : "Modified"
-        func index(_ offset: Int) -> Int {
-            var lo = 0, hi = values.count
-            while lo < hi {
-                let mid = (lo + hi) / 2
-                if values[mid].range.lower < offset { lo = mid + 1 } else { hi = mid }
-            }
-            return lo
-        }
-        if range.lower == range.upper {
-            if values.isEmpty { return name + ": no lines." }
-            let at = index(range.lower)
-            return at < values.count
-                ? String(format: "%@: before line %d.", name, at + 1)
-                : String(format: "%@: after line %d.", name, values.count)
-        }
-        return String(format: "%@: lines %d to %d.", name, index(range.lower) + 1, index(range.upper))
-    }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard projection.changes.blocks.indices.contains(row), let mergeOwner else { return nil }
         let id = NSUserInterfaceItemIdentifier("MergeChange")
@@ -670,8 +655,8 @@ final class MergeSelectionSheet: NSWindowController, CompareWindowScope, NSWindo
         case .modify: kind = "Changed text"
         }
         button.title = String(
-            format: "Change %d: %@.\n%@ %@", row + 1, kind, lines(block.original, side: .original),
-            lines(block.modified, side: .modified))
+            format: "Change %d: %@.\n%@ %@", row + 1, kind, projection.lineDescription(block.original, side: .original),
+            projection.lineDescription(block.modified, side: .modified))
         (button.cell as? NSButtonCell)?.wraps = true
         button.setAccessibilityElement(true)
         button.setAccessibilityRole(.checkBox)

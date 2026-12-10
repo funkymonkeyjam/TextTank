@@ -1289,7 +1289,9 @@ extension DocumentChecks {
                 "a right-click in a document shows the edit commands followed by the automation items")
             let own = sessionDelegate.automations.contextMenu().items
             check(
-                shown.items.count == 11 + own.count && shown.items[10].isSeparatorItem
+                shown.items.count == 12 + own.count
+                    && shown.items[10].title == Strings.text("source.direction.title", "Source Display Direction")
+                    && shown.items[10].submenu?.numberOfItems == 3 && shown.items[11].isSeparatorItem
                     && shown.items.suffix(own.count).map(\.title) == own.map(\.title)
                     && shown.items.suffix(own.count).map { $0.representedObject as? String }
                         == own.map { $0.representedObject as? String },

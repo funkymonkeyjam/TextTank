@@ -1,0 +1,292 @@
+--- a/cocoa/PlatCocoa.mm
++++ b/cocoa/PlatCocoa.mm
+@@ -185,6 +185,7 @@
+ 	// Map Unicode glyph clusters to both caret affinity and visual coverage.
+ 	struct Cluster { CFIndex start; Interval span; bool rtl; CTRunRef run; CFIndex glyph; };
+ 	std::vector<Cluster> clusters;
++	std::vector<std::pair<XYPOSITION, size_t>> caretStops;
+ public:
+ 	ScreenLineLayout(const IScreenLine *screenLine);
+ 	~ScreenLineLayout();
+@@ -193,6 +194,7 @@
+ 	}
+ 	bool DrawRange(Surface *surface, PRectangle clip, XYPOSITION x, XYPOSITION y, ColourRGBA fore,
+ 		size_t start, size_t end) override;
++	std::optional<size_t> VisualCaret(std::optional<size_t> from, bool right, size_t limit) override;
+ 	// IScreenLineLayout implementation
+ 	size_t PositionFromX(XYPOSITION xDistance, bool charPosition) override;
+ 	XYPOSITION XFromPosition(size_t caretPosition) override;
+@@ -313,6 +315,33 @@
+ 	if (line) CFRelease(line);
+ }
+ 
++// Use the same caret affinity as painting. Split-direction boundaries can have
++// identical screen x values, so byte offset breaks ties in both directions.
++std::optional<size_t> ScreenLineLayout::VisualCaret(std::optional<size_t> from, bool right, size_t limit) {
++	if (!line) return {};
++	if (caretStops.empty()) {
++		NSString *source = StringFromLineBytes(text);
++		for (NSUInteger index = 0; index < source.length;) {
++			const size_t byte = characterBytes[index];
++			caretStops.emplace_back(XFromPosition(byte), byte);
++			index = NSMaxRange([source rangeOfComposedCharacterSequenceAtIndex:index]);
++		}
++		caretStops.emplace_back(XFromPosition(text.size()), text.size());
++		std::sort(caretStops.begin(), caretStops.end());
++	}
++	auto it = right ? caretStops.begin() : caretStops.end();
++	if (from) {
++		const auto key = std::make_pair(XFromPosition(*from), *from);
++		it = right ? std::upper_bound(caretStops.begin(), caretStops.end(), key)
++		           : std::lower_bound(caretStops.begin(), caretStops.end(), key);
++	}
++	while (right ? it != caretStops.end() : it != caretStops.begin()) {
++		const size_t byte = right ? (it++)->second : (--it)->second;
++		if (byte < limit) return byte;
++	}
++	return {};
++}
++
+ size_t ScreenLineLayout::PositionFromX(XYPOSITION xDistance, bool charPosition) {
+ 	if (!line) {
+ 		return 0;
+--- a/include/ScintillaTypes.h
++++ b/include/ScintillaTypes.h
+@@ -668,6 +668,7 @@
+ 	Disabled = 0,
+ 	L2R = 1,
+ 	R2L = 2,
++	Automatic = 3, // Resolve each source paragraph independently.
+ };
+ 
+ enum class Notification {
+--- a/src/EditView.cxx
++++ b/src/EditView.cxx
+@@ -566,7 +566,8 @@
+ 		ll->bidiText = model.BidirectionalEnabled() && (model.BidirectionalR2L() ||
+ 			surface->NeedsBidiLayout(std::string_view(ll->chars.get(), numCharsInLine)));
+ 		ll->rtlParagraph = ll->bidiText && (model.BidirectionalR2L() ||
+-			surface->BidiBaseRightToLeft(std::string_view(ll->chars.get(), numCharsInLine)));
++			(model.bidirectional == Bidirectional::Automatic &&
++			 surface->BidiBaseRightToLeft(std::string_view(ll->chars.get(), numCharsInLine))));
+ 		ll->chars[numCharsInLine] = 0;   // Also triggers processing in the loops as this is a control character
+ 		ll->styles[numCharsInLine] = styleByteLast;	// For eolFilled
+ 
+--- a/src/Editor.cxx
++++ b/src/Editor.cxx
+@@ -655,6 +655,7 @@
+ }
+ 
+ void Editor::SetSelection(SelectionPosition currentPos_, SelectionPosition anchor_) {
++	lastArrowCrossing.reset();
+ 	currentPos_ = ClampPositionIntoDocument(currentPos_);
+ 	anchor_ = ClampPositionIntoDocument(anchor_);
+ 	const Sci::Line currentLine = pdoc->SciLineFromPosition(currentPos_.Position());
+@@ -682,6 +683,7 @@
+ 
+ // Just move the caret on the main selection
+ void Editor::SetSelection(SelectionPosition currentPos_) {
++	lastArrowCrossing.reset();
+ 	currentPos_ = ClampPositionIntoDocument(currentPos_);
+ 	const Sci::Line currentLine = pdoc->SciLineFromPosition(currentPos_.Position());
+ 	if (sel.Count() > 1 || !(sel.RangeMain().caret == currentPos_)) {
+@@ -707,6 +709,7 @@
+ }
+ 
+ void Editor::SetEmptySelection(SelectionPosition currentPos_) {
++	lastArrowCrossing.reset();
+ 	const Sci::Line currentLine = pdoc->SciLineFromPosition(currentPos_.Position());
+ 	SelectionRange rangeNew(ClampPositionIntoDocument(currentPos_));
+ 	if (sel.Count() > 1 || !(sel.RangeMain() == rangeNew)) {
+@@ -2788,6 +2791,7 @@
+ void Editor::NotifyModified(Document *, DocModification mh, void *) {
+ 	ContainerNeedsUpdate(Update::Content);
+ 	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
++		lastArrowCrossing.reset();
+ 		ContainerNeedsUpdate(Update::Text);
+ 		updateTextStart = updateTextStart == InvalidPosition ? mh.position : std::min(updateTextStart, mh.position);
+ 	}
+@@ -3756,9 +3760,72 @@
+ 	// Above switch should be exhaustive so this will never be reached.
+ 	PLATFORM_ASSERT(false);
+ 	return spCaret;
++}
++
++// Follow the same shaped screen rows used by painting and hit testing. Avoid
++// building any layout for an ordinary ASCII document in automatic direction.
++std::optional<Sci::Position> Editor::VisualHorizontalMove(const SelectionRange &range, bool right, bool extend) {
++	if (!BidirectionalEnabled() || range.caret.VirtualSpace() || range.anchor.VirtualSpace() || sel.IsRectangular())
++		return {};
++	Sci::Line line = pdoc->SciLineFromPosition(range.caret.Position());
++	AutoSurface surface(this);
++	if (!surface) return {};
++	auto ll = view.RetrieveLineLayout(line, *this);
++	if (!ll) return {};
++	view.LayoutLine(*this, surface, vs, ll.get(), wrapWidth);
++	if (!ll->bidiText) return {};
++
++	if (!extend && !range.Empty()) {
++		const Point a = LocationFromPosition(range.anchor), c = LocationFromPosition(range.caret);
++		if (a.y != c.y) return right ? range.End().Position() : range.Start().Position();
++		const bool anchorFirst = a.x < c.x || (a.x == c.x && range.anchor < range.caret);
++		return (anchorFirst != right ? range.anchor : range.caret).Position();
++	}
++
++	Sci::Position lineStart = pdoc->LineStart(line);
++	const int local = static_cast<int>(range.caret.Position() - lineStart);
++	int sub = ll->SubLineFromPosition(local, PointEnd::start);
++	const bool nextRow = right != ll->rtlParagraph;
++	auto atRow = [&](std::optional<size_t> from, bool towardRight) -> std::optional<Sci::Position> {
++		const size_t start = ll->LineStart(sub);
++		const size_t limit = ll->LineLastVisible(sub, LineLayout::Scope::visibleOnly) - start + (sub == ll->lines - 1);
++		if (!ll->bidiText) {
++			// Only reached on entering a different document line. The
++			// caller requests its leading edge or its final line end.
++			return towardRight ? lineStart + start : pdoc->LineEnd(line);
++		}
++		view.UpdateBidiData(*this, vs, ll.get());
++		const ScreenLine row(ll.get(), sub, vs, GetTextRectangle().right, view.tabWidthMinimumPixels);
++		auto next = row.Layout(surface)->VisualCaret(from, towardRight, limit);
++		return next ? std::optional<Sci::Position>(lineStart + start + *next) : std::nullopt;
++	};
++	if (auto next = atRow(local - ll->LineStart(sub), right)) return next;
++	sub += nextRow ? 1 : -1;
++	if (sub < 0 || sub >= ll->lines) {
++		const Sci::Line display = nextRow ? pcs->DisplayFromDoc(line + 1) : pcs->DisplayFromDoc(line) - 1;
++		if (display < 0 || display >= pcs->LinesDisplayed()) return range.caret.Position();
++		line = pcs->DocFromDisplay(display);
++		ll = view.RetrieveLineLayout(line, *this);
++		if (!ll) return {};
++		view.LayoutLine(*this, surface, vs, ll.get(), wrapWidth);
++		lineStart = pdoc->LineStart(line);
++		sub = nextRow ? 0 : ll->lines - 1;
++	}
++	return atRow({}, nextRow != ll->rtlParagraph);
+ }
+ 
+ SelectionRange Editor::SelectionMove(Scintilla::Message iMessage, size_t r) {
++	const bool right = iMessage == Message::CharRight || iMessage == Message::CharRightExtend;
++	if (right || iMessage == Message::CharLeft || iMessage == Message::CharLeftExtend) {
++		const bool extend = iMessage == Message::CharRightExtend || iMessage == Message::CharLeftExtend;
++		if (const auto visual = VisualHorizontalMove(sel.Range(r), right, extend)) {
++			const SelectionPosition caret = MovePositionSoVisible(SelectionPosition(*visual),
++				*visual < sel.Range(r).caret.Position() ? -1 : 1);
++			SelectionRange moved(caret, extend ? sel.Range(r).anchor : caret);
++			if (extend) sel.TrimOtherSelections(r, moved);
++			return moved;
++		}
++	}
+ 	const SelectionPosition spCaretStart = sel.Range(r).caret;
+ 	const SelectionPosition spCaretMoved = PositionMove(iMessage, spCaretStart);
+ 
+@@ -3889,7 +3956,21 @@
+ 			sel.DropAdditionalRanges();
+ 		}
+ 		for (size_t r = 0; r < sel.Count(); r++) {
+-			sel.Range(r) = SelectionMove(iMessage, r);
++			const auto from = sel.Range(r).caret.Position();
++			SelectionRange moved = SelectionMove(iMessage, r);
++			const auto to = moved.caret.Position();
++			const bool right = iMessage == Message::CharRight || iMessage == Message::CharRightExtend;
++			const bool arrow = right || iMessage == Message::CharLeft || iMessage == Message::CharLeftExtend;
++			if (arrow && sel.Count() == 1 && BidirectionalEnabled() && from != to &&
++				pdoc->SciLineFromPosition(from) != pdoc->SciLineFromPosition(to)) {
++				if (lastArrowCrossing && lastArrowCrossing->direction == bidirectional && lastArrowCrossing->right == right &&
++					lastArrowCrossing->to == from && lastArrowCrossing->from == to)
++					continue;
++				lastArrowCrossing = ArrowCrossing{from, to, bidirectional, right};
++			} else {
++				lastArrowCrossing.reset();
++			}
++			sel.Range(r) = moved;
+ 		}
+ 	}
+ 
+@@ -5607,6 +5688,7 @@
+ }
+ 
+ void Editor::SetDocPointer(Document *document) {
++	lastArrowCrossing.reset();
+ 	//Platform::DebugPrintf("** %x setdoc to %x\n", pdoc, document);
+ 	pdoc->RemoveWatcher(this, nullptr);
+ 	pdoc->Release();
+--- a/src/Editor.h
++++ b/src/Editor.h
+@@ -523,6 +523,11 @@
+ 	Sci::Position VCHomeDisplayPosition(Sci::Position position);
+ 	Sci::Position VCHomeWrapPosition(Sci::Position position);
+ 	Sci::Position LineEndWrapPosition(Sci::Position position);
++	// At an opposite-direction paragraph boundary a repeated arrow can point
++	// straight back to the position it just left. Retain that arrival affinity.
++	struct ArrowCrossing { Sci::Position from, to; Scintilla::Bidirectional direction; bool right; };
++	std::optional<ArrowCrossing> lastArrowCrossing;
++	std::optional<Sci::Position> VisualHorizontalMove(const SelectionRange &range, bool right, bool extend);
+ 	SelectionPosition PositionMove(Scintilla::Message iMessage, SelectionPosition spCaretNow);
+ 	SelectionRange SelectionMove(Scintilla::Message iMessage, size_t r);
+ 	int HorizontalMove(Scintilla::Message iMessage);
+--- a/src/Platform.h
++++ b/src/Platform.h
+@@ -177,6 +177,9 @@
+ 	virtual ~IScreenLineLayout() noexcept = default;
+ 	virtual std::vector<std::pair<size_t,size_t>> VisibleRanges(XYPOSITION, XYPOSITION, size_t length) const { return {{0,length}}; }
+ 	virtual bool DrawRange(Surface *, PRectangle, XYPOSITION, XYPOSITION, ColourRGBA, size_t, size_t) { return false; }
++	// Without a starting byte, return the first stop reached from this visual edge.
++	// Exclude stops at or beyond limit (a wrap boundary belongs to the next row).
++	virtual std::optional<size_t> VisualCaret(std::optional<size_t>, bool, size_t) { return {}; }
+ 	virtual size_t PositionFromX(XYPOSITION xDistance, bool charPosition) = 0;
+ 	virtual XYPOSITION XFromPosition(size_t caretPosition) = 0;
+ 	virtual std::vector<Interval> FindRangeIntervals(size_t start, size_t end) = 0;
+--- a/src/PositionCache.cxx
++++ b/src/PositionCache.cxx
+@@ -522,8 +522,10 @@
+ 			}
+ 		}
+ 		XYPOSITION x = 0;
+-		for (const size_t i : visual) {
++		for (size_t v = 0; v < visual.size(); ++v) {
++			const size_t i = visual[v];
+ 			auto &t = next.logical[i];
++			t.visualIndex = static_cast<unsigned int>(v);
+ 			t.left = x;
+ 			const size_t end = i+1<next.logical.size() ? next.logical[i+1].start : line.len;
+ 			x += line.ll->GetWidth(line.start+end,line.start+t.start);
+@@ -581,6 +583,29 @@
+ 		return spans;
+ 	}
+ 
++	std::optional<size_t> VisualCaret(std::optional<size_t> from, bool right, size_t limit) override {
++		const size_t count = order ? order->visual.size() : 1;
++		size_t visual = right ? 0 : count - 1;
++		if (from && order) visual = order->logical[LogicalAt(*from)].visualIndex;
++		for (;;) {
++			const size_t i = order ? order->visual[visual] : 0;
++			const size_t start = Start(i);
++			const size_t end = std::min(limit, End(i) + (End(i) == line.len ? 1 : 0));
++			if (end > start) {
++				auto next = Shape(i)->VisualCaret(from ? std::optional<size_t>(*from - start) : std::nullopt,
++					right, end - start);
++				if (next) return start + *next;
++			}
++			from.reset();
++			if (right) {
++				if (++visual == count) return {};
++			} else {
++				if (!visual) return {};
++				--visual;
++			}
++		}
++	}
++
+ 	size_t PositionFromX(XYPOSITION x, bool character) override {
+ 		const size_t i = order ? order->visual[VisualAt(x)] : 0;
+ 		return Start(i) + Shape(i)->PositionFromX(x-Left(i),character);
+--- a/src/PositionCache.h
++++ b/src/PositionCache.h
+@@ -55,6 +55,7 @@
+ 		unsigned char level;
+ 		bool resolved;
+ 		XYPOSITION left;
++		unsigned int visualIndex = 0;
+ 	};
+ 	struct Order {
+ 		size_t start = 0, length = 0;

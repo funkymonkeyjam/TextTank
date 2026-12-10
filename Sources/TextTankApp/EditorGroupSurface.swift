@@ -223,7 +223,9 @@ final class EditorGroupSurface: NSView {
             $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.acceptsFirstResponder
         }.sorted { a, b in
             let first = a.convert(a.bounds, to: nil), second = b.convert(b.bounds, to: nil)
-            return abs(first.midY - second.midY) > 4 ? first.midY > second.midY : first.minX < second.minX
+            if abs(first.midY - second.midY) > 4 { return first.midY > second.midY }
+            return view.userInterfaceLayoutDirection == .rightToLeft
+                ? first.maxX > second.maxX : first.minX < second.minX
         }
     }
     private func moveKeyboard(to control: NSView) {
@@ -289,7 +291,8 @@ final class EditorGroupSurface: NSView {
         case 123, 124, 125, 126:
             // Left and Right; in the placeholder, whose buttons are stacked, Up and Down as well.
             guard modifiers.isEmpty, inPlaceholder || event.keyCode < 125 else { return false }
-            let step = event.keyCode == 124 || event.keyCode == 125 ? 1 : -1
+            let horizontalForward = userInterfaceLayoutDirection == .rightToLeft ? 123 : 124
+            let step = Int(event.keyCode) == horizontalForward || event.keyCode == 125 ? 1 : -1
             var choices = controls, position = index
             if inStrip {
                 // From tab to tab: the mark and the close button are reached with Tab.
@@ -635,7 +638,10 @@ final class EditorGroupContainer: NSView, NSSplitViewDelegate {
             v.isVertical = vertical
             v.dividerStyle = .thin
             v.delegate = self
-            children.forEach { v.addArrangedSubview($0) }
+            // Slots keep their model and focus order. Only their horizontal placement mirrors.
+            let ordered =
+                vertical && userInterfaceLayoutDirection == .rightToLeft ? Array(children.reversed()) : children
+            ordered.forEach { v.addArrangedSubview($0) }
             splitMinimum[ObjectIdentifier(v)] = minimum
             dividers.append(v)
             return v
@@ -957,7 +963,7 @@ final class WorkspaceSidebarSplit: NSSplitView, NSSplitViewDelegate {
         guard sidebar !== view else { return }
         sidebar?.removeFromSuperview()
         sidebar = view
-        if let view { insertArrangedSubview(view, at: 0) }
+        if let view { insertArrangedSubview(view, at: userInterfaceLayoutDirection == .rightToLeft ? 1 : 0) }
         layoutPanes()
     }
     private func layoutPanes() {
@@ -969,24 +975,26 @@ final class WorkspaceSidebarSplit: NSSplitView, NSSplitViewDelegate {
             WorkspaceSidebarGeometry.width(
                 preferred: Double(preferredWidth), total: Double(bounds.width),
                 editorMinimum: Double(editorMinimumWidth)))
-        sidebar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
-        editorArea.frame = NSRect(
-            x: width + dividerThickness, y: 0, width: max(0, bounds.width - width - dividerThickness),
-            height: bounds.height)
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let remaining = max(0, bounds.width - width - dividerThickness)
+        sidebar.frame = NSRect(x: rtl ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
+        editorArea.frame = NSRect(x: rtl ? 0 : width + dividerThickness, y: 0, width: remaining, height: bounds.height)
     }
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) { layoutPanes() }
+    /// NSSplitView measures the divider from physical left even when the sidebar is on the right.
+    private var dividerRange: ClosedRange<CGFloat> {
+        let available = bounds.width - dividerThickness
+        let smallest = CGFloat(WorkspaceSidebarGeometry.minimumWidth)
+        let largest = max(smallest, min(CGFloat(WorkspaceSidebarGeometry.maximumWidth), available - editorMinimumWidth))
+        return userInterfaceLayoutDirection == .rightToLeft
+            ? (available - largest)...(available - smallest) : smallest...largest
+    }
     func splitView(
         _ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int
-    ) -> CGFloat { max(proposedMinimumPosition, CGFloat(WorkspaceSidebarGeometry.minimumWidth)) }
+    ) -> CGFloat { max(proposedMinimumPosition, dividerRange.lowerBound) }
     func splitView(
         _ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int
-    ) -> CGFloat {
-        max(
-            CGFloat(WorkspaceSidebarGeometry.minimumWidth),
-            min(
-                proposedMaximumPosition, CGFloat(WorkspaceSidebarGeometry.maximumWidth),
-                bounds.width - dividerThickness - editorMinimumWidth))
-    }
+    ) -> CGFloat { min(proposedMaximumPosition, dividerRange.upperBound) }
     func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool { false }
     /// Remembers the width only when the person moved the divider.
     func splitViewDidResizeSubviews(_ notification: Notification) {

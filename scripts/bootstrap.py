@@ -190,6 +190,8 @@ def scintilla_plan(root):
         'scripts/dependency-patches/scintilla-document-case.patch',
         'scripts/dependency-patches/scintilla-accessible-ranges.patch',
         'scripts/dependency-patches/scintilla-composition.patch',
+        'scripts/dependency-patches/scintilla-accessible-frames.patch',
+        'scripts/dependency-patches/scintilla-visual-carets.patch',
     )
     if tuple(item.get('path') for item in patches) != allowed[:len(patches)]:
         raise ValueError('Unsupported Scintilla patch path or order')
@@ -208,6 +210,8 @@ def scintilla_plan(root):
         source_path = r'src/[A-Za-z0-9_]+[.](h|cxx)'
         if item['path'] in allowed[1:]:
             source_path += r'|cocoa/[A-Za-z0-9_]+[.](h|mm)'
+        if item['path'] == 'scripts/dependency-patches/scintilla-visual-carets.patch':
+            source_path += r'|include/ScintillaTypes[.]h'
         for path, result in changes.items():
             if (path not in upstream or not re.fullmatch(source_path, path)
                     or not isinstance(result, str) or not re.fullmatch(r'[0-9a-f]{64}', result)

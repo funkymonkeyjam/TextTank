@@ -355,6 +355,10 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             let count = engine.calls
             window.perform(.next)
             check(window.currentChange == 0, "D1 next navigation selects first block")
+            check(
+                NativeFixtureEnvironment.announcements.last
+                    == "Change 1 of 1. Inserted lines. Original: before line 2. Modified: lines 2 to 3.",
+                "F7 announces insertion coordinates for both comparison sides")
             window.perform(.unified)
             check(window.numberOfRows(in: window.unifiedTableView) > 0, "D1 unified table uses actual source rows")
             window.perform(.whitespace)

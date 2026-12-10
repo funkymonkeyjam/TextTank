@@ -313,15 +313,26 @@ import WebKit
             return
         }
 
+        let fieldLabel: String
         let resolve: @Sendable () -> Target?
         if let index = args["label"] as? Int, let tasks = page.scrollMap?.tasks, tasks.indices.contains(index) {
             let task = tasks[index]
+            fieldLabel = Strings.text("preview.edit.task", "Edit Markdown task text")
             resolve = { task.label(in: source).map(Target.task) }
         } else if let index = args["table"] as? Int, let row = args["row"] as? Int,
             let column = args["column"] as? Int, let header = args["header"] as? Bool,
-            let tables = page.scrollMap?.editableTables, tables.indices.contains(index)
+            let tables = page.scrollMap?.editableTables, tables.indices.contains(index),
+            tables[index].contains(header: header, row: row, column: column)
         {
             let table = tables[index]
+            fieldLabel =
+                header
+                ? String(
+                    format: Strings.text("preview.edit.header.column", "Edit table header, column %@"),
+                    Strings.number(column + 1))
+                : String(
+                    format: Strings.text("preview.edit.body.position", "Edit table body, row %@, column %@"),
+                    Strings.number(row + 1), Strings.number(column + 1))
             resolve = { table.cell(in: source, header: header, row: row, column: column).map(Target.cell) }
         } else {
             replyHandler(nil, "Unknown Markdown edit target.")
@@ -341,7 +352,7 @@ import WebKit
             let key = UUID().uuidString
             self.sourceEditor = editor
             self.pending = (key, url, revision, target)
-            replyHandler(["key": key, "text": target.text], nil)
+            replyHandler(["key": key, "text": target.text, "label": fieldLabel], nil)
         }
     }
 
@@ -463,7 +474,19 @@ import WebKit
             if (task) field.rows = Math.min(6, response.text.split('\\n').length);
             else field.type = 'text';
             field.value = response.text;
-            field.setAttribute('aria-label', task ? 'Edit Markdown task text' : 'Edit Markdown table cell');
+            field.setAttribute('aria-label', response.label);
+            if (!task && cell.tagName === 'TD') {
+              const header = cell.closest('table').tHead?.rows[0]?.cells[cell.cellIndex];
+              if (header) {
+                if (!header.id) header.id = 'column-' + response.key;
+                const position = document.createElement('span');
+                position.id = 'position-' + response.key;
+                position.textContent = response.label;
+                position.hidden = true;
+                box.append(position);
+                field.setAttribute('aria-labelledby', position.id + ' ' + header.id);
+              }
+            }
             field.title = task ? 'Return to apply, Shift-Return for a new line, Escape to cancel' : 'Return to apply, Escape to cancel';
             apply.type = 'button';
             apply.textContent = '✓';

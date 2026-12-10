@@ -55,6 +55,7 @@ import NativeSearch
     /// position, so regrouping a menu cannot hide a wrong target.
     static func checkMenuTargets(_ menu: NSMenu, composition: AppDelegate) throws {
         let owners: [(owner: AnyObject, actions: [String])] = [
+            (NSApp, ["orderFrontCharacterPalette:"]),
             (
                 composition,
                 [

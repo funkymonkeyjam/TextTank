@@ -1773,6 +1773,15 @@
     "title" : "Manage Snippets…"
   },
   {
+    "action" : "orderFrontCharacterPalette:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.6",
+    "target" : "explicit",
+    "title" : "Emoji & Symbols"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

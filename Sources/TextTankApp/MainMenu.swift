@@ -238,6 +238,10 @@ extension AppDelegate {
             title: "Insert Snippet…", action: #selector(SnippetController.insertSnippet(_:)), target: snippets)
         typing.addItem(
             title: "Manage Snippets…", action: #selector(SnippetController.manageSnippets(_:)), target: snippets)
+        typing.addItem(
+            title: Strings.text("typing.symbols", "Emoji & Symbols"),
+            action: #selector(NSApplication.orderFrontCharacterPalette(_:)),
+            target: NSApp)
         // Every transform has a place above; a new case must be given one.
         assert(
             Set(EditorTransform.allCases).isSubset(of: [

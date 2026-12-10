@@ -77,3 +77,9 @@ TextTank → Services offers installed plain-text services for one focused sourc
 File → Document → File Information shows the active tab’s saved path, byte size, modification date and POSIX permissions alongside its current encoding, line endings and editing mode. Refresh checks the disk again. Get Info in Finder is explicit. An untitled buffer has editor information only. A restricted file can be duplicated as an independent editable draft within the existing duplication limit.
 
 Dragging the title-bar file icon offers the saved file URL. Save first to include newer edits. A missing-file notice offers File Options. Locate verifies a selected file against the last saved bytes and reconnects the open document. Save Copy writes the current editor contents separately. Keep Editing dismisses the review. Ordinary Save can recreate the original path. DS-D1, DS-42, DS-52, DS-70–73, DS-90, DS-97, DS-100 and DS-107 apply.
+
+## Text input, accessibility and window layout
+
+The native Character Viewer is available from Edit → Typing, including while a Markdown cell draft has focus. System text commits use the owning text client. Source offers automatic paragraph direction and explicit LTR/RTL per editor view. A direction change preserves file bytes, selection and Undo. Arrow-key movement follows the displayed text inside bidirectional runs. Markdown draft fields expose their coordinates and column header. Compare navigation identifies line ranges on each side, including insertion boundaries.
+
+The custom Source view reports its focused visible insertion point to macOS Zoom. AX insertion bounds follow the correct display row at a line boundary. The workspace retains its editor groups when tiled. Right-to-left navigation mirrors leading sidebar and tab placement, keeping document direction independent. The English interface uses localized count rules and command-palette strings.

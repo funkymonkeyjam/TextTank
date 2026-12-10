@@ -162,6 +162,24 @@ import EditorBridge
         check(
             choose(try viewChoices()[0]) && host.model.layout == .single,
             "with the item removed, View > Editor Groups still changes the layout")
+        // Doubled, accented UI text exercises the live menu-to-palette route without a shipped translation.
+        let simulatedBar = NSMenu()
+        let menuTitle = "⟦Édition · Édition⟧"
+        let longTitle = "⟦Réorganiser la fenêtre · Réorganiser la fenêtre⟧"
+        let simulatedMenu = NSMenu(title: menuTitle)
+        let top = simulatedBar.addItem(withTitle: menuTitle, action: nil, keyEquivalent: "")
+        top.submenu = simulatedMenu
+        let testCommand = simulatedMenu.addItem(
+            withTitle: longTitle, action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "z")
+        testCommand.keyEquivalentModifierMask = [.command, .shift]
+        testCommand.target = window
+        let simulatedEntries = app.commandDiscovery.commands(in: simulatedBar)
+        let found = CommandDiscovery.matches(simulatedEntries, query: "edition reorganiser")
+        check(
+            found.count == 1 && found[0].name == longTitle && found[0].item === testCommand
+                && found[0].row.accessory == "⇧⌘Z",
+            "110 accented and doubled menu names find their actual command and shortcut")
+
         let palette = app.commandDiscovery.commands(in: try requireValue(NSApp.mainMenu, "fixture: menu bar"))
         check(
             layoutTitles.allSatisfy { title in

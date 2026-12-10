@@ -182,7 +182,7 @@ struct CommandRecents: Equatable {
         matches(entries, query: query, recent: recent).map(\.row)
     }
 
-    static let emptyMessage = "No matching commands"
+    static let emptyMessage = Strings.text("palette.noMatches", "No matching commands")
     private(set) var panel: ChoicePanel?
     private let recentsURL: URL?
     /// Read when the palette is first used, so a launch never waits on it.
@@ -205,8 +205,9 @@ struct CommandRecents: Equatable {
         let hadEditor = expectedEditor != nil
         let entries = commands(in: menu)
         let chooser = ChoicePanel(
-            title: "Command Palette", identifier: "command.palette", action: "Run Command",
-            filterLabel: "Search commands by name or menu")
+            title: Strings.text("palette.title", "Command Palette"), identifier: "command.palette",
+            action: Strings.text("palette.run", "Run Command"),
+            filterLabel: Strings.text("palette.filter", "Search commands by name or menu"))
         panel = chooser
         // The list as it was when the palette opened: a command run from this palette closes it.
         let recent = recentCommands
@@ -326,16 +327,26 @@ struct CommandRecents: Equatable {
                 // DS-20: the key shown is the one the menu item has now, including a shortcut
                 // assigned in Settings. The menu that holds the command is the secondary text.
                 let shortcut = ControlPresentation.shortcut(of: item) ?? ""
+                let applyOwner =
+                    enabled && selector == "performCompareCommand:" && object == CompareCommand.applySelected.rawValue
+                    ? (target as? CompareController ?? CompareController.key) : nil
+                let applyHint = applyOwner == nil ? nil : item.toolTip
+                let menuPath = path.joined(separator: " › ")
                 // A View > Show item is titled by what it shows; on its own it keeps the verb.
                 let name = ViewMenuTitles.spokenName(route: route) ?? item.title
                 entries.append(
                     Entry(
                         row: .init(
-                            id: id, title: name, detail: path.joined(separator: " › "), enabled: enabled,
+                            id: id, title: name, detail: applyHint.map { menuPath + " • " + $0 } ?? menuPath,
+                            enabled: enabled,
                             accessory: shortcut,
-                            accessoryLabel: ControlPresentation.spokenShortcut(of: item).map { "Shortcut " + $0 } ?? ""),
+                            accessoryLabel: ControlPresentation.spokenShortcut(of: item).map {
+                                String(format: Strings.text("palette.shortcut", "Shortcut %@"), $0)
+                            } ?? ""),
                         item: item, target: target, externalNotice: destination,
-                        legacyPath: Self.legacyPath(for: route), name: name, path: pathLabel, scope: scope))
+                        legacyPath: Self.legacyPath(for: route), name: name, path: pathLabel,
+                        scope: applyOwner.map { "\($0.comparisonStamp):\($0.merge.selectionRevision)" } ?? scope)
+                )
             }
         }
         collect(bar, path: [])

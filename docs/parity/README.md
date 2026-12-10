@@ -51,3 +51,7 @@ Apple 091 and 092 map to the pinned Cocoa accessibility and text-input patches a
 ## Apple file workflows
 
 125 maps to the existing native safe Save and DocumentRelocation. The metadata fixture in DocumentOpenSaveChecks covers Finder tags, binary extended attributes, POSIX mode and Finder alias resolution. 026 and 029 map to FileInformation, FileWriteRestriction, TextDocument, DocumentWindowMenuChecks and DocumentOpenSaveChecks. 027 maps to WorkspaceWindowController and the private proxy pasteboard checks. 038 maps to MissingDocument, ExternalFileObservation, DocumentLocationCommands and DocumentOpenSaveChecks. ExternalFileObservationChecks and ExternalFileWatchChecks exercise the missing-path status action.
+
+## Apple input, accessibility and windows
+
+Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows. The relevant product paths include the Edit → Typing command, the Source display-direction menu, the patched Scintilla layout, editable Preview fields, Compare navigation, workspace tiling and localized presentation. The corresponding checks include BridgeChecks, PreviewNativeChecks, CompareControllerChecks, WorkspaceSidebarChecks, WindowLayoutChecks and the packaged string-catalog checks. Microphone input, assistive hardware and multi-display arrangements require separate observations.

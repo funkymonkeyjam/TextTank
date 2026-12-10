@@ -175,3 +175,13 @@ Inspect or locate a file
 Choose File > Document > File Information to see the saved file’s path, size, date and permissions. The Current Editor section shows the active tab’s encoding, line endings and editing mode. Choose Refresh to check again, or Get Info in Finder for more details. Duplicate Document opens an editable draft when a file is locked.
 
 If the file disappears from its original location, choose File Options in the status row or File > External Changes > Check for External Changes. Keep Editing leaves your edits open. Locate reconnects a file with the last saved contents. Save Copy writes a separate file. Ordinary Save recreates the original file when its folder is available.
+
+Input, display direction and accessibility
+
+Choose Edit → Typing → Emoji & Symbols to open the Mac Character Viewer. In a Markdown table, open the cell for editing first. Return applies the cell draft and Escape cancels it. Dictation uses the Mac’s configured input method and the current text field.
+
+In Source, press Control-Return or open the contextual menu with the pointer, then choose Source Display Direction. Automatic follows the paragraph. Left to Right and Right to Left set the base direction for that editor view. The choice changes how the text is displayed and keeps the original file bytes. Use the Left and Right arrows to move across a mixed-direction run, or hold Shift to select.
+
+When you edit a Markdown table cell, its accessible name includes its position. A body cell also identifies its column header when one is available. Moving to a change in Compare reports the affected lines on the Original and Modified sides. In the merge sheet, check the destination before applying.
+
+Use the Mac Window menu to tile the workspace. Your editor groups stay together as you resize it. In a right-to-left interface the Workspace Browser and the first document tab start on the right. Tab movement and commands named Left or Right follow their on-screen direction.

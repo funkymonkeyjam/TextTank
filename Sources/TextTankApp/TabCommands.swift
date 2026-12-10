@@ -110,6 +110,13 @@ import EditorBridge
     private func members(_ target: TabID, scope: TabTargetCapture?) -> Set<TabID> {
         scope?.members(in: host.model) ?? [target]
     }
+    private func rightToLeft(at target: TabID) -> Bool {
+        guard let group = host.model.groups.first(where: { $0.tabs.contains { $0.id == target } }) else { return false }
+        return host.groupSurfaces[group.slot]?.strip.userInterfaceLayoutDirection == .rightToLeft
+    }
+    private func moveDirection(_ command: TabCommand, at target: TabID) -> Int {
+        (command == .moveLeft) != rightToLeft(at: target) ? -1 : 1
+    }
     private func closePlan(_ command: TabCommand, target: TabID, scope: TabTargetCapture?) -> TabClosePlan? {
         if command == .close, members(target, scope: scope).count > 1 {
             let chosen = members(target, scope: scope)
@@ -119,7 +126,8 @@ import EditorBridge
         }
         return try? TabClosePlan.make(
             command, target: target, workspace: host.model, facts: facts(),
-            keeping: command == .closeOthers ? scope?.keeping(in: host.model) : nil)
+            keeping: command == .closeOthers ? scope?.keeping(in: host.model) : nil,
+            rightToLeft: rightToLeft(at: target))
     }
     func state(_ command: TabCommand, target: TabID?, scope: TabTargetCapture? = nil) -> (
         enabled: Bool, reason: String?
@@ -136,7 +144,7 @@ import EditorBridge
             return doc.fileURL == nil ? (false, "Save this document to give it a file path.") : (true, nil)
         }
         if command == .moveLeft || command == .moveRight {
-            return host.model.canMoveTab(target, direction: command == .moveLeft ? -1 : 1)
+            return host.model.canMoveTab(target, direction: moveDirection(command, at: target))
                 ? (true, nil) : (false, "This tab is at the edge of its pinned or ordinary region.")
         }
         if command.isBulkClose || (command == .close && members(target, scope: scope).count > 1) {
@@ -349,7 +357,8 @@ import EditorBridge
             guard let group = host.model.groups.first(where: { $0.tabs.contains { $0.id == target } }),
                 let index = group.tabs.firstIndex(where: { $0.id == target })
             else { return }
-            let insertion = group.tabs[index].isPinned ? group.tabs.prefix { $0.isPinned }.count : index + 1
+            let adjacent = rightToLeft(at: target) ? index : index + 1
+            let insertion = max(group.tabs.prefix { $0.isPinned }.count, adjacent)
             let created = DocumentFactory.makeUntitled(display: false)
             if let id = host.model.groups.flatMap(\.tabs).first(where: { $0.documentID == created.runtimeID })?.id {
                 host.placeTab(id, in: group.slot, index: insertion, pinned: false)
@@ -366,8 +375,7 @@ import EditorBridge
         case .pin:
             let chosen = members(target, scope: scope)
             host.setPinnedTabs(chosen, target: target, pinned: chosen.contains { tab($0)?.isPinned == false })
-        case .moveLeft: host.moveTab(target, direction: -1)
-        case .moveRight: host.moveTab(target, direction: 1)
+        case .moveLeft, .moveRight: host.moveTab(target, direction: moveDirection(command, at: target))
         case .reveal: if let url = doc.fileURL { revealFiles([url]) }
         case .copyPath:
             if let url = doc.fileURL {

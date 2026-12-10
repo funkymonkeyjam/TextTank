@@ -1,0 +1,23 @@
+--- a/cocoa/ScintillaCocoa.mm
++++ b/cocoa/ScintillaCocoa.mm
+@@ -1842,7 +1842,19 @@
+ 				     (pdoc->GetColumn(rangeEnd) == 0);
+ 
+ 	Point ptStart = LocationFromPosition(posRange.location);
+-	Point ptEnd = LocationFromPosition(rangeEnd, PointEnd::endEither);
++	// At the start of a wrapped row or logical line, a caret belongs
++	// to the new row. Only a nonempty range ends on the preceding row.
++	Point ptEnd = posRange.length ? LocationFromPosition(rangeEnd, PointEnd::endEither) : ptStart;
++	if (ptStart.y != ptEnd.y) {
++		// A single AX rectangle spans the selected display rows. Endpoint
++		// subtraction can exclude both ends when the last row is shorter.
++		// Include the text viewport without walking every selected line.
++		const PRectangle text = GetTextRectangle();
++		const auto left = std::min({text.left, ptStart.x, ptEnd.x});
++		const auto right = std::max({text.right, ptStart.x, ptEnd.x});
++		return NSMakeRect(left + vs.ExternalMarginWidth(), ptStart.y,
++			right - left + 2, ptEnd.y - ptStart.y + vs.lineHeight);
++	}
+ 
+ 	if (const auto rect = BidiFrameForRange(posRange,ptStart,ptEnd))
+ 		return *rect;
