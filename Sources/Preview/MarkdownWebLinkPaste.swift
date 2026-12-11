@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import Darwin
+import TextTankCore
 
 enum MarkdownWebLinkPaste {
     static let maximumLabelBytes = 2047
@@ -50,7 +51,7 @@ enum MarkdownWebLinkPaste {
             escapedLabel.unicodeScalars.append(scalar)
         }
         let escapedURL = markdownDestination(url)
-        guard escapedURL.utf8.count <= maximumURLBytes, escapedLabel.utf8.count <= maximumLabelBytes else {
+        guard escapedURL.utf8.count <= maximumURLBytes, escapedLabel.utf8.count <= maximumLabelBytes * 2 else {
             return nil
         }
         let destination = url.contains("(") || url.contains(")") ? "<\(escapedURL)>" : escapedURL
@@ -104,7 +105,7 @@ enum MarkdownWebLinkPaste {
             var address = in6_addr()
             return String(host.dropFirst().dropLast()).withCString { inet_pton(AF_INET6, $0, &address) } == 1
         }
-        let name = host.hasSuffix(".") ? host.dropLast() : host[...]
+        let name: Substring = host.hasSuffix(".") ? host.dropLast() : host[...]
         return !name.isEmpty
             && name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
                 !label.isEmpty

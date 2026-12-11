@@ -195,7 +195,7 @@ final class CancellationPoll {
 }
 
 /// ASCII byte values used by the byte-oriented parsers.
-enum PreviewByte {
+package enum PreviewByte {
     static let tab = UInt8(ascii: "\t")
     static let lineFeed = UInt8(ascii: "\n")
     static let carriageReturn = UInt8(ascii: "\r")
@@ -203,14 +203,14 @@ enum PreviewByte {
     static let bang = UInt8(ascii: "!")
     static let quote = UInt8(ascii: "\"")
     static let hash = UInt8(ascii: "#")
-    static let ampersand = UInt8(ascii: "&")
+    package static let ampersand = UInt8(ascii: "&")
     static let apostrophe = UInt8(ascii: "'")
     static let openParen = UInt8(ascii: "(")
     static let closeParen = UInt8(ascii: ")")
     static let star = UInt8(ascii: "*")
     static let plus = UInt8(ascii: "+")
     static let comma = UInt8(ascii: ",")
-    static let minus = UInt8(ascii: "-")
+    package static let minus = UInt8(ascii: "-")
     static let dot = UInt8(ascii: ".")
     static let slash = UInt8(ascii: "/")
     static let colon = UInt8(ascii: ":")
@@ -220,9 +220,9 @@ enum PreviewByte {
     static let greaterThan = UInt8(ascii: ">")
     static let at = UInt8(ascii: "@")
     static let openBracket = UInt8(ascii: "[")
-    static let backslash = UInt8(ascii: "\\")
+    package static let backslash = UInt8(ascii: "\\")
     static let closeBracket = UInt8(ascii: "]")
-    static let underscore = UInt8(ascii: "_")
+    package static let underscore = UInt8(ascii: "_")
     static let backtick = UInt8(ascii: "`")
     static let openBrace = UInt8(ascii: "{")
     static let pipe = UInt8(ascii: "|")
@@ -231,8 +231,8 @@ enum PreviewByte {
 
     static func isDigit(_ byte: UInt8) -> Bool { byte >= 0x30 && byte <= 0x39 }
     static func isLetter(_ byte: UInt8) -> Bool { (byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x7A }
-    static func isAlphanumeric(_ byte: UInt8) -> Bool { isDigit(byte) || isLetter(byte) }
-    static func isHexDigit(_ byte: UInt8) -> Bool {
+    package static func isAlphanumeric(_ byte: UInt8) -> Bool { isDigit(byte) || isLetter(byte) }
+    package static func isHexDigit(_ byte: UInt8) -> Bool {
         isDigit(byte) || ((byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x66)
     }
     /// Space or tab.
@@ -250,7 +250,7 @@ enum PreviewByte {
 }
 
 /// Writing text into HTML.
-enum HTMLText {
+package enum HTMLText {
     /// Appends `bytes` with `&`, `<`, `>` and `"` replaced by entities, so the result is safe as
     /// element text and inside a double-quoted attribute value.
     ///
@@ -288,7 +288,7 @@ enum HTMLText {
 
     /// The length of the entity reference that starts with the `&` at `index`, or nil. Accepts
     /// `&name;` (a letter then up to 31 letters or digits), `&#digits;` and `&#xhex;`.
-    static func entityLength<Bytes: RandomAccessCollection>(in bytes: Bytes, at index: Int) -> Int?
+    package static func entityLength<Bytes: RandomAccessCollection>(in bytes: Bytes, at index: Int) -> Int?
     where Bytes.Element == UInt8, Bytes.Index == Int {
         let end = bytes.endIndex
         var cursor = index + 1

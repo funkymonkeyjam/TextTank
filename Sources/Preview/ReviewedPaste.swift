@@ -12,6 +12,7 @@ import TextTankCore
     private let revision: UInt
     private let anchor: Int
     private let caret: Int
+    private let selectionGeneration: UInt
     private let format: FileFormat
     private let lineEnding: LineEnding
     let isMarkdown: Bool
@@ -28,8 +29,9 @@ import TextTankCore
         revision = editor.revision
         anchor = editor.selectionAnchor
         caret = editor.selectionCaret
+        selectionGeneration = editor.selectionGeneration
         format = document.format
-        lineEnding = editor.statusInfo.eol.lineEnding
+        lineEnding = editor.currentLineEndingMode.lineEnding
     }
 
     var isCurrent: Bool {
@@ -41,7 +43,8 @@ import TextTankCore
             && !document.hasPendingRelocation && document.loadEpoch == epoch && document.format == format
             && editor.revision == revision && !editor.readOnly && editor.selectionCount == 1
             && !editor.selectionIsRectangular && editor.selectionAnchor == anchor && editor.selectionCaret == caret
-            && editor.statusInfo.eol.lineEnding == lineEnding
+            && editor.selectionGeneration == selectionGeneration
+            && editor.currentLineEndingMode.lineEnding == lineEnding
     }
 
     var newline: String {
@@ -150,7 +153,8 @@ extension EditorWindowController {
     private let title = Strings.text("paste.review.title", "Paste with a Preview")
     private lazy var form = FormPanel(title: title, identifier: "paste.review")
     private let formats = NSPopUpButton()
-    private let preview = NSTextView()
+    private let scroll = NSTextView.scrollableTextView()
+    private var preview: NSTextView { scroll.documentView as! NSTextView }
     private let target: PasteInsertion
     private let board: NSPasteboard
     private let generation: Int
@@ -180,15 +184,13 @@ extension EditorWindowController {
         formats.setAccessibilityLabel(Strings.text("paste.review.format", "Clipboard Format"))
         form.add(formats)
 
-        let scroll = NSScrollView()
-        scroll.documentView = preview
-        scroll.hasVerticalScroller = true
         preview.identifier = .init("paste.review.output")
         preview.isEditable = false
         preview.isRichText = false
         preview.isVerticallyResizable = true
         preview.autoresizingMask = [.width]
         preview.textContainer?.widthTracksTextView = true
+        preview.textContainerInset = NSSize(width: 6, height: 6)
         preview.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         preview.setAccessibilityLabel(Strings.text("paste.review.output", "Text to Insert"))
         form.add(scroll)
