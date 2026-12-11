@@ -75,3 +75,7 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 ## Reviewed paste and file references (Batch 12)
 
 073 maps to MarkdownWebLinkPaste and ReviewedPaste. 072 maps to PasteRepresentation, MarkdownTablePaste and ReviewedPaste. 074 maps to TTEditor, EditorWindowController and MarkdownFileReference. PreviewNativeChecks exercises private pasteboards and a disposable file, and DocumentPinningChecks retains menu identities. These native additions do not change the reference dispositions.
+
+## Markdown Reader preferences (103)
+
+103 maps to the Previews section in SettingsController, MarkdownReaderPreferences in SettingsCore, PreviewCoordinator, PreviewWebPresenter and the bundled Preview stylesheet. DesignSettingsChecks covers controls, persisted choices and resets. PreviewCoreChecks covers legacy and unknown defaults. PreviewNativeChecks drives in-place reflow, scroll, focus, collapsed sections, keyboard code scrolling and the Source and non-Markdown boundaries. These Mac additions retain the reference dispositions.

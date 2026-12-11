@@ -349,6 +349,20 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     /// format the first one names.
     private let previewFormat = NSPopUpButton()
     private let previewOpenMode = NSPopUpButton()
+    private struct MarkdownReaderControl {
+        let button: NSPopUpButton
+        let member: WritableKeyPath<MarkdownReaderPreferences, Int?>
+        let choices: [Int]
+        let standard: Int
+
+        func choice(in settings: EditorSettings) -> Int {
+            guard let value = settings.markdownReaderPreferences[keyPath: member], choices.contains(value) else {
+                return standard
+            }
+            return value
+        }
+    }
+    private var markdownReaderControls: [MarkdownReaderControl] = []
     private let toolPath = NSTextField()
     private let face = NSTextField(labelWithString: "")
     private let fontButton = NSButton(title: "Font…", target: nil, action: nil)
@@ -488,6 +502,25 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         button.tag = rowActions.count
         rowActions.append(action)
         return addRow(id, pane, label, keywords: keywords, views: [caption(label, for: button, identifier: id), button])
+    }
+
+    private func markdownReaderRow(
+        _ id: String, _ title: String, keywords: [String], choices: [(Int, String)], default standard: Int,
+        member: WritableKeyPath<MarkdownReaderPreferences, Int?>
+    ) {
+        let button = NSPopUpButton()
+        let control = MarkdownReaderControl(
+            button: button, member: member, choices: choices.map(\.0), standard: standard)
+        ControlPresentation.populate(
+            button, choices: choices.map { (String($0.0), $0.1) }, selected: String(control.choice(in: displayed)))
+        button.tag = markdownReaderControls.count
+        button.target = self
+        button.action = #selector(selectMarkdownReaderPreference(_:))
+        markdownReaderControls.append(control)
+        addRow(
+            id, .previews, title, keywords: keywords, views: [caption(title, for: button, identifier: id), button],
+            differs: { control.choice(in: $0) != standard },
+            reset: { [unowned self] in try self.write { $0.setMarkdownReaderPreference(nil, for: member) } })
     }
 
     // MARK: Building
@@ -780,6 +813,34 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             "settings.syncPreviewScrolling", .previews, "Sync scrolling in Both",
             keywords: ["scroll", "synchronize", "follow", "side by side"], \.syncPreviewScrolling,
             default: standard.syncsPreviewScrolling)
+        let pixelFormat = Strings.text("settings.preview.markdownReader.pixels", "%@ px")
+        markdownReaderRow(
+            "settings.preview.markdownReader.typeSize",
+            Strings.text("settings.preview.markdownReader.typeSize", "Markdown type size"),
+            keywords: ["preview", "font", "text size", "typography"],
+            choices: MarkdownReaderPreferences.typeSizePresets.map {
+                ($0, String(format: pixelFormat, Strings.number($0)))
+            }, default: MarkdownReaderPreferences.defaultTypeSize, member: \.typeSize)
+        markdownReaderRow(
+            "settings.preview.markdownReader.lineSpacing",
+            Strings.text("settings.preview.markdownReader.lineSpacing", "Markdown line spacing"),
+            keywords: ["preview", "leading", "line height", "lines"],
+            choices: [
+                (135, Strings.text("settings.preview.markdownReader.spacing.compact", "Compact")),
+                (155, Strings.text("settings.preview.markdownReader.spacing.standard", "Standard")),
+                (175, Strings.text("settings.preview.markdownReader.spacing.relaxed", "Relaxed")),
+                (200, Strings.text("settings.preview.markdownReader.spacing.loose", "Loose"))
+            ], default: MarkdownReaderPreferences.defaultLineSpacingPercent, member: \.lineSpacingPercent)
+        markdownReaderRow(
+            "settings.preview.markdownReader.readingWidth",
+            Strings.text("settings.preview.markdownReader.readingWidth", "Markdown reading width"),
+            keywords: ["preview", "reading column", "line length", "margins"],
+            choices: [
+                (0, Strings.text("settings.preview.markdownReader.width.fitWindow", "Fit Window")),
+                (60, Strings.text("settings.preview.markdownReader.width.narrow", "Narrow")),
+                (75, Strings.text("settings.preview.markdownReader.width.medium", "Medium")),
+                (90, Strings.text("settings.preview.markdownReader.width.wide", "Wide"))
+            ], default: 0, member: \.readingWidth)
 
         // Shortcuts: one row that is the whole list. Changed from default narrows the list to
         // the commands whose shortcut was changed, and each has Use Default there.
@@ -1033,6 +1094,10 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             diskChanges.itemArray.first { ($0.representedObject as? String) == latest.diskChangeBehavior.rawValue })
         launchBehavior.selectItem(at: latest.reopensLastSession ? 0 : 1)
         showPreviewOpenMode(latest)
+        for control in markdownReaderControls {
+            control.button.selectItem(
+                at: control.button.indexOfItem(withRepresentedObject: String(control.choice(in: latest))))
+        }
         displayed.previewOpenModes = latest.previewOpenModes
         displayed.reopenLastSession = latest.reopenLastSession
         displayed.externalChangePolicy = latest.externalChangePolicy
@@ -1245,6 +1310,19 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             owner.apply(replacing: previous)
             valuesChanged()
             clearError()
+        } catch {
+            valuesChanged()
+            showError(error, field: sender)
+        }
+    }
+    @objc private func selectMarkdownReaderPreference(_ sender: NSPopUpButton) {
+        guard form.acceptsActions, markdownReaderControls.indices.contains(sender.tag),
+            let value = ControlPresentation.selectedID(sender).flatMap(Int.init)
+        else { return }
+        let control = markdownReaderControls[sender.tag]
+        guard control.button === sender, control.choices.contains(value) else { return }
+        do {
+            try write { $0.setMarkdownReaderPreference(value == control.standard ? nil : value, for: control.member) }
         } catch {
             valuesChanged()
             showError(error, field: sender)

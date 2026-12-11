@@ -158,7 +158,9 @@ import TextTankCore
 
     /// Shows one render's content. `documentURL` is where the document is saved, or nil; a page
     /// may load stylesheets and images from that folder only.
-    func show(_ content: PreviewContent, documentURL: URL?) {
+    func show(
+        _ content: PreviewContent, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init()
+    ) {
         syntaxError = nil
         switch content {
         case .message(let sentence):
@@ -171,7 +173,7 @@ import TextTankCore
         case .page(let page):
             let presenter = webPresenter ?? makeWebPresenter()
             present(presenter.view)
-            presenter.show(page, documentURL: documentURL)
+            presenter.show(page, documentURL: documentURL, readerPreferences: readerPreferences)
         case .table(let table):
             let presenter = tablePresenter ?? makeTablePresenter()
             present(presenter.scrollView)

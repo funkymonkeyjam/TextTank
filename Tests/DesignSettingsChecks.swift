@@ -305,7 +305,14 @@ import NativeSearch
                     "settings.reveal"
                 ]
             ),
-            ("previews", ["settings.preview.openIn", "settings.syncPreviewScrolling"]),
+            (
+                "previews",
+                [
+                    "settings.preview.openIn", "settings.syncPreviewScrolling",
+                    "settings.preview.markdownReader.typeSize", "settings.preview.markdownReader.lineSpacing",
+                    "settings.preview.markdownReader.readingWidth"
+                ]
+            ),
             ("shortcuts", ["settings.shortcuts"])
         ]
         try choosePane("appearance", in: window)
@@ -509,6 +516,45 @@ import NativeSearch
                 "V6 Use Default returns \(row.id) to its default")
             changed.performClick(nil)
         }
+        let readerRows = [
+            ("typeSize", "Markdown type size", ["12 px", "15 px", "18 px", "21 px", "24 px", "30 px"], 1, 5),
+            ("lineSpacing", "Markdown line spacing", ["Compact", "Standard", "Relaxed", "Loose"], 1, 2),
+            ("readingWidth", "Markdown reading width", ["Fit Window", "Narrow", "Medium", "Wide"], 0, 1)
+        ]
+        let readerIDs = readerRows.map { "settings.preview.markdownReader." + $0.0 }
+        for (index, row) in readerRows.enumerated() {
+            let (_, name, titles, defaultIndex, changedIndex) = row
+            let id = readerIDs[index]
+            try search(name, in: window)
+            let popup: NSPopUpButton = try control(id, window)
+            check(
+                shownSettings(window) == [id] && popup.accessibilityLabel() == name
+                    && popup.itemTitles == titles && popup.indexOfSelectedItem == defaultIndex,
+                "103 \(name) is searchable and exposes its presets and default")
+            popup.selectItem(at: changedIndex)
+            _ = NSApp.sendAction(
+                try requireValue(popup.action, "103 reader setting action"), to: popup.target, from: popup)
+        }
+        try search("", in: window)
+        changed.performClick(nil)
+        let reader = SettingsStore(url: url).value.markdownReaderPreferences
+        check(
+            reader.typeSizePixels == 30 && reader.lineSpacing == 1.75 && reader.lineWidthCharacters == 60
+                && shownSettings(window) == readerIDs,
+            "103 native pop-ups persist three independent preferences and list them as changed")
+        try control(readerIDs[1] + ".default", window, as: NSButton.self).performClick(nil)
+        let remainingReader = SettingsStore(url: url).value.markdownReaderPreferences
+        check(
+            remainingReader.typeSizePixels == 30 && remainingReader.lineSpacing == 1.55
+                && remainingReader.lineWidthCharacters == 60 && shownSettings(window) == [readerIDs[0], readerIDs[2]],
+            "103 Use Default resets only line spacing")
+        for index in [0, 2] {
+            try control(readerIDs[index] + ".default", window, as: NSButton.self).performClick(nil)
+        }
+        check(
+            SettingsStore(url: url).value.markdownReader == nil && shownSettings(window).isEmpty,
+            "103 individually restoring all defaults removes the stored Markdown reader preferences")
+        changed.performClick(nil)
         try search("local history", in: window)
         let clearHistory: NSButton = try control("settings.clearLocalHistory", window)
         check(
@@ -1170,6 +1216,7 @@ import NativeSearch
         let controller = SettingsController(url: url)
         var initial = EditorSettings()
         initial.tabWidth = 13
+        initial.setMarkdownReaderPreference(21, for: \.typeSize)
         try controller.save(initial)
         let initialBytes = try Data(contentsOf: url)
         let existing = Set(FormPanel.visible.map(ObjectIdentifier.init))
@@ -1591,8 +1638,12 @@ extension DesignSettingsChecks {
             focus: true)
         try choosePane("previews", in: settingsForm.window)
         _ = try checkInputs(
-            "TextTank.Settings", [("Preview format", "AXPopUpButton"), ("Open Markdown documents in", "AXPopUpButton")],
-            focus: true)
+            "TextTank.Settings",
+            [
+                ("Preview format", "AXPopUpButton"), ("Open Markdown documents in", "AXPopUpButton"),
+                ("Markdown type size", "AXPopUpButton"), ("Markdown line spacing", "AXPopUpButton"),
+                ("Markdown reading width", "AXPopUpButton")
+            ], focus: true)
         try choosePane("shortcuts", in: settingsForm.window)
         _ = try checkInputs(
             "TextTank.Settings",

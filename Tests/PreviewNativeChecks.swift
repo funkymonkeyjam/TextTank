@@ -391,6 +391,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Edit Markdown table cells in Preview") { try editMarkdownCell(root: root) }
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
+        Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
         Checks.section("policy header") { try policyHeader(root: root, listener: listener) }
@@ -1877,6 +1878,238 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         settle(0.3)
         check(listener.connections == 1, "Markdown with a remote image made no network connection")
         document.close()
+    }
+
+    private static func markdownReaderPreferences(root: URL, app: AppDelegate) throws {
+        let stored = app.settings.value
+        var settings = stored
+        settings.markdownReader = nil
+        settings.syncPreviewScrolling = nil
+        if settings != stored { try app.settings.save(settings) }
+        defer { check(try app.settings.save(stored) == nil, "restore reader check settings") }
+
+        let folder = root.appendingPathComponent("markdown-reader")
+        let columns = (1...18).map { "Field \($0)" }
+        let table =
+            "| " + columns.joined(separator: " | ") + " |\n|"
+            + String(repeating: " --- |", count: columns.count) + "\n|"
+            + String(repeating: " Column value |", count: columns.count) + "\n"
+        let sections = (1...180).map {
+            "## Reading section \($0)\n\nReading sample \($0). "
+                + String(repeating: "A line of text changes its wrapping as the reading column reflows. ", count: 18)
+                + "\n\n"
+        }.joined()
+        let original =
+            "# Reader\n\nReader introduction.\n\n## Collapsed control\n\nHidden sample.\n\n"
+            + sections + "## Overflow\n\n```\n" + String(repeating: "0123456789", count: 40)
+            + "\n```\n\n```\nshort\n```\n\n" + table
+        let url = try write(original, "Reading.md", in: folder)
+        let (document, tab) = try open(url)
+        defer { document.close() }
+        let window = try requireValue(tab.hostWindow, "owned reader window")
+        let oldSize = window.contentRect(forFrameRect: window.frame).size
+        defer { window.setContentSize(oldSize) }
+        window.setContentSize(NSSize(width: 1180, height: max(oldSize.height, 500)))
+        try require(tab.setViewMode(.both), "fixture: reader shows Both")
+        waitCurrent(tab, "reader in Both")
+        let coordinator = try requireValue(tab.previewCoordinator, "reader coordinator")
+        let presenter = try requireValue(coordinator.pane.webPresenter, "reader presenter")
+        let web = try requireValue(presenter.webView, "reader web view")
+        let editor = tab.primaryEditor
+        func matchesStyle(_ size: Int, _ lineHeight: Double, _ width: Int?) -> Bool {
+            let style =
+                script(
+                    web,
+                    """
+                    (() => {
+                      const style = getComputedStyle(document.body);
+                      return [style.fontSize, style.lineHeight, style.maxInlineSize,
+                        style.getPropertyValue('--reader-width').trim()];
+                    })()
+                    """) as? [String]
+            guard let style, style.count == 4, style[0] == "\(size)px",
+                let height = Double(style[1].dropLast(2)), abs(height - lineHeight) < 0.2
+            else { return false }
+            guard let width else { return style[2] == "none" }
+            return style[2].hasSuffix("px") && style[3] == "\(width)ch"
+        }
+        func counts() -> [Int] {
+            [coordinator.renderCount, coordinator.appliedCount, presenter.checkRecord.loadCount]
+        }
+        func saveReader(size: Int, spacing: Int, width: Int) throws {
+            var reader = MarkdownReaderPreferences()
+            reader.typeSize = size
+            reader.lineSpacingPercent = spacing
+            reader.readingWidth = width
+            settings.markdownReader = reader
+            try app.settings.save(settings)
+        }
+        func isCollapsed() -> Bool {
+            script(web, "document.querySelector('h2 button').getAttribute('aria-expanded') === 'false'") as? Bool
+                == true
+        }
+        func disclosureHasFocus() -> Bool {
+            script(web, "document.activeElement === document.querySelectorAll('h2')[90]?.querySelector('button')")
+                as? Bool == true
+        }
+        check(matchesStyle(15, 23.25, nil), "legacy settings preserve the default Markdown appearance")
+        try replaceInPlace("Reader introduction", with: "Reader preface", in: editor)
+        waitCurrent(tab, "reader after seed edit")
+        try require(window.makeFirstResponder(web), "fixture: focus the reader")
+        let anchor = try requireValue(
+            script(
+                web,
+                """
+                (() => {
+                  document.querySelector('h2 button').click();
+                  const blocks = Array.from(document.body.children);
+                  const block = blocks.find(node => node.textContent.startsWith('Reading sample 90.'));
+                  block.previousElementSibling.querySelector('button').focus({ preventScroll: true });
+                  const range = document.createRange();
+                  range.setStart(block.firstChild, 0);
+                  range.setEnd(block.firstChild, 17);
+                  getSelection().removeAllRanges();
+                  getSelection().addRange(range);
+                  globalThis.textTankPreviewSync.show(blocks.indexOf(block), 0.35);
+                  return globalThis.textTankPreviewSync.place();
+                })()
+                """) as? [Double], "fixture: midway through the long reader")
+        settle(0.1)
+        let selected = script(web, "getSelection().toString()") as? String
+        try require(
+            anchor.count == 2 && anchor[1] > 0.2 && selected == "Reading sample 90"
+                && isCollapsed() && disclosureHasFocus() && presenter.followGeneration != 0,
+            "fixture: a visible anchor, focused disclosure, selection and a separate collapsed section")
+        let firstResponder = window.firstResponder
+        let bytes = editor.utf8Data, revision = editor.revision, sourceTop = editor.firstVisibleDocumentLine
+        let sourceSelection = [editor.selectionAnchor, editor.selectionCaret]
+        let before = counts(), reports = presenter.checkRecord.acceptedScrollReports
+
+        let started = ProcessInfo.processInfo.systemUptime
+        try saveReader(size: 24, spacing: 175, width: 75)
+        try require(
+            wait("reader applies type size, spacing and width") { matchesStyle(24, 42, 75) },
+            "reader settings reach the existing page")
+        let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000
+        print(
+            String(
+                format: "Markdown reader in-place update, 180 sections: %.1f ms (settings save and WebKit probe)",
+                elapsed))
+        settle(0.15)
+        let reflowed = try requireValue(
+            script(web, "globalThis.textTankPreviewSync.place()") as? [Double], "reader after reflow")
+        check(
+            reflowed.count == 2 && reflowed[0] == anchor[0] && abs(reflowed[1] - anchor[1]) < 0.035,
+            "reflow preserves the visible block and reading fraction (\(anchor) to \(reflowed))")
+        check(
+            counts() == before && presenter.checkRecord.acceptedScrollReports == reports,
+            "reflow does not render, navigate or report a user scroll in Both")
+        check(
+            isCollapsed() && script(web, "getSelection().toString()") as? String == selected
+                && disclosureHasFocus() && window.firstResponder === firstResponder && tab.previewHasFocus,
+            "reflow preserves the fold, DOM selection, disclosure focus and Preview responder")
+        let onDisk = try Data(contentsOf: url)
+        check(
+            editor.utf8Data == bytes && editor.revision == revision && document.isDocumentEdited
+                && [editor.selectionAnchor, editor.selectionCaret] == sourceSelection
+                && editor.firstVisibleDocumentLine == sourceTop && onDisk == Data(original.utf8),
+            "reflow preserves Source bytes, caret, revision, scroll, dirty state and the saved file")
+
+        try replaceInPlace("Reader preface", with: "Reader after editing", in: editor)
+        try saveReader(size: 18, spacing: 155, width: 90)
+        try saveReader(size: 30, spacing: 200, width: 60)
+        waitCurrent(tab, "reader after edit and successive preferences")
+        check(
+            wait("new page uses the latest reader presets") { matchesStyle(30, 60, 60) }
+                && pageText(tab).contains("Reader after editing") && isCollapsed() && counts() == before.map { $0 + 1 },
+            "one new render retains the collapse and the latest settings")
+
+        window.setContentSize(window.contentMinSize)
+        window.contentView?.layoutSubtreeIfNeeded()
+        var widths: [Double] = []
+        let overflowFits = wait("WebKit lays out its resized reading column", timeout: 3) {
+            widths =
+                script(
+                    web,
+                    """
+                    (() => {
+                      const [wide, short] = document.querySelectorAll('pre');
+                      const table = document.querySelector('table');
+                      table.scrollLeft = 10000;
+                      return [wide.scrollWidth, wide.clientWidth, short.scrollWidth, short.clientWidth,
+                          table.clientWidth, table.scrollWidth, table.scrollLeft,
+                          document.documentElement.scrollWidth, window.innerWidth];
+                    })()
+                    """) as? [Double] ?? []
+            return widths.count == 9 && widths[0] > widths[1] && widths[2] == widths[3]
+                && widths[4] > 0 && widths[5] > widths[4] && widths[6] > 0 && widths[7] <= widths[8] + 1
+                && abs(widths[8] - web.bounds.width) <= 1
+        }
+        check(
+            overflowFits,
+            "at minimum Both size, wide code and tables scroll within the reading column (\(widths))")
+        try require(
+            wait("wide code becomes a named keyboard stop") {
+                script(
+                    web,
+                    """
+                    (() => {
+                      const [wide, short] = document.querySelectorAll('pre');
+                      return wide.tabIndex === 0 && wide.getAttribute('aria-label') === 'Code block'
+                        && short.tabIndex < 0;
+                    })()
+                    """) as? Bool == true
+            }, "only the overflowing code block becomes a named keyboard stop")
+        try require(window.makeFirstResponder(web), "fixture: focus the narrow reader")
+        _ = script(web, "document.querySelector('h2:last-of-type button').focus(); 0")
+        try press("\t", code: 48, in: web)
+        try require(
+            wait("Tab reaches code") { script(web, "document.activeElement.tagName") as? String == "PRE" },
+            "Tab reaches the wide code block")
+        // Give WebKit's native key handler time to adopt the new DOM focus.
+        settle(0.18)
+        try press("\u{f703}", code: 124, in: web)
+        check(
+            wait("keyboard scrolls code") { script(web, "document.activeElement.scrollLeft > 0") as? Bool == true },
+            "the Right Arrow key scrolls the focused code block")
+        try press("\t", code: 48, in: web)
+        check(
+            wait("Tab leaves code") { script(web, "document.activeElement.tagName !== 'PRE'") as? Bool == true },
+            "Tab leaves the wide code block and skips the code block that fits")
+        check(editor.executeCommand(undo) && editor.utf8Data == bytes, "one Undo restores the seed edit")
+        check(
+            editor.executeCommand(undo) && editor.utf8Data == Data(original.utf8),
+            "the earlier edit remains next in the same Undo history")
+        waitCurrent(tab, "reader after Undo")
+
+        let (html, htmlTab) = try open(
+            "Other.html",
+            """
+            <style>body { font: 19px/26px system-ui; max-width: 420px; }</style>
+            <body class="markdown"><p>Static HTML.</p><pre>\(String(repeating: "wide", count: 100))</pre></body>
+            """, in: folder)
+        defer { html.close() }
+        try require(htmlTab.setViewMode(.preview), "fixture: static HTML Preview")
+        waitCurrent(htmlTab, "static HTML during reader changes")
+        let htmlPresenter = try requireValue(htmlTab.previewCoordinator?.pane.webPresenter, "static HTML presenter")
+        let htmlWeb = try requireValue(htmlPresenter.webView, "static HTML web view")
+        let htmlStyle =
+            "(() => { const s = getComputedStyle(document.body); return [s.fontSize,s.lineHeight,s.maxWidth]; })()"
+        let htmlBefore = script(htmlWeb, htmlStyle) as? [String]
+        let htmlLoads = htmlPresenter.checkRecord.loadCount
+        let hiddenCounts = counts()
+        try saveReader(size: 18, spacing: 135, width: 0)
+        check(
+            htmlBefore == ["19px", "26px", "420px"] && script(htmlWeb, htmlStyle) as? [String] == htmlBefore
+                && script(htmlWeb, "document.querySelector('pre').hasAttribute('tabindex')") as? Bool == false
+                && htmlPresenter.checkRecord.loadCount == htmlLoads,
+            "reader settings leave a visible static HTML page and its styles alone")
+        tab.host.activate(tab)
+        waitCurrent(tab, "previously hidden reader")
+        check(
+            wait("reader adopts settings when shown again") { matchesStyle(18, 24.3, nil) }
+                && counts() == hiddenCounts, "a previously hidden Markdown page adopts preferences without a new render"
+        )
     }
 
     // MARK: HTML

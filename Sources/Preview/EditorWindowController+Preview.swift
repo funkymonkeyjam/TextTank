@@ -268,7 +268,8 @@ extension EditorWindowController {
                 let inUse = self.activeEditor
                 return [inUse] + self.views.filter { $0 !== inUse }
             },
-            wantsScrollSync: { EditorServices.current?.settings?.value.syncsPreviewScrolling ?? true })
+            wantsScrollSync: { EditorServices.current?.settings?.value.syncsPreviewScrolling ?? true },
+            readerPreferences: { EditorServices.current?.settings?.value.markdownReaderPreferences ?? .init() })
         let coordinator = PreviewCoordinator(pane: pane, tab: tab)
         previewCoordinator = coordinator
         return coordinator

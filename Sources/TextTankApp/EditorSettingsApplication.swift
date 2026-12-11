@@ -6,6 +6,14 @@ import AppKit
 /// Synchronous application effects installed by the composition root, outside the value/store layer.
 @MainActor enum EditorSettingsApplication {
     static func apply(_ value: EditorSettings, replacing previous: EditorSettings?) {
+        if let previous, previous.markdownReader != value.markdownReader {
+            for doc in NSDocumentController.shared.documents.compactMap({ $0 as? TextDocument }) {
+                for tab in doc.presentations { tab.previewCoordinator?.readerPreferencesChanged() }
+            }
+            var sourceSettings = value
+            sourceSettings.markdownReader = previous.markdownReader
+            if sourceSettings == previous { return }
+        }
         if previous?.keepsLocalHistory == true, !value.keepsLocalHistory {
             EditorServices.current?.compare?.cancelEarlierVersions()
         }
