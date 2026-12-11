@@ -169,6 +169,10 @@ static void jsonGrammarChecks() {
 @end
 @implementation TTFakeDrop
 @end
+@interface NSView (TTFileReferenceDrag)
+- (NSDragOperation)updateDrag:(id<NSDraggingInfo>)sender entered:(BOOL)entered flags:(NSEventModifierFlags)flags;
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender flags:(NSEventModifierFlags)flags;
+@end
 // The live fixture uses only named NSPasteboards. This local receiver exercises AppKit refusing the write.
 @interface TTRejectedBookmarkWrite : NSObject
 @property(nonatomic) BOOL attempted;
@@ -3055,6 +3059,39 @@ int main(int argc, char **argv) {
         NSTimeInterval clock=NSProcessInfo.processInfo.systemUptime;
         const NSPoint far=NSMakePoint(60,8), below=NSMakePoint(30,26);
         auto click=[&](NSPoint point){ clock+=5; [content mouseDown:TTMouse(NSEventTypeLeftMouseDown,content,point,clock)]; [content mouseUp:TTMouse(NSEventTypeLeftMouseUp,content,point,clock+0.05)]; };
+        {
+            reset();
+            TTFakeDrop *file=[TTFakeDrop new];
+            file.draggingPasteboard=[NSPasteboard pasteboardWithUniqueName];
+            NSURL *candidate=[NSURL fileURLWithPath:@"/private/tmp/texttank-reference-fixture.txt"];
+            [file.draggingPasteboard writeObjects:@[candidate]];
+            file.draggingSourceOperationMask=NSDragOperationCopy;
+            id<NSDraggingInfo> payload=(id<NSDraggingInfo>)file;
+            const auto previousGutter=[sv message:SCI_GETMARGINWIDTHN wParam:0];
+            [sv message:SCI_SETMARGINWIDTHN wParam:0 lParam:95];
+            [sv layoutSubtreeIfNeeded];
+            const auto textStart=[sv message:SCI_POINTXFROMPOSITION wParam:0 lParam:0];
+            file.draggingLocation=[content convertPoint:NSMakePoint(textStart,8) toView:nil];
+            __block NSURL *reviewed=nil;
+            __block NSInteger reviewedByte=NSNotFound;
+            ed.allowsFileReferenceDrop=^{ return YES; };
+            ed.reviewFileReferenceDrop=^(NSURL *url, NSInteger byte){ reviewed=url; reviewedByte=byte; };
+            const auto option=NSEventModifierFlagOption;
+            const auto hover=[content updateDrag:payload entered:YES flags:option];
+            const BOOL acceptedReference=[content performDragOperation:payload flags:option];
+            check(hover==NSDragOperationCopy && acceptedReference && [reviewed isEqual:candidate] && reviewedByte==0 &&
+                  [ed.text isEqual:doc], "Option copy-drop uses text column one even with a wide Cocoa gutter");
+            reviewed=nil;
+            file.draggingSourceOperationMask=NSDragOperationMove;
+            check([content updateDrag:payload entered:YES flags:option]==NSDragOperationNone &&
+                  ![content performDragOperation:payload flags:option] && !reviewed,
+                  "an alternate file drop cannot request a move");
+            ed.allowsFileReferenceDrop=nil;
+            ed.reviewFileReferenceDrop=nil;
+            [sv message:SCI_SETMARGINWIDTHN wParam:0 lParam:previousGutter];
+            [file.draggingPasteboard releaseGlobally];
+            [sv layoutSubtreeIfNeeded];
+        }
         reset(); click(far);
         const NSInteger clicked=ed.selectionCaret;
         check(clicked>0 && clicked<10 && ed.selectionAnchor==clicked && steps.count==0, "Fixture: a synthesized click places the caret in the first line, and reports nothing outside a recording");

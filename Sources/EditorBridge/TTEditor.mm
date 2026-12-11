@@ -485,8 +485,8 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     }
     return NO;
 }
-- (BOOL)wantsFileReference {
-    const NSEventModifierFlags held = NSEvent.modifierFlags &
+- (BOOL)wantsFileReferenceWithFlags:(NSEventModifierFlags)flags {
+    const NSEventModifierFlags held = flags &
         (NSEventModifierFlagOption | NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagShift);
     return held == NSEventModifierFlagOption;
 }
@@ -516,13 +516,13 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
         && editor.reviewFileReferenceDrop && editor.allowsFileReferenceDrop && editor.allowsFileReferenceDrop()
         && [self fileReferenceByteAtLocation:sender.draggingLocation] != NSNotFound;
 }
-- (NSDragOperation)updateDrag:(id<NSDraggingInfo>)sender entered:(BOOL)entered {
+- (NSDragOperation)updateDrag:(id<NSDraggingInfo>)sender entered:(BOOL)entered flags:(NSEventModifierFlags)flags {
     if ([self isComparisonDestination]) {
         [self clearFileReferenceCaret:sender];
         return NSDragOperationNone;
     }
     NSArray<NSURL *> *files = [self droppedFileURLs:sender];
-    if (files.count && [self wantsFileReference]) {
+    if (files.count && [self wantsFileReferenceWithFlags:flags]) {
         if (![self canReviewFiles:files fromDrag:sender]) {
             [self clearFileReferenceCaret:sender];
             return NSDragOperationNone;
@@ -539,21 +539,24 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     return entered ? [super draggingEntered:sender] : [super draggingUpdated:sender];
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return [self updateDrag:sender entered:YES];
+    return [self updateDrag:sender entered:YES flags:NSEvent.modifierFlags];
 }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    return [self updateDrag:sender entered:NO];
+    return [self updateDrag:sender entered:NO flags:NSEvent.modifierFlags];
 }
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     _showsFileReferenceCaret = NO;
     [super draggingExited:sender];
 }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    return [self performDragOperation:sender flags:NSEvent.modifierFlags];
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender flags:(NSEventModifierFlags)flags {
     [self clearFileReferenceCaret:sender];
     if ([self isComparisonDestination]) return NO;
     NSArray<NSURL *> *files = [self droppedFileURLs:sender];
     if (files.count) {
-        if ([self wantsFileReference]) {
+        if ([self wantsFileReferenceWithFlags:flags]) {
             if (![self canReviewFiles:files fromDrag:sender]) return NO;
             const NSInteger byte = [self fileReferenceByteAtLocation:sender.draggingLocation];
             if (byte == NSNotFound) return NO;
