@@ -385,6 +385,7 @@ struct CommandRecents: Equatable {
             return ("Reviews this document with the Mac spelling checker, up to 1 MB", nil)
         case "stopSpelling:": return ("Stops the current spelling check", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
+        case "copyAsFormattedProse:": return ("Copies the Markdown Preview selection • Uses the system clipboard", nil)
         case "copyLinkToRange:": return ("Copies a selection location and the full local file path", nil)
         case "copyLinkToSymbol:": return ("Copies a symbol name and the full local file path", nil)
         case "insertDocumentLink:": return ("Choose a file and optional heading • Edits Markdown", nil)

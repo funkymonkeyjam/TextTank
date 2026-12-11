@@ -393,6 +393,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
         Checks.section("Find in rendered Preview") { try renderedFind(root: root, app: app) }
+        Checks.section("Copy as Formatted Prose") { try formattedProseCopy(root: root, listener: listener) }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
         Checks.section("policy header") { try policyHeader(root: root, listener: listener) }
@@ -1879,6 +1880,158 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         settle(0.3)
         check(listener.connections == 1, "Markdown with a remote image made no network connection")
         document.close()
+    }
+
+    private static func formattedProseCopy(root: URL, listener: LoopbackListener) throws {
+        let source = """
+            BEFORE
+
+            # Selected heading
+
+            Lead **bold café** and [public](https://example.invalid/show?q=1&lang=en) [local](./Private%20Path.md).
+
+            1. First
+               - Nested
+            2. Second
+
+            | Item | Value |
+            | --- | --- |
+            | 👩🏽‍💻 | 007 |
+
+            AFTER
+            """
+        let folder = root.appendingPathComponent("formatted-prose")
+        let (document, tab) = try open("Preview-path-canary.md", source, in: folder)
+        let board = NSPasteboard.withUniqueName()
+        let previousEffects = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previousEffects
+            board.releaseGlobally()
+            document.close()
+        }
+        try require(tab.setViewMode(.both), "fixture: formatted Markdown in Both")
+        waitCurrent(tab, "Markdown for formatted Copy")
+        let presenter = try requireValue(tab.previewCoordinator?.pane.webPresenter, "formatted Copy presenter")
+        let web = try requireValue(presenter.webView, "formatted Copy web view")
+        let window = try requireValue(tab.hostWindow, "formatted Copy workspace window")
+        try require(window.makeFirstResponder(web), "formatting fixture focuses Markdown Preview")
+        let edit = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu
+        let options = edit?.item(withTitle: "Copy Options")?.submenu
+        let item = try requireValue(options?.item(withTitle: "Copy as Formatted Prose"), "formatted Copy command")
+        check(!tab.validateMenuItem(item), "formatted Copy is unavailable before selecting Preview text")
+        func contextMenu() throws -> NSMenu {
+            let menu = NSMenu()
+            let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+            copy.identifier = .init("WKMenuItemIdentifierCopy")
+            menu.addItem(copy)
+            let event = try requireValue(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+                "formatted Copy context event")
+            web.willOpenMenu(menu, with: event)
+            return menu
+        }
+        check(try contextMenu().items.map(\.title) == ["Copy"], "an empty Preview keeps the ordinary context Copy")
+
+        _ = script(
+            web,
+            """
+            (() => {
+              const range = document.createRange();
+              const heading = document.querySelector('h1').firstChild;
+              const value = document.querySelector('tbody tr:last-child td:last-child').firstChild;
+              range.setStart(heading, 0);
+              range.setEnd(value, value.length);
+              getSelection().removeAllRanges();
+              getSelection().addRange(range);
+            })();
+            """)
+        try require(
+            wait("rendered selection is ready for formatted Copy") { tab.validateMenuItem(item) },
+            "the menu recognizes the current visible Markdown selection")
+        let copyMenu = try contextMenu()
+        let context = try requireValue(copyMenu.item(withTitle: item.title), "formatted context menu item")
+        check(
+            copyMenu.items.first?.identifier?.rawValue == "WKMenuItemIdentifierCopy"
+                && copyMenu.index(of: context) == 1 && context.action == item.action && context.target === tab,
+            "the contextual command follows native Copy and uses the same action on the selected tab")
+        let editor = tab.activeEditor
+        let bytes = editor.utf8Data, revision = editor.revision
+        let responder = window.firstResponder
+        let selected = script(web, "getSelection().toString()") as? String
+        board.setString("sentinel", forType: .string)
+        let generation = board.changeCount
+        try require(NSApp.sendAction(item.action!, to: tab, from: item), "dispatch formatted Copy")
+        try require(wait("formatted Copy published") { board.changeCount != generation }, "writes the private board")
+        let html = try requireValue(
+            board.data(forType: .html).flatMap { String(data: $0, encoding: .utf8) },
+            "private clipboard receives UTF-8 formatted HTML")
+        let plain = try requireValue(board.string(forType: .string), "private clipboard provides native plain text")
+        let external = board.data(forType: PreviewFormattedProse.externalUTF16).flatMap {
+            String(data: $0, encoding: .utf16)
+        }
+        check(board.pasteboardItems?.count == 1 && external == plain, "one rich item carries both exact plain flavors")
+        check(
+            plain.contains("1. First\n  • Nested\n2. Second") && plain.contains("👩🏽‍💻\t007"),
+            "plain output keeps list markers, Unicode and table text: \(String(reflecting: plain))")
+        check(
+            html.contains("<h1>Selected heading</h1>") && html.contains("<strong>bold café</strong>")
+                && html.contains("<ol>") && html.contains("<ul>") && html.contains("<td>007</td>"),
+            "HTML retains selected Markdown structure")
+        check(
+            html.contains("https://example.invalid/show?q=1&amp;lang=en")
+                && html.contains("local") && !html.contains("Private") && !html.contains("texttank-preview")
+                && !html.contains("Preview-path-canary") && !html.contains("button") && !html.contains("BEFORE")
+                && !html.contains("AFTER"),
+            "the board omits controls, local destinations and outside text while retaining the web link")
+        check(
+            editor.utf8Data == bytes && editor.revision == revision && window.firstResponder === responder
+                && script(web, "getSelection().toString()") as? String == selected,
+            "formatted Copy keeps Source bytes and revision, Preview selection and keyboard focus")
+        check(listener.connections == 1, "formatted Copy makes no external connection")
+
+        let captured = presenter.formattedCopySelection
+        _ = script(
+            web,
+            """
+            const part = document.querySelector('strong').firstChild;
+            getSelection().setBaseAndExtent(part, part.length, part, 5);
+            """)
+        try require(
+            wait("new partial formatting selection") {
+                tab.validateMenuItem(item) && presenter.formattedCopySelection != captured
+            }, "a new selection updates the menu generation")
+        check(!tab.validateMenuItem(context), "a context command retains its original selection scope")
+        tab.copyAsFormattedProse(context)
+        check(board.string(forType: .string) == plain, "a stale context leaves the clipboard untouched")
+        let partialMenu = try contextMenu()
+        let partialContext = try requireValue(partialMenu.item(withTitle: item.title), "partial formatted context")
+        try require(
+            NSApp.sendAction(partialContext.action!, to: partialContext.target, from: partialContext),
+            "dispatch formatted Copy from its contextual route")
+        try require(
+            wait("partial formatted prose") { board.string(forType: .string) == "café" },
+            "copies precisely the backwards partial selection")
+
+        tab.copyAsFormattedProse(item)
+        board.clearContents()
+        board.setString("newer copy", forType: .string)
+        try require(
+            wait("clipboard change rejected") {
+                tab.statusText == "The clipboard changed before the selection was copied."
+            }, "detects a clipboard replacement during capture")
+        check(board.string(forType: .string) == "newer copy", "a newer clipboard write wins")
+        _ = script(web, "getSelection().removeAllRanges()")
+        try require(
+            wait("formatted selection was cleared") { !tab.validateMenuItem(item) },
+            "deselection disables formatted Copy")
+        check(
+            PreviewFormattedProse.Payload(html: "<p>x</p>", text: String(repeating: "x", count: 131_072)) == nil,
+            "native publication bounds external UTF-16 including its byte-order mark")
     }
 
     private static func markdownReaderPreferences(root: URL, app: AppDelegate) throws {
@@ -4929,7 +5082,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         // Nothing of the page ran, and nothing was fetched, with sync on.
         let world = Box<String?>(nil), worldDone = Box(false)
         web.evaluateJavaScript(
-            "typeof globalThis.textTankPreviewSync + ' ' + typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.textTankPreviewSync) + ' ' + typeof globalThis.textTankVerifySelection + ' ' + typeof window.webkit?.messageHandlers?.textTankPreviewSelection",
+            "typeof globalThis.textTankPreviewSync + ' ' + typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.textTankPreviewSync) + ' ' + typeof globalThis.textTankVerifySelection + ' ' + typeof window.webkit?.messageHandlers?.textTankPreviewSelection + ' ' + typeof globalThis.textTankFormattedCopy",
             in: nil, in: .page
         ) { result in
             if case .success(let value) = result { world.value = value as? String }
@@ -4938,15 +5091,15 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         wait("the page's own world answered or refused") { worldDone.value }
         print("NOTE the page's own script world sees: \(world.value ?? "nothing; no script runs there")")
         check(
-            world.value == "undefined undefined undefined undefined",
-            "the page's own script world answers, and has neither the sync object nor its message handler: \(world.value ?? "no answer")"
+            world.value == "undefined undefined undefined undefined undefined",
+            "the page’s own world has neither the preview bridges nor formatted Copy: \(world.value ?? "no answer")"
         )
         check(
             PreviewWebPresenter.scriptWorld === WKContentWorld.defaultClient
                 && PreviewWebPresenter.scriptWorld !== WKContentWorld.page
-                && web.configuration.userContentController.userScripts.count == 6
+                && web.configuration.userContentController.userScripts.count == 7
                 && web.configuration.userContentController.userScripts.allSatisfy(\.isForMainFrameOnly),
-            "all six scripts and the message handlers are registered by one function, in the application's own world")
+            "all seven scripts and the message handlers are registered by one function, in the application's own world")
         // Negative control: the same registration made in the page's world of a throwaway web
         // view, also with page JavaScript off, is seen by the same probe.
         let probe =
@@ -4977,8 +5130,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             "control: registered in the page's world instead, the handler is there for the page and the probe says so: \(exposedWorld.value ?? "no answer")"
         )
         check(
-            script(web, "typeof globalThis.textTankPreviewSync.show") as? String == "function",
-            "control: the application's own world has it")
+            script(web, "typeof globalThis.textTankPreviewSync.show + ' ' + typeof globalThis.textTankFormattedCopy")
+                as? String == "function function",
+            "control: the application’s own world has the scroll and formatted Copy functions")
         check(
             web.configuration.defaultWebpagePreferences.allowsContentJavaScript == false && web.title == "long.md"
                 && script(web, "document.documentElement.getAttribute('data-ran')") is NSNull

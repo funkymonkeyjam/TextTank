@@ -742,3 +742,9 @@ Find → Find in Preview… is available for Markdown and comma- or tab-delimite
 The Preview scope accepts up to 256 UTF-16 units of query text and retains up to 1,000 navigable matches. Scans stop at 2 Mi UTF-16 units or 250,000 visited text nodes or cells. The Markdown scanner also bounds fragmented text runs. The bar reports partial results when a scan reaches a limit, or when the delimited renderer omitted cells. An edit, scope change or new query invalidates earlier results.
 
 Markdown search runs in WebKit's isolated client world and reveals the active match through a detached CSS highlight. The delimited worker reads the immutable table off the main thread. Its native outline identifies the current cell independently of AppKit selection. Both preserve ordinary Copy and Source selection, caret, scroll and Undo.
+
+## Copy as Formatted Prose
+
+The Markdown Preview selection and its client-world generation determine whether this command can run. The client walks the exact DOM range into a detached, allowlisted document. Keep only selected text and structural markup with approved absolute web destinations. Bounds limit the traversal to 16,384 visits and 64 levels, and each output to 256 KiB. Plain text uses the same fragment as HTML, with readable list markers and table tabs.
+
+The native command stages one pasteboard item with HTML, native plain text and external UTF-16. It rechecks the selection, page, tab, responder, document load epoch, revision and clipboard change count before publishing. No copy of document metadata or Preview control state goes on the pasteboard.

@@ -129,6 +129,8 @@ In Settings → Previews, choose the Markdown type size, line spacing and readin
 
 Choose Find → Find in Preview in Markdown or a CSV or TSV preview. Type the exact text, including case. Press Return or Shift-Return to move between matches. Find opens collapsed Markdown sections and scrolls to matched table cells. A partial result means the search reached a limit. Escape or Done closes Preview Find. Command-F opens Source Find.
 
+Select rendered Markdown text and choose Edit → Copy Options → Copy as Formatted Prose, or choose it beside Copy in the contextual menu. Paste into an app that accepts HTML for headings, lists, emphasis and table cells. Clipboard readers can also use the plain text. Relative links copy as labels.
+
 In Both, the two sides scroll together for Markdown, CSV, TSV and JSON: scroll the source and the preview shows the matching heading, paragraph, row or value; scroll the preview and the source goes to the matching line. Scrolling never moves the caret or the selection. HTML and SVG are not followed. Editing above the place you are reading in a Markdown preview does not move it. View → Preview → Sync Scrolling in Both turns this off and on; it is the same setting as Sync scrolling in Both under Previews in Settings.
 
 Automations and macros

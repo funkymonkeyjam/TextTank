@@ -35,6 +35,7 @@ import TextTankCore
     /// Undo or Redo was chosen while the preview had the keyboard focus; it applies to the document.
     var sourceEditorForEdits: (() -> TTEditor?)?
     var onHeadingLink: ((String, Range<Int>) -> Void)?
+    var formattedCopyMenuItem: (() -> NSMenuItem?)?
     var onDocumentCommand: ((String) -> Void)?
     /// What was showing was lost (the web content process ended) and must be rendered again.
     var onContentLost: (() -> Void)?
@@ -230,6 +231,7 @@ import TextTankCore
 
     private func makeWebPresenter() -> PreviewWebPresenter {
         let presenter = PreviewWebPresenter()
+        presenter.formattedCopyMenuItem = formattedCopyMenuItem
         presenter.sourceEditorForEdits = { [weak self] in self?.sourceEditorForEdits?() }
         presenter.onHeadingLink = { [weak self] address, block in self?.onHeadingLink?(address, block) }
         presenter.onSelection = { [weak self] ranges in self?.onSelection?(ranges) }
