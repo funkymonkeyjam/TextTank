@@ -37,6 +37,7 @@ import EditorBridge
     private var isClosed = false, busy = false
     private var failure: String?
     private var expectedSavedIdentity: FileSignature?
+    private var expectedSavedDigest: String?
     private var filePanel: NSOpenPanel?
     var makeFilePanel: () -> NSOpenPanel = { NSOpenPanel() }
     private var sourceTimer: Timer?
@@ -313,8 +314,9 @@ import EditorBridge
         (popup.selectedItem?.representedObject as? String).flatMap(FileEncoding.init(rawValue:))
     }
     /// This picker was initialized with the invoking saved editor, selected first in Original.
-    func beginWithSavedVersion(expecting identity: FileSignature?) {
+    func beginWithSavedVersion(expecting identity: FileSignature?, digest: String?) {
         expectedSavedIdentity = identity
+        expectedSavedDigest = digest
         kind.selectItem(at: 1)
         begin(nil)
     }
@@ -329,7 +331,8 @@ import EditorBridge
             guard case .document(let input) = a else { throw ReviewRejection.closed }
             b = .savedFile(
                 try CompareSavedFileInput(
-                    input, encoding: selectedEncoding(modifiedEncoding), expecting: expectedSavedIdentity))
+                    input, encoding: selectedEncoding(modifiedEncoding), expecting: expectedSavedIdentity,
+                    digest: expectedSavedDigest))
         case 2:
             a = try selected(original)
             b = .clipboard
@@ -358,6 +361,7 @@ import EditorBridge
                 compare = { _ = try await service.open(original: a, modified: b) }
             }
             expectedSavedIdentity = nil
+            expectedSavedDigest = nil
             busy = true
             update()
             status.stringValue = "Capturing comparison sources…"

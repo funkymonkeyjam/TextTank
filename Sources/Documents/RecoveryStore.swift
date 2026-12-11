@@ -475,12 +475,33 @@ final package class RecoveryStore: @unchecked Sendable {
             DispatchQueue.main.async { completion(result) }
         }
     }
-    package func load(listed: RecoveryHeader) throws -> RecoverySnapshot {
+    package func load(listed: RecoveryHeader, maximumTextBytes: Int? = nil) throws -> RecoverySnapshot {
         guard let lease = try ownedDirectory(createIfMissing: false) else { throw RecoveryError.staleRevision }
         return try lease.documents.withDocument(listed.id) {
             try lease.verify(directory)
-            let record = try readRecord(url(for: listed.id), expectedID: listed.id)
+            let file = url(for: listed.id)
+            // Recovery opens complete historical records. A comparison may request a smaller
+            // bound, enforced before reading either the JSON envelope or the separate v2 body.
+            var recordLimit = Self.maximumSnapshotBytes
+            if let maximumTextBytes {
+                let headerAllowance = 64 * 1024
+                if let count = listed.byteCount {
+                    guard count <= maximumTextBytes else {
+                        throw PrivateFileError.tooLarge(limit: maximumTextBytes, url: file)
+                    }
+                    recordLimit = headerAllowance
+                } else {
+                    // V1 embeds JSON-escaped text. Each input byte can occupy up to six bytes.
+                    let (escapedSize, escapedOverflow) = maximumTextBytes.multipliedReportingOverflow(by: 6)
+                    let (recordSize, recordOverflow) = escapedSize.addingReportingOverflow(headerAllowance)
+                    if !escapedOverflow && !recordOverflow { recordLimit = recordSize }
+                }
+            }
+            let record = try readRecord(file, expectedID: listed.id, maximumBytes: recordLimit)
             guard record.header == listed else { throw RecoveryError.staleRevision }
+            if let maximumTextBytes, let legacy = record.legacy, legacy.text.utf8.count > maximumTextBytes {
+                throw PrivateFileError.tooLarge(limit: maximumTextBytes, url: file)
+            }
             return try materialize(record)
         }
     }
@@ -634,9 +655,11 @@ final package class RecoveryStore: @unchecked Sendable {
         let header: RecoveryHeader
         let legacy: RecoverySnapshot?
     }
-    private func readRecord(_ url: URL, expectedID: UUID) throws -> Record {
+    private func readRecord(
+        _ url: URL, expectedID: UUID, maximumBytes: Int = RecoveryStore.maximumSnapshotBytes
+    ) throws -> Record {
         let data: Data
-        do { data = try PrivateFileStore.read(url, maximumBytes: Self.maximumSnapshotBytes) } catch PrivateFileError
+        do { data = try PrivateFileStore.read(url, maximumBytes: maximumBytes) } catch PrivateFileError
             .unsafeLocation
         { throw RecoveryError.unsafeLocation } catch  where error.posixCode == .ELOOP {
             throw RecoveryError.unsafeLocation

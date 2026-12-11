@@ -141,9 +141,7 @@ import EditorBridge
         _ = doc.editor.replaceSelection("unsaved line\n")
         let current = try requireValue(doc.editor.checkedUTF8Data, "V10 current text")
         let revision = doc.editor.revision
-        try service.compareEarlier(doc, version: saved[2])
-        _ = await waitUntil("V10 the comparison to open") { service.windows.count == 1 }
-        let comparison = try requireValue(service.windows.first, "V10 comparison with the earlier version")
+        let comparison = try await service.compareEarlier(doc, version: saved[2])
         _ = await waitUntil("V10 the comparison to be ready") { comparison.readyForMerge }
         check(
             comparison.original?.snapshot.bytes == written[0] && comparison.modified?.snapshot.bytes == current

@@ -727,7 +727,7 @@ import AppKit
             return
         }
         // A closed FormPanel cannot be reopened; each review starts from a fresh list.
-        let queue = ConflictQueue(app: self)
+        let queue = ConflictQueue()
         conflictQueue = queue
         queue.onClose = { [weak self] in self?.conflictQueue = nil }
         queue.show()
@@ -1083,7 +1083,9 @@ import AppKit
         for snapshot in snapshots {
             var group: String?
             if let url = SnapshotLabel.origin(of: snapshot)?.standardizedFileURL,
-                let original = originals[url], original.isOpen, let host = original.presentation?.host,
+                let original = originals[url], original.isOpen,
+                original.fileURL?.standardizedFileURL.path.utf8.elementsEqual(url.path.utf8) == true,
+                let host = original.presentation?.host,
                 let pane = host.presentation(for: original.runtimeID)
             {
                 host.activate(pane, focus: false, explicit: false)
@@ -1124,7 +1126,7 @@ import AppKit
                     try openRecovered([TextDocument.recovery.load(listed: header)], originals: originals)
                 }
             case .button(1):
-                showRecoveryReview(headers)
+                showRecoveryReview(headers, originals: originals)
                 return
             case .button(3):
                 let confirm = TTAlert()
@@ -1155,12 +1157,14 @@ import AppKit
     /// 033: the launch prompt's Review button. The panel keeps its own list and offers a
     /// read-only comparison; recovering from it uses the same path as the prompt.
     private var recoveryReview: RecoveryReview?
-    private func showRecoveryReview(_ headers: [RecoveryHeader]) {
+    private func showRecoveryReview(_ headers: [RecoveryHeader], originals: [URL: TextDocument]) {
+        let reopened: [URL: () -> TextDocument?] = originals.mapValues { original in
+            { [weak original] in original }
+        }
         let review = RecoveryReview(headers: headers) { [weak self] header in
-            guard let self else { return }
-            do {
-                try self.openRecovered([TextDocument.recovery.load(listed: header)])
-            } catch { TTAlert.present(error) }
+            guard let self else { throw CancellationError() }
+            try self.openRecovered(
+                [TextDocument.recovery.load(listed: header)], originals: reopened.compactMapValues { $0() })
         }
         recoveryReview = review
         review.onClose = { [weak self] in self?.recoveryReview = nil }

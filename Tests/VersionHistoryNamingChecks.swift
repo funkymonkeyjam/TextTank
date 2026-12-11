@@ -3,8 +3,7 @@ import AppKit
 @testable import TextTankCore
 @testable import TextTankRuntime
 
-/// 035: names label exact kept bytes and never change retention; 034: the row summary counts
-/// whole lines. Store and counters only; no document is touched.
+/// Exercises 034 and 035 through the owned native controls and a disposable history store.
 @MainActor enum VersionHistoryNamingChecks {
     static func run(in root: URL) async throws {
         let folder = root.appendingPathComponent("history-names", isDirectory: true)
@@ -38,42 +37,15 @@ import AppKit
                 && LocalHistoryStore.normalizedVersionName("  \n\t ") == nil,
             "035 names are bounded and blank names are removed")
 
-        // A two-version timeline computes one summary without reading past the list.
-        let currentURL = folder.appendingPathComponent("named.txt")
-        try Data("two\nthree\n".utf8).write(to: currentURL)
-        let current = try TextSnapshot(
-            bytes: Data("two\nthree\n".utf8), source: .file(UUID()), label: "named.txt", inputScope: .comparison)
-        let newestAgain = try requireValue(try reopened.versions(forPath: path).first, "version for summary")
-        var applied: [(Int, EarlierVersionsPanel.Summary)] = []
-        await EarlierVersionsPanel.computeSummaries(
-            versions: try reopened.versions(forPath: path), current: current, path: path, store: reopened,
-            isCancelled: { false }
-        ) { applied.append(($0, $1)) }
-        check(
-            applied.count == 2 && applied.first?.1 == .counts(added: 1, removed: 0),
-            "034 a two-version timeline summarizes every row against the saved file without overrunning the list")
-
         // The asynchronous name write must run even when the caller passes no completion.
-        reopened.setName("async name", forPath: path, version: newestAgain.id, completion: nil)
+        reopened.setName("async name", forPath: path, version: newest.id, completion: nil)
         reopened.waitUntilIdle()
         check(
             try reopened.versions(forPath: path).first?.name == "async name",
             "035 naming through the asynchronous path writes even without a completion handler")
 
-        // Save Copy never targets the document's own file.
-        let document = DocumentFactory.makeUntitled(display: false)
-        defer { document.close() }
-        check(
-            !EarlierVersionsPanel.isDocument(currentURL, of: document),
-            "035 Save Copy has no document to protect for an untitled buffer")
-        let savedDoc = try DocumentFactory.openCaptured(
-            WorkspaceStore.captureRegularFile(currentURL), from: currentURL, as: .utf8, display: false)
-        defer { savedDoc.close() }
-        check(
-            EarlierVersionsPanel.isDocument(currentURL, of: savedDoc)
-                && !EarlierVersionsPanel.isDocument(folder.appendingPathComponent("other.txt"), of: savedDoc),
-            "035 Save Copy refuses the document's own file and allows another name")
-
+        try checkInteriorGap(in: folder)
+        try await checkPanel(in: folder)
         let sample = Data("a\r\nb\rc\nd".utf8)
         func range(_ lower: Int, _ upper: Int) -> ReviewByteRange {
             .init(snapshot: SnapshotID(), lower: lower, upper: upper)
@@ -86,4 +58,313 @@ import AppKit
             "034 the change summary counts CRLF, CR and LF lines once and ignores an empty range")
         _ = store.limits
     }
+    private static func checkInteriorGap(in folder: URL) throws {
+        let day: TimeInterval = 86_400
+        let base = Date()
+        let clock = HistoryVersionClock(base.addingTimeInterval(-2 * day))
+        let directory = folder.appendingPathComponent("interior-gap-store", isDirectory: true)
+        var limits = LocalHistoryLimits()
+        limits.maximumAge = 3 * day
+        let store = LocalHistoryStore(directory: directory, limits: limits) { clock.now }
+        let path = folder.appendingPathComponent("interior-gap.txt").path
+        store.record(path: path, bytes: Data("Still retained\n".utf8))
+        store.waitUntilIdle()
+        // A wall-clock adjustment can put an older timestamp between two unexpired saves.
+        clock.set(base.addingTimeInterval(-10 * day))
+        store.record(path: path, bytes: Data("To expire\n".utf8))
+        store.waitUntilIdle()
+        clock.set(base)
+        store.record(path: path, bytes: Data("Also retained\n".utf8))
+        store.waitUntilIdle()
+        let versions = try LocalHistoryStore(directory: directory, limits: limits).versions(forPath: path)
+        check(
+            versions.count == 2 && versions.first?.earlierVersionsPruned == true
+                && versions.last?.earlierVersionsPruned != true,
+            "034 an age limit can leave a known, durable gap between surviving versions")
+    }
+
+    private static func checkPanel(in folder: URL) async throws {
+        let priorServices = EditorServices.current, priorStore = LocalHistory.store
+        let priorAllowance = LocalHistory.allowsIsolatedSupport
+        let delegate = AppDelegate()
+        delegate.installEditorServices()
+        let settings = delegate.settings.value
+        var historyOn = settings
+        historyOn.keepLocalHistory = true
+        _ = try delegate.settings.save(historyOn)
+        defer {
+            _ = try? delegate.settings.save(settings)
+            EditorServices.current = priorServices
+            LocalHistory.store = priorStore
+            LocalHistory.allowsIsolatedSupport = priorAllowance
+        }
+        let live = folder.appendingPathComponent("live.txt")
+        let copy = folder.appendingPathComponent("checkpoint-copy.txt")
+        let race = folder.appendingPathComponent("checkpoint-race.txt")
+        let movedCopy = folder.appendingPathComponent("checkpoint-moved.txt")
+        let cancelledCopy = folder.appendingPathComponent("checkpoint-cancelled.txt")
+        let liveBytes = Data("Different from both history sources\n".utf8)
+        try liveBytes.write(to: live)
+        let document = try DocumentFactory.openCaptured(
+            WorkspaceStore.captureRegularFile(live), from: live, as: .utf8, display: false)
+        let path = try requireValue(document.diskURL?.path, "canonical history path")
+        defer { document.close() }
+        let service = delegate.compare
+        service.showWindows = false
+        defer { Array(service.windows).forEach { $0.window?.close() } }
+
+        let old = "€\r\nCommon\r\n", new = old + "A new line\r\n"
+        let olderFormat = FileFormat(encoding: .windows1252, bom: false)
+        let newerFormat = FileFormat(encoding: .utf16BE, bom: false)
+        let olderBytes = try FileCodec.encode(old, format: olderFormat)
+        let newerBytes = try FileCodec.encode(new, format: newerFormat)
+        var limits = LocalHistoryLimits()
+        limits.versionsPerFile = 2
+        let clock = HistoryWorkerGate()
+        let storeURL = folder.appendingPathComponent("panel-store", isDirectory: true)
+        let store = LocalHistoryStore(directory: storeURL, limits: limits) {
+            clock.pauseIfArmed()
+            return Date()
+        }
+        LocalHistory.store = store
+        LocalHistory.allowsIsolatedSupport = true
+        store.record(path: path, bytes: Data("Pruned.\n".utf8))
+        store.record(path: path, bytes: olderBytes, format: olderFormat)
+        store.record(path: path, bytes: newerBytes, format: newerFormat)
+        store.waitUntilIdle()
+        let retained = try LocalHistoryStore(directory: storeURL, limits: limits).versions(forPath: path)
+        try require(retained.count == 2, "034 fixture reopened its two kept copies")
+        check(
+            retained[1].earlierVersionsPruned == true && retained[0].earlierVersionsPruned != true,
+            "034 actual retention removal survives reopening the history store")
+
+        let panel = EarlierVersionsPanel(service: service, document: document, path: path, store: store)
+        panel.show()
+        defer { panel.close() }
+        let window = try requireValue(
+            FormPanel.visible.last { $0.window.identifier?.rawValue == "TextTank.EarlierVersions" }?.window,
+            "034 earlier versions native picker")
+        let review = try button("earlierVersions.review", in: window)
+        let name = try button("earlierVersions.name", in: window)
+        let saveCopy = try button("earlierVersions.copy", in: window)
+        let refresh = try button("earlierVersions.refresh", in: window)
+        let table: NSTableView = try control("earlierVersions.list", in: window)
+        let status: NSTextField = try control("earlierVersions.status", in: window)
+        let note: NSTextField = try control("earlierVersions.retention", in: window)
+        _ = await waitUntil("034 bounded timeline preview for selected row") { review.isEnabled }
+        let summary = table.view(atColumn: 1, row: 0, makeIfNecessary: true) as? NSTextField
+        let gap = table.view(atColumn: 1, row: 1, makeIfNecessary: true) as? NSTextField
+        check(
+            summary?.stringValue == "+1 −0 lines" && summary?.accessibilityLabel() == "+1 −0 lines"
+                && gap?.stringValue == "Earlier copies expired",
+            "034 real picker summarizes the previous retained copy and marks the actual retention gap")
+        check(
+            note.stringValue.contains("30-day age limit") && note.stringValue.contains("2 versions")
+                && note.stringValue.contains("200 MB") && note.stringValue.contains("sooner"),
+            "035 the visible retention note explains that age, count and total capacity can expire a name")
+        try recordReviewAppearances(window, as: "034-035-earlier-versions")
+
+        review.performClick(nil)
+        _ = await waitUntil("034 comparison jumps to first displayed change") {
+            service.windows.first?.currentChange == 0
+        }
+        let comparison = try requireValue(service.windows.first, "034 Review Changes opens real Compare")
+        check(
+            comparison.original?.snapshot.bytes == Data(old.utf8)
+                && comparison.modified?.snapshot.bytes == Data(new.utf8)
+                && comparison.original?.provenance == .localHistory
+                && comparison.modified?.provenance == .localHistory
+                && comparison.merge.destination == nil,
+            "034 Review Changes uses the same explicit historical encodings and read-only snapshots as the summary")
+        comparison.window?.close()
+        _ = await waitUntil("035 picker is ready for naming") { name.isEnabled }
+
+        name.performClick(nil)
+        let sheet = try requireValue(window.attachedSheet, "035 Name opens its native sheet")
+        let field: NSTextField = try control("earlierVersion.name.field", in: sheet)
+        if let editor = field.currentEditor() {
+            editor.string = "  Before chapter rewrite  "
+        } else {
+            field.stringValue = "  Before chapter rewrite  "
+        }
+        try button("earlierVersion.name.save", in: sheet).performClick(nil)
+        _ = await waitUntil("035 the named row reloads") {
+            name.isEnabled && status.stringValue.contains("Before chapter rewrite")
+        }
+        let renamed = try store.versions(forPath: path)
+        check(
+            renamed.first?.name == "Before chapter rewrite" && renamed.first?.sha256 == retained.first?.sha256
+                && renamed.last?.name == nil && renamed.first?.savedAt == retained.first?.savedAt,
+            "035 Name saves only the selected version’s label without changing its bytes or age")
+
+        // Cancelling the native destination route makes no staged output. Exercise the same
+        // button with the test's disposable chooser so no system file picker uses real paths.
+        panel.chooseCopyDestination = { _ in nil }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 cancelling destination returns to picker") { saveCopy.isEnabled }
+        check(!FileManager.default.fileExists(atPath: copy.path), "035 cancelling the destination writes no file")
+
+        panel.chooseCopyDestination = { _ in live }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 original filename is refused") { status.stringValue.contains("own location") }
+        check(try Data(contentsOf: live) == liveBytes, "035 Save Copy preserves the original saved file")
+
+        if try folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            .volumeSupportsCaseSensitiveNames == false
+        {
+            let alternate = live.deletingLastPathComponent().appendingPathComponent(live.lastPathComponent.uppercased())
+            try FileManager.default.removeItem(at: live)
+            defer { if !FileManager.default.fileExists(atPath: live.path) { try? liveBytes.write(to: live) } }
+            panel.chooseCopyDestination = { _ in alternate }
+            saveCopy.performClick(nil)
+            _ = await waitUntil("035 the missing original’s alternate case is refused") {
+                status.stringValue.contains("own location")
+            }
+            check(
+                !FileManager.default.fileExists(atPath: alternate.path),
+                "035 Save Copy cannot recreate the missing original under an alternate case")
+            try liveBytes.write(to: live)
+        }
+
+        panel.chooseCopyDestination = { _ in copy }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 the exclusive copy commits") { status.stringValue == "Saved a copy of this version." }
+        check(
+            try Data(contentsOf: copy) == newerBytes && Data(contentsOf: live) == liveBytes,
+            "035 Save Copy exports the selected exact UTF-16BE bytes without rewriting the original")
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 existing destination refused") { status.stringValue.contains("already exists") }
+        check(try Data(contentsOf: copy) == newerBytes, "035 Save Copy never overwrites an existing filename")
+
+        let stage = panel.stageCopy
+        func holdStaging(_ gate: HistoryWorkerGate) {
+            gate.arm()
+            panel.stageCopy = { bytes, url, directory in
+                let prepared = try await stage(bytes, url, directory)
+                await Task.detached { gate.pauseIfArmed() }.value
+                return prepared
+            }
+        }
+        let raceGate = HistoryWorkerGate()
+        holdStaging(raceGate)
+        panel.chooseCopyDestination = { _ in race }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 a staging race is held before publication") { raceGate.isWaiting }
+        let racingBytes = Data("Another process owns this file.".utf8)
+        try racingBytes.write(to: race)
+        raceGate.release()
+        _ = await waitUntil("035 publication rejected concurrent creation") {
+            status.stringValue.contains("already exists")
+        }
+        check(try Data(contentsOf: race) == racingBytes, "035 an existing file wins a race at exclusive publication")
+
+        // A queued private store cannot hold the AppKit callback or cause old preview results
+        // to be acted on before refreshing to the new retained pair.
+        panel.stageCopy = stage
+        clock.arm()
+        store.record(path: path, bytes: Data("A later save.\n".utf8))
+        _ = await waitUntil("034 serialized private history worker is busy") { clock.isWaiting }
+        let started = ProcessInfo.processInfo.systemUptime
+        defer { clock.release() }
+        let refreshAction = try requireValue(refresh.action, "034 refresh action")
+        let dispatched = NSApp.sendAction(refreshAction, to: refresh.target, from: refresh)
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        clock.release()
+        print("TIMING 034 busy-store Refresh callback \(elapsed) seconds")
+        check(
+            dispatched && elapsed < 0.100,
+            "034 AppKit Refresh returns within 100 ms while the history worker is blocked")
+        _ = await waitUntil("034 Refresh preserves the selected version as it moves to the oldest row") {
+            saveCopy.isEnabled && table.selectedRow == 1
+        }
+        check(!review.isEnabled, "034 the retained selection now sits after an expired predecessor")
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        _ = await waitUntil("034 the new selected version has a reviewed predecessor") { review.isEnabled }
+
+        // A stale version stays actionable until the explicit check observes the removal.
+        _ = try store.clear(path: path)
+        review.performClick(nil)
+        _ = await waitUntil("034 refreshing is requested for a removed pair") {
+            status.stringValue.localizedCaseInsensitiveContains("versions changed")
+        }
+        check(service.windows.isEmpty, "034 a removed retained row does not publish a late comparison")
+
+        store.record(path: path, bytes: olderBytes, format: olderFormat)
+        store.record(path: path, bytes: newerBytes, format: newerFormat)
+        store.waitUntilIdle()
+        refresh.performClick(nil)
+        _ = await waitUntil("035 refreshed list allows export") { saveCopy.isEnabled }
+        let movedGate = HistoryWorkerGate()
+        holdStaging(movedGate)
+        panel.chooseCopyDestination = { _ in movedCopy }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 source path race is held before publication") { movedGate.isWaiting }
+        let original = document.fileURL
+        document.fileURL = folder.appendingPathComponent("different-location.txt")
+        movedGate.release()
+        _ = await waitUntil("035 changed document refuses the selected export") {
+            status.stringValue.localizedCaseInsensitiveContains("versions changed")
+        }
+        check(
+            !FileManager.default.fileExists(atPath: movedCopy.path), "035 Save Copy refuses a changed source location")
+        document.fileURL = original
+        panel.showAgain()
+        _ = await waitUntil("035 restored fixture location is ready") { saveCopy.isEnabled }
+
+        let cancelledGate = HistoryWorkerGate()
+        holdStaging(cancelledGate)
+        panel.chooseCopyDestination = { _ in cancelledCopy }
+        saveCopy.performClick(nil)
+        _ = await waitUntil("035 pending copy is staged") { cancelledGate.isWaiting }
+        try button("earlierVersions.done", in: window).performClick(nil)
+        cancelledGate.release()
+        _ = await waitUntil("035 staging is discarded after Done") {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            return !names.contains(where: { $0.hasPrefix(".texttank-patch-") })
+        }
+        check(
+            !window.isVisible && !FileManager.default.fileExists(atPath: cancelledCopy.path),
+            "035 Done cancels a staged copy without publishing or leaving a temporary file")
+    }
+
+    private static func button(_ identifier: String, in window: NSWindow) throws -> NSButton {
+        try control(identifier, in: window)
+    }
+
+    private static func control<T: NSView>(_ identifier: String, in window: NSWindow) throws -> T {
+        func descendants(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(descendants) }
+        let content = try requireValue(window.contentView, "owned native form content")
+        return try requireValue(
+            descendants(content).first { $0.identifier?.rawValue == identifier } as? T,
+            "native control \(identifier)")
+    }
+}
+
+/// Controls a single owned worker without blocking AppKit or depending on storage latency.
+private final class HistoryWorkerGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let resumed = DispatchSemaphore(value: 0)
+    private var armed = false, waiting = false
+    var isWaiting: Bool { lock.withLock { waiting } }
+    func arm() { lock.withLock { armed = true } }
+    func pauseIfArmed() {
+        let pause = lock.withLock {
+            guard armed else { return false }
+            armed = false
+            waiting = true
+            return true
+        }
+        guard pause else { return }
+        _ = resumed.wait(timeout: .now() + 4)
+        lock.withLock { waiting = false }
+    }
+    func release() { resumed.signal() }
+}
+
+private final class HistoryVersionClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ date: Date) { value = date }
+    var now: Date { lock.withLock { value } }
+    func set(_ date: Date) { lock.withLock { value = date } }
 }

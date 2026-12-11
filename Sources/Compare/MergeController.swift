@@ -84,6 +84,9 @@ import EditorBridge
     private var ready: Bool { comparison?.readyForMerge == true && !isBusy && rawComparison && sourcesFitMerge }
     func validationReason(_ command: CompareCommand) -> String? {
         if canPerform(command) { return nil }
+        if command == .exportPatch, comparison?.allowsPatchFileExport == false {
+            return "This read-only review cannot export a patch file."
+        }
         if isBusy { return "Wait for the current operation or cancel it." }
         if sheet != nil && CompareCommand.patchCommands.contains(command) {
             return "Finish selecting changes before exporting."
@@ -136,7 +139,8 @@ import EditorBridge
             return destination.map(canChoose) == true && comparison.projection?.changes.blocks.isEmpty == false
         case .clearChangeSelection: return !selectedBlocks.isEmpty
         case .applySelected: return destination.map(canChoose) == true && admitted
-        case .exportPatch, .copyPatch: return sheet == nil
+        case .exportPatch: return comparison.allowsPatchFileExport && sheet == nil
+        case .copyPatch: return sheet == nil
         case .sharePatch, .shareSummary:
             return sheet == nil && comparison.window?.attachedSheet == nil
                 && (command == .shareSummary || comparison.projection?.changes.blocks.isEmpty == false)

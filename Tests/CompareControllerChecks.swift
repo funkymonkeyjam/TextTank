@@ -270,7 +270,7 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             try await LocalHistoryChecks.run(in: isolated.url)
             try await VersionHistoryNamingChecks.run(in: isolated.url)
             try await RecoveryReviewChecks.run(in: isolated.url)
-            try CompareProvenanceChecks.run(in: isolated.url)
+            try await CompareProvenanceChecks.run(in: isolated.url)
             let previous = EditorServices.current, delegate = AppDelegate()
             delegate.installEditorServices()
             LanguageController.bundledCatalogURL = TestPaths.resources.appendingPathComponent("LanguageProfiles.json")

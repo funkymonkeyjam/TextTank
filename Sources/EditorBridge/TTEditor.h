@@ -226,6 +226,8 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, readonly) NSInteger selectionCaret;
 /// View metadata; line/column are one-based, column expands tabs.
 @property(nonatomic, readonly) TTEditorStatus *statusInfo;
+/// Insertion mode without walking the current line to calculate the caret column.
+@property(nonatomic, readonly) TTLineEndingMode currentLineEndingMode;
 /// Unicode scalar count across actual selections, without clipboard separators.
 @property(nonatomic, readonly) NSInteger selectedCharacterCount;
 /// Restores one ordinary selection. Rejects out-of-bounds or split UTF-8 code points.

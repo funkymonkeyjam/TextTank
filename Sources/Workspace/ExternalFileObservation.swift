@@ -4,10 +4,11 @@ import TextTankCore
 /// One observation is shared by every presentation of a document. Checking never writes to it.
 @MainActor final class ExternalFileObservation: NSObject {
     private weak var document: TextDocument?
-    private struct State: Equatable {
+    fileprivate struct State: Equatable {
         let url: URL
         let baseline: String
         let revision: UInt
+        let loadEpoch: UInt
         let format: FileFormat
         let dirty: Bool
         let generation: UInt
@@ -20,6 +21,26 @@ import TextTankCore
         let state: State
         let digest: String
         let identity: FileSignature
+    }
+    struct ReviewTarget: Equatable {
+        fileprivate enum Disk: Equatable {
+            case missing
+            case large(FileSignature)
+            case changed(FileSignature, String)
+        }
+        fileprivate let state: State
+        fileprivate let disk: Disk
+    }
+    var reviewTarget: ReviewTarget? {
+        if let missing { return ReviewTarget(state: missing, disk: .missing) }
+        if let largeFile { return ReviewTarget(state: largeFile.state, disk: .large(largeFile.identity)) }
+        if let candidate {
+            return ReviewTarget(state: candidate.state, disk: .changed(candidate.identity, candidate.digest))
+        }
+        return nil
+    }
+    func stillOffers(_ target: ReviewTarget) -> Bool {
+        !reloading && target.state == state && target == reviewTarget
     }
     private static let workers: OperationQueue = {
         let queue = OperationQueue()
@@ -84,7 +105,8 @@ import TextTankCore
         guard let document, document.isOpen, let url = document.diskURL, let baseline = document.originalDiskFingerprint
         else { return nil }
         return State(
-            url: url, baseline: baseline, revision: document.editor.revision, format: document.format,
+            url: url, baseline: baseline, revision: document.editor.revision, loadEpoch: document.loadEpoch,
+            format: document.format,
             dirty: document.isDocumentEdited || document.editor.modified || document.format != document.savedFormat,
             generation: generation)
     }
@@ -201,19 +223,20 @@ import TextTankCore
     /// its identity checks, opens the disk version as a separate unsaved document and never
     /// writes either side.
     var offersKeepingBoth: Bool {
-        guard candidate?.state.dirty == true, let document, candidate?.state == state else { return false }
+        guard let candidate, candidate.state.dirty, let document, candidate.state == state else { return false }
         return SavedVersionDecision(
-            document, at: state?.url ?? document.diskURL ?? URL(fileURLWithPath: "/"),
-            observed: candidate?.identity, digest: candidate?.digest
+            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest,
+            requireActivePane: false
         ).allowsKeepingBoth
     }
     func keepBoth() {
-        guard !reloading, let candidate, let document, candidate.state == state else {
+        guard !reloading, let candidate, candidate.state.dirty, let document, candidate.state == state else {
             check(prioritized: true)
             return
         }
         let decision = SavedVersionDecision(
-            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest)
+            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest,
+            requireActivePane: false)
         guard decision.allowsKeepingBoth else {
             check(prioritized: true)
             return
@@ -235,7 +258,7 @@ import TextTankCore
             check(prioritized: true)
             return
         }
-        EditorServices.current?.compare?.compareSaved(document, expecting: candidate.identity)
+        EditorServices.current?.compare?.compareSaved(document, expecting: candidate.identity, digest: candidate.digest)
     }
 
     @objc func reload(_ sender: Any?) {

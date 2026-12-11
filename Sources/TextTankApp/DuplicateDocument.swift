@@ -4,11 +4,13 @@ import EditorBridge
 import TextTankCore
 
 extension EditorWindowController {
-    var canDuplicateDocument: Bool {
+    var canDuplicateDocument: Bool { canCopyDocument(requireActivePane: true) }
+
+    func canCopyDocument(requireActivePane: Bool) -> Bool {
         guard let source = document as? TextDocument,
             (NSDocumentController.shared as? TextDocumentController)?.isReviewingOpenDocuments != true
         else { return false }
-        return host.active === self && !isRetired && source.isOpen && !source.isHeldForQuit
+        return (!requireActivePane || host.active === self) && !isRetired && source.isOpen && !source.isHeldForQuit
             && !source.quitCloseDeferred && !TextDocument.quitIsCertain && !host.isMutatingGroups
             && !host.hasAttachedSheet && !host.tabCommands.isBusy && !host.tabCommands.isReopening
             && !CompareCommandScope.blocksWorkspace && !source.isDuplicating

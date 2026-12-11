@@ -14,9 +14,29 @@ import TextTankCore
         let notice: String
         let offersCompare: Bool
         let offersKeepBoth: Bool
-        let offersReload: Bool
+        let actionTitle: String?
+        let target: ExternalFileObservation.ReviewTarget?
+        var offersReload: Bool { actionTitle != nil }
     }
-    private weak var app: AppDelegate?
+    @MainActor private enum Action {
+        case compare, keepBoth, reload
+
+        func isOffered(by observation: ExternalFileObservation) -> Bool {
+            switch self {
+            case .compare: observation.offersComparison
+            case .keepBoth: observation.offersKeepingBoth
+            case .reload: observation.actionTitle != nil
+            }
+        }
+
+        func run(on observation: ExternalFileObservation) {
+            switch self {
+            case .compare: observation.compare(nil)
+            case .keepBoth: observation.keepBoth()
+            case .reload: observation.reload(nil)
+            }
+        }
+    }
     private let form = FormPanel(
         title: "Changed Files", identifier: "conflictQueue", size: NSSize(width: 800, height: 430))
     private let table = NSTableView()
@@ -34,11 +54,6 @@ import TextTankCore
     var onClose: (() -> Void)?
     private var selectedRow: Row? {
         rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil
-    }
-
-    init(app: AppDelegate) {
-        self.app = app
-        super.init()
     }
 
     /// The documents the queue lists now: open, saved, and carrying an external-change notice.
@@ -63,7 +78,7 @@ import TextTankCore
                     notice: document.externalFile.notice ?? "",
                     offersCompare: document.externalFile.offersComparison,
                     offersKeepBoth: document.externalFile.offersKeepingBoth,
-                    offersReload: document.externalFile.actionTitle != nil)
+                    actionTitle: document.externalFile.actionTitle, target: document.externalFile.reviewTarget)
             }
     }
 
@@ -104,8 +119,8 @@ import TextTankCore
     private func build() {
         guard form.body.arrangedSubviews.isEmpty else { return }
         for (column, title, width) in [
-            ("document", "Document", CGFloat(230)), ("file", "File", CGFloat(330)),
-            ("status", "Status", CGFloat(170))
+            ("document", "Document", CGFloat(176)), ("file", "File", CGFloat(245)),
+            ("status", "Status", CGFloat(150))
         ] {
             let value = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("conflictQueue." + column))
             value.title = title
@@ -113,7 +128,8 @@ import TextTankCore
             value.minWidth = 110
             table.addTableColumn(value)
         }
-        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.autoresizingMask = [.width]
         table.usesAlternatingRowBackgroundColors = true
         table.allowsEmptySelection = true
         table.delegate = self
@@ -126,11 +142,14 @@ import TextTankCore
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
         scroll.documentView = table
         form.add(scroll)
+        scroll.widthAnchor.constraint(equalTo: form.body.widthAnchor).isActive = true
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 190).isActive = true
         status.identifier = NSUserInterfaceItemIdentifier("conflictQueue.status")
         form.add(status)
+        status.widthAnchor.constraint(equalTo: form.body.widthAnchor).isActive = true
         for button in [showButton, compareButton, keepBothButton, reloadButton] {
             button.target = self
             button.bezelStyle = .rounded
@@ -146,19 +165,19 @@ import TextTankCore
         keepBothButton.setAccessibilityLabel("Keep the changed saved file as a separate unsaved copy")
         reloadButton.action = #selector(reloadSelected)
         reloadButton.identifier = NSUserInterfaceItemIdentifier("conflictQueue.reload")
-        reloadButton.setAccessibilityLabel("Reload the document from its changed saved file")
         refreshButton.target = self
         refreshButton.action = #selector(refreshNotices)
         refreshButton.identifier = NSUserInterfaceItemIdentifier("conflictQueue.refresh")
-        refreshButton.setAccessibilityLabel("Check every open document's saved file again")
+        refreshButton.setAccessibilityLabel("Check the listed files again")
         let actions = NSStackView(views: [showButton, compareButton, keepBothButton, reloadButton, refreshButton])
         actions.orientation = .horizontal
         actions.spacing = 8
         form.add(actions)
-        form.button("Done", identifier: "conflictQueue.done", cancel: true) { [weak self] in
+        form.window.contentMinSize.width = 620
+        let done = form.button("Done", identifier: "conflictQueue.done", cancel: true) { [weak self] in
             self?.form.close()
         }
-        form.cycleTab(through: [table, showButton, compareButton, keepBothButton, reloadButton, refreshButton])
+        form.cycleTab(through: [table, showButton, compareButton, keepBothButton, reloadButton, refreshButton, done])
         form.window.initialFirstResponder = table
     }
 
@@ -214,6 +233,8 @@ import TextTankCore
         showButton.isEnabled = row != nil
         compareButton.isEnabled = !busy && row?.offersCompare == true
         keepBothButton.isEnabled = !busy && row?.offersKeepBoth == true
+        reloadButton.title = row?.actionTitle ?? "Reload…"
+        reloadButton.setAccessibilityLabel(reloadButton.title)
         reloadButton.isEnabled = !busy && row?.offersReload == true
         refreshButton.isEnabled = !busy && !rows.isEmpty
         table.toolTip = row?.path
@@ -229,10 +250,11 @@ import TextTankCore
         Announce.say(text, from: form.window)
     }
 
-    /// Runs one action only after a fresh check of that document, and only when the action is
-    /// still offered. A row that went stale is corrected in place; the document keeps its edits.
-    private func perform(_ action: @escaping (ExternalFileObservation) -> Void, for row: Row, label: String) {
-        guard !busy, let document = document(row.id) else {
+    /// The pending check may discover a different file or editor revision with the same
+    /// notice and buttons. Only the identities displayed at the time of the click authorize it.
+    private func perform(_ action: Action, for row: Row) {
+        guard !busy, EditorServices.current?.reviewingTermination() != true else { return }
+        guard let target = row.target, let document = document(row.id) else {
             stale()
             return
         }
@@ -242,42 +264,38 @@ import TextTankCore
         }
         let token = session
         busy = true
+        status.stringValue = "Checking the file…"
         updateButtons()
         document.externalFile.check(prioritized: true) { [weak self, weak document] in
             guard let self, self.session == token, self.form.window.isVisible else { return }
             self.busy = false
-            guard let document, document.isOpen else {
+            guard let document, document.isOpen, EditorServices.current?.reviewingTermination() != true else {
                 self.stale()
                 return
             }
             let fresh = document.externalFile
-            let offered: Bool
-            switch label {
-            case "compare": offered = fresh.offersComparison
-            case "keepBoth": offered = fresh.offersKeepingBoth
-            default: offered = fresh.actionTitle != nil
-            }
-            guard offered else {
+            guard fresh.stillOffers(target), action.isOffered(by: fresh) else {
                 self.stale()
                 return
             }
             guard document.windowForSheet?.attachedSheet == nil else {
-                self.busy = false
                 self.status.stringValue = "Finish the open sheet for this document first."
                 self.updateButtons()
                 return
             }
+            self.status.stringValue = ""
             self.refresh()
-            action(fresh)
+            // Modeless forms do not bring the workspace forward for its confirmation sheet.
+            if action == .reload, let pane = document.presentation { pane.host.show(pane, sender: nil) }
+            action.run(on: fresh)
         }
     }
 
     private func stale() {
         busy = false
         refresh()
-        status.stringValue = "That file is no longer waiting for review. The list is up to date."
-        Announce.say(status.stringValue, from: form.window)
-        updateButtons()
+        status.stringValue =
+            "The file or document changed during review. Review the updated list and choose an action again."
     }
 
     @objc private func showSelected() {
@@ -286,22 +304,26 @@ import TextTankCore
             return
         }
         // The tab takes the keyboard; the queue stays open behind it without becoming key.
-        pane.host.activate(pane)
+        guard pane.hostWindow?.attachedSheet == nil else {
+            status.stringValue = "Finish the open sheet for this document first."
+            return
+        }
+        pane.host.show(pane, sender: nil)
     }
 
     @objc private func compareSelected() {
         guard let row = selectedRow else { return }
-        perform({ $0.compare(nil) }, for: row, label: "compare")
+        perform(.compare, for: row)
     }
 
     @objc private func keepBothSelected() {
         guard let row = selectedRow else { return }
-        perform({ $0.keepBoth() }, for: row, label: "keepBoth")
+        perform(.keepBoth, for: row)
     }
 
     @objc private func reloadSelected() {
         guard let row = selectedRow else { return }
-        perform({ $0.reload(nil) }, for: row, label: "reload")
+        perform(.reload, for: row)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }

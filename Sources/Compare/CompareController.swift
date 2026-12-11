@@ -105,6 +105,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         return nil
     }
     private let initialDestination: CompareSide?
+    let allowsPatchFileExport: Bool
     lazy var merge = MergeController(comparison: self, destination: initialDestination)
     var comparisonStamp: UUID { generation }
     var readyForMerge: Bool {
@@ -114,6 +115,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     func markMergeOutOfDate(_ message: String) {
         outOfDate = true
         retainedFailure = message
+        updateLabels()
         showStatus(message)
     }
     func recomputeAfterMerge(_ a: CompareSource, _ b: CompareSource) {
@@ -128,6 +130,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         outOfDate = true
         isBusy = true
         retainedFailure = nil
+        updateLabels()
         service.enqueue(self)
     }
 
@@ -182,8 +185,12 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     var unifiedTableView: NSTableView { table }
     var currentChange: Int? { navigation.current }
     var hasPendingGeometry: Bool { arranging || geometryRequested }
-    init(service: CompareService, original: CompareSource, modified: CompareSource, destination: CompareSide? = nil) {
+    init(
+        service: CompareService, original: CompareSource, modified: CompareSource, destination: CompareSide? = nil,
+        allowsPatchFileExport: Bool = true
+    ) {
         initialDestination = destination
+        self.allowsPatchFileExport = allowsPatchFileExport
         self.service = service
         self.original = original
         self.modified = modified
@@ -379,57 +386,57 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     }
     /// 036: the side's provenance and whether edits can go there, then the existing source label.
     private func updateLabels() {
-        for (i, source) in [original, modified].enumerated() {
-            guard let source else {
-                let closed = (i == 0 ? "Original" : "Modified") + ": Closed"
-                if sourceLabels[i].stringValue != closed {
-                    sourceLabels[i].stringValue = closed
-                    sourceLabels[i].setAccessibilityLabel(closed)
-                }
-                continue
+        for (i, side) in [CompareSide.original, .modified].enumerated() {
+            let heading = sourceHeading(side)
+            guard sourceLabels[i].stringValue != heading.text else { continue }
+            sourceLabels[i].stringValue = heading.text
+            sourceLabels[i].setAccessibilityLabel(heading.accessibility)
+            let source = side == .original ? original : modified
+            if case .finderFile(let url) = source?.input {
+                sourceLabels[i].toolTip = url.path
+            } else {
+                sourceLabels[i].toolTip = heading.text
             }
-            let heading = sourceHeading(i == 0 ? .original : .modified)
-            if sourceLabels[i].stringValue != heading.text {
-                sourceLabels[i].stringValue = heading.text
-                sourceLabels[i].setAccessibilityLabel(heading.accessibility)
-                if case .finderFile(let url) = source.input { sourceLabels[i].toolTip = url.path }
-                (i == 0 ? left : right).editor.accessibilityDocumentName = heading.accessibilityDocument
-            }
+            (i == 0 ? left : right).editor.accessibilityDocumentName = heading.accessibilityDocument
         }
     }
-    /// 036: what the heading says for one side, computed from the current sources and merge
-    /// destination. Kept as one value so the visible text and the accessible text cannot drift.
-    func sourceHeading(_ side: CompareSide) -> (
+    /// Use the same role for the visible heading and both accessibility surfaces.
+    private func sourceHeading(_ side: CompareSide) -> (
         text: String, accessibility: String, accessibilityDocument: String
     ) {
         let heading = side == .original ? "Original" : "Modified"
         guard let source = side == .original ? original : modified else {
-            return (heading + ": Closed", heading + ": Closed", heading)
+            return (heading + " · Closed", heading + " side is closed.", heading)
         }
         let role = role(of: side, source: source)
         return (
             heading + " · " + source.provenance.title + " · " + role + "\n" + source.label,
             heading + " side. " + source.provenance.title + ", " + role + ". " + source.label,
-            heading + " comparison for " + source.displayName + " (" + source.provenance.title + ")"
+            heading + " comparison for " + source.displayName + ". " + source.provenance.title + ", " + role + "."
         )
     }
-    /// Where a merge would write. A fixed source can never be a destination, so it is read-only.
+
     private func role(of side: CompareSide, source: CompareSource) -> String {
-        if merge.destination == side {
-            return merge.canChoose(side) ? "edits go here" : "destination " + editability(of: source)
-        }
-        if case .document = source.input {
-            guard merge.canChoose(side) else { return editability(of: source) }
-            return merge.destination == nil ? "choose as destination to apply changes" : "not the destination"
-        }
-        return "read-only"
-    }
-    /// Why a document side cannot receive edits now: out of date needs Refresh, anything else is
-    /// read-only. A fixed source is never an editable side.
-    private func editability(of source: CompareSource) -> String {
         guard case .document(let input) = source.input else { return "read-only" }
-        return (try? input.validateMetadata()) == nil ? "is out of date; refresh to edit" : "is read-only"
+        let selected = merge.destination == side
+        guard let (_, editor) = try? input.capture.resolve(), input.canRefresh else {
+            return input.selection == nil ? "source document closed" : "selection view closed"
+        }
+        if editor.readOnly { return selected ? "merge destination is read-only" : "read-only" }
+        if refreshing && isBusy { return "refreshing" }
+        if outOfDate || original?.isStale == true || modified?.isStale == true {
+            guard original?.canRetainForRefresh == true, modified?.canRetainForRefresh == true else {
+                return "choose sources again to edit"
+            }
+            return selected ? "merge destination, refresh to edit" : "refresh to edit"
+        }
+        guard merge.canChoose(side) else { return "read-only" }
+        guard merge.canPerform(.chooseDestination) else {
+            return selected ? "merge destination unavailable" : "editable source"
+        }
+        return selected ? "merge destination" : "available destination"
     }
+
     /// Called when the merge destination changes so the two headings stay truthful.
     func destinationChanged() { updateLabels() }
     /// 034: lands on the first change as soon as the rows exist, as Next Change would from the
@@ -604,6 +611,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         }
     }
     private func showResultStatus() {
+        updateLabels()
         guard let p = projection else { return }
         guard presentationComplete && !hasPendingGeometry else {
             showStatus("Arranging captured comparison…")
@@ -625,7 +633,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     }
     func pollSources() {
         guard !isClosed, !merge.isCommitting, !(merge.isBusy && merge.appliedAwaitingComparison) else { return }
-        updateLabels()
+        defer { updateLabels() }
         if isBusy && refreshing && pending == nil { return }
         let a = pending?.0 ?? original, b = pending?.1 ?? modified
         if case let .comparison(left, right) = retry, left.isStale || right.isStale { clearRetry() }
@@ -675,6 +683,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             requestGeometry()
         }
         if projection != nil { outOfDate = true }
+        updateLabels()
         showStatus("Comparison cancelled. " + merge.interruptionDetail)
     }
     func windowWillClose(_ notification: Notification) {
@@ -1168,6 +1177,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             rollback = nil
             refreshing = true
             isBusy = true
+            updateLabels()
             showStatus("Refreshing…")
             progress.startAnimation(nil)
             cancelButton.isHidden = false
@@ -1189,6 +1199,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
                         self.progress.stopAnimation(nil)
                         self.cancelButton.isHidden = true
                         self.retainedFailure = self.comparisonFailure(error)
+                        self.updateLabels()
                         self.showStatus("Out of date. " + self.comparisonFailure(error))
                     }
                 }
