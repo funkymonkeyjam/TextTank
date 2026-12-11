@@ -761,6 +761,43 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         editor.readOnly = false
     }
 
+    private static func inspectReview(_ window: NSWindow, name: String, identifiers: Set<String>) throws {
+        let content = try requireValue(window.contentView, "review content")
+        let oldAppearance = window.appearance
+        let oldSize = window.contentRect(forFrameRect: window.frame).size
+        defer {
+            window.appearance = oldAppearance
+            window.setContentSize(oldSize)
+        }
+        window.setContentSize(window.contentMinSize)
+        let directory = ProcessInfo.processInfo.environment["TEXTTANK_REVIEW_CAPTURE_DIR"].map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            window.appearance = NSAppearance(named: appearance)
+            content.layoutSubtreeIfNeeded()
+            let controls = MarkdownDocumentLinkChecks.views(content).filter {
+                identifiers.contains($0.identifier?.rawValue ?? "")
+            }
+            check(
+                controls.count == identifiers.count
+                    && controls.allSatisfy {
+                        !$0.isHiddenOrHasHiddenAncestor && content.bounds.contains($0.convert($0.bounds, to: content))
+                            && $0.accessibilityLabel()?.isEmpty == false
+                    },
+                "review controls are named and inside minimum bounds in \(suffix): \(name)")
+            if let directory {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                content.displayIfNeeded()
+                let bitmap = try requireValue(
+                    content.bitmapImageRepForCachingDisplay(in: content.bounds), "review bitmap")
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                let png = try requireValue(bitmap.representation(using: .png, properties: [:]), "review PNG")
+                try png.write(to: directory.appendingPathComponent(name + "-" + suffix + ".png"), options: .atomic)
+            }
+        }
+    }
+
     private static func pasteWithPreview(root: URL, listener: LoopbackListener) throws {
         let (document, tab) = try open(
             "paste-preview.md", "before after\r\n", in: root.appendingPathComponent("paste-preview"))
@@ -789,6 +826,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         item.setString("plain", forType: .string)
         item.setData(rtf, forType: .rtf)
         item.setString("<p>HTML</p><img src=\"http://127.0.0.1:\(listener.port)/paste\">", forType: .html)
+        item.setString("https://example.invalid/path", forType: .URL)
         item.setString("Name\tValue\nTea\t001", forType: .tabularText)
         board.writeObjects([item])
         let window = try requireValue(tab.hostWindow, "parent for Paste with a Preview")
@@ -834,12 +872,20 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             review.output.string.contains("HTML") && listener.connections == connectionCount,
             "HTML preview extracts text without navigating to external resources")
+        try choose("Web Link as Markdown", in: review.formats)
+        try ready("Markdown web link materialized", in: review.sheet, paste: review.paste)
+        check(
+            review.output.string == "[https://example.invalid/path](https://example.invalid/path)",
+            "the Markdown URL choice previews the actual link markup")
         try choose("Table as Markdown", in: review.formats)
         try ready("Markdown table materialized", in: review.sheet, paste: review.paste)
         let table = review.output.string
         check(
             table.hasPrefix("\r\n\r\n|") && table.hasSuffix("\r\n\r\n"),
             "shown conversion includes the exact Markdown table boundaries")
+        try inspectReview(
+            review.sheet, name: "paste-review",
+            identifiers: ["paste.review.format", "paste.review.cancel", "paste.review.apply"])
         review.paste.performClick(nil)
         try require(wait("shown bytes pasted", timeout: 8) { window.attachedSheet == nil }, "Apply closes the review")
         check(
@@ -860,7 +906,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         try require(cancel?.keyEquivalent == "\u{1b}", "Escape cancels the conversion review")
         cancel?.performClick(nil)
         wait("preview review canceled") { window.attachedSheet == nil }
-        check(editor.revision == revision, "Cancel preserves document bytes and Undo")
+        check(editor.revision == revision && editor.text == "before after\r\n", "Cancel preserves document bytes")
     }
 
     private static func dropAsReference(root: URL) throws {
@@ -890,6 +936,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         }
         let sheet = try begin()
         let cancel = try button("cancel", in: sheet)
+        try inspectReview(
+            sheet, name: "file-reference",
+            identifiers: ["fileReference.cancel", "fileReference.open", "fileReference.path", "fileReference.link"])
         check(cancel.keyEquivalent == "\u{1b}", "reference review can be canceled by Escape")
         let revision = editor.revision
         cancel.performClick(nil)
