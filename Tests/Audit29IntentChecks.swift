@@ -62,7 +62,7 @@ import NativeSearch
                     "installCommandLine:", "findNextShared:", "findPreviousShared:", "actualSize:",
                     "performCompareCommand:", "nextDocumentTab:", "previousDocumentTab:", "performTabCommand:",
                     "clearLocalHistory:", "showWorkspaceSymbols:", "manageNamedWorkspaces:", "manageNamedBookmarkSets:",
-                    "showTabOverview:"
+                    "showTabOverview:", "findInRenderedPreview:"
                 ]
             ),
             (

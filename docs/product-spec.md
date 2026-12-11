@@ -123,3 +123,7 @@ Workspace Browser Favorites keeps ordered file and folder references independent
 ### Markdown Reader preferences (103)
 
 TextTank → Settings → Previews includes Markdown type size, line spacing and reading width. Each choice applies to rendered Markdown in Preview and Both. Defaults are 15 px, Standard spacing and Fit Window. A reading column centers when the window has room. Wide code blocks and tables retain horizontal scrolling. Changes preserve the visible reading position as far as the new layout allows, along with collapsed sections, selection and focus. These preferences are stored with editor settings and apply only to rendered Markdown. DS-20, DS-67, DS-70, DS-73, DS-83, DS-84, DS-100, DS-101 and DS-107 apply.
+
+### Find in rendered text (106)
+
+Find → Find in Preview… searches Markdown and delimited text in Preview and Both. It shares the query and recent searches with Source Find and uses exact case-sensitive text. Results are tied to the current render. Revealing a Markdown match opens its collapsed ancestors, and revealing a delimited-text match scrolls to its row and column. The result uses a separate highlight and preserves the document, Undo history and ordinary selection. Escape and Done close the scope. Command-F remains Source Find. DS-35, DS-67, DS-70–73, DS-100–101 and DS-107 apply.

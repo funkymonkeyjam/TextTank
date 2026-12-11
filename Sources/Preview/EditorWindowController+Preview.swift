@@ -139,6 +139,7 @@ extension EditorWindowController {
 
         let focusWasInPreview = previewHasFocus
         let focusWasInTab = (hostWindow?.firstResponder as? NSView)?.isDescendant(of: presentationRoot) == true
+        if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         // The find bar and Go to Line act on the source, which Preview hides. Closing one returns the
         // keyboard to the editor only when this tab holds the keyboard and the change may move it: a tab
         // changed from its own menu or mark while another is in use must not take the keyboard.
@@ -191,6 +192,9 @@ extension EditorWindowController {
             setViewMode(.source)
             showTransientStatus(PreviewMessages.noLongerPreviewable)
             return
+        }
+        if renderedFindSession != nil && !PreviewCoordinator.supportsRenderedFind(previewKind) {
+            closeFindBar(returningKeyboard: isActiveTab)
         }
         previewCoordinator?.tabStateChanged()
     }
@@ -271,6 +275,7 @@ extension EditorWindowController {
             wantsScrollSync: { EditorServices.current?.settings?.value.syncsPreviewScrolling ?? true },
             readerPreferences: { EditorServices.current?.settings?.value.markdownReaderPreferences ?? .init() })
         let coordinator = PreviewCoordinator(pane: pane, tab: tab)
+        coordinator.onRenderedFindContentChanged = { [weak self] in self?.renderedFindContentChanged() }
         previewCoordinator = coordinator
         return coordinator
     }

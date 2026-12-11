@@ -95,6 +95,8 @@ import AppKit
         case #selector(findNextShared(_:)), #selector(findPreviousShared(_:)),
             #selector(nextDocumentTab(_:)), #selector(previousDocumentTab(_:)):
             return currentDocumentController != nil
+        case #selector(findInRenderedPreview(_:)):
+            return currentDocumentController?.canFindInRenderedPreview == true
         case #selector(showTabOverview(_:)):
             return knownWorkspace != nil && canShowTabOverview
         case #selector(showDocumentTabs(_:)): return knownWorkspace?.presentations.isEmpty == false
@@ -981,16 +983,18 @@ import AppKit
     @objc func openOnlineHelp(_ sender: Any?) {
         if let url = URL(string: "https://github.com/funkymonkeyjam/TextTank#readme") { NSWorkspace.shared.open(url) }
     }
-    /// Find Next and Find Previous act on whichever Find the person is using: the Find and Replace
-    /// window while it is open, otherwise the find bar of the current document window.
+    /// A frontmost workspace with an explicit Preview search owns navigation. Source Find keeps
+    /// its existing Find and Replace window priority.
     @MainActor @objc func findNextShared(_ sender: Any?) { findShared(backwards: false) }
     @MainActor @objc func findPreviousShared(_ sender: Any?) { findShared(backwards: true) }
+    @MainActor @objc func findInRenderedPreview(_ sender: Any?) { currentDocumentController?.showRenderedFind() }
     @MainActor private func findShared(backwards: Bool) {
-        if searchController.isWindowLoaded, searchController.window?.isVisible == true {
+        let controller = currentDocumentController
+        if controller?.renderedFindSession != nil, controller?.hostWindow?.isKeyWindow == true {
+            controller?.findFromMenu(backwards: backwards)
+        } else if searchController.isWindowLoaded, searchController.window?.isVisible == true {
             if backwards { searchController.previous(nil) } else { searchController.next(nil) }
         } else {
-            let controller =
-                currentDocumentController
             controller?.findFromMenu(backwards: backwards)
         }
     }

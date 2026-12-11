@@ -175,3 +175,7 @@ Use private clipboard fixtures and disposable files. Run Paste Web Link with a s
 ## Markdown Reader preferences (103, DS-107)
 
 Open Settings → Previews. Change the Markdown type size, line spacing and reading width by keyboard, use Changed from default and reset one row. Try 30 px and a narrow Both split with a long code line and wide table. Tab to the overflowing code block and use the arrow keys. Check the focus outline, selection, collapsed sections and reading location in light and dark. Confirm choices on a new Markdown render and a previously hidden tab. Check that a Source edit is still one Undo and that static HTML, SVG, native tables and JSON retain their display behavior.
+
+### Find in rendered text (106)
+
+In Markdown Preview and Both, use Find → Find in Preview… to find a phrase across emphasis and inside a collapsed section. Use Return and Shift-Return to advance and wrap. Press Escape and confirm that the keyboard returns to the invoking pane. Use Command-F and Option-Command-F to exercise the established Source and Find and Replace routes. In CSV and TSV, search for a value beyond both viewport edges and verify the cell mark and existing row selection. Try a rapid query change, editing the document under an active query, switching tabs and a partial scan. Inspect light and dark at the minimum Both size. Recheck the wide JSON apply measurement.

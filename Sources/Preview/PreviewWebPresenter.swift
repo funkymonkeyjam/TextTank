@@ -102,6 +102,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     var onContentLost: (() -> Void)?
     /// The web view now exists and can take the keyboard.
     var onWebViewCreated: (() -> Void)?
+    /// An in-flight page settled or definitively failed. Its current search may now be retried.
+    var onRenderedFindAvailabilityChanged: (() -> Void)?
 
     /// The page waiting for the rule list or for the scroll position of the page before it.
     private var waiting: (page: PreviewPage, documentURL: URL?)?
@@ -197,6 +199,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     func show(
         _ page: PreviewPage, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init()
     ) {
+        clearRenderedFind()
         self.readerPreferences = readerPreferences
         selectionWork?.cancel()
         editReceiver.invalidate()
@@ -233,6 +236,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             // Fail closed: without the rule list no page is loaded.
             waiting = nil
             onUnavailable?(PreviewMessages.unavailable)
+            onRenderedFindAvailabilityChanged?()
             return
         }
         let webView = self.webView ?? makeWebView(rules: rules)
@@ -302,7 +306,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         address.scheme = PreviewScheme.name
         address.host = "preview"
         address.percentEncodedPath = next.page.pagePath
-        guard let url = address.url else { return }
+        guard let url = address.url else {
+            onRenderedFindAvailabilityChanged?()
+            return
+        }
         handler.site = PreviewSchemeHandler.Site(
             page: next.page, resolver: PreviewResourceResolver(documentURL: next.documentURL))
         report = next.page.report
@@ -318,6 +325,67 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     }
 
     private var report = PreviewContentReport()
+
+    // MARK: Find in rendered Markdown
+
+    private var renderedFindGeneration = 0
+    private var renderedFindPage: URL?
+    private var renderedFindMatchCount = 0
+
+    func searchRenderedText(_ query: String, completion: @escaping @MainActor (RenderedFindCount?) -> Void) {
+        guard !query.isEmpty, query.utf16.prefix(257).count <= 256, !view.isHidden,
+            let webView, let address = pageURL, settledScrollMap != nil
+        else {
+            clearRenderedFind()
+            completion(nil)
+            return
+        }
+        renderedFindGeneration += 1
+        let generation = renderedFindGeneration
+        renderedFindPage = address
+        renderedFindMatchCount = 0
+        webView.callAsyncJavaScript(
+            "return await globalThis.textTankMarkdownFind?.start(token, path, query)",
+            arguments: ["token": generation, "path": address.path(percentEncoded: true), "query": query],
+            in: nil, in: Self.scriptWorld
+        ) { [weak self, weak webView] result in
+            guard let self, let webView, self.webView === webView, !self.view.isHidden, self.settledScrollMap != nil,
+                self.pageURL == address, self.renderedFindPage == address, self.renderedFindGeneration == generation,
+                case .success(let value) = result, let reply = value as? [String: Any],
+                reply["generation"] as? Int == generation,
+                let state = reply["state"] as? String, state == "complete" || state == "partial",
+                let count = reply["count"] as? Int, (0...1000).contains(count)
+            else {
+                completion(nil)
+                return
+            }
+            self.renderedFindMatchCount = count
+            completion(RenderedFindCount(matches: count, partial: state == "partial"))
+        }
+    }
+
+    func revealRenderedMatch(_ index: Int) {
+        guard (0..<renderedFindMatchCount).contains(index), !view.isHidden, settledScrollMap != nil,
+            let webView, let address = renderedFindPage, address == pageURL
+        else { return }
+        webView.callAsyncJavaScript(
+            "globalThis.textTankMarkdownFind?.reveal(token, path, index)",
+            arguments: [
+                "token": renderedFindGeneration, "path": address.path(percentEncoded: true), "index": index
+            ], in: nil, in: Self.scriptWorld, completionHandler: nil)
+    }
+
+    func clearRenderedFind() {
+        guard let address = renderedFindPage else { return }
+        renderedFindGeneration += 1
+        renderedFindPage = nil
+        renderedFindMatchCount = 0
+        guard let webView, address == pageURL else { return }
+        webView.callAsyncJavaScript(
+            "globalThis.textTankMarkdownFind?.clear(token, path)",
+            arguments: ["token": renderedFindGeneration, "path": address.path(percentEncoded: true)],
+            in: nil, in: Self.scriptWorld, completionHandler: nil)
+    }
 
     private static let selectionMessageName = "textTankPreviewSelection"
 
@@ -637,6 +705,9 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
           \(syncObject) = {
             place: place,
             show: show,
+            withoutFollowing(action) {
+              try { action(); } finally { expected = window.scrollY; }
+            },
             applyReaderStyle(size, spacing, width, preserve) {
               const x = window.scrollX, y = window.scrollY;
               const anchor = preserve && y > 0 ? place() : null;
@@ -777,6 +848,11 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     /// never the page's own world.
     static let scriptWorld = WKContentWorld.defaultClient
 
+    private static let renderedFindScript: String? = {
+        guard let directory = PreviewCoordinator.stylesheetURL?.deletingLastPathComponent() else { return nil }
+        return try? String(contentsOf: directory.appendingPathComponent("preview-find.js"), encoding: .utf8)
+    }()
+
     /// Registers the link catcher and the scroll reporter with their message handlers. This is
     /// the only place either is registered. `world` is always `scriptWorld` in the application;
     /// the checks pass the page's world to a throwaway web view to show that their probe would
@@ -802,6 +878,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         controller.add(scrollReceiver, contentWorld: world, name: syncMessageName)
         controller.addUserScript(
             WKUserScript(source: syncScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        if world == scriptWorld, let source = renderedFindScript {
+            controller.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        }
     }
 
     private func makeWebView(rules: WKContentRuleList) -> PreviewWebView {
@@ -862,12 +942,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         handler.site = nil
         handler.onCountsChanged = nil
         pageURL = nil
+        clearRenderedFind()
         navigating = false
         scrollMap = nil
         followGeneration = 0
         isFollowed = false
         onScrolled = nil
         onPageLoaded = nil
+        onRenderedFindAvailabilityChanged = nil
         restoreAnchor = nil
     }
 
@@ -958,12 +1040,14 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         publishSummary()
         // A page that arrived while this one was loading is shown next.
         if waiting != nil { loadWaitingPage() }
+        onRenderedFindAvailabilityChanged?()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         checkRecord.contentLostCount += 1
         navigating = false
         pageURL = nil
+        clearRenderedFind()
         scrollMap = nil
         followGeneration = 0
         onContentLost?()

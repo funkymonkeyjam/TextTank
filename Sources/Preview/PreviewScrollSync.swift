@@ -225,6 +225,15 @@ import TextTankCore
         if isWatching { settledSourceLine[ObjectIdentifier(editor)] = editor.firstVisibleDocumentLine }
     }
 
+    /// A Find result scrolls the preview on purpose. Start following again from its new position.
+    func revealTableSearchMatch(_ reveal: () -> Void) {
+        let wasScrolling = isScrolling
+        isScrolling = true
+        reveal()
+        settledRow = rowWatch?.rows.topRow
+        isScrolling = wasScrolling
+    }
+
     // MARK: The preview
 
     /// The table or the tree, which are both rows over source lines.

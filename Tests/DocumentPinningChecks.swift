@@ -1431,6 +1431,13 @@ extension DocumentChecks {
             accounted += identities([
                 ["action": "reviewConflicts:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ])
+            // Added with Batch 13 (106): one explicit native command for rendered Preview.
+            accounted += identities([
+                [
+                    "action": "findInRenderedPreview:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ]
+            ])
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {

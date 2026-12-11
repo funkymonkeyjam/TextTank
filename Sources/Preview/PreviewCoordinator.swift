@@ -46,6 +46,7 @@ import TextTankCore
     var renderer: @Sendable (PreviewRequest) -> PreviewContent? = { PreviewRenderer.render($0) }
     /// The delay after an edit. Replaced by checks that need a known interval.
     var debounceInterval: (Int) -> TimeInterval = { PreviewRenderer.debounceInterval(byteCount: $0) }
+    var onRenderedFindContentChanged: (() -> Void)?
 
     /// What the pane shows: the revision, kind and location of the last applied render.
     private var shown: (revision: UInt, kind: PreviewKind, documentURL: URL?)?
@@ -92,6 +93,51 @@ import TextTankCore
         return shown.revision == editor.revision && showsCurrentDocument
     }
 
+    var renderedFindAvailability: RenderedFindAvailability {
+        guard tab.isLive(), Self.supportsRenderedFind(tab.kind()) else { return .unavailable }
+        guard isCurrent else { return .waiting }
+        if let web = pane.webPresenter, !web.view.isHidden {
+            guard web.isSettled else { return .waiting }
+            return web.settledScrollMap == nil ? .unavailable : .available
+        }
+        if let table = pane.tablePresenter, !table.scrollView.isHidden, table.table != nil { return .available }
+        return .unavailable
+    }
+
+    static func supportsRenderedFind(_ kind: PreviewKind?) -> Bool {
+        switch kind?.format {
+        case .markdown, .delimited: return true
+        default: return false
+        }
+    }
+
+    func searchRenderedText(_ query: String, completion: @escaping @MainActor (RenderedFindCount?) -> Void) {
+        guard renderedFindAvailability == .available else { return completion(nil) }
+        if let web = pane.webPresenter, !web.view.isHidden {
+            web.searchRenderedText(query, completion: completion)
+        } else if let table = pane.tablePresenter, !table.scrollView.isHidden {
+            table.searchRenderedText(query, completion: completion)
+        } else {
+            completion(nil)
+        }
+    }
+
+    func revealRenderedMatch(_ index: Int) -> String? {
+        guard renderedFindAvailability == .available else { return nil }
+        if let web = pane.webPresenter, !web.view.isHidden {
+            web.revealRenderedMatch(index)
+        } else if let table = pane.tablePresenter, !table.scrollView.isHidden {
+            scrollSync.revealTableSearchMatch { table.revealRenderedMatch(index) }
+            return table.renderedFindMatchLocation(index)
+        }
+        return nil
+    }
+
+    func clearRenderedFind() {
+        pane.webPresenter?.clearRenderedFind()
+        pane.tablePresenter?.clearRenderedFind()
+    }
+
     private static var cachedStylesheet: String?
     /// The bundled stylesheet. Unbundled check processes read it from the repository instead.
     static var stylesheetURL =
@@ -132,6 +178,7 @@ import TextTankCore
             }, isOn: tab.wantsScrollSync)
         scrollSync.isPreviewCurrent = { [weak self] in self?.isCurrent ?? false }
         pane.onContentLost = { [weak self] in self?.contentWasLost() }
+        pane.onRenderedFindAvailabilityChanged = { [weak self] in self?.onRenderedFindContentChanged?() }
     }
 
     /// The web content process ended. Render again once; a second loss for the same text ends
@@ -201,6 +248,7 @@ import TextTankCore
     /// Stops everything and releases the pane's presenters. The coordinator is not used again.
     func invalidate() {
         cancelWork()
+        clearRenderedFind()
         scrollSync.stop()
         pane.tearDown()
     }
@@ -226,6 +274,7 @@ import TextTankCore
             self.debounce = nil
             self.startRender()
         }
+        onRenderedFindContentChanged?()
     }
 
     private func startRender() {
@@ -279,5 +328,6 @@ import TextTankCore
         scrollSync.refresh()
         appliedCount += 1
         lastApplySeconds = ProcessInfo.processInfo.systemUptime - started
+        onRenderedFindContentChanged?()
     }
 }
