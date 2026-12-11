@@ -1422,6 +1422,10 @@ extension DocumentChecks {
                         "target": "responder"
                     ]
                 })
+            accounted += identities(
+                ["createBeside:", "showTabOverview:", "manageNamedBookmarkSets:"].map {
+                    ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+                })
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {
@@ -1449,6 +1453,7 @@ extension DocumentChecks {
             let crowded = menuLevelsOverTwenty(bar)
             check(crowded.isEmpty, "DS-23 no menu level lists more than twenty items: \(crowded)")
             try Audit29IntentChecks.checkMenuTargets(bar, composition: sessionDelegate)
+            try checkTabOverviewRoute(in: bar, owner: sessionDelegate)
             let helperMenu = NSMenu()
             let helperItem = helperMenu.addItem(
                 title: "Fixture command", action: #selector(EditorWindowController.command(_:)),
@@ -1919,6 +1924,28 @@ extension DocumentChecks {
 }
 
 extension DocumentChecks {
+    @MainActor private static func checkTabOverviewRoute(in bar: NSMenu, owner: AppDelegate) throws {
+        let selector = #selector(AppDelegate.showTabOverview(_:))
+        let groups = try requireValue(
+            bar.item(withTitle: "View")?.submenu?.item(withTitle: "Editor Groups")?.submenu,
+            "the View menu contains Editor Groups")
+        let item = try requireValue(groups.items.first { $0.action == selector }, "Editor Groups contains Tab Overview")
+        let catalog = ShortcutCatalog.catalog(in: bar)
+        let command = try requireValue(catalog.entries.first { $0.item === item }, "Tab Overview appears in Shortcuts")
+        check(command.kind == .assignable(yields: false), "Tab Overview accepts a custom shortcut")
+        let shortcut = MenuShortcut("9", [.command, .control, .option])
+        var settings = EditorSettings()
+        settings.assignShortcut(shortcut, to: command.id, in: catalog.context)
+        ShortcutCatalog.apply(settings, to: groups)
+        groups.delegate?.menuNeedsUpdate?(groups)
+        let entries = owner.commandDiscovery.commands(in: bar).filter { $0.item.action == selector }
+        check(
+            entries.count == 1 && entries.first?.path == "View › Editor Groups › Tab Overview…"
+                && entries.first?.target === owner && entries.first?.item === item && MenuShortcut(item) == shortcut,
+            "Tab Overview keeps its shortcut and command owner through menu and palette updates")
+        ShortcutCatalog.apply(EditorSettings(), to: groups)
+    }
+
     @MainActor private static func namedWorkspaceManagerChecks(in root: URL) throws {
         AppDelegate.showWorkspaceReport((1...100).map { "Skipped reference " + String($0) })
         let report = try requireValue(

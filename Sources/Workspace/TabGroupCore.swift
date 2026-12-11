@@ -178,6 +178,34 @@ extension TabWorkspace {
         try next.validate(openDocuments: openDocuments)
         return TabGroupChange(self, next, origins: groupOrigins, mapping: mapping)
     }
+    /// Move views from any group in one publication. An overview never coalesces a clone
+    /// implicitly: all selected view IDs and all existing destination views must survive.
+    package func planOverviewMove(_ selected: Set<TabID>, to destination: GroupSlot, openDocuments: Set<DocumentID>)
+        throws -> TabGroupChange
+    {
+        try validate(openDocuments: openDocuments)
+        guard let index = groups.firstIndex(where: { $0.slot == destination }) else { throw TabModelError.invalid }
+        let chosen = groups.flatMap(\.tabs).filter { selected.contains($0.id) }
+        let alreadyThere = Set(groups[index].tabs.map(\.id))
+        let moving = chosen.filter { !alreadyThere.contains($0.id) }
+        let documentsAtDestination = groups[index].tabs.map(\.documentID) + moving.map(\.documentID)
+        guard chosen.count == selected.count, let first = moving.first,
+            Set(documentsAtDestination).count == documentsAtDestination.count
+        else { throw TabModelError.invalid }
+        var next = self
+        for i in groups.indices where i != index {
+            let remaining = groups[i].tabs.filter { !selected.contains($0.id) }
+            next.groups[i].activeTab = activeAfterRemoval(groups[i], remaining: remaining)
+            next.groups[i].tabs = remaining
+        }
+        let combined = groups[index].tabs + moving
+        next.groups[index].tabs = combined.filter(\.isPinned) + combined.filter { !$0.isPinned }
+        next.groups[index].activeTab = first.id
+        next.focusedGroup = destination
+        try next.validate(openDocuments: openDocuments)
+        return TabGroupChange(self, next, origins: groupOrigins)
+    }
+
     package func planAdditionalView(_ source: TabID, to destination: GroupSlot, openDocuments: Set<DocumentID>) throws
         -> TabGroupChange
     {

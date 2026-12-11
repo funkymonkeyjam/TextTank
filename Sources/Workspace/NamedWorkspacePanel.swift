@@ -138,7 +138,7 @@ import TextTankCore
         if let entry = selected {
             for folder in entry.folders { details.append(("Folder — \(folder.path)", folder, true)) }
             for file in entry.session.files {
-                details.append(("Document — \(file.path)", URL(fileURLWithPath: file.path, isDirectory: false), false))
+                details.append(("Document — \(file.path)", NamedWorkspace.documentURL(file), false))
             }
             for search in entry.searches {
                 if let folder = search.settings.folder {
@@ -170,8 +170,10 @@ import TextTankCore
                 && details[index].url != nil)
     }
 
-    private func run(_ message: String, writing: Bool = false, operation: @escaping @MainActor () async throws -> Void)
-    {
+    private func run(
+        _ message: String, writing: Bool = false, editingReference: Bool = false,
+        operation: @escaping @MainActor () async throws -> Void
+    ) {
         guard form.acceptsActions, !busy else { return }
         busy = true
         saving = writing
@@ -185,8 +187,8 @@ import TextTankCore
                 saving = false
                 if form.acceptsActions {
                     refresh()
-                    let target: NSView = entries.isEmpty ? name : list
-                    form.window.makeFirstResponder(target)
+                    let target: NSView = entries.isEmpty ? name : references.selectedRow >= 0 ? references : list
+                    if form.window.attachedSheet == nil { form.window.makeFirstResponder(target) }
                 }
             } catch {
                 busy = false
@@ -197,7 +199,7 @@ import TextTankCore
                     loaded
                     ? "Review the message below and try again."
                     : "Couldn’t load workspaces. Close this window and try again."
-                form.showValidation(error, field: writing ? name : nil)
+                form.showValidation(error, field: editingReference ? references : writing ? name : nil)
             }
         }
     }
@@ -262,22 +264,122 @@ import TextTankCore
         picker.prompt = "Locate"
         picker.message =
             item.folder
-            ? "Choose the new location of “\(old.lastPathComponent)”. This also updates paths inside that folder in this workspace."
+            ? Strings.text(
+                "workspace.relink.reviewHint",
+                "Choose the new folder, then review the saved paths before applying changes.")
             : "Choose the new location of “\(old.lastPathComponent)”. This updates the saved workspace only."
+        let referenceIndex = references.selectedRow
         picker.beginSheetModal(for: form.window) { [weak self] response in
-            guard let self, response == .OK, let url = picker.url, self.selected?.id == entry.id else { return }
-            let index = self.list.selectedRow
-            self.run("Updating the saved path…", writing: true) {
-                let moved = try await Task.detached {
-                    var value = entry
-                    try value.relocate(old, to: url)
-                    return value
-                }.value
-                var updated = self.entries
-                updated[index] = moved
-                try await self.persist(updated, selecting: entry.id, message: "Updated the saved path.")
+            guard let self else { return }
+            guard response == .OK, let url = picker.url, self.selected?.id == entry.id else {
+                self.form.window.makeFirstResponder(self.references)
+                return
+            }
+            self.run(
+                item.folder
+                    ? Strings.text("workspace.relink.checking", "Checking saved paths…") : "Updating the saved path…",
+                writing: !item.folder, editingReference: true
+            ) {
+                let review = try await Task.detached { try WorkspaceRelinkReview(entry, from: old, to: url) }.value
+                guard self.form.acceptsActions else { return }
+                if item.folder {
+                    self.reviewRelink(review, referenceIndex: referenceIndex)
+                } else {
+                    try await self.applyRelink(review, includePathMatches: false, referenceIndex: referenceIndex)
+                }
             }
         }
+    }
+
+    private func reviewRelink(_ review: WorkspaceRelinkReview, referenceIndex: Int) {
+        let sheet = FormPanel(
+            title: Strings.text("workspace.relink.title", "Review Folder Relink"), identifier: "namedWorkspaces.relink",
+            size: NSSize(width: 700, height: 460))
+        sheet.note(
+            String(
+                format: Strings.text(
+                    "workspace.relink.summary", "Review the references in “%@”. Apply updates its saved paths."),
+                review.original.name))
+        let scroll = NSTextView.scrollableTextView()
+        scroll.borderType = .bezelBorder
+        scroll.hasVerticalScroller = true
+        guard let text = scroll.documentView as? NSTextView else { return }
+        text.isEditable = false
+        text.isSelectable = true
+        text.font = .preferredFont(forTextStyle: .body)
+        text.setAccessibilityLabel(
+            Strings.text("workspace.relink.axPaths", "Reviewed folder, document and search paths"))
+        text.identifier = .init("namedWorkspaces.relink.paths")
+        text.string = review.rows.map {
+            String(
+                format: Strings.text("workspace.relink.row", "%1$@ · %2$@\nFrom: %3$@\nTo: %4$@"),
+                WorkspaceReferencePresentation.singleLine($0.label),
+                $0.match.title, WorkspaceReferencePresentation.singleLine($0.old.path),
+                WorkspaceReferencePresentation.singleLine($0.destination.path))
+        }.joined(separator: "\n\n")
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        sheet.add(scroll)
+        let legacy = NSButton(
+            checkboxWithTitle: Strings.text(
+                "workspace.relink.includeLegacy", "Include path matches with no saved identity"), target: nil,
+            action: nil)
+        legacy.identifier = .init("namedWorkspaces.relink.includePathMatches")
+        let hasPathMatches = review.rows.contains { $0.match == .pathOnly }
+        if hasPathMatches { sheet.add(legacy) }
+        sheet.note(
+            Strings.text(
+                "workspace.relink.locateOthers",
+                "Missing, different and unavailable items keep their saved paths. Use Locate for those items separately."
+            ))
+        let cancel = sheet.button(
+            Strings.text("workspace.relink.cancel", "Cancel"), identifier: "namedWorkspaces.relink.cancel", cancel: true
+        ) { [weak sheet] in
+            sheet?.close()
+        }
+        let apply = sheet.button(
+            Strings.text("workspace.relink.apply", "Apply"), identifier: "namedWorkspaces.relink.apply"
+        ) { [weak self, weak sheet] in
+            guard let self, let sheet, self.selected?.id == review.original.id else { return }
+            let include = legacy.state == .on
+            sheet.close()
+            self.run(
+                Strings.text("workspace.relink.writing", "Updating the saved paths…"), writing: true,
+                editingReference: true
+            ) {
+                try await self.applyRelink(review, includePathMatches: include, referenceIndex: referenceIndex)
+            }
+        }
+        sheet.onClose = { [weak self] in
+            guard let self, self.form.acceptsActions else { return }
+            self.status.stringValue = Strings.text("workspace.relink.select", "Choose a reference to locate it.")
+            self.form.window.makeFirstResponder(self.references)
+        }
+        sheet.window.initialFirstResponder = text
+        sheet.cycleTab(through: hasPathMatches ? [text, legacy, cancel, apply] : [text, cancel, apply])
+        sheet.show(parent: form.window)
+    }
+
+    private func applyRelink(_ review: WorkspaceRelinkReview, includePathMatches: Bool, referenceIndex: Int)
+        async throws
+    {
+        let previous = entries
+        guard let index = previous.firstIndex(where: { $0.id == review.original.id }) else { throw FormFailure.changed }
+        let values = try await Task.detached { [store] in
+            var next = previous
+            let updated = try review.applied(includePathMatches: includePathMatches)
+            next[index] = updated
+            try store.save(next, replacing: previous) {
+                try review.requireCurrent(includePathMatches: includePathMatches)
+            }
+            return next
+        }.value
+        guard form.acceptsActions else { return }
+        reload(values, selecting: review.original.id)
+        if details.indices.contains(referenceIndex) {
+            references.selectRowIndexes(IndexSet(integer: referenceIndex), byExtendingSelection: false)
+            references.scrollRowToVisible(referenceIndex)
+        }
+        status.stringValue = Strings.text("workspace.relink.applied", "Updated the reviewed workspace references.")
     }
 
     private func openSelection() {

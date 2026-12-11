@@ -74,6 +74,22 @@ import Foundation
             }
             var grid = TabWorkspace(layout: .grid2x2, groups: fixtures[3].1, focusedGroup: .fourth)
             let all = Set(docs)
+            let gathered = try grid.planOverviewMove([a1.id, d2.id], to: .third, openDocuments: all)
+            check(
+                gathered.result.groups[2].tabs == [e3, a1, f3, d2] && gathered.retired.isEmpty,
+                "048 multi-group move preserves pins, document identities and distinct views")
+            check(
+                gathered.result.groups[0].tabs == [b1] && gathered.result.groups[1].tabs.contains(a2),
+                "048 source groups retain unselected siblings and clones")
+            for ids: Set<TabID> in [[a1.id, a2.id], [TabID()], []] {
+                check(
+                    (try? grid.planOverviewMove(ids, to: .third, openDocuments: all)) == nil,
+                    "048 conflicting clones, stale selections and empty moves leave the model intact")
+            }
+            check(
+                (try? grid.planOverviewMove([a1.id], to: .second, openDocuments: all)) == nil,
+                "048 does not collapse an existing destination clone")
+
             grid.groups[0].activeTab = a1.id
             check(
                 try grid.planLayout(.twoColumns, openDocuments: all).result.activeTab?.id == b1.id,

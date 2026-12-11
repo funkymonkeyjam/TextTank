@@ -31,6 +31,24 @@ import AppKit
         ofType typeName: String = TextDocument.plainTextType, display: Bool = true,
         restore: ((TextDocument) throws -> Void)? = nil
     ) throws -> TextDocument {
+        try openDocument(from: url, expectedDiskURL: expectedDiskURL, type: typeName, display: display) { document in
+            try document.read(captured: read.data, sample: read.sample, from: url, ofType: typeName, as: encoding)
+            document.fileModificationDate = read.modificationDate
+            try restore?(document)
+        }
+    }
+
+    static func openPrepared(_ prepared: TextDocument.PreparedOpen, from url: URL, expectedDiskURL: URL) throws {
+        try openDocument(from: url, expectedDiskURL: expectedDiskURL, type: TextDocument.plainTextType, display: true) {
+            document in
+            try document.adoptPreparedOpen(prepared)
+            document.fileModificationDate = prepared.sample.readIdentity?.modificationDate
+        }
+    }
+
+    @discardableResult private static func openDocument(
+        from url: URL, expectedDiskURL: URL?, type: String, display: Bool, load: (TextDocument) throws -> Void
+    ) throws -> TextDocument {
         let document = TextDocument()
         document.fileURL = url
         // The display alias may change after a caller's preflight. The setter
@@ -39,10 +57,8 @@ import AppKit
         if let expectedDiskURL, document.diskURL != expectedDiskURL {
             throw WorkspaceError.invalid("The file changed while reopening. Try again.")
         }
-        document.fileType = typeName
-        try document.read(captured: read.data, sample: read.sample, from: url, ofType: typeName, as: encoding)
-        document.fileModificationDate = read.modificationDate
-        try restore?(document)
+        document.fileType = type
+        try load(document)
         NSDocumentController.shared.addDocument(document)
         document.makeWindowControllers()
         if display { document.showWindows() }

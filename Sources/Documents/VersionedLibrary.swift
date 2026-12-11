@@ -15,6 +15,17 @@ extension VersionedLibrary {
     static package var libraryEncodingOptions: JSONEncoder.OutputFormatting {
         [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     }
+    /// Compare every JSON field, including fields this version cannot decode. Ignore only JSON formatting
+    /// while keeping string bytes distinct (Swift String equality normalizes Unicode).
+    static package func hasSameFields(_ observed: Data, as expected: Data) throws -> Bool {
+        if observed == expected { return true }
+        guard observed.count <= maximumBytes else { throw librarySizeError }
+        func canonical(_ data: Data) throws -> Data {
+            try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: data), options: [.sortedKeys])
+        }
+        return try canonical(observed) == canonical(expected)
+    }
+
     static package func decode(_ data: Data) throws -> Self {
         guard data.count <= maximumBytes else { throw librarySizeError }
         try PersistedFormat.check(data, context: libraryContext)

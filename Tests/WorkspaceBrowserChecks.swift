@@ -774,9 +774,9 @@ import os
                 let section = controller.outlineView(controller.outline, child: $0, ofItem: nil)
                 return controller.outlineView(controller.outline, objectValueFor: nil, byItem: section) as? String
             }
-            check(sectionTitles == ["Open Files", "Folders"], "one sidebar shows Open Files above Folders")
+            check(sectionTitles == ["Open Files", "Folders", "Favorites"], "one sidebar shows Open Files above Folders")
             // F91: the Open Documents list follows the documents without Refresh and without the status line.
-            try require(sectionTitles.count == 2, "fixture: both sidebar sections are available")
+            try require(sectionTitles.count == 3, "fixture: all sidebar sections are available")
             let openFiles = controller.outlineView(controller.outline, child: 0, ofItem: nil)
             let folders = controller.outlineView(controller.outline, child: 1, ofItem: nil)
             @MainActor func listed() -> Int {

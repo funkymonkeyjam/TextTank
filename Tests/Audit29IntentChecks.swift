@@ -61,7 +61,8 @@ import NativeSearch
                 [
                     "installCommandLine:", "findNextShared:", "findPreviousShared:", "actualSize:",
                     "performCompareCommand:", "nextDocumentTab:", "previousDocumentTab:", "performTabCommand:",
-                    "clearLocalHistory:", "showWorkspaceSymbols:", "manageNamedWorkspaces:"
+                    "clearLocalHistory:", "showWorkspaceSymbols:", "manageNamedWorkspaces:", "manageNamedBookmarkSets:",
+                    "showTabOverview:"
                 ]
             ),
             (
@@ -74,7 +75,10 @@ import NativeSearch
             (composition.workspace, ["saveSession:", "openSession:"]),
             (
                 composition.workspaceBrowser,
-                ["show:", "quickOpen:", "quickLookSelected:", "addFolder:", "toggleMonitor:", "reloadMonitored:"]
+                [
+                    "show:", "quickOpen:", "quickLookSelected:", "createBeside:", "addFolder:", "toggleMonitor:",
+                    "reloadMonitored:"
+                ]
             ),
             (
                 composition.automations,

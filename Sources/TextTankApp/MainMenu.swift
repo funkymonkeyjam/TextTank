@@ -102,6 +102,7 @@ extension AppDelegate {
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
         workspaceFiles.addItem(workspaceBrowser.menuItem(.quickLook))
+        workspaceFiles.addItem(workspaceBrowser.createItem())
         workspaceFiles.addItem(workspaceBrowser.menuItem(.addFolder))
         workspaceFiles.addItem(workspaceBrowser.recentFilesMenuItem())
         workspaceFiles.addItem(.separator())
@@ -299,6 +300,10 @@ extension AppDelegate {
         for value: EditorCommand in [
             .bookmarkCutLines, .bookmarkCopyLines, .bookmarkDeleteLines, .bookmarkInvert, .bookmarkClearAll
         ] { bookmarks.addCommand(value) }
+        bookmarks.addItem(.separator())
+        bookmarks.addItem(
+            title: Strings.text("bookmarks.sets.command", "Named Bookmark Sets…"),
+            action: #selector(manageNamedBookmarkSets(_:)), target: self)
         find.addItem(.separator())
         find.addItem(languages.functionListMenuItem())
         find.addItem(
@@ -354,7 +359,7 @@ extension AppDelegate {
         view.addSubmenu(languages.menu())
         view.addItem(.separator())
         view.addItem(workspaceBrowser.menuItem(.show))
-        view.addSubmenu(workspaceWindow.groupCommands.menu())
+        view.addSubmenu(workspaceWindow.groupCommands.menu(overviewTarget: self))
         view.addItem(.separator())
         view.addItem(
             title: Strings.text("toolbar.show", "Show Toolbar"), action: #selector(NSWindow.toggleToolbarShown(_:)))

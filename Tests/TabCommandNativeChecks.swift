@@ -141,8 +141,10 @@ extension TabDiskIO {
                 && host.model.activeTab?.id == active && window.firstResponder === before,
             "T1 AX menu tracking preserves editing focus")
         let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+        var tabTitles = TabCommand.allCases.map(\.title)
+        tabTitles.insert(WorkspaceBrowserController.createTitle, at: 1)
         check(
-            titles == TabCommand.allCases.map(\.title) + [
+            titles == tabTitles + [
                 "Select for Compare", "Compare with Selected", "Editor Groups"
             ],
             "T1 shared menu preserves create-close-organisation-location order and adds Stage 3 Groups submenu")

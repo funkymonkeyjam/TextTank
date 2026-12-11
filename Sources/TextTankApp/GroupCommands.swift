@@ -6,6 +6,7 @@ import TextTankCore
 @MainActor final class GroupCommandController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private unowned let host: WorkspaceWindowController
     private weak var groupsMenu: NSMenu?
+    private var overviewItem: NSMenuItem?
     private enum Action { case layout(LayoutKind), move, additional, close, focus, focusMode, pathBar }
     @MainActor private final class Invocation: NSObject {
         nonisolated let commandID: String
@@ -45,8 +46,14 @@ import TextTankCore
     init(host: WorkspaceWindowController) { self.host = host }
     /// The View menu's Editor Groups submenu. Its items follow the layout and the active tab, so
     /// they are rebuilt in place and never touch the rest of View.
-    func menu() -> NSMenu {
+    func menu(overviewTarget: AppDelegate? = nil) -> NSMenu {
         let menu = NSMenu(title: "Editor Groups")
+        // Keep the command item when layout changes rebuild the surrounding group commands.
+        // Settings applies custom keyboard shortcuts directly to this item.
+        overviewItem = NSMenuItem(
+            title: Strings.text("overview.title", "Tab Overview…"), action: #selector(AppDelegate.showTabOverview(_:)),
+            keyEquivalent: "")
+        overviewItem?.target = overviewTarget
         menu.delegate = self
         groupsMenu = menu
         refreshMenu()
@@ -65,6 +72,7 @@ import TextTankCore
         for item in items(target: host.model.activeTab?.id, includeLayout: true, includeFocus: true) {
             menu.addItem(item)
         }
+        if let overviewItem { menu.addItem(overviewItem) }
         menu.addItem(make("Path Bar", Invocation(.pathBar, host: host, target: nil), id: "pathBar"))
         menu.addItem(make("Focus Mode", Invocation(.focusMode, host: host, target: nil), id: "focusMode"))
     }

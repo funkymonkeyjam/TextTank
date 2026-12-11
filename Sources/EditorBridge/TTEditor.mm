@@ -2605,11 +2605,12 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self noteStateChange];
     return YES;
 }
-- (NSArray<NSNumber *> *)bookmarkLines {
+- (NSArray<NSNumber *> *)bookmarkLines { return [self firstBookmarkLines:NSIntegerMax]; }
+- (NSArray<NSNumber *> *)firstBookmarkLines:(NSInteger)maximum {
     [self assertThread];
     NSMutableArray<NSNumber *> *lines = [NSMutableArray array];
     sptr_t line = [_engine message:SCI_MARKERNEXT wParam:0 lParam:TTBookmarkMask];
-    while (line >= 0) {
+    while (line >= 0 && (NSInteger)lines.count < maximum) {
         [lines addObject:@(line)];
         line = [_engine message:SCI_MARKERNEXT wParam:line+1 lParam:TTBookmarkMask];
     }

@@ -628,26 +628,144 @@ extension AutomaticSessionChecks {
             !json.contains("PRIVATE-SOURCE") && !json.contains("\"text\"") && !json.contains("\"kept\"")
                 && !json.contains("\"untitled\"") && !json.contains("\"languageTools\""),
             "workspace stores references without snapshot text, recovery records or commands")
-        var moved = entry
+        try FileManager.default.createDirectory(at: neighbor, withIntermediateDirectories: true)
+        try source.write(to: sibling)
+        let hostileName = "part\nTo: misleading\u{202E}name\\u{A}"
+        check(
+            WorkspaceReferencePresentation.singleLine(hostileName) == "part\\u{A}To: misleading\\u{202E}name\\\\u{A}",
+            "paths in the review cannot introduce another row or change its text direction")
+        let captured = try entry.capturingIdentities()
         let replacement = root.appendingPathComponent("New #2", isDirectory: true)
         let movedFolder = replacement.appendingPathComponent("旅行", isDirectory: true)
         let movedDocument = movedFolder.appendingPathComponent("a #1.txt", isDirectory: false)
-        try moved.relocate(folder, to: replacement)
+        try FileManager.default.moveItem(at: folder, to: replacement)
+        let review = try WorkspaceRelinkReview(captured, from: folder, to: replacement)
+        check(
+            try review.rows.map(\.match) == [.selected, .confirmed, .confirmed, .confirmed]
+                && review.rows.last?.label.contains(search.name) == true
+                && (try Data(contentsOf: url)) == initial,
+            "previewing a real folder move lists nested roots, files and searches and writes nothing")
+        let moved = try review.applied(includePathMatches: false)
         check(
             moved.folders.map(\.path) == [replacement.path, movedFolder.path, neighbor.path]
                 && moved.session.files.map(\.path) == [movedDocument.path, sibling.path]
                 && moved.session.files.first?.encoding == .utf16LE && moved.session.layout == layout
                 && moved.searches.first?.settings.folder?.path == movedFolder.path
                 && moved.searches.first?.id == search.id,
-            "relocating a folder updates descendants and saved searches without crossing path boundaries")
-        let beforeCollision = moved
-        rejects("relocation onto another document fails") { try moved.relocate(movedDocument, to: sibling) }
-        rejects("relocation onto another folder fails") { try moved.relocate(replacement, to: neighbor) }
-        rejects("unknown location is stale") { try moved.relocate(folder, to: replacement) }
-        check(moved == beforeCollision, "a failed relocation never partially rewrites the definition")
-        try moved.relocate(movedDocument, to: document)
+            "applying verified references keeps sibling prefixes, encodings, layout and saved search identity")
+        let redundantDestination = URL(
+            fileURLWithPath: root.path + "//" + replacement.lastPathComponent, isDirectory: true)
+        let redundantReview = try WorkspaceRelinkReview(captured, from: folder, to: redundantDestination)
+        let redundantResult = try redundantReview.applied(includePathMatches: false)
         check(
-            moved.session.files == entry.session.files && moved.folders == beforeCollision.folders,
+            redundantResult.session.files[0].path == moved.session.files[0].path,
+            "document identities use the same path spelling as the session codec")
+        var spellings = entry
+        // Foundation's String-based file URL initializer decomposes both paths on macOS.
+        // Build these saved URL spellings from the actual UTF-8 filenames.
+        let composed = URL(fileURLWithFileSystemRepresentation: root.path + "/Café", isDirectory: true, relativeTo: nil)
+        let decomposed = URL(
+            fileURLWithFileSystemRepresentation: root.path + "/Cafe\u{301}", isDirectory: true, relativeTo: nil)
+        check(!composed.path.utf8.elementsEqual(decomposed.path.utf8), "the fixture contains distinct path bytes")
+        spellings.folders = [composed]
+        var alternateSearch = search.settings
+        alternateSearch.folder = decomposed
+        spellings.searches = [NamedFolderSearch(id: search.id, name: search.name, settings: alternateSearch)]
+        let exactReview = try WorkspaceRelinkReview(spellings, from: composed, to: replacement)
+        let exactResult = try exactReview.applied(includePathMatches: true)
+        check(
+            exactReview.rows.count == 1
+                && exactResult.searches.first?.settings.folder?.path.utf8.elementsEqual(decomposed.path.utf8) == true,
+            "a canonically equivalent but byte-distinct unreviewed search path is preserved")
+        let accentedSuffix = "Café %2F #?"
+        let accentedFolder = URL(
+            fileURLWithFileSystemRepresentation: composed.path + "/" + accentedSuffix, isDirectory: true,
+            relativeTo: nil)
+        spellings.folders.append(accentedFolder)
+        let accentedReview = try WorkspaceRelinkReview(spellings, from: composed, to: replacement)
+        check(
+            accentedReview.rows.count == 2
+                && accentedReview.rows.last?.destination.lastPathComponent.utf8.elementsEqual(accentedSuffix.utf8)
+                    == true,
+            "reviewed descendant paths preserve the saved suffix spelling")
+        let composedFile = URL(
+            fileURLWithFileSystemRepresentation: root.path + "/Résumé.txt", isDirectory: false, relativeTo: nil)
+        let fileJSON = try JSONEncoder().encode(other)
+        var fileFields = try required(JSONSerialization.jsonObject(with: fileJSON) as? [String: Any])
+        fileFields["path"] = composedFile.path
+        let savedFile = try JSONDecoder().decode(
+            LastSessionLayout.File.self, from: JSONSerialization.data(withJSONObject: fileFields))
+        spellings.session = try LastSessionLayout(files: [file, savedFile], layout: layout)
+        let preserved = try WorkspaceRelinkReview(spellings, from: composed, to: replacement)
+            .applied(includePathMatches: true)
+        check(
+            preserved.session.files[1].path.utf8.elementsEqual(composedFile.path.utf8),
+            "an unreviewed document decoded from a saved definition retains the exact recorded path")
+        try source.write(to: composedFile)
+        let selectedFile = try WorkspaceRelinkReview(spellings, from: composedFile, to: composedFile)
+        let stored = try selectedFile.applied(includePathMatches: false).session.files[1]
+        let reopen = URL(fileURLWithPath: stored.path, isDirectory: false)
+        check(
+            try stored.path.utf8.elementsEqual(composedFile.standardizedFileURL.path.utf8)
+                && WorkspaceLocationIdentity.inspect(reopen, directory: false) == selectedFile.rows.first?.identity,
+            "the stored session path reopens the reviewed document")
+        rejects("a different document at the session codec's spelling cannot be published") {
+            try selectedFile.requireCurrent(includePathMatches: false) { url, directory in
+                let identity = try WorkspaceLocationIdentity.inspect(url, directory: directory)
+                if url.path.utf8.elementsEqual(composedFile.path.utf8) { return identity }
+                return WorkspaceLocationIdentity(
+                    device: identity.device, inode: identity.inode &+ 1, createdSeconds: identity.createdSeconds,
+                    createdNanoseconds: identity.createdNanoseconds)
+            }
+        }
+        let legacyReview = try WorkspaceRelinkReview(entry, from: folder, to: replacement)
+        let legacyDefault = try legacyReview.applied(includePathMatches: false)
+        check(
+            legacyReview.rows.filter { $0.match == .pathOnly }.count == 3 && legacyDefault.folders[1] == nested
+                && legacyDefault.session.files == entry.session.files,
+            "path-only descendants in older definitions need explicit inclusion")
+        check(
+            try legacyReview.applied(includePathMatches: true).session.files == moved.session.files,
+            "explicit legacy-path consent updates the reviewed document")
+        rejects("relocation onto another document fails") {
+            _ = try WorkspaceRelinkReview(moved, from: movedDocument, to: sibling).applied(includePathMatches: false)
+        }
+        rejects("relocation onto another folder fails") {
+            _ = try WorkspaceRelinkReview(moved, from: replacement, to: neighbor).applied(includePathMatches: false)
+        }
+        rejects("unknown location is stale") { _ = try WorkspaceRelinkReview(moved, from: folder, to: replacement) }
+        let held = root.appendingPathComponent("Held", isDirectory: true)
+        try FileManager.default.moveItem(at: movedFolder, to: held)
+        let missing = try WorkspaceRelinkReview(captured, from: folder, to: replacement)
+        check(
+            missing.rows.filter { $0.match == .missing }.count == 3, "missing paths are distinct from identity changes")
+        try FileManager.default.createSymbolicLink(at: movedFolder, withDestinationURL: held)
+        let escaped = try WorkspaceRelinkReview(captured, from: folder, to: replacement)
+        check(
+            try escaped.rows.filter { $0.match == .unavailable }.count == 3
+                && (try escaped.applied(includePathMatches: true)).session.files == entry.session.files,
+            "symbolically linked subtrees cannot redirect a document or saved search")
+        try FileManager.default.removeItem(at: movedFolder)
+        try FileManager.default.moveItem(at: held, to: movedFolder)
+        let heldFile = root.appendingPathComponent("Held file", isDirectory: false)
+        try FileManager.default.moveItem(at: movedDocument, to: heldFile)
+        try source.write(to: movedDocument)
+        let changed = try WorkspaceRelinkReview(captured, from: folder, to: replacement)
+        check(
+            try changed.rows.contains { $0.match == .different }
+                && (try changed.applied(includePathMatches: true)).session.files == entry.session.files,
+            "a replacement at the expected relative path retains its original reference")
+        rejects("substituting a reviewed target before publishing aborts the write") {
+            try store.save([moved], replacing: [entry]) { try review.requireCurrent(includePathMatches: false) }
+        }
+        check(try Data(contentsOf: url) == initial, "stale target refusal keeps the whole saved definition")
+        try FileManager.default.removeItem(at: movedDocument)
+        try FileManager.default.moveItem(at: heldFile, to: movedDocument)
+        try FileManager.default.moveItem(at: replacement, to: folder)
+        let fileOnly = try WorkspaceRelinkReview(moved, from: movedDocument, to: document).applied(
+            includePathMatches: false)
+        check(
+            fileOnly.session.files == entry.session.files && fileOnly.folders == moved.folders,
             "locating a file alone preserves other references and encoding")
         var invalid = entry
         invalid.name = "Bad\nName"
@@ -678,6 +796,8 @@ extension AutomaticSessionChecks {
         extreme.groups[0].tabs[0].firstVisibleLine = Int.max
         invalid.session = try LastSessionLayout(files: [file, other], layout: extreme)
         rejects("unbounded viewport coordinates are rejected") { try invalid.validate() }
+        let compact = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: initial))
+        try compact.write(to: url, options: .atomic)
         var renamed = entry
         renamed.name = "Cafe\u{301}"
         try store.save([renamed], replacing: [entry])

@@ -100,7 +100,7 @@ struct SourceRangeLink {
 
     /// The link contains an opaque version, with no passage bytes. Unsaved revisions also bind
     /// the link to the owning live document and load epoch. Saving a new disk version expires it.
-    @MainActor fileprivate static func version(of document: TextDocument) -> String? {
+    @MainActor static func version(of document: TextDocument) -> String? {
         guard let identity = document.diskReadIdentity, let digest = document.originalDiskFingerprint else {
             return nil
         }
@@ -169,9 +169,20 @@ struct SourceRangeLink {
         return try await resolve(file: file, anchor: location, caret: location, range: nil)
     }
 
-    fileprivate static func resolve(file: URL, anchor: SourceLocation, caret: SourceLocation, range: SourceRangeLink?)
+    static func open(bookmark: NamedLineBookmark) async throws -> TextDocument {
+        let point = SourceLocation(line: bookmark.line, column: 1)
+        return try await resolve(
+            file: URL(fileURLWithPath: bookmark.path, isDirectory: false), anchor: point,
+            caret: point, range: nil, bookmark: bookmark)
+    }
+
+    fileprivate static func resolve(
+        file: URL, anchor: SourceLocation, caret: SourceLocation, range: SourceRangeLink?,
+        bookmark: NamedLineBookmark? = nil
+    )
         async throws -> TextDocument
     {
+        let stale = bookmark == nil ? Self.stale : NamedLineBookmark.stale
         guard file.isFileURL, ["", "localhost"].contains((file.host ?? "").lowercased()),
             TextOpenRequest.validPath(file.path),
             anchor.line > 0, anchor.column > 0, caret.line > 0, caret.column > 0
@@ -198,8 +209,8 @@ struct SourceRangeLink {
                 !document.hasPendingRelocation
             else { throw unavailable }
             let editor = document.presentation?.activeEditor ?? document.editor
-            if let range {
-                guard SourceRangeLink.version(of: document) == range.version,
+            if let version = range?.version ?? bookmark?.version {
+                guard SourceRangeLink.version(of: document) == version,
                     let identity = document.diskReadIdentity,
                     let current = observed ?? SourceRangeLink.currentFile(url),
                     SourceRangeLink.matchesSavedFile(current, identity)
@@ -239,7 +250,7 @@ struct SourceRangeLink {
         var document = try existing()
         var resolved: (Int, Int)?
         if document == nil {
-            let needsStyle = range == nil, encoding = range?.encoding
+            let needsStyle = range == nil && bookmark == nil, encoding = range?.encoding ?? bookmark?.encoding
             let (read, projectWidth) = try await Task.detached {
                 try FileResidency.withoutDownloads {
                     let limit = SizePolicy.standard.reviewText
@@ -259,7 +270,7 @@ struct SourceRangeLink {
             if document == nil {
                 let width = projectWidth ?? EditorServices.current?.settings?.value.tabWidth
                 document = try DocumentFactory.openCaptured(
-                    read, from: url, expectedDiskURL: canonical, as: range?.encoding,
+                    read, from: url, expectedDiskURL: canonical, as: encoding,
                     display: false
                 ) { candidate in
                     guard let observed = SourceRangeLink.currentFile(url), read.sample.readIdentity == observed else {

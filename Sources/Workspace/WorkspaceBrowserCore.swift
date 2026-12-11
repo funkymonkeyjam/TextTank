@@ -27,6 +27,7 @@ package struct WorkspaceBrowserState: Codable, Equatable {
     package var folders: [URL]
     package var languageTools: [String: WorkspaceLanguageTool]?
     package var gitFolders: [URL]?
+    package var navigationFavorites: [NavigationFavorite]?
     package var recent: [URL]
     package func workspaceFolder(for file: URL) -> URL? {
         let path = Self.identity(file)
@@ -43,6 +44,11 @@ package struct WorkspaceBrowserState: Codable, Equatable {
         guard version == 1, folders.count <= 100, recent.count <= 100 else {
             throw WorkspaceError.invalid("Unsupported workspace browser data.")
         }
+        let favorites = navigationFavorites ?? []
+        guard favorites.count <= NavigationFavorite.limit,
+            Set(favorites.map { Data($0.path.utf8) }).count == favorites.count
+        else { throw WorkspaceError.invalid("Invalid sidebar favorites list.") }
+        for favorite in favorites { try favorite.validateRecord() }
         for (path, tool) in languageTools ?? [:] {
             guard folders.contains(where: { Self.identity($0) == path }) else {
                 throw WorkspaceError.invalid("Language tools belong to a saved workspace folder.")
@@ -65,6 +71,63 @@ extension WorkspaceBrowserState {
     /// The one rule for "the same folder or file": the standardized path. A trailing slash
     /// or a `localhost` host is a different URL but not a different entry.
     static package func identity(_ url: URL) -> String { url.standardizedFileURL.path }
+}
+/// A navigation reference has no write, tool or workspace-root authority.
+package struct NavigationFavorite: Codable, Equatable, Sendable {
+    static package let limit = 100
+    package let path: String
+    package let directory: Bool
+    private let device: Int64
+    private let inode: UInt64
+    private let birthSeconds: Int
+    private let birthNanoseconds: Int
+    package var url: URL { URL(fileURLWithPath: path, isDirectory: directory) }
+    package static var stale: WorkspaceError {
+        .invalid(
+            Strings.text("favorites.stale", "This favorite moved or changed. Remove it and add its current location."))
+    }
+
+    package init(at url: URL) throws {
+        try WorkspaceStore.validateLocalURL(url)
+        let path = url.standardizedFileURL.path
+        let info = try FileResidency.withoutDownloads {
+            try FileResidency.requireLocal(url)
+            let fd = open(FileResidency.noFollowPath(path), O_EVTONLY | O_NOFOLLOW_ANY | O_CLOEXEC | O_NONBLOCK)
+            guard fd >= 0 else { throw FileOperationFailure(errno, operation: "inspect favorite", path: path) }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0 else {
+                throw FileOperationFailure(errno, operation: "identify favorite", path: path)
+            }
+            guard [S_IFDIR, S_IFREG].contains(info.st_mode & S_IFMT) else { throw WorkspaceError.unsafeLocation }
+            return info
+        }
+        self.path = path
+        directory = info.st_mode & S_IFMT == S_IFDIR
+        device = Int64(info.st_dev)
+        inode = info.st_ino
+        birthSeconds = info.st_birthtimespec.tv_sec
+        birthNanoseconds = info.st_birthtimespec.tv_nsec
+    }
+
+    func validateRecord() throws {
+        guard path.hasPrefix("/"), path.utf8.count <= Int(PATH_MAX), !path.utf8.contains(0),
+            !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }), inode > 0
+        else { throw WorkspaceError.invalid("Invalid sidebar favorite.") }
+    }
+    package func validateTarget() throws {
+        do {
+            guard try Self(at: url) == self else { throw Self.stale }
+        } catch let failure as FileResidency.Failure { throw failure } catch { throw Self.stale }
+    }
+    package func refersTo(_ signature: FileSignature?) -> Bool {
+        signature?.inode == inode && signature?.device == device
+    }
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.path.utf8.elementsEqual(rhs.path.utf8) && lhs.directory == rhs.directory && lhs.device == rhs.device
+            && lhs.inode == rhs.inode && lhs.birthSeconds == rhs.birthSeconds
+            && lhs.birthNanoseconds == rhs.birthNanoseconds
+    }
 }
 package struct WorkspaceBrowserEntry: Equatable {
     package init(url: URL, directory: Bool) {

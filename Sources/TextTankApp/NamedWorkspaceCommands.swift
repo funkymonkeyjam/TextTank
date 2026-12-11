@@ -20,9 +20,10 @@ extension AppDelegate {
                 if let error = self.workspaceBrowser.store.loadError { throw error }
                 let snapshot = OpenSessionLayout(self.workspaceWindow)
                 guard !snapshot.documents.contains(where: { $0.hasPendingRelocation }) else { throw FormFailure.busy }
-                return NamedWorkspace(
+                let definition = NamedWorkspace(
                     id: UUID(), name: name, session: try snapshot.diskLayout(),
                     folders: self.workspaceBrowser.store.state.folders, searches: searches)
+                return try await Task.detached { try definition.capturingIdentities() }.value
             }, open: { [weak self] value in self?.openNamedWorkspace(value) }
         ).show()
     }

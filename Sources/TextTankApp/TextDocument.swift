@@ -1305,6 +1305,7 @@ import UniformTypeIdentifiers
         let languageSample: String
         let format: FileFormat
         let sample: FileSample
+        var explicitEncoding: FileEncoding?
     }
 
     /// Only visible during the synchronous native makeDocument call on main. AppKit retains
@@ -1324,19 +1325,19 @@ import UniformTypeIdentifiers
         return document
     }
 
-    @MainActor private func adoptPreparedOpen(_ prepared: PreparedOpen) throws {
+    @MainActor func adoptPreparedOpen(_ prepared: PreparedOpen) throws {
         guard !opened, !languageResolved, presentations.isEmpty, editor.byteLength == 0, editor.revision == 0,
             !editor.readOnly
         else { throw CocoaError(.userCancelled) }
         try applyFile(
             .stream(prepared.loader, prepared.ending, prepared.languageSample),
-            format: prepared.format, baseline: prepared.sample, explicitEncoding: nil)
+            format: prepared.format, baseline: prepared.sample, explicitEncoding: prepared.explicitEncoding)
     }
 
     /// Called inside a coordinated read. Only construction of the loader's private NSView needs AppKit.
     nonisolated static func prepareLargeOpen(
         _ url: URL, type: String, signature: FileSignature,
-        progress: Progress
+        progress: Progress, explicitEncoding: FileEncoding? = nil, usesEncodingChooser: Bool = false
     ) throws -> PreparedOpen {
         func makeLoader(_ count: UInt) -> TTInitialUTF8Load? {
             DispatchQueue.main.sync { TTInitialUTF8Load(byteCount: count) }
@@ -1354,6 +1355,9 @@ import UniformTypeIdentifiers
         }
         let stream = InitialFileStream(capacity: UInt(signature.size), detectsEncoding: true, makeLoader: makeLoader)
         do {
+            // The stream sniffs up to four bytes. Short files and explicit encodings use the
+            // strict ordinary decoder on this worker before constructing the same loader.
+            if signature.size < 4 || explicitEncoding != nil { throw InitialFileStream.OrdinaryRead.required }
             let sample = try read(stream.consume)
             try stream.finish()
             guard let loader = stream.loader else { throw CocoaError(.fileReadUnknown) }
@@ -1367,8 +1371,13 @@ import UniformTypeIdentifiers
             if progress.isCancelled { throw CancellationError() }
             let decoded: DecodedFile
             do {
-                decoded = try FileCodec.decode(data)
-            } catch FileCodecError.unsupportedUTF32 where data.starts(with: [0xFF, 0xFE, 0, 0]) {
+                if let explicitEncoding {
+                    decoded = try FileCodec.decode(data, encoding: explicitEncoding)
+                } else {
+                    decoded = try FileCodec.decode(data)
+                }
+            } catch FileCodecError.unsupportedUTF32 where !usesEncodingChooser && data.starts(with: [0xFF, 0xFE, 0, 0])
+            {
                 throw ExplicitEncodingOpener(url: url, typeName: type, encoding: .utf16LE).error()
             }
             data = Data()
@@ -1390,7 +1399,7 @@ import UniformTypeIdentifiers
             }
             return PreparedOpen(
                 loader: loader, ending: ending, languageSample: language,
-                format: decoded.format, sample: sample)
+                format: decoded.format, sample: sample, explicitEncoding: explicitEncoding)
         }
     }
 
@@ -2154,19 +2163,25 @@ import UniformTypeIdentifiers
             let pinned =
                 inPlace && saveOperation == .saveOperation
                 ? AppendFavorites.shared.favoriteBeforeSaving(destination) : nil
+            let favoriteBrowser =
+                inPlace && saveOperation == .saveOperation ? EditorServices.current?.workspaceBrowser : nil
+            let navigationFavorite = favoriteBrowser?.favoriteBeforeSaving(destination)
             if let appendSaveFavorite {
                 guard inPlace, destination.path.utf8.elementsEqual(appendSaveFavorite.path.utf8) else {
                     throw FormFailure.changed
                 }
                 try appendSaveFavorite.validate()
             }
-            trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil
+            trackFavoriteWrite = appendSaveFavorite != nil || pinned != nil || navigationFavorite != nil
             defer {
                 trackFavoriteWrite = false
                 stagedFavoriteIdentity = nil
             }
             try super.writeSafely(to: destination, ofType: typeName, for: saveOperation)
             if let pinned { AppendFavorites.shared.didSave(pinned, staged: stagedFavoriteIdentity) }
+            if let navigationFavorite {
+                favoriteBrowser?.didSaveFavorite(navigationFavorite, staged: stagedFavoriteIdentity)
+            }
             if appendSaveFavorite != nil, let updated = try? AppendFavorite(at: destination),
                 updated.refersTo(stagedFavoriteIdentity)
             {

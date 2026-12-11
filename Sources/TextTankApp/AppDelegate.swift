@@ -26,6 +26,9 @@ import AppKit
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
+        controller.reviewFavoriteSession = { [weak self] url, session in
+            self?.workspace.openSession(at: url, captured: session)
+        }
         controller.languageTools.searchPath = { [weak self] in self?.settings.value.toolSearchPath }
         controller.currentDocument = { [weak self] in self?.currentDocument }
         return controller
@@ -61,7 +64,7 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
-        case #selector(manageNamedWorkspaces(_:)): return canManageWorkspaces
+        case #selector(manageNamedWorkspaces(_:)), #selector(manageNamedBookmarkSets(_:)): return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
         case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil
@@ -85,6 +88,8 @@ import AppKit
         case #selector(findNextShared(_:)), #selector(findPreviousShared(_:)),
             #selector(nextDocumentTab(_:)), #selector(previousDocumentTab(_:)):
             return currentDocumentController != nil
+        case #selector(showTabOverview(_:)):
+            return knownWorkspace != nil && canShowTabOverview
         case #selector(showDocumentTabs(_:)): return knownWorkspace?.presentations.isEmpty == false
         default:
             return true
@@ -833,6 +838,13 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let operation = SiblingCreation.active, !operation.cancelBeforeCommit() {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
+            knownWorkspace?.showTabMessage(
+                Strings.text("create.quit", "Wait for the file or folder to finish being created, then quit again."))
+            return .terminateCancel
+        }
         if NSDocumentController.shared.documents.contains(where: { ($0 as? TextDocument)?.hasPendingRelocation == true }
         ) {
             releaseQuitHolds()

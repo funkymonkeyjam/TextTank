@@ -522,11 +522,20 @@
     "title" : "Quick Look Saved File"
   },
   {
-    "action" : "addFolder:",
+    "action" : "createBeside:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.21.1",
+    "target" : "explicit",
+    "title" : "New File or Folder Here…"
+  },
+  {
+    "action" : "addFolder:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.21.2",
     "target" : "explicit",
     "title" : "Add Folder to Workspace…"
   },
@@ -535,7 +544,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.2",
+    "position" : "1.21.3",
     "target" : "explicit",
     "title" : "Reopen Recent File"
   },
@@ -544,7 +553,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.3",
+    "position" : "1.21.4",
     "target" : "responder",
     "title" : ""
   },
@@ -553,7 +562,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.4",
+    "position" : "1.21.5",
     "target" : "explicit",
     "title" : "Save Session Snapshot…"
   },
@@ -562,7 +571,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.5",
+    "position" : "1.21.6",
     "target" : "explicit",
     "title" : "Open Session Snapshot…"
   },
@@ -571,7 +580,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.21.6",
+    "position" : "1.21.7",
     "target" : "explicit",
     "title" : "Named Workspaces…"
   },
@@ -2041,6 +2050,24 @@
     "position" : "3.11.8",
     "target" : "responder",
     "title" : "Clear All Bookmarks"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "3.11.9",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "manageNamedBookmarkSets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "3.11.10",
+    "target" : "explicit",
+    "title" : "Named Bookmark Sets…"
   },
   {
     "action" : "",
@@ -3564,11 +3591,20 @@
     "title" : "Group 1"
   },
   {
+    "action" : "showTabOverview:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "4.16.6",
+    "target" : "explicit",
+    "title" : "Tab Overview…"
+  },
+  {
     "action" : "invoke:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "workspace.pathBar",
-    "position" : "4.16.6",
+    "position" : "4.16.7",
     "target" : "explicit",
     "title" : "Path Bar"
   },
@@ -3577,7 +3613,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "workspace.focusMode",
-    "position" : "4.16.7",
+    "position" : "4.16.8",
     "target" : "explicit",
     "title" : "Focus Mode"
   },
