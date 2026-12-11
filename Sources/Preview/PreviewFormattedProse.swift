@@ -100,7 +100,7 @@ extension EditorWindowController {
     @objc func copyAsFormattedProse(_ sender: Any?) {
         guard canCopyAsFormattedProse(sender), let (presenter, context) = formattedCopyTarget else { return }
         guard let board = RuntimeEnvironment.current.generalPasteboard() else {
-            tellFormattedCopyFailure("preview.formattedCopy.failed", "Couldn’t copy the formatted selection.")
+            tellFormattedCopyFailure()
             return
         }
         let changeCount = board.changeCount
@@ -112,16 +112,18 @@ extension EditorWindowController {
             case .stale:
                 self.tellFormattedCopyStale()
             case .empty:
-                self.tellFormattedCopyFailure("preview.formattedCopy.empty", "Select text in Markdown Preview to copy.")
+                self.tellFormattedCopyFailure(
+                    Strings.text("preview.formattedCopy.empty", "Select text in Markdown Preview to copy."))
             case .tooLarge:
                 self.tellFormattedCopyFailure(
-                    "preview.formattedCopy.limit", "The formatted selection is too large to copy. Select less text.")
+                    Strings.text(
+                        "preview.formattedCopy.limit", "The formatted selection is too large to copy. Select less text."
+                    ))
             case .unavailable:
-                self.tellFormattedCopyFailure("preview.formattedCopy.failed", "Couldn’t copy the formatted selection.")
+                self.tellFormattedCopyFailure()
             case .ready(let payload):
                 guard let item = payload.item() else {
-                    self.tellFormattedCopyFailure(
-                        "preview.formattedCopy.failed", "Couldn’t copy the formatted selection.")
+                    self.tellFormattedCopyFailure()
                     return
                 }
                 guard await presenter.confirmFormattedCopySelection(context.selection),
@@ -132,27 +134,31 @@ extension EditorWindowController {
                 }
                 guard board.changeCount == changeCount else {
                     self.tellFormattedCopyFailure(
-                        "preview.formattedCopy.clipboardChanged",
-                        "The clipboard changed before the selection was copied.")
+                        Strings.text(
+                            "preview.formattedCopy.clipboardChanged",
+                            "The clipboard changed before the selection was copied."))
                     return
                 }
                 board.clearContents()
                 if board.writeObjects([item]) {
                     self.showTransientStatus(Strings.text("preview.formattedCopy.copied", "Formatted prose copied."))
                 } else {
-                    self.tellFormattedCopyFailure(
-                        "preview.formattedCopy.failed", "Couldn’t copy the formatted selection.")
+                    self.tellFormattedCopyFailure()
                 }
             }
         }
     }
 
     private func tellFormattedCopyStale() {
-        tellFormattedCopyFailure("preview.formattedCopy.stale", "The Preview selection changed before it was copied.")
+        tellFormattedCopyFailure(
+            Strings.text("preview.formattedCopy.stale", "The Preview selection changed before it was copied."))
     }
 
-    private func tellFormattedCopyFailure(_ key: String, _ english: String) {
+    private func tellFormattedCopyFailure(
+        _ message: @autoclosure () -> String = Strings.text(
+            "preview.formattedCopy.failed", "Couldn’t copy the formatted selection.")
+    ) {
         guard isActiveTab, isPresented, workspaceOwnsCommandFocus else { return }
-        showTransientStatus(Strings.text(key, english))
+        showTransientStatus(message())
     }
 }
