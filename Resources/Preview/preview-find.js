@@ -261,6 +261,8 @@
       const range = document.createRange();
       putEndpoint(range, hit.start, false);
       putEndpoint(range, hit.end, true);
+      // Remove the old registry entry so WebKit invalidates its painted range.
+      CSS.highlights.delete(highlightName);
       CSS.highlights.set(highlightName, new Highlight(range));
       scrollToRange(range, hit);
     });
