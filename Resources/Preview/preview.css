@@ -14,6 +14,15 @@ body {
   overflow-wrap: break-word;
 }
 
+html:has(> .markdown) { background: var(--editor-canvas, Canvas); }
+
+body.markdown {
+  margin-inline: auto;
+  max-inline-size: var(--reader-width, none);
+  font-size: var(--reader-type-size, 15px);
+  line-height: var(--reader-line-spacing, 1.55);
+}
+
 h1, h2, h3, h4, h5, h6 {
   margin: 1.4em 0 0.5em;
   line-height: 1.25;
@@ -75,6 +84,11 @@ pre code {
   padding: 0;
   font-size: inherit;
   background: none;
+}
+
+.markdown pre:focus {
+  outline: 2px solid LinkText;
+  outline-offset: -2px;
 }
 
 table {

@@ -171,3 +171,7 @@ Create a recovery draft from a synthetic crash or a disposable copy, then launch
 ## Reviewed paste and file references (Batch 12, DS-107)
 
 Use private clipboard fixtures and disposable files. Run Paste Web Link with a selected label and with a typed URL title. Check rendered link meaning, Undo, and a rejected URL. In Paste with a Preview, change formats while conversion is pending, check minimum size, light and dark and Tab/Escape, then replace the clipboard and confirm Apply refuses the old preview. Verify ordinary Paste and Paste Through. In a saved Markdown document, Option-drop one file into the middle of a line. Inspect the path and link text, cancel and retry, insert at the drop point and undo. Use the keyboard picker, test a changed file, a clone and an unsaved document. Record physical Finder, assistive technology and provider cases separately.
+
+## Markdown Reader preferences (103, DS-107)
+
+Open Settings → Previews. Change the Markdown type size, line spacing and reading width by keyboard, use Changed from default and reset one row. Try 30 px and a narrow Both split with a long code line and wide table. Tab to the overflowing code block and use the arrow keys. Check the focus outline, selection, collapsed sections and reading location in light and dark. Confirm choices on a new Markdown render and a previously hidden tab. Check that a Source edit is still one Undo and that static HTML, SVG, native tables and JSON retain their display behavior.

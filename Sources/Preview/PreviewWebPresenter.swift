@@ -165,6 +165,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     /// from an earlier page or an earlier switching-on is dropped. Zero is never used.
     private(set) var followGeneration = 0
     private var accessibilityName = ""
+    private var readerPreferences = MarkdownReaderPreferences()
 
     /// What the checks read. Counters and a short list of addresses; nothing of the page.
     struct CheckRecord {
@@ -193,13 +194,36 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
 
     /// Shows `page`. `documentURL` is the saved document's location, or nil for an untitled
     /// document, which may load no local file.
-    func show(_ page: PreviewPage, documentURL: URL?) {
+    func show(
+        _ page: PreviewPage, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init()
+    ) {
+        self.readerPreferences = readerPreferences
         selectionWork?.cancel()
         editReceiver.invalidate()
         taskAvailability = nil
         waiting = (page, documentURL)
         PreviewContentRules.shared.whenSettled { [weak self] in self?.loadWaitingPage() }
         if case .compiling = PreviewContentRules.shared.state { onUnavailable?(PreviewMessages.notReady) }
+    }
+
+    func setReaderPreferences(_ preferences: MarkdownReaderPreferences) {
+        guard readerPreferences != preferences else { return }
+        readerPreferences = preferences
+        if settledScrollMap != nil { applyReaderPreferences(preservingPosition: true) }
+    }
+
+    private func applyReaderPreferences(preservingPosition: Bool) {
+        guard let webView, let page = handler.site?.page, page.scrollMap != nil else { return }
+        let preferences = readerPreferences
+        webView.callAsyncJavaScript(
+            """
+            if (location.pathname !== path || !document.body?.classList.contains('markdown')) return;
+            globalThis.textTankPreviewSync.applyReaderStyle(size, spacing, width, preserve);
+            """,
+            arguments: [
+                "path": page.pagePath, "size": preferences.typeSizePixels, "spacing": preferences.lineSpacing,
+                "width": preferences.lineWidthCharacters ?? 0, "preserve": preservingPosition
+            ], in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     private func loadWaitingPage() {
@@ -558,7 +582,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     private static let syncMessageName = "textTankPreviewSync"
     private static let syncObject = "globalThis.textTankPreviewSync"
     /// Runs in the application's own script world, like the link script, and only for rendered
-    /// Markdown does anything call it. It never changes the page and loads nothing.
+    /// Markdown does anything call it. It adjusts presentation and loads nothing.
     ///
     /// The top-level blocks are the children of `<body>`, in the order of the page's
     /// `PreviewScrollMap`. `place` finds the block at the top of the window by binary search;
@@ -613,6 +637,37 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
           \(syncObject) = {
             place: place,
             show: show,
+            applyReaderStyle(size, spacing, width, preserve) {
+              const x = window.scrollX, y = window.scrollY;
+              const anchor = preserve && y > 0 ? place() : null;
+              const style = document.body.style;
+              style.setProperty('--reader-type-size', size + 'px');
+              style.setProperty('--reader-line-spacing', String(spacing));
+              style.setProperty('--reader-width', width > 0 ? width + 'ch' : 'none');
+              if (preserve && (!anchor || !show(anchor[0], anchor[1], x))) {
+                window.scrollTo({ left: x, top: y, behavior: 'instant' });
+                expected = window.scrollY;
+              }
+            },
+            enableCodeScrolling(label) {
+              const blocks = document.querySelectorAll('pre');
+              if (!blocks.length) return;
+              // Font and pane changes can both create horizontal overflow. Leave code that
+              // fits out of the tab order. A negative tab index preserves focus on resize.
+              const observer = new ResizeObserver(entries => {
+                for (const {target: block} of entries) {
+                  const overflows = block.scrollWidth > block.clientWidth;
+                  if (overflows && block.tabIndex !== 0) {
+                    block.setAttribute('role', 'group');
+                    block.setAttribute('aria-label', label);
+                    block.tabIndex = 0;
+                  } else if (!overflows && block.tabIndex === 0) {
+                    block.tabIndex = -1;
+                  }
+                }
+              });
+              for (const block of blocks) observer.observe(block);
+            },
             arm: function (generation, count) {
               armed = generation > 0 && blocks().length === count ? generation : 0;
               return armed > 0;
@@ -842,13 +897,23 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigating else { return }
         scrollMap = handler.site?.page.scrollMap
+        applyReaderPreferences(preservingPosition: false)
         if let scrollMap, !scrollMap.editableTables.isEmpty || !scrollMap.tasks.isEmpty {
             webView.evaluateJavaScript(
                 "globalThis.textTankEditMarkdown()", in: nil, in: .defaultClient, completionHandler: nil)
         }
-        if scrollMap != nil {
+        if let page = handler.site?.page, page.scrollMap != nil {
             webView.callAsyncJavaScript(
-                "globalThis.textTankSections.init(keys)", arguments: ["keys": collapsedSections],
+                """
+                if (location.pathname !== path || !document.body?.classList.contains('markdown')) return;
+                globalThis.textTankSections.init(keys);
+                \(Self.syncObject).enableCodeScrolling(codeBlockLabel);
+                """,
+                arguments: [
+                    "path": page.pagePath,
+                    "keys": collapsedSections,
+                    "codeBlockLabel": Strings.text("preview.markdown.codeBlock", "Code block")
+                ],
                 in: nil, in: .defaultClient, completionHandler: nil)
         }
         let point = restoreScroll

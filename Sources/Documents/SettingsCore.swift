@@ -5,6 +5,33 @@ package enum ExternalChangePolicy: String, Codable, Sendable, CaseIterable {
     case ask, reloadIfUnmodified, ignore
 }
 
+/// Display choices for rendered Markdown. Missing or unknown presets use the original appearance.
+package struct MarkdownReaderPreferences: Codable, Equatable, Sendable {
+    package init() {}
+
+    package var typeSize: Int?
+    package var lineSpacingPercent: Int?
+    /// A width in CSS character units. Zero and nil both mean Fit Window.
+    package var readingWidth: Int?
+
+    static package let typeSizePresets = [12, 15, 18, 21, 24, 30]
+    static package let defaultTypeSize = 15
+    static package let defaultLineSpacingPercent = 155
+    package var typeSizePixels: Int {
+        let size = typeSize ?? Self.defaultTypeSize
+        return Self.typeSizePresets.contains(size) ? size : Self.defaultTypeSize
+    }
+    package var lineSpacing: Double {
+        let percent = lineSpacingPercent ?? Self.defaultLineSpacingPercent
+        let spacing = [135, 155, 175, 200].contains(percent) ? percent : Self.defaultLineSpacingPercent
+        return Double(spacing) / 100
+    }
+    package var lineWidthCharacters: Int? {
+        guard let readingWidth, [60, 75, 90].contains(readingWidth) else { return nil }
+        return readingWidth
+    }
+}
+
 /// Persisted format, version 1 or 2; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
 /// Version 2 differs only in what `shortcuts` may hold (`ShortcutCore.swift`), and a file is
@@ -126,6 +153,15 @@ package struct EditorSettings: Codable, Equatable {
     /// missing or null member reads as on. A value that is not a Boolean fails the file.
     package var syncPreviewScrolling: Bool?
     package var syncsPreviewScrolling: Bool { syncPreviewScrolling ?? true }
+    package var markdownReader: MarkdownReaderPreferences?
+    package var markdownReaderPreferences: MarkdownReaderPreferences { markdownReader ?? .init() }
+    package mutating func setMarkdownReaderPreference(
+        _ value: Int?, for member: WritableKeyPath<MarkdownReaderPreferences, Int?>
+    ) {
+        var preferences = markdownReaderPreferences
+        preferences[keyPath: member] = value
+        markdownReader = preferences == .init() ? nil : preferences
+    }
     /// A command identifier to its shortcut. Version 1: one of the twelve editor commands to one
     /// printable character, meaning Command, with AppKit's uppercase convention for Shift.
     /// Version 2 also allows any command of the menu bar, text such as `ctrl+opt+k` (see

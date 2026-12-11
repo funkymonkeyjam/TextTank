@@ -888,3 +888,9 @@ Name… updates only the selected retained entry’s manifest label after verify
 ## Reviewed clipboard and file references
 
 ReviewedPaste captures the Scintilla view, document epoch, encoding, revision and selection before any clipboard read. PasteRepresentation decodes one selected representation with local bounded readers. The review binds conversion and Apply to the clipboard change count and chosen representation. File-reference drag feedback uses the Scintilla insertion caret. MarkdownFileReference captures the exact byte and group without focusing the destination, probes path metadata on the bounded file-probe pool and revalidates the action and identities. Insertions use the existing exact-range editor write and named Undo.
+
+## Markdown Reader preferences
+
+The optional private `markdownReader` settings object stores type size, prose line spacing and reading width. Missing and null settings restore the original appearance. Unknown integer presets use their defaults. The existing guarded settings writes and individual reset actions handle persistence.
+
+The Preview coordinator reads the current settings as each rendered Markdown page arrives and when a hidden view returns. Changing a reading preference sends the current page one client-world CSS update. The app-owned script checks the unique page path and restores the current block and fraction after layout. It keeps the same WebKit page, DOM children, collapsed sections, selection and focus. Source scroll sync ignores that programmatic scroll. A keyboard reader can Tab to overflowing Markdown code and scroll it with the arrow keys. Reader settings have no effect on other preview formats.

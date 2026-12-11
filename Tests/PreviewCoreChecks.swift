@@ -182,6 +182,7 @@ private func seconds(_ work: () -> Void) -> Double {
             Checks.section("Markdown fixtures") { try checkMarkdownFixtures() }
             Checks.section("Markdown scroll map") { try checkScrollMap() }
             Checks.section("scroll sync setting") { try checkScrollSyncSetting() }
+            Checks.section("Markdown reader preferences") { try checkMarkdownReaderPreferences() }
             Checks.section("change bars, centered column and the Close Split View shortcut") {
                 try checkViewRegroupSettings()
             }
@@ -767,6 +768,48 @@ private func seconds(_ work: () -> Void) -> Double {
         check(
             store.value.syncsPreviewScrolling && SettingsStore(url: url).value.syncsPreviewScrolling,
             "and it switches on again")
+    }
+
+    static func checkMarkdownReaderPreferences() throws {
+        let older = try Data(contentsOf: TestPaths.fixtures.appendingPathComponent("persistence/Settings.json"))
+        let prior = try EditorSettings.decode(older)
+        let defaults = prior.markdownReaderPreferences
+        check(
+            prior.markdownReader == nil && defaults.typeSizePixels == 15 && defaults.lineSpacing == 1.55
+                && defaults.lineWidthCharacters == nil,
+            "103 settings created before Markdown reader preferences retain the original appearance")
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prior)) as? [String: Any]
+        check(encoded?["markdownReader"] == nil, "103 default Markdown reader preferences need no persisted member")
+
+        var edited = prior
+        edited.setMarkdownReaderPreference(30, for: \.typeSize)
+        edited.setMarkdownReaderPreference(175, for: \.lineSpacingPercent)
+        edited.setMarkdownReaderPreference(75, for: \.readingWidth)
+        let reopened = try EditorSettings.decode(JSONEncoder().encode(edited))
+        let reader = reopened.markdownReaderPreferences
+        check(
+            reopened == edited && reader.typeSizePixels == 30 && reader.lineSpacing == 1.75
+                && reader.lineWidthCharacters == 75,
+            "103 the selected size, spacing and width round-trip together")
+        edited.setMarkdownReaderPreference(nil, for: \.readingWidth)
+        let reset = edited.markdownReaderPreferences
+        check(
+            reset.typeSizePixels == 30 && reset.lineSpacing == 1.75 && reset.lineWidthCharacters == nil,
+            "103 clearing the width restores Fit Window and keeps the other choices")
+        edited.setMarkdownReaderPreference(nil, for: \.lineSpacingPercent)
+        edited.setMarkdownReaderPreference(nil, for: \.typeSize)
+        check(edited == prior, "103 resetting the last override removes the optional settings object")
+
+        var unfamiliar = defaults
+        unfamiliar.typeSize = 1
+        unfamiliar.lineSpacingPercent = 900
+        unfamiliar.readingWidth = 0
+        check(
+            unfamiliar.typeSizePixels == 15 && unfamiliar.lineSpacing == 1.55
+                && unfamiliar.lineWidthCharacters == nil,
+            "103 unrecognized presets fall back safely and zero means Fit Window")
+        unfamiliar.readingWidth = Int.max
+        check(unfamiliar.lineWidthCharacters == nil, "103 unknown width presets use Fit Window")
     }
 
     /// The stored keys of DS-D13 (change bars, the centered text column) and the shortcut a

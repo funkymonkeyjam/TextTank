@@ -34,6 +34,7 @@ import TextTankCore
         var syncEditors: @MainActor () -> [TTEditor] = { [] }
         /// True while "Sync scrolling in Both" is on.
         var wantsScrollSync: @MainActor () -> Bool = { false }
+        var readerPreferences: @MainActor () -> MarkdownReaderPreferences = { .init() }
     }
 
     let pane: PreviewPane
@@ -181,7 +182,13 @@ import TextTankCore
             return
         }
         pane.setDocumentName(tab.documentName())
+        readerPreferencesChanged()
         if !isCurrent, isIdle { refresh(after: 0) }
+    }
+
+    func readerPreferencesChanged() {
+        guard tab.isLive(), tab.kind()?.format == .markdown else { return }
+        pane.webPresenter?.setReaderPreferences(tab.readerPreferences())
     }
 
     func editorThemeChanged() {
@@ -263,7 +270,7 @@ import TextTankCore
         shown = (revision, kind, documentURL)
         pane.setDocumentName(tab.documentName())
         scrollSync.contentWillChange()
-        pane.show(content, documentURL: documentURL)
+        pane.show(content, documentURL: documentURL, readerPreferences: tab.readerPreferences())
         if let headingToReveal {
             pane.webPresenter?.requestedHeadingLine = headingToReveal.revision == revision ? headingToReveal.line : nil
             self.headingToReveal = nil
