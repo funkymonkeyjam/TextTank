@@ -165,10 +165,9 @@ final class EditorFindBar: NSView {
         disclosure.identifier = .init("editor.find.disclosure")
         disclosure.target = self
         disclosure.action = #selector(disclose(_:))
-        ([disclosure, find, count, options, navigation, more, done, replace, scope] + replaceActions).forEach {
+        ([disclosure, find, count, options, navigation, more, done, replace] + replaceActions).forEach {
             addSubview($0)
         }
-        scope.isHidden = true
         applyReplaceVisibility()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
@@ -183,7 +182,11 @@ final class EditorFindBar: NSView {
     func setRenderedScope(_ enabled: Bool) {
         guard enabled != renderedScope else { return }
         renderedScope = enabled
-        scope.isHidden = !enabled
+        if enabled {
+            addSubview(scope)
+        } else {
+            scope.removeFromSuperview()
+        }
         done.setAccessibilityLabel(
             enabled ? Strings.text("preview.find.done", "Close Find in Preview") : "Close Find in document")
         for control in [disclosure, options, more] { control.isHidden = enabled }
