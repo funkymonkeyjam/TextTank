@@ -12,7 +12,6 @@ import TextTankCore
     private let revision: UInt
     private let anchor: Int
     private let caret: Int
-    private let selectionGeneration: UInt
     private let format: FileFormat
     private let lineEnding: LineEnding
     let isMarkdown: Bool
@@ -29,7 +28,6 @@ import TextTankCore
         revision = editor.revision
         anchor = editor.selectionAnchor
         caret = editor.selectionCaret
-        selectionGeneration = editor.selectionGeneration
         format = document.format
         lineEnding = editor.currentLineEndingMode.lineEnding
     }
@@ -43,7 +41,6 @@ import TextTankCore
             && !document.hasPendingRelocation && document.loadEpoch == epoch && document.format == format
             && editor.revision == revision && !editor.readOnly && editor.selectionCount == 1
             && !editor.selectionIsRectangular && editor.selectionAnchor == anchor && editor.selectionCaret == caret
-            && editor.selectionGeneration == selectionGeneration
             && editor.currentLineEndingMode.lineEnding == lineEnding
     }
 
@@ -176,6 +173,7 @@ extension EditorWindowController {
 
     func show(parent: NSWindow) {
         form.retainPresentationOwner(self)
+        form.window.isRestorable = false
         formats.identifier = .init("paste.review.format")
         formats.addItem(withTitle: Strings.text("paste.review.choose", "Choose a Format"))
         formats.addItems(withTitles: options.map { label(for: $0.representation) })
@@ -187,6 +185,9 @@ extension EditorWindowController {
         preview.identifier = .init("paste.review.output")
         preview.isEditable = false
         preview.isRichText = false
+        preview.isAutomaticLinkDetectionEnabled = false
+        preview.isAutomaticDataDetectionEnabled = false
+        preview.writingToolsBehavior = .none
         preview.isVerticallyResizable = true
         preview.autoresizingMask = [.width]
         preview.textContainer?.widthTracksTextView = true
@@ -258,7 +259,9 @@ extension EditorWindowController {
             guard !Task.isCancelled, let self, choice == request, form.acceptsActions, validateCapture() else {
                 return
             }
-            guard let result, let insertion = target.reviewedInsertion(result, format: format) else {
+            guard let result, let insertion = target.reviewedInsertion(result, format: format),
+                insertion.utf8.count <= PasteRepresentation.maximumBytes
+            else {
                 unavailable()
                 return
             }

@@ -58,7 +58,7 @@ extension EditorWindowController {
     private let slot: GroupSlot
     private let mode: DocumentViewMode
     private let format: FileFormat
-    private let selectionGeneration: UInt?
+    private let keyboardAnchor: Int?
     private let byte: Int
     private let source: URL?
     private let sourceDisk: URL?
@@ -78,7 +78,7 @@ extension EditorWindowController {
         slot = group.slot
         mode = owner.viewMode
         format = document.format
-        selectionGeneration = keyboard ? editor.selectionGeneration : nil
+        keyboardAnchor = keyboard ? editor.selectionAnchor : nil
         source = document.fileURL
         sourceDisk = document.diskURL
         sourceIdentity = document.diskReadIdentity
@@ -92,8 +92,9 @@ extension EditorWindowController {
             && document.fileURL?.absoluteString == source?.absoluteString
             && document.diskURL?.absoluteString == sourceDisk?.absoluteString
             && editor.revision == revision
-            && (selectionGeneration.map {
-                owner.isActiveTab && owner.activeEditor === editor && editor.selectionGeneration == $0
+            && (keyboardAnchor.map {
+                owner.isActiveTab && owner.activeEditor === editor && editor.selectionAnchor == $0
+                    && editor.selectionCaret == byte && editor.selectionCount == 1 && !editor.selectionIsRectangular
             }
                 ?? true)
     }

@@ -254,6 +254,14 @@ private struct AutomationCheckboxEdits {
         menu.removeAllItems()
         let paste = menu.identifier?.rawValue == "TextTank.PasteThrough"
         if paste {
+            menu.addItem(
+                withTitle: MarkdownTablePasteStyle.withHeaders.rawValue,
+                action: #selector(EditorWindowController.pasteAsMarkdownTable(_:)),
+                keyEquivalent: "")
+            menu.addItem(
+                withTitle: MarkdownTablePasteStyle.withoutHeaders.rawValue,
+                action: #selector(EditorWindowController.pasteAsMarkdownTableWithoutHeaders(_:)),
+                keyEquivalent: "")
             for (title, action) in [
                 (Strings.text("paste.web.title", "Paste Web Link"), #selector(EditorWindowController.pasteWebLink(_:))),
                 (
@@ -265,14 +273,6 @@ private struct AutomationCheckboxEdits {
                 (menu as? PasteThroughMenu)?.configureEditorAction?(item)
                 menu.addItem(item)
             }
-            menu.addItem(
-                withTitle: MarkdownTablePasteStyle.withHeaders.rawValue,
-                action: #selector(EditorWindowController.pasteAsMarkdownTable(_:)),
-                keyEquivalent: "")
-            menu.addItem(
-                withTitle: MarkdownTablePasteStyle.withoutHeaders.rawValue,
-                action: #selector(EditorWindowController.pasteAsMarkdownTableWithoutHeaders(_:)),
-                keyEquivalent: "")
         }
         let lastPaste = paste ? try? savedPasteChoice() : nil
         if menu.identifier?.rawValue == "TextTank.AutomationLauncher" {

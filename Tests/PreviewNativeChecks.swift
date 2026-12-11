@@ -807,33 +807,49 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 }, "Apply control")
             return (sheet, formats, output, paste)
         }
-        func choose(_ name: String, in formats: NSPopUpButton) {
+        func choose(_ name: String, in formats: NSPopUpButton) throws {
+            try require(formats.item(withTitle: name) != nil, "offered format: \(name)")
             formats.selectItem(withTitle: name)
-            _ = NSApp.sendAction(formats.action!, to: formats.target, from: formats)
+            try require(NSApp.sendAction(formats.action!, to: formats.target, from: formats), "choose \(name)")
+        }
+        func ready(_ detail: String, in sheet: NSWindow, paste: NSButton) throws {
+            let fields = MarkdownDocumentLinkChecks.views(sheet.contentView).compactMap { $0 as? NSTextField }
+            let prepared = wait(detail, timeout: 8) {
+                paste.isEnabled || fields.contains { !$0.isHidden && !$0.stringValue.isEmpty }
+            }
+            let feedback = fields.filter { !$0.isHidden }.map(\.stringValue).joined(separator: " ")
+            try require(prepared && paste.isEnabled, "\(detail): \(feedback)")
         }
         try require(editor.setSelectionAnchor(6, caret: 6), "mid-paragraph caret for table paste")
         let review = try begin()
         check(
             !review.paste.isEnabled && review.output.string.isEmpty, "no conversion or Apply before choosing a format")
-        choose("HTML as Plain Text", in: review.formats)
-        wait("inert HTML materialized") { review.paste.isEnabled }
+        defer {
+            if let sheet = window.attachedSheet, sheet.identifier?.rawValue == "paste.review" {
+                FormPanel.visible.first(where: { $0.window === sheet })?.close()
+            }
+        }
+        try choose("HTML as Plain Text", in: review.formats)
+        try ready("inert HTML materialized", in: review.sheet, paste: review.paste)
         check(
             review.output.string.contains("HTML") && listener.connections == connectionCount,
             "HTML preview extracts text without navigating to external resources")
-        choose("Table as Markdown", in: review.formats)
-        wait("Markdown table materialized") { review.paste.isEnabled }
+        try choose("Table as Markdown", in: review.formats)
+        try ready("Markdown table materialized", in: review.sheet, paste: review.paste)
         let table = review.output.string
         check(
             table.hasPrefix("\r\n\r\n|") && table.hasSuffix("\r\n\r\n"),
             "shown conversion includes the exact Markdown table boundaries")
         review.paste.performClick(nil)
-        wait("shown bytes pasted") { window.attachedSheet == nil }
-        check(editor.text == "before" + table + " after\r\n", "Apply inserts exactly the displayed conversion")
+        try require(wait("shown bytes pasted", timeout: 8) { window.attachedSheet == nil }, "Apply closes the review")
+        check(
+            editor.text.utf8.elementsEqual(("before" + table + " after\r\n").utf8),
+            "Apply inserts exactly the displayed conversion")
         editor.executeCommand(undo)
         check(editor.text == "before after\r\n", "Undo restores the previous state")
         let stale = try begin()
-        choose("Plain Text", in: stale.formats)
-        wait("plain text preview") { stale.paste.isEnabled }
+        try choose("Plain Text", in: stale.formats)
+        try ready("plain text preview", in: stale.sheet, paste: stale.paste)
         let revision = editor.revision
         board.clearContents()
         board.setString("same format, new text", forType: .string)
@@ -852,6 +868,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let (document, tab) = try open("reference.md", "é after\n", in: folder)
         let editor = tab.activeEditor
         defer { document.close() }
+        try document.read(
+            from: try requireValue(document.fileURL, "saved Markdown base"), ofType: TextDocument.plainTextType)
+        try require(document.diskReadIdentity != nil, "disk admission records the reference base identity")
         let file = folder.appendingPathComponent("a [b] #.txt")
         try Data([0, 0xff]).write(to: file, options: .withoutOverwriting)
         let window = try requireValue(tab.hostWindow, "reference sheet parent")
@@ -879,8 +898,11 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             editor.revision == revision && editor.selectionAnchor == 3 && editor.selectionCaret == 8,
             "cancel leaves the exact selection and editor unchanged")
         let next = try begin()
-        try button("link", in: next).performClick(nil)
-        wait("relative reference inserted") { window.attachedSheet == nil }
+        let link = try button("link", in: next)
+        try require(link.isEnabled, "a verified saved file provides a relative base")
+        link.performClick(nil)
+        try require(
+            wait("relative reference inserted", timeout: 8) { window.attachedSheet == nil }, "insert closes the review")
         check(
             editor.text == "é[a \\[b\\] #.txt](a%20%5Bb%5D%20%23.txt) after\n",
             "insert binds to the captured UTF-8 drop offset rather than the unrelated selection")

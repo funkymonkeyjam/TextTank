@@ -774,29 +774,11 @@
     "title" : "Paste Through"
   },
   {
-    "action" : "pasteWebLink:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.7.0",
-    "target" : "responder",
-    "title" : "Paste Web Link"
-  },
-  {
-    "action" : "pasteWithPreview:",
-    "key" : "",
-    "modifiers" : "1048576",
-    "object" : "",
-    "position" : "2.7.1",
-    "target" : "responder",
-    "title" : "Paste with a Preview…"
-  },
-  {
     "action" : "pasteAsMarkdownTable:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.7.2",
+    "position" : "2.7.0",
     "target" : "responder",
     "title" : "Paste as Markdown Table with Headers"
   },
@@ -805,9 +787,27 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.7.3",
+    "position" : "2.7.1",
     "target" : "responder",
     "title" : "Paste as Markdown Table without Headers"
+  },
+  {
+    "action" : "pasteWebLink:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.7.2",
+    "target" : "responder",
+    "title" : "Paste Web Link"
+  },
+  {
+    "action" : "pasteWithPreview:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.7.3",
+    "target" : "responder",
+    "title" : "Paste with a Preview…"
   },
   {
     "action" : "pasteAction:",
