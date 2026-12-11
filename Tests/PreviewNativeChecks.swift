@@ -392,6 +392,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Markdown section disclosures") { try markdownSections(root: root) }
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
+        Checks.section("Find in rendered Preview") { try renderedFind(root: root, app: app) }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
         Checks.section("policy header") { try policyHeader(root: root, listener: listener) }
@@ -2110,6 +2111,114 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             wait("reader adopts settings when shown again") { matchesStyle(18, 24.3, nil) }
                 && counts() == hiddenCounts, "a previously hidden Markdown page adopts preferences without a new render"
         )
+    }
+
+    private static func renderedFind(root: URL, app: AppDelegate) throws {
+        let search = app.searchController
+        let previous = search.sharedQuery
+        defer { search.setSharedQuery(previous, from: nil) }
+        let (markdown, tab) = try open(
+            "Find in Markdown.md",
+            "# Top\n\nMatch **needle** here.\n\n## Collapsed\n\nThe Match needle is here.\n",
+            in: root)
+        defer { markdown.close() }
+        let editor = tab.primaryEditor
+        let bytes = editor.utf8Data, revision = editor.revision
+        try require(tab.setViewMode(.preview), "fixture: Markdown in Preview alone")
+        waitCurrent(tab, "Markdown for Preview Find")
+        let web = try requireValue(tab.previewCoordinator?.pane.webPresenter?.webView, "owned Markdown page")
+        let highlight = "Array.from(CSS.highlights.get('texttank-preview-find') || [], r => r.toString()).join('')"
+        _ = script(web, "document.querySelector('h2 button').click(); 0")
+        let sourceState = [editor.selectionAnchor, editor.selectionCaret, editor.firstVisibleDocumentLine]
+        tab.showRenderedFind()
+        func query(_ value: String, in tab: EditorWindowController) {
+            tab.findField.stringValue = value
+            tab.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: tab.findField))
+        }
+        query("Match needle", in: tab)
+        try require(
+            wait("rendered Markdown first match") {
+                tab.renderedFindSession?.result?.matches == 2 && script(web, highlight) as? String == "Match needle"
+            }, "finds across inline markup and marks the first match")
+        check(
+            tab.viewMode == .preview && script(web, "getSelection().toString()") as? String == "",
+            "marking a match neither selects DOM text nor opens Both")
+        tab.findFromMenu(backwards: false)
+        check(
+            wait("second rendered match reveals collapsed section") {
+                tab.renderedFindSession?.match == 1
+                    && script(web, "document.querySelector('h2 button').getAttribute('aria-expanded')") as? String
+                        == "true"
+            }, "Find Next reveals the section containing the second match")
+        tab.findFromMenu(backwards: false)
+        check(tab.renderedFindSession?.match == 0, "Find Next wraps within Preview scope")
+        query("missing", in: tab)
+        query("needle", in: tab)
+        check(
+            wait("newest rendered query wins") {
+                tab.renderedFindSession?.result?.matches == 2 && script(web, highlight) as? String == "needle"
+            }, "a superseded query cannot publish its result")
+        check(
+            editor.utf8Data == bytes && editor.revision == revision
+                && [editor.selectionAnchor, editor.selectionCaret, editor.firstVisibleDocumentLine] == sourceState,
+            "Preview Find preserves Source bytes, revision, selection and scroll")
+        try replaceInPlace("needle", with: "thread", in: editor)
+        check(
+            wait("invalidated revision") {
+                tab.previewCoordinator?.isCurrent == false && tab.renderedFindSession?.result == nil
+            }, "an edit invalidates the result before the replacement page")
+        waitCurrent(tab, "edited Markdown for Preview Find")
+        check(
+            wait("replacement page enters the same query") {
+                tab.renderedFindSession?.result?.matches == 1
+                    && script(web, highlight) as? String == "needle"
+            }, "the same query searches only the new Markdown revision")
+        check(editor.executeCommand(undo) && editor.utf8Data == bytes, "the edit remains one Undo")
+        waitCurrent(tab, "reader after Undo for Preview Find")
+        tab.hideFind(nil)
+        check(
+            wait("Preview Find closes and returns focus") {
+                tab.renderedFindSession == nil && !tab.findBarVisible && tab.previewHasFocus
+                    && script(web, highlight) as? String == ""
+            }, "Done clears the mark and returns the keyboard to Preview")
+        tab.showFind(nil)
+        check(
+            tab.viewMode == .both && tab.findBarVisible && tab.renderedFindSession == nil,
+            "Command-F handler still opens Source Find beside Preview")
+        tab.hideFind(nil)
+        try require(tab.hostWindow?.makeFirstResponder(editor) == true, "fixture: Source focused in Both")
+        tab.showRenderedFind()
+        tab.hideFind(nil)
+        check(
+            (tab.hostWindow?.firstResponder as? NSView)?.isDescendant(of: editor) == true,
+            "closing Preview Find returns to the Source responder that opened it in Both")
+
+        let csv = (0..<80).map { row in
+            (0..<18).map { column in row == 79 && column == 17 ? "late needle" : "cell" }.joined(separator: ",")
+        }.joined(separator: "\n")
+        let (tableDocument, tableTab) = try open("Find in Table.csv", csv, in: root)
+        defer { tableDocument.close() }
+        try require(tableTab.setViewMode(.both), "fixture: CSV in Both")
+        waitCurrent(tableTab, "CSV for Preview Find")
+        let presenter = try requireValue(tableTab.previewCoordinator?.pane.tablePresenter, "owned CSV table")
+        let selected = IndexSet(integer: 1)
+        presenter.tableView.selectRowIndexes(selected, byExtendingSelection: false)
+        let sourceLine = tableTab.primaryEditor.firstVisibleDocumentLine
+        tableTab.showRenderedFind()
+        query("needle", in: tableTab)
+        try require(
+            wait("find the late CSV cell") {
+                presenter.tableView.renderedFindMatch?.row == 79 && presenter.tableView.renderedFindMatch?.column == 17
+            }, "Find locates a late offscreen CSV cell")
+        let clip = presenter.scrollView.contentView.bounds
+        check(
+            clip.minX > 0 && clip.minY > 0 && presenter.tableView.selectedRowIndexes == selected
+                && tableTab.primaryEditor.firstVisibleDocumentLine == sourceLine,
+            "Preview Find reveals both axes without selecting a row or scrolling Source")
+        tableTab.host.activate(tab)
+        check(
+            !tableTab.findBarVisible && presenter.tableView.renderedFindMatch == nil,
+            "switching tabs ends the old tab's rendered Find")
     }
 
     // MARK: HTML
@@ -4835,9 +4944,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             PreviewWebPresenter.scriptWorld === WKContentWorld.defaultClient
                 && PreviewWebPresenter.scriptWorld !== WKContentWorld.page
-                && web.configuration.userContentController.userScripts.count == 5
+                && web.configuration.userContentController.userScripts.count == 6
                 && web.configuration.userContentController.userScripts.allSatisfy(\.isForMainFrameOnly),
-            "all five scripts and the message handlers are registered by one function, in the application's own world")
+            "all six scripts and the message handlers are registered by one function, in the application's own world")
         // Negative control: the same registration made in the page's world of a throwaway web
         // view, also with page JavaScript off, is seen by the same probe.
         let probe =

@@ -440,6 +440,7 @@ struct CommandRecents: Equatable {
         case "findNextShared:", "findPreviousShared:", "goToLine:", "selectAll:":
             return ("Reads active content • Changes selection or position", nil)
         case "showSearch:", "showFind:": return ("Reads active editor or files • Opens search options", nil)
+        case "findInRenderedPreview:": return ("Searches the active rendered preview", nil)
         case "comment:", "columnInsert:", "convertEOL:": return ("Reads active editor • Changes document text", nil)
         case "performTabCommand:":
             switch item.representedObject as? String {

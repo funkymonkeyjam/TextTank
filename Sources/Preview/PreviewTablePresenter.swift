@@ -5,12 +5,37 @@ import TextTankCore
 /// The table view of a delimited-text preview. Copy puts the selected rows on the pasteboard.
 final class PreviewTableView: NSTableView {
     var copyRows: (() -> Void)?
+    var renderedFindMatch: PreviewTableFind.Match? {
+        didSet {
+            if renderedFindMatch != oldValue { needsDisplay = true }
+        }
+    }
 
     @objc func copy(_ sender: Any?) { copyRows?() }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(copy(_:)) { return !selectedRowIndexes.isEmpty }
         return super.validateUserInterfaceItem(item)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let match = renderedFindMatch, match.row < numberOfRows, match.column + 1 < numberOfColumns else {
+            return
+        }
+        // The outline stays visible when a narrow column clips the matched text.
+        let rect = frameOfCell(atColumn: match.column + 1, row: match.row).insetBy(dx: 1, dy: 1)
+        guard !rect.isEmpty, rect.intersects(dirtyRect) else { return }
+        let outline = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
+        outline.lineWidth = 2
+        let selected = selectedRowIndexes.contains(match.row)
+        let emphasized = window?.isKeyWindow == true && window?.firstResponder === self
+        if selected && emphasized {
+            NSColor.alternateSelectedControlTextColor.setStroke()
+        } else {
+            NSColor.labelColor.setStroke()
+        }
+        outline.stroke()
     }
 }
 
@@ -26,6 +51,8 @@ final class PreviewTableView: NSTableView {
 
     var onSelection: (([Range<Int>]) -> Void)?
     private var restoring = false
+    private var renderedFindTask: Task<Void, Never>?
+    private var renderedMatches: [PreviewTableFind.Match] = []
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !restoring, !scrollView.isHidden, let table else { return }
@@ -37,10 +64,6 @@ final class PreviewTableView: NSTableView {
         if !ranges.isEmpty { onSelection?(ranges) }
     }
 
-    /// The longest text put in a cell or a tooltip. The table itself keeps the whole value.
-    static let displayLimit = 1_000
-    /// Shown in place of a line break inside a cell, which is drawn on one line.
-    static let lineBreakMark = "⏎"
     private static let lineColumn = NSUserInterfaceItemIdentifier("preview.table.line")
 
     override init() {
@@ -62,6 +85,7 @@ final class PreviewTableView: NSTableView {
 
     /// Replaces the table. The selection and scroll position are kept where the rows still exist.
     func show(_ newTable: DelimitedTable) {
+        clearRenderedFind()
         restoring = true
         defer { restoring = false }
         let selection = tableView.selectedRowIndexes
@@ -72,6 +96,55 @@ final class PreviewTableView: NSTableView {
         let kept = selection.filteredIndexSet { $0 < newTable.rowCount }
         tableView.selectRowIndexes(kept, byExtendingSelection: false)
     }
+
+    // MARK: Rendered Find
+
+    func searchRenderedText(_ query: String, completion: @escaping @MainActor (RenderedFindCount?) -> Void) {
+        clearRenderedFind()
+        guard let table, !scrollView.isHidden else {
+            completion(nil)
+            return
+        }
+        let work = Task.detached(priority: .userInitiated) { PreviewTableFind.search(table, query: query) }
+        renderedFindTask = Task { [weak self] in
+            let result = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.renderedFindTask = nil
+            guard !self.scrollView.isHidden else { return }
+            self.renderedMatches = result?.hits ?? []
+            completion(result.map { RenderedFindCount(matches: $0.hits.count, partial: $0.partial) })
+        }
+    }
+
+    /// The coordinator suppresses scroll synchronization around this movement. There is no
+    /// selection or first-responder change, so Copy still acts on the user's selected rows.
+    func revealRenderedMatch(_ index: Int) {
+        guard renderedMatches.indices.contains(index), !scrollView.isHidden else { return }
+        let match = renderedMatches[index]
+        tableView.renderedFindMatch = match
+        tableView.scrollToVisible(tableView.frameOfCell(atColumn: match.column + 1, row: match.row))
+    }
+
+    func renderedFindMatchLocation(_ index: Int) -> String? {
+        guard renderedMatches.indices.contains(index), !scrollView.isHidden else { return nil }
+        let match = renderedMatches[index]
+        return String(
+            format: Strings.text("preview.find.tableLocation", "Row %1$@, column %2$@"),
+            Strings.number(match.row + 1), Self.columnTitle(match.column))
+    }
+
+    func clearRenderedFind() {
+        renderedFindTask?.cancel()
+        renderedFindTask = nil
+        renderedMatches.removeAll()
+        tableView.renderedFindMatch = nil
+    }
+
+    deinit { renderedFindTask?.cancel() }
 
     // MARK: Following the source
 
@@ -136,15 +209,7 @@ final class PreviewTableView: NSTableView {
     /// The text drawn for a cell: the value as written, on one line, cut to `displayLimit`.
     func displayText(row: Int, column: Int) -> String {
         guard let table, row < table.rowCount else { return "" }
-        return Self.singleLine(table.cell(row: row, column: column))
-    }
-
-    static func singleLine(_ value: String) -> String {
-        var text = value.count > displayLimit ? String(value.prefix(displayLimit)) + "…" : value
-        if text.contains(where: \.isNewline) {
-            text = String(text.map { $0.isNewline ? Character(lineBreakMark) : $0 })
-        }
-        return text
+        return PreviewTableFind.displayedCellText(table.cell(row: row, column: column))
     }
 
     // MARK: Data source
@@ -155,7 +220,15 @@ final class PreviewTableView: NSTableView {
         guard let table, let tableColumn, row < table.rowCount else { return nil }
         if tableColumn.identifier == Self.lineColumn { return Strings.number(table.rowLines[row]) }
         guard let column = Int(tableColumn.identifier.rawValue) else { return nil }
-        return displayText(row: row, column: column)
+        let value = displayText(row: row, column: column)
+        guard let match = self.tableView.renderedFindMatch, match.row == row, match.column == column else {
+            return value
+        }
+        let text = NSMutableAttributedString(string: value)
+        text.addAttribute(
+            .underlineStyle, value: NSUnderlineStyle.single.rawValue,
+            range: NSRange(location: match.utf16Range.lowerBound, length: match.utf16Range.count))
+        return text
     }
 
     /// The whole value, for a cell that is cut short or holds more than one line.
@@ -166,7 +239,8 @@ final class PreviewTableView: NSTableView {
         guard let table, let tableColumn, let column = Int(tableColumn.identifier.rawValue), row < table.rowCount
         else { return "" }
         let value = table.cell(row: row, column: column)
-        return value.count > 4 * Self.displayLimit ? String(value.prefix(4 * Self.displayLimit)) + "…" : value
+        let limit = 4 * PreviewTableFind.displayLimit
+        return value.count > limit ? String(value.prefix(limit)) + "…" : value
     }
 
     // MARK: Copy

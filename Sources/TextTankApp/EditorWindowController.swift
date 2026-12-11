@@ -29,6 +29,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
     let findField = NSSearchField()
+    private(set) var renderedFindSession: RenderedFindSession?
     /// Announced: a count or “No matches” that only changes this label is otherwise silent (DS-36).
     let findCount = AnnouncingLabel(labelWithString: "")
     private var findPreview: InlineFindPreview?
@@ -601,6 +602,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     func visibilityChanged() {
         previewVisibilityChanged()
         EditorSettingsApplication.tabWasShown(self)
+        if !isActiveTab && renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         if !isActiveTab && findPreview != nil { endFindPreview() }
         // An entry that was only being typed is not a jump: leaving the tab puts the caret back.
         if !isActiveTab && goToLineBarVisible { closeGoToLineBar(restoring: true, returningKeyboard: false) }
@@ -1001,6 +1003,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// there; Escape puts the caret, the selection and the scroll position back.
     @objc func goToLine(_ sender: Any?) {
         guard !statusClosed, (document as? TextDocument)?.isOpen == true else { return }
+        if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         revealSource()
         host.activate(self, focus: false)
         let field = goToLineBar.field
@@ -1220,6 +1223,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         presentationRoot.subviews.forEach { $0.removeFromSuperview() }
     }
     func prepareForClose() {
+        if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         tearDownPreview()
         closeGoToLineBar(restoring: false, returningKeyboard: false)
         saveToolbarArrangement()
@@ -1373,7 +1377,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard let search = EditorServices.current?.searchController else { return }
         let query = search.sharedQuery, replacement = search.sharedReplacement
         var changed = false
-        if !findField.stringValue.utf8.elementsEqual(query.utf8) {
+        let queryChanged = !findField.stringValue.utf8.elementsEqual(query.utf8)
+        if queryChanged {
             endFindPreview()
             findField.stringValue = query
             clearFindFieldMark()
@@ -1385,7 +1390,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
         sharedQuerySeen = query
         sharedReplacementSeen = replacement
-        if changed { cancelInlineSearch() }
+        if changed {
+            cancelInlineSearch()
+            if queryChanged && renderedFindSession != nil { renderedFindContentChanged() }
+        }
     }
     /// Before the bar is shown or acts: a field changed here by anything other than typing (which
     /// is shared as it happens) is shared now; an untouched field takes the shared text.
@@ -1455,6 +1463,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return menu
         }
         if replacements { return section(history.replacements, replacement: true) }
+        if renderedFindSession != nil { return section(history.queries, replacement: false) }
         let menu = section(history.queries, replacement: false)
         menu.addItem(.separator())
         let nested = NSMenuItem(title: "Recent Replacements", action: nil, keyEquivalent: "")
@@ -1525,7 +1534,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         findCount.setAccessibilityHelp(nil)
     }
     func resumeVisibleFindPreview() {
-        if findBarVisible && findPreview?.editor !== activeEditor {
+        if renderedFindSession == nil && findBarVisible && findPreview?.editor !== activeEditor {
             syncFindFlags()
             scheduleFindPreview()
         }
@@ -1538,6 +1547,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     func acceptSharedFindFlags() {
         guard findBarVisible || inlineSearchPending else { return }
         syncFindFlags()
+        guard renderedFindSession == nil else { return }
         cancelInlineSearch()
         if findBarVisible && isActiveTab { scheduleFindPreview() }
     }
@@ -1546,6 +1556,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             ?? SearchOptions(query: findField.stringValue, replacement: replacement)
     }
     private func scheduleFindPreview() {
+        if renderedFindSession != nil {
+            renderedFindContentChanged()
+            return
+        }
         guard findBarVisible, isActiveTab, !statusClosed, let document = document as? TextDocument, document.isOpen
         else {
             endFindPreview()
@@ -1590,6 +1604,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     @objc func showFindWithReplace(_ sender: Any?) { showFindBar(replacing: true) }
     private func showFindBar(replacing: Bool) {
         guard (document as? TextDocument)?.isOpen == true else { return }
+        if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         revealSource()
         host.activate(self, focus: false)
         cancelInlineSearch()
@@ -1610,6 +1625,135 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         updateInlineFindValidation()
         scheduleFindPreview()
     }
+
+    var canFindInRenderedPreview: Bool {
+        !statusClosed && isActiveTab && viewMode != .source && !CompareCommandScope.blocksWorkspace
+            && PreviewCoordinator.supportsRenderedFind(previewKind)
+    }
+
+    func showRenderedFind() {
+        guard canFindInRenderedPreview, let coordinator = previewCoordinator else { return }
+        if renderedFindSession == nil {
+            let responder = hostWindow?.firstResponder as? NSView
+            let fromSource = viewMode == .both && responder?.isDescendant(of: activeEditor) == true
+            let origin = fromSource ? activeEditor : coordinator.pane.focusView
+            endFindPreview()
+            cancelInlineSearch()
+            renderedFindSession = RenderedFindSession(returnView: origin)
+            setRenderedFindAppearance(true)
+            setFindBar(visible: true)
+            reconcileSharedFindText()
+            importFindPasteboardIfEmpty()
+            renderedFindContentChanged()
+        }
+        hostWindow?.makeFirstResponder(findField)
+        findField.selectText(nil)
+    }
+
+    private func setRenderedFindAppearance(_ enabled: Bool) {
+        findBar?.setRenderedScope(enabled)
+        findField.setAccessibilityLabel(
+            enabled ? Strings.text("preview.find.field", "Find in Preview") : "Find in document")
+        findNavigation.setAccessibilityLabel(
+            enabled
+                ? Strings.text("preview.find.navigation", "Navigate matches in Preview")
+                : "Navigate matches in document")
+        findCount.setAccessibilityLabel(
+            enabled ? Strings.text("preview.find.results", "Find matches in Preview") : "Find matches in document")
+        (findField.cell as? NSSearchFieldCell)?.searchButtonCell?.setAccessibilityLabel(
+            enabled ? Strings.text("preview.find.history", "Recent searches") : "Recent searches and replacements")
+        let help = enabled ? Strings.text("preview.find.literalHelp", "Find exact text with matching case.") : nil
+        clearFindFieldMark()
+        findField.setAccessibilityHelp(help)
+        refreshFindHistory()
+        updateRenderedFindStatus("")
+    }
+
+    func renderedFindContentChanged() {
+        guard let session = renderedFindSession, let coordinator = previewCoordinator else { return }
+        session.clear()
+        coordinator.clearRenderedFind()
+        updateInlineFindValidation()
+        let query = findField.stringValue
+        guard canFindInRenderedPreview, !query.isEmpty else {
+            updateRenderedFindStatus("")
+            return
+        }
+        guard query.utf16.prefix(RenderedFindSession.queryLimit + 1).count <= RenderedFindSession.queryLimit else {
+            updateRenderedFindStatus(Strings.text("preview.find.queryLimit", "Search text is too long."))
+            return
+        }
+        switch coordinator.renderedFindAvailability {
+        case .waiting:
+            updateRenderedFindStatus(Strings.text("preview.find.waiting", "Waiting for Preview…"))
+            return
+        case .unavailable:
+            updateRenderedFindStatus(Strings.text("preview.find.unavailable", "Preview text is unavailable."))
+            return
+        case .available:
+            updateRenderedFindStatus(Strings.text("preview.find.searching", "Searching Preview…"))
+        }
+        let request = session.request
+        session.pending = Task { [weak self, weak session, weak coordinator] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, let self, let session, let coordinator,
+                self.renderedFindSession === session, self.canFindInRenderedPreview, session.request == request
+            else { return }
+            session.pending = nil
+            coordinator.searchRenderedText(query) { [weak self, weak session] result in
+                guard let self, let session, self.renderedFindSession === session,
+                    session.request == request, self.canFindInRenderedPreview,
+                    self.findField.stringValue.utf8.elementsEqual(query.utf8)
+                else { return }
+                session.result = result
+                if let result, result.matches > 0 {
+                    self.showRenderedMatch(0)
+                } else if let result {
+                    self.updateRenderedFindStatus(
+                        result.partial
+                            ? Strings.text("preview.find.partialZero", "No matches in the searched portion.")
+                            : Strings.text("preview.find.zero", "No matches"))
+                } else {
+                    self.updateRenderedFindStatus(
+                        Strings.text("preview.find.unavailable", "Preview text is unavailable."))
+                }
+                self.updateInlineFindValidation()
+            }
+        }
+    }
+
+    private func navigateRenderedFind(backwards: Bool) {
+        guard let session = renderedFindSession, let result = session.result else { return }
+        let query = findField.stringValue
+        if let search = EditorServices.current?.searchController {
+            search.remember(query: query, replacement: nil)
+            search.shareFindPasteboard(query)
+        }
+        guard result.matches > 0 else { return }
+        let index = (session.match ?? 0) + (backwards ? -1 : 1)
+        showRenderedMatch((index + result.matches) % result.matches)
+    }
+
+    private func showRenderedMatch(_ index: Int) {
+        guard let session = renderedFindSession, let result = session.result, let coordinator = previewCoordinator,
+            coordinator.renderedFindAvailability == .available
+        else { return }
+        session.match = index
+        let location = coordinator.revealRenderedMatch(index)
+        let format =
+            result.partial
+            ? Strings.text("preview.find.partialPosition", "%1$@ of %2$@, partial")
+            : Strings.text("preview.find.position", "%1$@ of %2$@")
+        let position = String(format: format, Strings.number(index + 1), Strings.number(result.matches))
+        updateRenderedFindStatus([position, location].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    private func updateRenderedFindStatus(_ message: String) {
+        findCount.stringValue = message
+        findCount.toolTip = message.isEmpty ? nil : message
+        findCount.setAccessibilityHelp(message.isEmpty ? nil : message)
+    }
+
     @objc func hideFind(_ sender: Any?) { closeFindBar(returningKeyboard: true) }
     /// Closes the find bar. `returningKeyboard` is false when the bar is closed for a tab that
     /// does not hold the keyboard (its mode was changed from its tab while another tab is in
@@ -1618,6 +1762,21 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         // Go to Line is in the same place and also acts on the source.
         if goToLineBarVisible {
             closeGoToLineBar(restoring: true, returningKeyboard: returningKeyboard)
+            return
+        }
+        if let session = renderedFindSession {
+            session.clear()
+            previewCoordinator?.clearRenderedFind()
+            renderedFindSession = nil
+            setRenderedFindAppearance(false)
+            setFindBar(visible: false)
+            updateInlineFindValidation()
+            if returningKeyboard {
+                let returnView =
+                    session.returnView.flatMap { $0.window === hostWindow ? $0 : nil }
+                    ?? (viewMode == .source ? activeEditor : previewCoordinator?.pane.focusView)
+                hostWindow?.makeFirstResponder(returnView)
+            }
             return
         }
         endFindPreview()
@@ -1647,11 +1806,21 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         }
         clearFindFieldMark()
         updateInlineFindValidation()
+        if renderedFindSession != nil { renderedFindContentChanged() }
     }
     /// Find Next and Find Previous from the menu. With nothing to find yet, the bar opens instead.
     func findFromMenu(backwards: Bool) {
+        let previous = findField.stringValue
         reconcileSharedFindText()
         importFindPasteboardIfEmpty()
+        if renderedFindSession != nil {
+            if findField.stringValue.utf8.elementsEqual(previous.utf8) {
+                navigateRenderedFind(backwards: backwards)
+            } else {
+                renderedFindContentChanged()
+            }
+            return
+        }
         guard !findField.stringValue.isEmpty else {
             showFind(nil)
             return
@@ -1789,6 +1958,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     @objc func findNext(_ sender: Any?) { performFind(backwards: false) }
     func performFind(backwards: Bool, focusEditor: Bool = true) {
+        if renderedFindSession != nil {
+            navigateRenderedFind(backwards: backwards)
+            return
+        }
         beginInlineSearch(action: backwards ? "previous" : "next", focusEditor: focusEditor)
     }
     @objc func replaceSelection(_ sender: Any?) {
@@ -1822,6 +1995,12 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Only metadata and bounded field prefixes are read here; validation never captures document text
     /// or runs a search. A selected range can still fail the worker's exact-match/revision checks.
     private func updateInlineFindValidation() {
+        if let renderedFindSession {
+            findNavigation.isEnabled = (renderedFindSession.result?.matches ?? 0) > 0
+            replaceMatchButton.isEnabled = false
+            replaceAllButton.isEnabled = false
+            return
+        }
         let editor = activeEditor
         let query = findField.stringValue
         let ready =

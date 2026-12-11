@@ -38,6 +38,7 @@ import TextTankCore
     var onDocumentCommand: ((String) -> Void)?
     /// What was showing was lost (the web content process ended) and must be rendered again.
     var onContentLost: (() -> Void)?
+    var onRenderedFindAvailabilityChanged: (() -> Void)?
 
     /// Where Tab goes from the table, the tree or the page: the tab's source editor.
     weak var keyViewAfterPreview: NSView? {
@@ -247,6 +248,7 @@ import TextTankCore
         }
         presenter.onUnmappedSelection = { [weak self] in self?.onUnmappedSelection?() }
         presenter.onContentLost = { [weak self] in self?.onContentLost?() }
+        presenter.onRenderedFindAvailabilityChanged = { [weak self] in self?.onRenderedFindAvailabilityChanged?() }
         presenter.onWebViewCreated = { [weak self] in self?.passFocusToPresenter() }
         host(presenter.view)
         webPresenter = presenter
@@ -329,5 +331,6 @@ import TextTankCore
         onGoToError = nil
         onDocumentCommand = nil
         onContentLost = nil
+        onRenderedFindAvailabilityChanged = nil
     }
 }

@@ -23,6 +23,11 @@ body.markdown {
   line-height: var(--reader-line-spacing, 1.55);
 }
 
+::highlight(texttank-preview-find) {
+  color: MarkText;
+  background-color: Mark;
+}
+
 h1, h2, h3, h4, h5, h6 {
   margin: 1.4em 0 0.5em;
   line-height: 1.25;

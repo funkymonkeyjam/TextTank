@@ -139,10 +139,12 @@ final class EditorFindBar: NSView {
     private static let disclosureWidth: CGFloat = 24, countWidth: CGFloat = 124, minimumFindWidth: CGFloat = 180
     private let disclosure: NSButton, find: NSView, replace: NSView, navigation: NSView, count: NSView
     private let more: NSView, done: NSView
+    private let scope = NSTextField(labelWithString: Strings.text("preview.find.scope", "Preview"))
     private let options: FindOptionsControl, replaceActions: [NSButton]
     /// Called after the disclosure control is clicked, with the row's new state.
     var onDisclose: ((Bool) -> Void)?
     private(set) var showsReplace = false
+    private var renderedScope = false
     init(
         disclosure: NSButton, find: NSView, replace: NSView, navigation: NSView, count: NSView,
         options: FindOptionsControl, replaceActions: [NSButton], more: NSView, done: NSView
@@ -163,9 +165,10 @@ final class EditorFindBar: NSView {
         disclosure.identifier = .init("editor.find.disclosure")
         disclosure.target = self
         disclosure.action = #selector(disclose(_:))
-        ([disclosure, find, count, options, navigation, more, done, replace] + replaceActions).forEach {
+        ([disclosure, find, count, options, navigation, more, done, replace, scope] + replaceActions).forEach {
             addSubview($0)
         }
+        scope.isHidden = true
         applyReplaceVisibility()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
@@ -177,9 +180,20 @@ final class EditorFindBar: NSView {
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
+    func setRenderedScope(_ enabled: Bool) {
+        guard enabled != renderedScope else { return }
+        renderedScope = enabled
+        scope.isHidden = !enabled
+        done.setAccessibilityLabel(
+            enabled ? Strings.text("preview.find.done", "Close Find in Preview") : "Close Find in document")
+        for control in [disclosure, options, more] { control.isHidden = enabled }
+        applyReplaceVisibility()
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
     private func applyReplaceVisibility() {
         disclosure.state = showsReplace ? .on : .off
-        ([replace] + replaceActions).forEach { $0.isHidden = !showsReplace }
+        ([replace] + replaceActions).forEach { $0.isHidden = !showsReplace || renderedScope }
         let help =
             showsReplace
             ? "Hide the Replace field and its buttons." : "Show the Replace field and its buttons under Find."
@@ -207,7 +221,10 @@ final class EditorFindBar: NSView {
         let beside = fitting(more) + 96 + Self.gap * 2
         return Arrangement(oneRow: false, words: width - beside >= options.wordsWidth)
     }
-    private func rows(for width: CGFloat) -> Int { (arrangement(for: width).oneRow ? 1 : 2) + (showsReplace ? 1 : 0) }
+    private func rows(for width: CGFloat) -> Int {
+        if renderedScope { return 2 }
+        return (arrangement(for: width).oneRow ? 1 : 2) + (showsReplace ? 1 : 0)
+    }
     /// Three rows are only ever needed in a narrow group, which may also be the shortest one: a
     /// 320 × 200 group has 72 points for the bar above a 32-point editor and the 28-point status
     /// row. Three rows therefore sit without the 2-point gap that one or two rows have.
@@ -248,10 +265,17 @@ final class EditorFindBar: NSView {
         }
         func width(of view: NSView) -> CGFloat {
             if view === disclosure { return Self.disclosureWidth }
-            if view === count, shape.oneRow { return Self.countWidth }
+            if view === count, shape.oneRow && !renderedScope { return Self.countWidth }
             return fitting(view)
         }
         let first = takeRow()
+        if renderedScope {
+            row([find, navigation, done], flexible: find, from: 0, y: first)
+            row([scope, count], flexible: count, from: 0, y: takeRow())
+            scope.centreTextVertically()
+            count.centreTextVertically()
+            return
+        }
         row(
             shape.oneRow
                 ? [disclosure, find, count, options, navigation, more, done] : [disclosure, find, navigation, done],

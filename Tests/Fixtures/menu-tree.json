@@ -1908,11 +1908,20 @@
     "title" : "Find…"
   },
   {
+    "action" : "findInRenderedPreview:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "3.1",
+    "target" : "explicit",
+    "title" : "Find in Preview…"
+  },
+  {
     "action" : "showSearch:",
     "key" : "f",
     "modifiers" : "1572864",
     "object" : "",
-    "position" : "3.1",
+    "position" : "3.2",
     "target" : "explicit",
     "title" : "Find and Replace…"
   },
@@ -1921,7 +1930,7 @@
     "key" : "g",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.2",
+    "position" : "3.3",
     "target" : "explicit",
     "title" : "Find Next"
   },
@@ -1930,7 +1939,7 @@
     "key" : "G",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.3",
+    "position" : "3.4",
     "target" : "explicit",
     "title" : "Find Previous"
   },
@@ -1939,7 +1948,7 @@
     "key" : "e",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.4",
+    "position" : "3.5",
     "target" : "responder",
     "title" : "Use Selection for Find"
   },
@@ -1948,7 +1957,7 @@
     "key" : "F",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.5",
+    "position" : "3.6",
     "target" : "explicit",
     "title" : "Find in Folder…"
   },
@@ -1957,7 +1966,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.6",
+    "position" : "3.7",
     "target" : "responder",
     "title" : ""
   },
@@ -1966,7 +1975,7 @@
     "key" : "l",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.7",
+    "position" : "3.8",
     "target" : "responder",
     "title" : "Go to Line…"
   },
@@ -1975,7 +1984,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "gotoMatchingBrace",
-    "position" : "3.8",
+    "position" : "3.9",
     "target" : "responder",
     "title" : "Matching Brace"
   },
@@ -1984,7 +1993,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "selectMatchingBrace",
-    "position" : "3.9",
+    "position" : "3.10",
     "target" : "responder",
     "title" : "Select to Matching Brace"
   },
@@ -1993,7 +2002,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.10",
+    "position" : "3.11",
     "target" : "responder",
     "title" : ""
   },
@@ -2002,7 +2011,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.11",
+    "position" : "3.12",
     "target" : "explicit",
     "title" : "Bookmarks"
   },
@@ -2011,7 +2020,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkToggle",
-    "position" : "3.11.0",
+    "position" : "3.12.0",
     "target" : "responder",
     "title" : "Toggle Bookmark"
   },
@@ -2020,7 +2029,7 @@
     "key" : "",
     "modifiers" : "0",
     "object" : "bookmarkNext",
-    "position" : "3.11.1",
+    "position" : "3.12.1",
     "target" : "responder",
     "title" : "Next Bookmark"
   },
@@ -2029,7 +2038,7 @@
     "key" : "",
     "modifiers" : "131072",
     "object" : "bookmarkPrevious",
-    "position" : "3.11.2",
+    "position" : "3.12.2",
     "target" : "responder",
     "title" : "Previous Bookmark"
   },
@@ -2038,7 +2047,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.11.3",
+    "position" : "3.12.3",
     "target" : "responder",
     "title" : ""
   },
@@ -2047,7 +2056,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkCutLines",
-    "position" : "3.11.4",
+    "position" : "3.12.4",
     "target" : "responder",
     "title" : "Cut Bookmarked Lines"
   },
@@ -2056,7 +2065,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkCopyLines",
-    "position" : "3.11.5",
+    "position" : "3.12.5",
     "target" : "responder",
     "title" : "Copy Bookmarked Lines"
   },
@@ -2065,7 +2074,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkDeleteLines",
-    "position" : "3.11.6",
+    "position" : "3.12.6",
     "target" : "responder",
     "title" : "Delete Bookmarked Lines"
   },
@@ -2074,7 +2083,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkInvert",
-    "position" : "3.11.7",
+    "position" : "3.12.7",
     "target" : "responder",
     "title" : "Invert Bookmarks"
   },
@@ -2083,7 +2092,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "bookmarkClearAll",
-    "position" : "3.11.8",
+    "position" : "3.12.8",
     "target" : "responder",
     "title" : "Clear All Bookmarks"
   },
@@ -2092,7 +2101,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.11.9",
+    "position" : "3.12.9",
     "target" : "responder",
     "title" : ""
   },
@@ -2101,7 +2110,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.11.10",
+    "position" : "3.12.10",
     "target" : "explicit",
     "title" : "Named Bookmark Sets…"
   },
@@ -2110,7 +2119,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.12",
+    "position" : "3.13",
     "target" : "responder",
     "title" : ""
   },
@@ -2119,7 +2128,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.13",
+    "position" : "3.14",
     "target" : "explicit",
     "title" : "Function List…"
   },
@@ -2128,7 +2137,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "3.14",
+    "position" : "3.15",
     "target" : "explicit",
     "title" : "Workspace Symbols…"
   },

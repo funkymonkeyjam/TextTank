@@ -282,6 +282,9 @@ extension AppDelegate {
         find.addItem(
             title: EditorToolbarCommand.find.title, action: EditorToolbarCommand.find.action, keyEquivalent: "f")
         find.addItem(
+            title: Strings.text("preview.find.command", "Find in Preview…"),
+            action: #selector(findInRenderedPreview(_:)), keyEquivalent: "", target: self)
+        find.addItem(
             title: "Find and Replace…", action: #selector(SearchController.showSearch(_:)), keyEquivalent: "f",
             modifiers: [.command, .option], target: searchController)
         find.addItem(title: "Find Next", action: #selector(findNextShared(_:)), keyEquivalent: "g", target: self)
