@@ -65,7 +65,7 @@ import AppKit
         let directory = folder.appendingPathComponent("interior-gap-store", isDirectory: true)
         var limits = LocalHistoryLimits()
         limits.maximumAge = 3 * day
-        let store = LocalHistoryStore(directory: directory, limits: limits) { clock.now }
+        let store = LocalHistoryStore(directory: directory, limits: limits, clock: { clock.now })
         let path = folder.appendingPathComponent("interior-gap.txt").path
         store.record(path: path, bytes: Data("Still retained\n".utf8))
         store.waitUntilIdle()
@@ -121,11 +121,16 @@ import AppKit
         var limits = LocalHistoryLimits()
         limits.versionsPerFile = 2
         let clock = HistoryWorkerGate()
+        let namePublication = HistoryWorkerGate()
         let storeURL = folder.appendingPathComponent("panel-store", isDirectory: true)
-        let store = LocalHistoryStore(directory: storeURL, limits: limits) {
-            clock.pauseIfArmed()
-            return Date()
-        }
+        let store = LocalHistoryStore(
+            directory: storeURL, limits: limits,
+            beforeReviewedNamePublication: { namePublication.pauseIfArmed() },
+            clock: {
+                clock.pauseIfArmed()
+                return Date()
+            })
+
         LocalHistory.store = store
         LocalHistory.allowsIsolatedSupport = true
         store.record(path: path, bytes: Data("Pruned.\n".utf8))
@@ -325,6 +330,43 @@ import AppKit
         check(
             !window.isVisible && !FileManager.default.fileExists(atPath: cancelledCopy.path),
             "035 Done cancels a staged copy without publishing or leaving a temporary file")
+
+        let reopened = EarlierVersionsPanel(service: service, document: document, path: path, store: store)
+        reopened.show()
+        defer { reopened.close() }
+        let reopenedWindow = try requireValue(
+            FormPanel.visible.last { $0.window.identifier?.rawValue == "TextTank.EarlierVersions" }?.window,
+            "035 reopened history picker for the name publication race")
+        let rename = try button("earlierVersions.name", in: reopenedWindow)
+        let listReady = await waitUntil("035 the reopened picker can name a version") { rename.isEnabled }
+        try require(listReady, "035 Name action ready")
+        let home = storeURL.appendingPathComponent(WorkspaceStore.fingerprint(Data(path.utf8)), isDirectory: true)
+        let manifest = home.appendingPathComponent("manifest.json")
+        let unchangedManifest = try Data(contentsOf: manifest)
+        let unchangedVersions = try store.versions(forPath: path)
+
+        rename.performClick(nil)
+        let renameSheet = try requireValue(reopenedWindow.attachedSheet, "035 Name reopens its native sheet")
+        let nameField: NSTextField = try control("earlierVersion.name.field", in: renameSheet)
+        if let editor = nameField.currentEditor() {
+            editor.string = "Must stay unpublished"
+        } else {
+            nameField.stringValue = "Must stay unpublished"
+        }
+        namePublication.arm()
+        defer { namePublication.release() }
+        try button("earlierVersion.name.save", in: renameSheet).performClick(nil)
+        let atPublication = await waitUntil("035 Name has reached final manifest publication") {
+            namePublication.isWaiting && reopenedWindow.attachedSheet == nil
+        }
+        try require(atPublication, "035 native Name race reached the final publication barrier")
+        try button("earlierVersions.done", in: reopenedWindow).performClick(nil)
+        namePublication.release()
+        await Task.detached { store.waitUntilIdle() }.value
+        check(
+            try !reopenedWindow.isVisible && Data(contentsOf: manifest) == unchangedManifest
+                && store.versions(forPath: path) == unchangedVersions,
+            "035 closing at final Name publication preserves the previous manifest and checkpoint names")
     }
 
     private static func button(_ identifier: String, in window: NSWindow) throws -> NSButton {

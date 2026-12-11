@@ -334,7 +334,8 @@ package enum PrivateFileStore {
         _ data: Data, to url: URL, maximumBytes: Int, temporaryPrefix: String = ".texttank-",
         temporarySuffix: String = "", synchronize: (Int32) -> Int32 = { fsync($0) },
         synchronizeDirectory: ((Int32) -> Int32)? = nil,
-        beforeCommit: () throws -> Void = {}, requireMissing: Bool = false, retainingDescriptor: Bool = false,
+        beforeCommit: () throws -> Void = {}, beforePublication: () throws -> Void = {},
+        requireMissing: Bool = false, retainingDescriptor: Bool = false,
         setMode: (Int32, mode_t) -> Int32 = { fchmod($0, $1) }, closeFile: (Int32) -> Int32 = { close($0) }
     ) throws -> Int32? {
         guard data.count <= maximumBytes else { throw PrivateFileError.tooLarge(limit: maximumBytes, url: url) }
@@ -400,6 +401,7 @@ package enum PrivateFileStore {
         guard currentDirectory.st_mode & S_IFMT == S_IFDIR,
             currentDirectory.st_dev == directoryInfo.st_dev, currentDirectory.st_ino == directoryInfo.st_ino
         else { throw PrivateFileError.unsafeLocation }
+        try beforePublication()
         let renamed =
             requireMissing
             ? renameatx_np(directory, temporary, directory, url.lastPathComponent, UInt32(RENAME_EXCL))
@@ -758,6 +760,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
     package let directory: URL
     package let limits: LocalHistoryLimits
     private let clock: @Sendable () -> Date
+    private let beforeReviewedNamePublication: (@Sendable () -> Void)?
     private let queue = DispatchQueue(label: "TextTank.local-history", qos: .utility)
     private static let manifestName = "manifest.json", manifestBytes = 1024 * 1024
     private struct Manifest: Codable {
@@ -777,10 +780,13 @@ final package class LocalHistoryStore: @unchecked Sendable {
         var foreign = false
     }
     package init(
-        directory: URL, limits: LocalHistoryLimits = .init(), clock: @escaping @Sendable () -> Date = { Date() }
+        directory: URL, limits: LocalHistoryLimits = .init(),
+        beforeReviewedNamePublication: (@Sendable () -> Void)? = nil,
+        clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.directory = directory
         self.limits = limits
+        self.beforeReviewedNamePublication = beforeReviewedNamePublication
         self.clock = clock
     }
     /// Keeps `bytes`, which were just written to the file at `path`, and before them `replaced`
@@ -850,9 +856,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
-    private func setNameNow(
-        _ name: String?, path: String, version id: UUID, isCancelled: () -> Bool = { false }
-    ) throws {
+    private func setNameNow(_ name: String?, path: String, version id: UUID) throws {
         guard path.hasPrefix("/") else { throw LocalHistoryError.missing }
         let home = folder(path)
         guard let found = load(home, path: path), !found.foreign,
@@ -860,9 +864,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
         else { throw LocalHistoryError.missing }
         var value = Manifest(version: 1, path: path, versions: found.versions)
         value.versions[index].name = Self.normalizedVersionName(name)
-        try publish(value, in: home) {
-            guard !isCancelled() else { throw CancellationError() }
-        }
+        try publish(value, in: home)
     }
     /// Lists versions for the picker. Bounds and cancellation also apply if a damaged manifest
     /// requires collecting surviving copies; an incomplete list is not published as current.
@@ -994,18 +996,26 @@ final package class LocalHistoryStore: @unchecked Sendable {
         try queue.sync {
             guard !isCancelled() else { throw CancellationError() }
             let home = folder(path)
-            let stored: Manifest?
-            do { stored = try readManifest(home) } catch { throw LocalHistoryError.damaged }
-            guard var value = stored,
-                let index = value.versions.firstIndex(where: { $0.matchesContent(version) && $0.name == version.name })
+            let stored: (value: Manifest, bytes: Data)?
+            do { stored = try captureManifest(home) } catch { throw LocalHistoryError.damaged }
+            guard let stored,
+                let index = stored.value.versions.firstIndex(where: {
+                    $0.matchesContent(version) && $0.name == version.name
+                })
             else { throw LocalHistoryError.changed }
             _ = try readReviewedVersion(
                 version, from: home, maximumBytes: limits.versionBytes, isCancelled: isCancelled)
             // The picker can read bounded orphaned copies, but a name changes the manifest.
             // Require the verified record instead of reconstructing private history on Name.
+            var value = stored.value
             value.path = path
             value.versions[index].name = Self.normalizedVersionName(name)
             try publish(value, in: home) {
+                beforeReviewedNamePublication?()
+                guard !isCancelled() else { throw CancellationError() }
+                let manifestURL = home.appendingPathComponent(Self.manifestName)
+                guard (try? PrivateFileStore.read(manifestURL, maximumBytes: Self.manifestBytes)) == stored.bytes
+                else { throw LocalHistoryError.changed }
                 guard !isCancelled() else { throw CancellationError() }
             }
         }
@@ -1079,7 +1089,9 @@ final package class LocalHistoryStore: @unchecked Sendable {
         }
         return removed
     }
-    private func readManifest(_ home: URL) throws -> Manifest? {
+    private func readManifest(_ home: URL) throws -> Manifest? { try captureManifest(home)?.value }
+
+    private func captureManifest(_ home: URL) throws -> (value: Manifest, bytes: Data)? {
         let data: Data
         do {
             data = try PrivateFileStore.read(
@@ -1101,7 +1113,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
         try PersistedFormat.check(data, context: "Local history")
         let value = try JSONDecoder().decode(Manifest.self, from: data)
         guard value.path.hasPrefix("/") else { throw LocalHistoryError.damaged }
-        return value
+        return (value, data)
     }
     private struct ForeignManifest: Error {}
     /// The folder's versions, oldest first, or nil when there is no folder. With a readable
@@ -1139,13 +1151,13 @@ final package class LocalHistoryStore: @unchecked Sendable {
         found.sort { ($0.savedAt, $0.id.uuidString) < ($1.savedAt, $1.id.uuidString) }
         return Loaded(versions: found, manifestPath: nil, matches: false)
     }
-    private func publish(_ value: Manifest, in home: URL, beforeCommit: () throws -> Void = {}) throws {
+    private func publish(_ value: Manifest, in home: URL, beforePublication: () throws -> Void = {}) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try PrivateFileStore.write(
             try encoder.encode(value), to: home.appendingPathComponent(Self.manifestName),
             maximumBytes: Self.manifestBytes, synchronize: PrivateFileStore.flushToStorage,
-            synchronizeDirectory: PrivateFileStore.flushToStorage, beforeCommit: beforeCommit)
+            synchronizeDirectory: PrivateFileStore.flushToStorage, beforePublication: beforePublication)
     }
     /// A file inside the store is never given a history of its own.
     private func isInsideStore(_ path: String) -> Bool {

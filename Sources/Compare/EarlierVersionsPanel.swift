@@ -568,9 +568,8 @@ import TextTankCore
             chosenParent.st_dev == originalParent.st_dev, chosenParent.st_ino == originalParent.st_ino
         else { return false }
         if destination.lastPathComponent == saved.lastPathComponent { return true }
-        guard let volume = try? parent.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]),
-            volume.volumeSupportsCaseSensitiveNames == false
-        else { return false }
+        let volume = try? parent.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        guard volume?.volumeSupportsCaseSensitiveNames != true else { return false }
         return destination.lastPathComponent.compare(saved.lastPathComponent, options: [.caseInsensitive])
             == .orderedSame
     }
