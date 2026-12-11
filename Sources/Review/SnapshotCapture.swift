@@ -48,9 +48,10 @@ import EditorBridge
     static func clipboard(inputScope: ReviewInputScope = .review, read: () throws -> Data) throws -> TextSnapshot {
         try TextSnapshot(bytes: read(), source: .clipboard(UUID()), label: "Clipboard", inputScope: inputScope)
     }
-    nonisolated static func file(_ url: URL, as encoding: FileEncoding? = nil, inputScope: ReviewInputScope = .review)
-        async throws -> TextSnapshot
-    {
+    nonisolated static func file(
+        _ url: URL, as encoding: FileEncoding? = nil, inputScope: ReviewInputScope = .review,
+        expecting identity: FileSignature? = nil, digest: String? = nil
+    ) async throws -> TextSnapshot {
         try await Task.detached {
             // The same bounded descriptor-anchored no-follow reader, retaining its actual
             // opened-file identity even when unsettled metadata cannot stand in for bytes.
@@ -58,6 +59,14 @@ import EditorBridge
                 try FileResidency.requireLocal(url)
                 return try PrivateFileStore.readSample(
                     url, maximumBytes: inputScope.maximumBytes, parent: .selectedInput)
+            }
+            if let identity {
+                guard FileSignature(captured.before) == identity,
+                    captured.after.map(FileSignature.init) == identity,
+                    digest.map({ WorkspaceStore.fingerprint(captured.data) == $0 }) ?? true,
+                    try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: inputScope.maximumBytes)
+                        == identity
+                else { throw ReviewRejection.bytesChanged }
             }
             let decoded =
                 try encoding.map { try FileCodec.decode(captured.data, encoding: $0) }

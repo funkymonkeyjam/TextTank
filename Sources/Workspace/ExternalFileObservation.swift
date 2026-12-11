@@ -4,10 +4,11 @@ import TextTankCore
 /// One observation is shared by every presentation of a document. Checking never writes to it.
 @MainActor final class ExternalFileObservation: NSObject {
     private weak var document: TextDocument?
-    private struct State: Equatable {
+    fileprivate struct State: Equatable {
         let url: URL
         let baseline: String
         let revision: UInt
+        let loadEpoch: UInt
         let format: FileFormat
         let dirty: Bool
         let generation: UInt
@@ -20,6 +21,26 @@ import TextTankCore
         let state: State
         let digest: String
         let identity: FileSignature
+    }
+    struct ReviewTarget: Equatable {
+        fileprivate enum Disk: Equatable {
+            case missing
+            case large(FileSignature)
+            case changed(FileSignature, String)
+        }
+        fileprivate let state: State
+        fileprivate let disk: Disk
+    }
+    var reviewTarget: ReviewTarget? {
+        if let missing { return ReviewTarget(state: missing, disk: .missing) }
+        if let largeFile { return ReviewTarget(state: largeFile.state, disk: .large(largeFile.identity)) }
+        if let candidate {
+            return ReviewTarget(state: candidate.state, disk: .changed(candidate.identity, candidate.digest))
+        }
+        return nil
+    }
+    func stillOffers(_ target: ReviewTarget) -> Bool {
+        !reloading && target.state == state && target == reviewTarget
     }
     private static let workers: OperationQueue = {
         let queue = OperationQueue()
@@ -43,6 +64,7 @@ import TextTankCore
     private var known: FileSample?
     private var candidate: Candidate?
     private var attemptedAutomatic: Candidate?
+    private var pendingCheckCompletions: [() -> Void] = []
     private var policy: ExternalChangePolicy
     private(set) var notice: String?
     private var missing: State?
@@ -83,7 +105,8 @@ import TextTankCore
         guard let document, document.isOpen, let url = document.diskURL, let baseline = document.originalDiskFingerprint
         else { return nil }
         return State(
-            url: url, baseline: baseline, revision: document.editor.revision, format: document.format,
+            url: url, baseline: baseline, revision: document.editor.revision, loadEpoch: document.loadEpoch,
+            format: document.format,
             dirty: document.isDocumentEdited || document.editor.modified || document.format != document.savedFormat,
             generation: generation)
     }
@@ -95,6 +118,8 @@ import TextTankCore
             inspectionOperation = nil
             checking = false
             checkAgain = false
+            // A caller waiting for a settled notice must not be left waiting forever.
+            flushCheckCompletions()
         }
         missing = nil
         known = nil
@@ -107,9 +132,16 @@ import TextTankCore
             document?.externalNoticeChanged()
         }
     }
-    func check(prioritized: Bool = false) {
+    /// `completion` runs on the main thread once a check has settled the notice for the state
+    /// current at that moment. A check that has to run again keeps the caller waiting, so the
+    /// caller never reads a notice older than the one it asked for.
+    func check(prioritized: Bool = false, completion: (() -> Void)? = nil) {
+        if let completion { pendingCheckCompletions.append(completion) }
         synchronizeWatch()
-        guard policy != .ignore, let expected = state else { return }
+        guard policy != .ignore, let expected = state else {
+            flushCheckCompletions()
+            return
+        }
         frontmost = frontmost || prioritized
         guard !checking else {
             if prioritized { inspectionOperation?.queuePriority = .veryHigh }
@@ -158,6 +190,7 @@ import TextTankCore
                 self.notice = message
                 self.document?.externalNoticeChanged()
             }
+            self.flushCheckCompletions()
             if self.policy == .reloadIfUnmodified, !expected.dirty, contentCheck == nil, let offered = self.candidate,
                 offered.identity.size <= DocumentMonitor.maximumBytes, offered != self.attemptedAutomatic
             {
@@ -180,6 +213,37 @@ import TextTankCore
         Self.workers.addOperation(op)
     }
 
+    private func flushCheckCompletions() {
+        let completions = pendingCheckCompletions
+        pendingCheckCompletions = []
+        completions.forEach { $0() }
+    }
+
+    /// 031: Keep Both from the conflict queue. It reuses the reload sheet's decision object and
+    /// its identity checks, opens the disk version as a separate unsaved document and never
+    /// writes either side.
+    var offersKeepingBoth: Bool {
+        guard let candidate, candidate.state.dirty, let document, candidate.state == state else { return false }
+        return SavedVersionDecision(
+            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest,
+            requireActivePane: false
+        ).allowsKeepingBoth
+    }
+    func keepBoth() {
+        guard !reloading, let candidate, candidate.state.dirty, let document, candidate.state == state else {
+            check(prioritized: true)
+            return
+        }
+        let decision = SavedVersionDecision(
+            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest,
+            requireActivePane: false)
+        guard decision.allowsKeepingBoth else {
+            check(prioritized: true)
+            return
+        }
+        decision.keepBothAfterDismissal()
+    }
+
     var offersComparison: Bool {
         guard let candidate, let document,
             candidate.identity.size <= SizePolicy.standard.comparisonText
@@ -194,7 +258,7 @@ import TextTankCore
             check(prioritized: true)
             return
         }
-        EditorServices.current?.compare?.compareSaved(document, expecting: candidate.identity)
+        EditorServices.current?.compare?.compareSaved(document, expecting: candidate.identity, digest: candidate.digest)
     }
 
     @objc func reload(_ sender: Any?) {

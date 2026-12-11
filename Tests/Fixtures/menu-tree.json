@@ -432,11 +432,20 @@
     "title" : "Check for External Changes"
   },
   {
-    "action" : "toggleMonitor:",
+    "action" : "reviewConflicts:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.18.1",
+    "target" : "responder",
+    "title" : "Review Changed Files…"
+  },
+  {
+    "action" : "toggleMonitor:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.18.2",
     "target" : "explicit",
     "title" : "Monitor Current File"
   },
@@ -445,7 +454,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.18.2",
+    "position" : "1.18.3",
     "target" : "explicit",
     "title" : "Reload Monitored File…"
   },

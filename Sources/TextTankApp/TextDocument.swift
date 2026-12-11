@@ -19,7 +19,9 @@ import UniformTypeIdentifiers
     var bulkReceipt: BulkChangeReceipt?
     weak var languageDocument: LanguageServerDocument?
     lazy var spellingService: SpellingService = NativeSpellingService()
-    private(set) var loadEpoch: UInt = 0
+    private(set) var loadEpoch: UInt = 0 {
+        didSet { EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID) }
+    }
     private(set) var isClosed = false
     private var projectStyleRead: Task<Void, Never>?
     private var styleRequest = UUID()
@@ -355,6 +357,7 @@ import UniformTypeIdentifiers
         let job = DocumentRelocation(
             document: self, source: old, destination: destination, identity: diskReadIdentity, digest: diskDigest)
         relocation = job
+        EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
         Task { @MainActor in
             defer { relocation = nil }
             do {
@@ -415,6 +418,7 @@ import UniformTypeIdentifiers
     }
 
     func externalNoticeChanged() {
+        NotificationCenter.default.post(name: .textTankExternalNoticesDidChange, object: self)
         showSaveState(recoveryCopyKept: recoveryCopyKept)
         for p in presentations { p.configureExternalReload() }
         presentation?.host.metadataChanged()
@@ -736,6 +740,7 @@ import UniformTypeIdentifiers
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
                     self.languageDocument?.close()
+                    EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
                     readProjectStyle()
                     if newValue != nil { dropQuitHoldForSavedFile() }
@@ -752,6 +757,7 @@ import UniformTypeIdentifiers
             } else {
                 DispatchQueue.main.async { [weak self] in
                     self?.languageDocument?.close()
+                    if let self { EditorServices.current?.compare?.cancelEarlierVersions(for: self.runtimeID) }
                     LocalHistory.fileURLChanged(from: movedFrom, to: movedTo)
                     self?.readProjectStyle()
                     self?.recoveryBase += 1
@@ -1177,6 +1183,7 @@ import UniformTypeIdentifiers
         languageDocument?.close()
         gitChanges.invalidate()
         isClosed = true
+        EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
         editor.onTextEdit = nil
         editor.applyStructureFolds(nil)
         structure.stop()
@@ -2280,13 +2287,18 @@ enum EditorCaptureError: LocalizedError, Equatable {
     private let baseline: String?
     private let identity: FileSignature?
     private let digest: String?
+    private let requireActivePane: Bool
     private weak var pane: EditorWindowController?
     private var handled = false
     private enum Choice: String { case cancel = "Cancel", compare = "Compare…", keepBoth = "Keep Both" }
     private var choices: [Choice] = []
     var offeredKeepBoth: Bool { choices.contains(.keepBoth) }
-    init(_ document: TextDocument, at url: URL, observed: FileSignature? = nil, digest: String? = nil) {
+    init(
+        _ document: TextDocument, at url: URL, observed: FileSignature? = nil, digest: String? = nil,
+        requireActivePane: Bool = true
+    ) {
         self.document = document
+        self.requireActivePane = requireActivePane
         pane = document.presentation
         self.digest = observed == nil ? nil : digest
         self.url = url
@@ -2320,7 +2332,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
             digest != nil, isCurrent, !document.hasPendingRelocation,
             EditorServices.current?.reviewingTermination() != true, pane?.document === document
         else { return false }
-        return pane?.canDuplicateDocument == true
+        return pane?.canCopyDocument(requireActivePane: requireActivePane) == true
     }
 
     func recoveryOptions() -> [String] {
@@ -2351,7 +2363,7 @@ enum EditorCaptureError: LocalizedError, Equatable {
         handled = true
         DispatchQueue.main.async { [self] in
             guard allowsComparison, let document, let identity else { return }
-            EditorServices.current?.compare?.compareSaved(document, expecting: identity)
+            EditorServices.current?.compare?.compareSaved(document, expecting: identity, digest: digest)
         }
     }
     override func attemptRecovery(fromError error: Error, optionIndex index: Int) -> Bool {
@@ -2506,8 +2518,8 @@ enum EditorCaptureError: LocalizedError, Equatable {
         if document.diskURL == nil {
             return "Save the document first. Earlier versions are kept each time a file is saved."
         }
-        if EditorServices.current?.compare?.hasSavedSource(document) != true {
-            return SizePolicy.standard.comparisonTextNotice
+        if !document.isOpen || EditorServices.current?.reviewingTermination() == true {
+            return "The document is no longer available."
         }
         return nil
     }

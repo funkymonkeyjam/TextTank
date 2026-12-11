@@ -89,6 +89,7 @@ extension AppDelegate {
         file.addItem(title: "Read Only", action: #selector(TextDocument.toggleReadOnly(_:)))
         let external = file.addSubmenu(titled: "External Changes")
         external.addItem(title: "Check for External Changes", action: #selector(TextDocument.checkExternalChanges(_:)))
+        external.addItem(title: "Review Changed Files…", action: #selector(AppDelegate.reviewConflicts(_:)))
         external.addItem(workspaceBrowser.menuItem(.monitor))
         external.addItem(workspaceBrowser.menuItem(.reloadMonitored))
         let share = file.addSubmenu(titled: "Share")

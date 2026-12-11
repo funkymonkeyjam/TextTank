@@ -93,6 +93,11 @@ Owner decision, 23 November 2026:
   History… deletes the versions of the current file or of every file after a confirmation sheet
   (DS-41, DS-43, DS-44) and changes no file. The stored setting "Keep earlier versions when
   saving" (`keepLocalHistory`, on unless stored off) stops new versions from being kept.
+  The list also says what each save changed, compared with the version kept before it, and when
+  that version can expire; a pair too large for a short summary says so and the full comparison
+  stays available. A version can be given a local **name**. The name labels those exact bytes and
+  never changes which bytes are kept or for how long. Save Copy writes one version's bytes to a
+  file the person chooses; the document, its file and its history are not changed.
 
 - DS-D11. The Workspace Browser is a sidebar docked at the leading edge of the workspace window, beside
   the editor groups. The floating Workspace panel is retired and nothing opens a second presentation.

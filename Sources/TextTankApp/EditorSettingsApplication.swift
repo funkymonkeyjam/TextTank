@@ -6,6 +6,9 @@ import AppKit
 /// Synchronous application effects installed by the composition root, outside the value/store layer.
 @MainActor enum EditorSettingsApplication {
     static func apply(_ value: EditorSettings, replacing previous: EditorSettings?) {
+        if previous?.keepsLocalHistory == true, !value.keepsLocalHistory {
+            EditorServices.current?.compare?.cancelEarlierVersions()
+        }
         let themeChanged = TTEditor.whiteCharcoalTheme != (value.whiteCharcoalTheme == true)
         TTEditor.whiteCharcoalTheme = value.whiteCharcoalTheme == true
         NSApp.appearance =

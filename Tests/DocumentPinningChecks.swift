@@ -1426,6 +1426,10 @@ extension DocumentChecks {
                 ["createBeside:", "showTabOverview:", "manageNamedBookmarkSets:"].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
                 })
+            // Added with Batch 11 (031): one review list for files changed on disk.
+            accounted += identities([
+                ["action": "reviewConflicts:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
+            ])
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {

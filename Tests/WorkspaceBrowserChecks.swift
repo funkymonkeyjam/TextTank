@@ -1316,6 +1316,7 @@ import os
             try ExternalFileObservationChecks.run(in: root)
             try ExternalFilePolicyChecks.run(in: root)
             try ExternalFileWatchChecks.run(in: root)
+            try ConflictQueueChecks.run(in: root)
             Checks.summary { "WorkspaceBrowserChecks: \(Checks.count) assertions passed" }
         }
     }

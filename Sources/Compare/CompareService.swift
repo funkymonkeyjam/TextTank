@@ -24,7 +24,7 @@ import EditorBridge
     init(_ editor: TTEditor, selection: Bool = false, inputScope: ReviewInputScope = .comparison) throws {
         capture = try ReviewSnapshotCapture.document(editor, inputScope: inputScope)
         origin = editor
-        insertionMode = editor.statusInfo.eol
+        insertionMode = editor.currentLineEndingMode
         wasReadOnly = editor.readOnly
         let (doc, _) = try capture.resolve()
         wasEdited = doc.isDocumentEdited || editor.modified || doc.format != doc.savedFormat
@@ -48,14 +48,14 @@ import EditorBridge
                 let origin, EditorLifetime.document(for: origin) === doc
             else { throw CompareOpenFailure.originClosed }
         }
-        insertionMode = editor.statusInfo.eol
+        insertionMode = editor.currentLineEndingMode
         wasReadOnly = editor.readOnly
         wasEdited = doc.isDocumentEdited || editor.modified || doc.format != doc.savedFormat
     }
     func validateMetadata() throws {
         try capture.validateCurrent()
         let (doc, editor) = try capture.resolve()
-        guard doc.format == capture.snapshot.format, editor.statusInfo.eol == insertionMode,
+        guard doc.format == capture.snapshot.format, editor.currentLineEndingMode == insertionMode,
             editor.readOnly == wasReadOnly
         else { throw ReviewRejection.bytesChanged }
     }
@@ -82,15 +82,19 @@ import EditorBridge
     let url: URL, encoding: FileEncoding
     let overrideEncoding: FileEncoding?
     let expectedIdentity: FileSignature?
+    let expectedDigest: String?
     private let edited: Bool
     private let savedFormat: FileFormat
     private let savedFingerprint: String?
-    init(_ parent: CompareDocumentInput, encoding: FileEncoding? = nil, expecting identity: FileSignature? = nil) throws
-    {
+    init(
+        _ parent: CompareDocumentInput, encoding: FileEncoding? = nil, expecting identity: FileSignature? = nil,
+        digest: String? = nil
+    ) throws {
         let (doc, editor) = try parent.capture.resolve()
         guard let url = doc.diskURL ?? doc.fileURL else { throw ReviewRejection.closed }
         self.parent = parent
         expectedIdentity = identity
+        expectedDigest = digest
         self.url = url
         self.overrideEncoding = encoding
         self.encoding = encoding ?? doc.savedFormat.encoding
@@ -123,6 +127,22 @@ import EditorBridge
         return .savedFile(try CompareSavedFileInput(CompareDocumentInput(editor), encoding: overrideEncoding))
     }
 }
+/// 036: what a comparison side is, in words a person can act on. Provider provenance is absent
+/// on purpose: no current source establishes it, and a guess would be worse than no label.
+enum CompareProvenance: String, Equatable, Sendable {
+    case openDocument, savedDisk, localHistory, gitRevision, capturedText, clipboard, recoveryDraft
+    var title: String {
+        switch self {
+        case .openDocument: return "Open document"
+        case .savedDisk: return "Saved file on disk"
+        case .localHistory: return "Local history copy"
+        case .gitRevision: return "Git revision"
+        case .capturedText: return "Captured text"
+        case .clipboard: return "Clipboard text"
+        case .recoveryDraft: return "Recovered draft"
+        }
+    }
+}
 @MainActor enum CompareInput {
     case snapshot(TextSnapshot)
     case automationResult(TextSnapshot)
@@ -142,10 +162,25 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     let snapshot: TextSnapshot
     let input: CompareInput
     let clipboardChange: Int?
-    init(snapshot: TextSnapshot, input: CompareInput, clipboardChange: Int? = nil) {
+    /// 036: carried across an explicit Refresh, so a fixed local-history or Git side keeps its
+    /// name after the other side is recaptured.
+    var provenance: CompareProvenance
+    init(
+        snapshot: TextSnapshot, input: CompareInput, clipboardChange: Int? = nil,
+        provenance: CompareProvenance? = nil
+    ) {
         self.snapshot = snapshot
         self.input = input
         self.clipboardChange = clipboardChange
+        self.provenance = provenance ?? Self.derived(from: input)
+    }
+    private static func derived(from input: CompareInput) -> CompareProvenance {
+        switch input {
+        case .document: return .openDocument
+        case .savedFile, .file, .finderFile: return .savedDisk
+        case .clipboard: return .clipboard
+        case .snapshot, .automationResult, .formatterResult: return .capturedText
+        }
     }
     func validate() throws {
         if case .document(let source) = input { try source.validateMetadata() }
@@ -382,9 +417,12 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             change = nil
         case .savedFile(let file):
             try file.validate()
-            snapshot = try await fileSnapshot(file.url, file.encoding)
-            if let expected = file.expectedIdentity, snapshot.capturedFileIdentity != expected {
-                throw ReviewRejection.bytesChanged
+            if let identity = file.expectedIdentity {
+                snapshot = try await ReviewSnapshotCapture.file(
+                    file.url, as: file.encoding, inputScope: .comparison, expecting: identity,
+                    digest: file.expectedDigest)
+            } else {
+                snapshot = try await fileSnapshot(file.url, file.encoding)
             }
             try file.validate()
             change = nil
@@ -455,9 +493,11 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
 
     /// The sole comparison-opening entry. Caller document inputs are already captured before awaits.
-    func open(original: CompareInput, modified: CompareInput, destination: CompareSide? = nil) async throws
-        -> CompareController
-    {
+    func open(
+        original: CompareInput, modified: CompareInput, destination: CompareSide? = nil,
+        provenance: (CompareProvenance?, CompareProvenance?) = (nil, nil), allowsPatchFileExport: Bool = true,
+        validateBeforePresentation: (@MainActor () async throws -> Void)? = nil
+    ) async throws -> CompareController {
         guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
         admissions += 1
         defer { admissions -= 1 }
@@ -467,8 +507,17 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         } onCancel: {
             cancellation.cancel()
         }
+        if let validateBeforePresentation {
+            try await validateBeforePresentation()
+            try pair.0.validate()
+            try pair.1.validate()
+        }
         try Task.checkCancellation()
-        let controller = CompareController(service: self, original: pair.0, modified: pair.1, destination: destination)
+        if let first = provenance.0 { pair.0.provenance = first }
+        if let second = provenance.1 { pair.1.provenance = second }
+        let controller = CompareController(
+            service: self, original: pair.0, modified: pair.1, destination: destination,
+            allowsPatchFileExport: allowsPatchFileExport)
         windows.append(controller)
         if showWindows {
             controller.showWindow(nil)
@@ -570,7 +619,7 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     func canCompareSaved(_ document: TextDocument) -> Bool {
         hasSavedSource(document) && (savedPickers[document.runtimeID] != nil || windows.count + admissions < 2)
     }
-    func compareSaved(_ document: TextDocument, expecting identity: FileSignature? = nil) {
+    func compareSaved(_ document: TextDocument, expecting identity: FileSignature? = nil, digest: String? = nil) {
         guard hasSavedSource(document) else { return }
         guard canCompareSaved(document) else {
             report(CompareOpenFailure.limit)
@@ -591,63 +640,65 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         value.onClose = { [weak self] in self?.savedPickers.removeValue(forKey: id) }
         value.showWindow(nil)
         value.window?.makeKeyAndOrderFront(nil)
-        value.beginWithSavedVersion(expecting: identity)
+        value.beginWithSavedVersion(expecting: identity, digest: digest)
     }
 
     // MARK: Local history (DS-D10)
-    private var earlierPickers: [DocumentID: ChoicePanel] = [:]
-    /// Lists the earlier versions kept for the document's file, newest first, by date and size.
+    private var earlierPickers: [DocumentID: EarlierVersionsPanel] = [:]
+
+    /// Closing invalidates pending work before a Save Copy or checkpoint name can publish.
+    func cancelEarlierVersions(for document: DocumentID? = nil) {
+        if let document {
+            earlierPickers[document]?.close()
+        } else {
+            Array(earlierPickers.values).forEach { $0.close() }
+        }
+    }
+    /// Lists the earlier versions kept for the document's file, newest first, with what each
+    /// save changed and when it can expire (034), and a name and Save Copy for each (035).
     func chooseEarlierVersion(of document: TextDocument) {
         guard LocalHistory.unavailableReason(for: document) == nil, let path = document.diskURL?.path else { return }
         let id = document.runtimeID
-        if let open = earlierPickers[id] {
-            open.refresh()
-            open.form.window.makeKeyAndOrderFront(nil)
+        if let open = earlierPickers[id], open.isVisible, open.hasCurrentDocument {
+            open.showAgain()
             return
         }
-        let versions: [LocalHistoryVersion]
-        do { versions = try LocalHistory.store.versions(forPath: path) } catch {
-            report(error)
-            return
-        }
-        guard !versions.isEmpty else {
-            document.presentation?.showTransientStatus(
-                "No earlier versions of “\(document.displayName ?? "this file")” are kept yet. TextTank keeps one each time you save.",
-                seconds: 8)
-            return
-        }
-        let panel = ChoicePanel(
-            title: "Earlier Versions of “\(document.displayName ?? "")”", identifier: "TextTank.EarlierVersions",
-            action: "Compare", filterLabel: "Filter earlier versions by date or size")
+        earlierPickers[id]?.close()
+        let panel = EarlierVersionsPanel(service: self, document: document, path: path, store: LocalHistory.store)
         earlierPickers[id] = panel
-        panel.retainController(self)
         panel.onClose = { [weak self] in self?.earlierPickers[id] = nil }
-        panel.rows = { versions.map { ChoicePanel.Row(id: $0.id.uuidString, title: LocalHistory.title($0)) } }
-        panel.choose = { [weak self, weak document] chosen in
-            guard let self, let document, document.isOpen,
-                let version = versions.first(where: { $0.id.uuidString == chosen })
-            else { throw FormFailure.documentChanged }
-            try self.compareEarlier(document, version: version)
-            return true
-        }
         panel.show()
     }
-    /// Opens the existing comparison with the earlier version as fixed, read-only text on the
-    /// original side and the open document on the modified side as the merge destination.
-    /// Restoring is that comparison's Apply Selected Changes: one Undo step in the document,
-    /// and the file is written only when the person saves.
-    func compareEarlier(_ document: TextDocument, version: LocalHistoryVersion) throws {
+
+    /// Keep the existing comparison with the retained version fixed and the open document as
+    /// the merge destination. Restoring writes the file only on a subsequent explicit Save.
+    func compareEarlier(
+        _ document: TextDocument, version: LocalHistoryVersion,
+        validateBeforePresentation: (@MainActor () async throws -> Void)? = nil
+    ) async throws -> CompareController {
         guard let path = document.diskURL?.path else { throw LocalHistoryError.missing }
         guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
-        let bytes = try LocalHistory.store.data(forPath: path, version: version.id)
-        let earlier = try LocalHistory.snapshot(bytes, of: version, name: document.displayName ?? "")
+        let store = LocalHistory.store, name = document.displayName ?? ""
         let current = try CompareDocumentInput(document.activeEditor)
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                _ = try await self.open(
-                    original: .snapshot(earlier), modified: .document(current), destination: .modified)
-            } catch { self.report(error) }
+        let earlier = try await EarlierVersionsPanel.onWorker { cancellation in
+            let bytes = try store.readReviewedVersions(
+                [version], forPath: path, maximumBytes: SizePolicy.standard.comparisonText,
+                isCancelled: { cancellation.isCancelled })
+            try Task.checkCancellation()
+            return try LocalHistory.snapshot(bytes[0], of: version, name: name)
+        }
+        return try await open(
+            original: .snapshot(earlier), modified: .document(current), destination: .modified,
+            provenance: (.localHistory, nil)
+        ) {
+            try await EarlierVersionsPanel.onWorker { cancellation in
+                try store.validateReviewedVersions([version], forPath: path, isCancelled: { cancellation.isCancelled })
+            }
+            try await validateBeforePresentation?()
+            guard document.isOpen, document.diskURL?.path.utf8.elementsEqual(path.utf8) == true,
+                LocalHistory.store === store, LocalHistory.isEnabled
+            else { throw LocalHistoryError.changed }
+            try current.validateMetadata()
         }
     }
 
@@ -659,7 +710,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         let snapshot = try await lastCommitSnapshot(source.url, encoding)
         try Task.checkCancellation()
         try source.validate()
-        _ = try await open(original: .snapshot(snapshot), modified: .document(source.parent))
+        _ = try await open(
+            original: .snapshot(snapshot), modified: .document(source.parent), provenance: (.gitRevision, nil))
     }
 
     @objc func markCurrent(_ sender: Any?) {

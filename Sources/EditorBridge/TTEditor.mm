@@ -2438,6 +2438,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     }
     return total;
 }
+- (TTLineEndingMode)currentLineEndingMode { return (TTLineEndingMode)[_engine message:SCI_GETEOLMODE]; }
 - (TTEditorStatus *)statusInfo {
     [self assertThread];
     NSInteger caret = [_engine message:SCI_GETCURRENTPOS];

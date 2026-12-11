@@ -29,6 +29,49 @@ import NativeSearch
     }
 }
 
+/// Records only the owned fixture window, with an opt-in path for DS-107 review.
+@MainActor func recordReviewAppearances(_ window: NSWindow, as name: String) throws {
+    guard let destination = ProcessInfo.processInfo.environment["TEXTTANK_DS107_EVIDENCE"],
+        let view = window.contentView
+    else { return }
+    let size = view.bounds.size
+    let appearance = window.appearance
+    defer {
+        window.appearance = appearance
+        window.setContentSize(size)
+    }
+    window.setContentSize(window.contentMinSize)
+    let modes: [(String, NSAppearance.Name)] = [
+        ("light", .aqua), ("dark", .darkAqua), ("increased-contrast", .accessibilityHighContrastDarkAqua)
+    ]
+    for (label, mode) in modes {
+        let current = try requireValue(NSAppearance(named: mode), "DS-107 fixture appearance")
+        window.appearance = current
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let image = try requireValue(view.bitmapImageRepForCachingDisplay(in: view.bounds), "DS-107 fixture bitmap")
+        current.performAsCurrentDrawingAppearance { view.cacheDisplay(in: view.bounds, to: image) }
+        let source = try requireValue(image.cgImage, "DS-107 fixture source image")
+        let context = try requireValue(
+            CGContext(
+                data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+            "DS-107 fixture composition")
+        let frame = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+        current.performAsCurrentDrawingAppearance {
+            context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+            context.fill(frame)
+            context.draw(source, in: frame)
+        }
+        let opaque = try requireValue(context.makeImage(), "DS-107 opaque fixture image")
+        let bytes = try requireValue(
+            NSBitmapImageRep(cgImage: opaque).representation(using: .png, properties: [:]), "DS-107 fixture PNG")
+        let file = URL(fileURLWithPath: destination, isDirectory: true).appendingPathComponent(
+            name + "-" + label + ".png")
+        try bytes.write(to: file, options: .atomic)
+    }
+}
+
 /// Drives the real list → child editor → explicit outer Save/Cancel route. No product
 /// compatibility controls or application-modal loop are involved.
 @MainActor final class ManagerChildRoute {

@@ -250,12 +250,14 @@ package enum PrivateFileStore {
         try readSample(url, maximumBytes: maximumBytes, parent: parent).data
     }
     static package func readSample(
-        _ url: URL, maximumBytes: Int, parent: ParentPolicy = .strict
+        _ url: URL, maximumBytes: Int, parent: ParentPolicy = .strict, isCancelled: () -> Bool = { false }
     ) throws -> (data: Data, before: stat, after: stat?) {
+        guard !isCancelled() else { throw CancellationError() }
         let opened = try openRegularFile(url, maximumBytes: maximumBytes, parent: parent)
         defer { close(opened.descriptor) }
         var data = Data(), buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
+            guard !isCancelled() else { throw CancellationError() }
             let remaining = maximumBytes - data.count
             let request = min(buffer.count, remaining) + (remaining < buffer.count ? 1 : 0)
             let count = buffer.withUnsafeMutableBytes { Darwin.read(opened.descriptor, $0.baseAddress, request) }
@@ -332,7 +334,8 @@ package enum PrivateFileStore {
         _ data: Data, to url: URL, maximumBytes: Int, temporaryPrefix: String = ".texttank-",
         temporarySuffix: String = "", synchronize: (Int32) -> Int32 = { fsync($0) },
         synchronizeDirectory: ((Int32) -> Int32)? = nil,
-        beforeCommit: () throws -> Void = {}, requireMissing: Bool = false, retainingDescriptor: Bool = false,
+        beforeCommit: () throws -> Void = {}, beforePublication: () throws -> Void = {},
+        requireMissing: Bool = false, retainingDescriptor: Bool = false,
         setMode: (Int32, mode_t) -> Int32 = { fchmod($0, $1) }, closeFile: (Int32) -> Int32 = { close($0) }
     ) throws -> Int32? {
         guard data.count <= maximumBytes else { throw PrivateFileError.tooLarge(limit: maximumBytes, url: url) }
@@ -398,6 +401,7 @@ package enum PrivateFileStore {
         guard currentDirectory.st_mode & S_IFMT == S_IFDIR,
             currentDirectory.st_dev == directoryInfo.st_dev, currentDirectory.st_ino == directoryInfo.st_ino
         else { throw PrivateFileError.unsafeLocation }
+        try beforePublication()
         let renamed =
             requireMissing
             ? renameatx_np(directory, temporary, directory, url.lastPathComponent, UInt32(RENAME_EXCL))
@@ -520,18 +524,39 @@ package final class PreparedPrivateFile: @unchecked Sendable {
     }
 }
 
+package struct PreparedOutputDirectory: Equatable, Sendable {
+    private let device: dev_t
+    private let inode: ino_t
+    fileprivate init(_ info: stat) {
+        device = info.st_dev
+        inode = info.st_ino
+    }
+}
+
 extension PrivateFileStore {
+    /// Pin the selected directory before preparing the output bytes on another queue.
+    static package func captureMissingOutputDirectory(for url: URL) throws -> PreparedOutputDirectory {
+        let directory = try directoryDescriptor(for: url)
+        defer { close(directory) }
+        var info = stat()
+        guard fstat(directory, &info) == 0,
+            try PreparedFileIdentity.inspect(directory, url.lastPathComponent) == .missing
+        else { throw PreparedOutputFailure.changed }
+        return PreparedOutputDirectory(info)
+    }
+
     /// Worker-only staging. Legacy write stays unchanged; callers own the short final commit.
     package static func prepareOutput(
         _ data: Data, to url: URL, maximumBytes: Int = SizePolicy.standard.privateOutput,
-        expectedTarget: PreparedFileIdentity? = nil, isCancelled: @Sendable () -> Bool = { false },
-        synchronize: @Sendable (Int32) -> Int32 = { fsync($0) },
+        expectedTarget: PreparedFileIdentity? = nil, expectedDirectory: PreparedOutputDirectory? = nil,
+        isCancelled: @Sendable () -> Bool = { false }, synchronize: @Sendable (Int32) -> Int32 = { fsync($0) },
         closeFile: @Sendable (Int32) -> Int32 = { close($0) },
         writeChunk: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int = { Darwin.write($0, $1, $2) }
     ) throws -> PreparedPrivateFile {
         try stageOutput(
             data, to: url, effectiveLimit: min(SizePolicy.standard.privateOutput, maximumBytes),
-            expectedTarget: expectedTarget, isCancelled: isCancelled, synchronize: synchronize, closeFile: closeFile,
+            expectedTarget: expectedTarget, expectedDirectory: expectedDirectory, isCancelled: isCancelled,
+            synchronize: synchronize, closeFile: closeFile,
             writeChunk: writeChunk)
     }
 
@@ -541,14 +566,16 @@ extension PrivateFileStore {
         -> PreparedPrivateFile
     {
         try stageOutput(
-            data, to: url, effectiveLimit: data.count, expectedTarget: .missing, isCancelled: isCancelled,
+            data, to: url, effectiveLimit: data.count, expectedTarget: .missing, expectedDirectory: nil,
+            isCancelled: isCancelled,
             synchronize: { fsync($0) }, closeFile: { close($0) }, writeChunk: { Darwin.write($0, $1, $2) })
     }
 
     private static func stageOutput(
         _ data: Data, to url: URL, effectiveLimit: Int,
-        expectedTarget: PreparedFileIdentity?, isCancelled: @Sendable () -> Bool,
-        synchronize: @Sendable (Int32) -> Int32, closeFile: @Sendable (Int32) -> Int32,
+        expectedTarget: PreparedFileIdentity?, expectedDirectory: PreparedOutputDirectory?,
+        isCancelled: @Sendable () -> Bool, synchronize: @Sendable (Int32) -> Int32,
+        closeFile: @Sendable (Int32) -> Int32,
         writeChunk: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int
     ) throws -> PreparedPrivateFile {
         guard !isCancelled() else { throw PreparedOutputFailure.cancelled }
@@ -560,6 +587,9 @@ extension PrivateFileStore {
         defer { if !transferred { close(directory) } }
         var info = stat()
         guard fstat(directory, &info) == 0 else { throw PrivateFileError.unsafeLocation }
+        if let expectedDirectory, PreparedOutputDirectory(info) != expectedDirectory {
+            throw PreparedOutputFailure.changed
+        }
         let expected = try PreparedFileIdentity.inspect(directory, url.lastPathComponent)
         if let expectedTarget, expectedTarget != expected { throw PreparedOutputFailure.changed }
         let temporary = ".texttank-patch-" + UUID().uuidString
@@ -664,6 +694,17 @@ package struct LocalHistoryVersion: Codable, Equatable, Sendable {
     package let kind: Kind
     /// How the bytes were encoded, when TextTank knew. Nil means detect when reading.
     package let format: FileFormat?
+    /// 035: an optional label the person gave this exact save. Display only: a name never
+    /// changes which bytes are kept or how long they are kept.
+    package var name: String? = nil
+    /// The retention pass removed one or more versions before this retained entry.
+    /// Older manifests have no evidence about how far their history reaches.
+    package var earlierVersionsPruned: Bool? = nil
+
+    fileprivate func matchesContent(_ other: Self) -> Bool {
+        id == other.id && savedAt == other.savedAt && byteCount == other.byteCount
+            && sha256 == other.sha256 && kind == other.kind && format == other.format
+    }
 }
 
 /// Owner decision B, 23 November 2026. `totalBytes` is decimal megabytes so the store never
@@ -683,11 +724,12 @@ package struct LocalHistoryUsage: Equatable, Sendable {
 }
 
 package enum LocalHistoryError: LocalizedError, Equatable {
-    case missing, damaged
+    case missing, damaged, changed
     package var errorDescription: String? {
         switch self {
         case .missing: return "That earlier version is no longer kept."
         case .damaged: return "That earlier version could not be read. It has been left untouched."
+        case .changed: return "The versions changed. Refresh the list and review them again."
         }
     }
 }
@@ -718,6 +760,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
     package let directory: URL
     package let limits: LocalHistoryLimits
     private let clock: @Sendable () -> Date
+    private let beforeReviewedNamePublication: (@Sendable () -> Void)?
     private let queue = DispatchQueue(label: "TextTank.local-history", qos: .utility)
     private static let manifestName = "manifest.json", manifestBytes = 1024 * 1024
     private struct Manifest: Codable {
@@ -737,10 +780,13 @@ final package class LocalHistoryStore: @unchecked Sendable {
         var foreign = false
     }
     package init(
-        directory: URL, limits: LocalHistoryLimits = .init(), clock: @escaping @Sendable () -> Date = { Date() }
+        directory: URL, limits: LocalHistoryLimits = .init(),
+        beforeReviewedNamePublication: (@Sendable () -> Void)? = nil,
+        clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.directory = directory
         self.limits = limits
+        self.beforeReviewedNamePublication = beforeReviewedNamePublication
         self.clock = clock
     }
     /// Keeps `bytes`, which were just written to the file at `path`, and before them `replaced`
@@ -784,6 +830,197 @@ final package class LocalHistoryStore: @unchecked Sendable {
     package func clear(path: String?, completion: @escaping @Sendable (Result<LocalHistoryUsage, Error>) -> Void) {
         queue.async { [self] in completion(Result { try clearNow(path) }) }
     }
+    /// 035: labels one kept version, or removes its label when `name` is nil or blank. Only the
+    /// manifest changes; the bytes and the retention rules stay exactly as they were.
+    package func setName(
+        _ name: String?, forPath path: String, version id: UUID,
+        completion: (@Sendable (Result<Void, Error>) -> Void)? = nil
+    ) {
+        queue.async { [self] in
+            let result = Result { try setNameNow(name, path: path, version: id) }
+            completion?(result)
+        }
+    }
+    package func setName(_ name: String?, forPath path: String, version id: UUID) throws {
+        try queue.sync { try setNameNow(name, path: path, version: id) }
+    }
+    /// Long enough for a sentence, short enough for a row. Control characters and newlines are
+    /// removed; the result is trimmed again.
+    package static func normalizedVersionName(_ name: String?) -> String? {
+        guard let name else { return nil }
+        let scalars = name.unicodeScalars.lazy.filter {
+            $0.properties.generalCategory != .control && $0.properties.generalCategory != .lineSeparator
+                && $0.properties.generalCategory != .paragraphSeparator
+        }.prefix(120)
+        let cleaned = String(String.UnicodeScalarView(Array(scalars)))
+        let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+    private func setNameNow(_ name: String?, path: String, version id: UUID) throws {
+        guard path.hasPrefix("/") else { throw LocalHistoryError.missing }
+        let home = folder(path)
+        guard let found = load(home, path: path), !found.foreign,
+            let index = found.versions.firstIndex(where: { $0.id == id })
+        else { throw LocalHistoryError.missing }
+        var value = Manifest(version: 1, path: path, versions: found.versions)
+        value.versions[index].name = Self.normalizedVersionName(name)
+        try publish(value, in: home)
+    }
+    /// Lists versions for the picker. Bounds and cancellation also apply if a damaged manifest
+    /// requires collecting surviving copies; an incomplete list is not published as current.
+    package func reviewList(forPath path: String, isCancelled: () -> Bool) throws -> [LocalHistoryVersion] {
+        try queue.sync { try reviewListNow(forPath: path, isCancelled: isCancelled) }
+    }
+    private func reviewListNow(
+        forPath path: String, isCancelled: () -> Bool
+    ) throws -> [LocalHistoryVersion] {
+        guard !isCancelled() else { throw CancellationError() }
+        let home = folder(path)
+        do {
+            if let manifest = try readManifest(home) { return Array(manifest.versions.reversed()) }
+        } catch is ForeignManifest {
+            return []
+        } catch {
+            // As in the normal history reader, use surviving copies of an unreadable manifest.
+        }
+        let candidates = try recoveredReviewCandidates(in: home, isCancelled: isCancelled)
+        var versions: [LocalHistoryVersion] = []
+        var remaining = limits.totalBytes
+        for candidate in candidates {
+            guard !isCancelled() else { throw CancellationError() }
+            guard candidate.byteCount <= remaining else { break }
+            remaining -= candidate.byteCount
+            guard
+                let captured = try? PrivateFileStore.readSample(
+                    blob(home, candidate.id), maximumBytes: candidate.byteCount, isCancelled: isCancelled),
+                captured.data.count == candidate.byteCount,
+                captured.after.map(FileSignature.init) == FileSignature(captured.before)
+            else { continue }
+            versions.append(
+                .init(
+                    id: candidate.id, savedAt: candidate.savedAt, byteCount: candidate.byteCount,
+                    sha256: WorkspaceStore.fingerprint(captured.data), kind: .saved, format: nil))
+        }
+        guard !isCancelled() else { throw CancellationError() }
+        return versions
+    }
+
+    private func recoveredReviewCandidates(
+        in home: URL, isCancelled: () -> Bool
+    ) throws -> [(id: UUID, savedAt: Date, byteCount: Int)] {
+        var directory = stat()
+        if lstat(home.path, &directory) != 0 {
+            guard errno == ENOENT else { throw LocalHistoryError.damaged }
+            return []
+        }
+        guard directory.st_mode & S_IFMT == S_IFDIR,
+            let entries = FileManager.default.enumerator(
+                at: home, includingPropertiesForKeys: nil, options: [.skipsSubdirectoryDescendants])
+        else { throw LocalHistoryError.damaged }
+        var candidates: [(id: UUID, savedAt: Date, byteCount: Int)] = []
+        for (index, item) in entries.enumerated() {
+            guard !isCancelled() else { throw CancellationError() }
+            // A missing manifest can leave orphan bytes. Bound enumeration even if an
+            // unrelated directory or many unrelated files appeared inside private storage.
+            guard index < 512 else { throw LocalHistoryError.damaged }
+            guard let file = item as? URL, file.pathExtension == "bytes",
+                let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent)
+            else { continue }
+            var info = stat()
+            guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                info.st_size >= 0, info.st_size <= limits.versionBytes
+            else { continue }
+            let time = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
+            candidates.append((id, Date(timeIntervalSince1970: time), Int(info.st_size)))
+        }
+        let sorted = candidates.sorted { ($0.savedAt, $0.id.uuidString) > ($1.savedAt, $1.id.uuidString) }
+        return Array(sorted.prefix(max(0, limits.versionsPerFile)))
+    }
+
+    private func validateReviewedVersionsNow(
+        _ expected: [LocalHistoryVersion], forPath path: String, isCancelled: () -> Bool
+    ) throws {
+        guard (1...2).contains(expected.count) else { throw LocalHistoryError.changed }
+        let versions = try reviewListNow(forPath: path, isCancelled: isCancelled)
+        guard let newest = expected.last,
+            let index = versions.firstIndex(where: { $0.matchesContent(newest) }),
+            expected.count == 1
+                || (versions[index].earlierVersionsPruned != true
+                    && versions.indices.contains(index + 1) && versions[index + 1].matchesContent(expected[0]))
+        else { throw LocalHistoryError.changed }
+    }
+
+    package func validateReviewedVersions(
+        _ expected: [LocalHistoryVersion], forPath path: String, isCancelled: () -> Bool
+    ) throws {
+        try queue.sync { try validateReviewedVersionsNow(expected, forPath: path, isCancelled: isCancelled) }
+    }
+
+    /// Reads either a selected version or an oldest-to-newest timeline pair, verifying the
+    /// exact entries the picker offered and, for a pair, that no retained version intervenes.
+    package func readReviewedVersions(
+        _ expected: [LocalHistoryVersion], forPath path: String, maximumBytes: Int,
+        isCancelled: () -> Bool
+    ) throws -> [Data] {
+        try queue.sync {
+            try validateReviewedVersionsNow(expected, forPath: path, isCancelled: isCancelled)
+            let home = folder(path)
+            return try expected.map {
+                try readReviewedVersion($0, from: home, maximumBytes: maximumBytes, isCancelled: isCancelled)
+            }
+        }
+    }
+
+    private func readReviewedVersion(
+        _ version: LocalHistoryVersion, from home: URL, maximumBytes: Int, isCancelled: () -> Bool
+    ) throws -> Data {
+        let limit = min(maximumBytes, limits.versionBytes)
+        let url = blob(home, version.id)
+        guard version.byteCount >= 0, version.byteCount <= limit else {
+            throw PrivateFileError.tooLarge(limit: limit, url: url)
+        }
+        let captured = try PrivateFileStore.readSample(
+            url, maximumBytes: version.byteCount, isCancelled: isCancelled)
+        guard captured.data.count == version.byteCount,
+            captured.after.map(FileSignature.init) == FileSignature(captured.before),
+            WorkspaceStore.fingerprint(captured.data) == version.sha256
+        else { throw LocalHistoryError.damaged }
+        return captured.data
+    }
+
+    /// Choose a name for the same version the picker offered. Perform the guard on the store
+    /// queue with the manifest update, so pruning or a changed entry cannot rebind the action.
+    package func setReviewedName(
+        _ name: String?, forPath path: String, version: LocalHistoryVersion, isCancelled: () -> Bool
+    ) throws {
+        try queue.sync {
+            guard !isCancelled() else { throw CancellationError() }
+            let home = folder(path)
+            let stored: (value: Manifest, bytes: Data)?
+            do { stored = try captureManifest(home) } catch { throw LocalHistoryError.damaged }
+            guard let stored,
+                let index = stored.value.versions.firstIndex(where: {
+                    $0.matchesContent(version) && $0.name == version.name
+                })
+            else { throw LocalHistoryError.changed }
+            _ = try readReviewedVersion(
+                version, from: home, maximumBytes: limits.versionBytes, isCancelled: isCancelled)
+            // The picker can read bounded orphaned copies, but a name changes the manifest.
+            // Require the verified record instead of reconstructing private history on Name.
+            var value = stored.value
+            value.path = path
+            value.versions[index].name = Self.normalizedVersionName(name)
+            try publish(value, in: home) {
+                beforeReviewedNamePublication?()
+                guard !isCancelled() else { throw CancellationError() }
+                let manifestURL = home.appendingPathComponent(Self.manifestName)
+                guard (try? PrivateFileStore.read(manifestURL, maximumBytes: Self.manifestBytes)) == stored.bytes
+                else { throw LocalHistoryError.changed }
+                guard !isCancelled() else { throw CancellationError() }
+            }
+        }
+    }
+
     /// Newest first.
     package func versions(forPath path: String) throws -> [LocalHistoryVersion] {
         queue.sync { Array((load(folder(path), path: path)?.versions ?? []).reversed()) }
@@ -852,7 +1089,9 @@ final package class LocalHistoryStore: @unchecked Sendable {
         }
         return removed
     }
-    private func readManifest(_ home: URL) throws -> Manifest? {
+    private func readManifest(_ home: URL) throws -> Manifest? { try captureManifest(home)?.value }
+
+    private func captureManifest(_ home: URL) throws -> (value: Manifest, bytes: Data)? {
         let data: Data
         do {
             data = try PrivateFileStore.read(
@@ -874,7 +1113,7 @@ final package class LocalHistoryStore: @unchecked Sendable {
         try PersistedFormat.check(data, context: "Local history")
         let value = try JSONDecoder().decode(Manifest.self, from: data)
         guard value.path.hasPrefix("/") else { throw LocalHistoryError.damaged }
-        return value
+        return (value, data)
     }
     private struct ForeignManifest: Error {}
     /// The folder's versions, oldest first, or nil when there is no folder. With a readable
@@ -912,13 +1151,13 @@ final package class LocalHistoryStore: @unchecked Sendable {
         found.sort { ($0.savedAt, $0.id.uuidString) < ($1.savedAt, $1.id.uuidString) }
         return Loaded(versions: found, manifestPath: nil, matches: false)
     }
-    private func publish(_ value: Manifest, in home: URL) throws {
+    private func publish(_ value: Manifest, in home: URL, beforePublication: () throws -> Void = {}) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try PrivateFileStore.write(
             try encoder.encode(value), to: home.appendingPathComponent(Self.manifestName),
             maximumBytes: Self.manifestBytes, synchronize: PrivateFileStore.flushToStorage,
-            synchronizeDirectory: PrivateFileStore.flushToStorage)
+            synchronizeDirectory: PrivateFileStore.flushToStorage, beforePublication: beforePublication)
     }
     /// A file inside the store is never given a history of its own.
     private func isInsideStore(_ path: String) -> Bool {
@@ -1026,10 +1265,24 @@ final package class LocalHistoryStore: @unchecked Sendable {
                 try FileManager.default.removeItem(at: entry.home)
                 continue
             }
-            let named = Set(entry.state.versions.map { $0.id.uuidString + ".bytes" })
+            var versions = entry.state.versions
+            if changed {
+                var survivor = versions.startIndex
+                var removedPredecessor = false
+                for id in entry.before where versions.indices.contains(survivor) {
+                    if versions[survivor].id == id {
+                        if removedPredecessor { versions[survivor].earlierVersionsPruned = true }
+                        removedPredecessor = false
+                        survivor += 1
+                    } else {
+                        removedPredecessor = true
+                    }
+                }
+            }
+            let named = Set(versions.map { $0.id.uuidString + ".bytes" })
             if let path = entry.state.manifestPath {
                 if changed {
-                    try publish(Manifest(version: 1, path: path, versions: entry.state.versions), in: entry.home)
+                    try publish(Manifest(version: 1, path: path, versions: versions), in: entry.home)
                 }
                 for file in try FileManager.default.contentsOfDirectory(atPath: entry.home.path)
                 where file.hasSuffix(".bytes") && !named.contains(file) {
