@@ -269,6 +269,7 @@ struct TTFrameMousePhase {
 
 @interface TTContentView : SCIContentView {
     TTFrameMousePhase _frameDown, _frameUp;
+    BOOL _showsFileReferenceCaret;
 }
 - (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
 @property(nonatomic, weak) TTEditor *editor;
@@ -484,18 +485,84 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     }
     return NO;
 }
+- (BOOL)wantsFileReferenceWithFlags:(NSEventModifierFlags)flags {
+    const NSEventModifierFlags held = flags &
+        (NSEventModifierFlagOption | NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagShift);
+    return held == NSEventModifierFlagOption;
+}
+- (NSInteger)fileReferenceByteAtLocation:(NSPoint)location {
+    const NSPoint point = [self convertPoint:location fromView:nil];
+    NSScrollView *scroll = self.enclosingScrollView;
+    if (!scroll || !NSPointInRect(point, self.visibleRect)) return NSNotFound;
+    const NSPoint origin = scroll.contentView.bounds.origin;
+    const CGFloat x = point.x - origin.x;
+    const CGFloat y = point.y - origin.y;
+    ScintillaView *engine = self.owner;
+    if (!engine || x < 0 || y < 0) return NSNotFound;
+    // Cocoa draws the gutter in a separate ruler outside this content view.
+    if (x < [engine message:SCI_GETMARGINLEFT] || !self.window) return NSNotFound;
+    const auto byte = [engine message:SCI_POSITIONFROMPOINT wParam:(uptr_t)x lParam:(sptr_t)y];
+    return byte >= 0 && byte <= [engine message:SCI_GETLENGTH] ? byte : NSNotFound;
+}
+- (void)clearFileReferenceCaret:(id<NSDraggingInfo>)sender {
+    if (!_showsFileReferenceCaret) return;
+    _showsFileReferenceCaret = NO;
+    [super draggingExited:sender];
+}
+- (BOOL)canReviewFiles:(NSArray<NSURL *> *)files fromDrag:(id<NSDraggingInfo>)sender {
+    TTEditor *editor = self.editor;
+    return files.count == 1 && !self.hasMarkedText
+        && (sender.draggingSourceOperationMask & NSDragOperationCopy)
+        && editor.reviewFileReferenceDrop && editor.allowsFileReferenceDrop && editor.allowsFileReferenceDrop()
+        && [self fileReferenceByteAtLocation:sender.draggingLocation] != NSNotFound;
+}
+- (NSDragOperation)updateDrag:(id<NSDraggingInfo>)sender entered:(BOOL)entered flags:(NSEventModifierFlags)flags {
+    if ([self isComparisonDestination]) {
+        [self clearFileReferenceCaret:sender];
+        return NSDragOperationNone;
+    }
+    NSArray<NSURL *> *files = [self droppedFileURLs:sender];
+    if (files.count && [self wantsFileReferenceWithFlags:flags]) {
+        if (![self canReviewFiles:files fromDrag:sender]) {
+            [self clearFileReferenceCaret:sender];
+            return NSDragOperationNone;
+        }
+        if (_showsFileReferenceCaret) [super draggingUpdated:sender];
+        else {
+            _showsFileReferenceCaret = YES;
+            [super draggingEntered:sender];
+        }
+        return NSDragOperationCopy;
+    }
+    [self clearFileReferenceCaret:sender];
+    if (files.count) return NSDragOperationCopy;
+    return entered ? [super draggingEntered:sender] : [super draggingUpdated:sender];
+}
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    if ([self isComparisonDestination]) return NSDragOperationNone;
-    return [self droppedFileURLs:sender].count ? NSDragOperationCopy : [super draggingEntered:sender];
+    return [self updateDrag:sender entered:YES flags:NSEvent.modifierFlags];
 }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    if ([self isComparisonDestination]) return NSDragOperationNone;
-    return [self droppedFileURLs:sender].count ? NSDragOperationCopy : [super draggingUpdated:sender];
+    return [self updateDrag:sender entered:NO flags:NSEvent.modifierFlags];
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    _showsFileReferenceCaret = NO;
+    [super draggingExited:sender];
 }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    return [self performDragOperation:sender flags:NSEvent.modifierFlags];
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender flags:(NSEventModifierFlags)flags {
+    [self clearFileReferenceCaret:sender];
     if ([self isComparisonDestination]) return NO;
     NSArray<NSURL *> *files = [self droppedFileURLs:sender];
     if (files.count) {
+        if ([self wantsFileReferenceWithFlags:flags]) {
+            if (![self canReviewFiles:files fromDrag:sender]) return NO;
+            const NSInteger byte = [self fileReferenceByteAtLocation:sender.draggingLocation];
+            if (byte == NSNotFound) return NO;
+            self.editor.reviewFileReferenceDrop(files.firstObject, byte);
+            return YES;
+        }
         // After the drag session ends, so an encoding question or an error is not shown mid-drag.
         dispatch_async(dispatch_get_main_queue(), ^{
             for (NSURL *file in files) {

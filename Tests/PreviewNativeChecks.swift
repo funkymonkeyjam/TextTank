@@ -379,6 +379,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
 
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("clipboard menu and untitled spreadsheet preview") { try untitledSpreadsheet() }
+        Checks.section("Paste Web Link") { try pasteWebLink(root: root) }
+        Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
+        Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
         Checks.section("Edit Markdown task text in Preview") { try editTaskText(root: root) }
@@ -695,6 +698,279 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(tableTab.viewMode == .source, "a document renamed to a type with no preview returns to Source")
         document.close()
         table.close()
+    }
+
+    private static func pasteWebLink(root: URL) throws {
+        let (document, tab) = try open("paste-link.md", "A [tea] Z\n", in: root.appendingPathComponent("paste-link"))
+        let editor = tab.activeEditor
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+            document.close()
+        }
+        let window = try requireValue(tab.hostWindow, "workspace window for web link")
+        _ = window.makeFirstResponder(editor)
+        let menu = try requireValue(
+            NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Paste Through")?.submenu,
+            "Edit Paste Through group")
+        let item = try requireValue(menu.item(withTitle: "Paste Web Link"), "Paste Web Link command")
+        try require(editor.setSelectionAnchor(7, caret: 2), "select the label backwards")
+        board.setString("https://example.invalid/a(b)?q=1&lang=en", forType: .string)
+        let generation = board.changeCount
+        check(tab.validateMenuItem(item), "Paste Web Link is available in Markdown Source")
+        try require(NSApp.sendAction(item.action!, to: tab, from: item), "dispatch Paste Web Link")
+        check(
+            editor.text == "A [\\[tea\\]](<https://example.invalid/a(b)?q=1&lang=en>) Z\n",
+            "uses the captured label and preserves the URL meaning")
+        check(board.changeCount == generation, "converting the URL does not write to the clipboard")
+        editor.executeCommand(undo)
+        check(
+            editor.text == "A [tea] Z\n" && editor.historyName(redo: true) == "Paste Web Link",
+            "one named Undo restores the exact text")
+        let typed = NSPasteboardItem()
+        typed.setString("https://[::1]/\u{301}path:more", forType: .URL)
+        typed.setString("Page [one]", forType: .init("public.url-name"))
+        board.clearContents()
+        board.writeObjects([typed])
+        let supplied = MarkdownWebLinkPaste.markup(from: board, label: "")
+        check(
+            supplied?.hasPrefix("[Page \\[one\\]](https://[::1]/") == true,
+            "typed URL title, IPv6 and combining path survive local conversion")
+        if let markup = MarkdownWebLinkPaste.markup(
+            url: "https://example.invalid/a(b)?x=&amp;", title: nil, label: "Link"),
+            case let .rendered(html) = MarkdownRenderer.render(markup)
+        {
+            check(
+                html.contains("href=\"https://example.invalid/a(b)?x=&amp;amp;\""),
+                "rendered link preserves raw parentheses and entity-looking query bytes")
+        } else {
+            check(false, "web link renders")
+        }
+        board.clearContents()
+        board.setString("javascript:alert(1)", forType: .string)
+        let beforeInvalid = editor.revision
+        tab.pasteWebLink(nil)
+        check(editor.revision == beforeInvalid, "unsupported URL schemes leave the selection alone")
+        editor.readOnly = true
+        check(!tab.validateMenuItem(item), "Paste Web Link is unavailable in a read-only editor")
+        editor.readOnly = false
+    }
+
+    private static func inspectReview(_ window: NSWindow, name: String, identifiers: Set<String>) throws {
+        let content = try requireValue(window.contentView, "review content")
+        let oldAppearance = window.appearance
+        let oldSize = window.contentRect(forFrameRect: window.frame).size
+        defer {
+            window.appearance = oldAppearance
+            window.setContentSize(oldSize)
+        }
+        window.setContentSize(window.contentMinSize)
+        let directory = ProcessInfo.processInfo.environment["TEXTTANK_REVIEW_CAPTURE_DIR"].map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            window.appearance = NSAppearance(named: appearance)
+            content.layoutSubtreeIfNeeded()
+            let controls = MarkdownDocumentLinkChecks.views(content).filter {
+                identifiers.contains($0.identifier?.rawValue ?? "")
+            }
+            check(
+                controls.count == identifiers.count
+                    && controls.allSatisfy {
+                        !$0.isHiddenOrHasHiddenAncestor && content.bounds.contains($0.convert($0.bounds, to: content))
+                            && $0.accessibilityLabel()?.isEmpty == false
+                    },
+                "review controls are named and inside minimum bounds in \(suffix): \(name)")
+            if let directory {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                content.displayIfNeeded()
+                let bitmap = try requireValue(
+                    content.bitmapImageRepForCachingDisplay(in: content.bounds), "review bitmap")
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                let png = try requireValue(bitmap.representation(using: .png, properties: [:]), "review PNG")
+                try png.write(to: directory.appendingPathComponent(name + "-" + suffix + ".png"), options: .atomic)
+            }
+        }
+    }
+
+    private static func pasteWithPreview(root: URL, listener: LoopbackListener) throws {
+        let (document, tab) = try open(
+            "paste-preview.md", "before after\r\n", in: root.appendingPathComponent("paste-preview"))
+        let editor = tab.activeEditor
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+            document.close()
+        }
+        let attr = NSAttributedString(
+            string: "A Bétà 👩‍💻\nSecond", attributes: [.font: NSFont.boldSystemFont(ofSize: 12)])
+        let rtf = try attr.data(
+            from: .init(location: 0, length: attr.length),
+            documentAttributes: [
+                .documentType: NSAttributedString.DocumentType.rtf
+            ])
+        check(
+            PasteRepresentation.richText.convert(rtf, newline: "\n") == attr.string,
+            "native RTF conversion preserves composed Unicode and paragraphs")
+        let item = NSPasteboardItem()
+        item.setString("plain", forType: .string)
+        item.setData(rtf, forType: .rtf)
+        item.setString("<p>HTML</p><img src=\"http://127.0.0.1:\(listener.port)/paste\">", forType: .html)
+        item.setString("https://example.invalid/path", forType: .URL)
+        item.setString("Name\tValue\nTea\t001", forType: .tabularText)
+        board.writeObjects([item])
+        let window = try requireValue(tab.hostWindow, "parent for Paste with a Preview")
+        let connectionCount = listener.connections
+        func begin() throws -> (sheet: NSWindow, formats: NSPopUpButton, output: NSTextView, paste: NSButton) {
+            _ = window.makeFirstResponder(editor)
+            tab.pasteWithPreview(nil)
+            wait("Paste with a Preview sheet") { window.attachedSheet != nil }
+            let sheet = try requireValue(window.attachedSheet, "preview sheet")
+            let views = MarkdownDocumentLinkChecks.views(sheet.contentView)
+            let formats = try requireValue(views.compactMap { $0 as? NSPopUpButton }.first, "format chooser")
+            let output = try requireValue(views.compactMap { $0 as? NSTextView }.first, "paste output")
+            let paste = try requireValue(
+                views.compactMap { $0 as? NSButton }.first {
+                    $0.identifier?.rawValue == "paste.review.apply"
+                }, "Apply control")
+            return (sheet, formats, output, paste)
+        }
+        func choose(_ name: String, in formats: NSPopUpButton) throws {
+            try require(formats.item(withTitle: name) != nil, "offered format: \(name)")
+            formats.selectItem(withTitle: name)
+            try require(NSApp.sendAction(formats.action!, to: formats.target, from: formats), "choose \(name)")
+        }
+        func ready(_ detail: String, in sheet: NSWindow, paste: NSButton) throws {
+            let fields = MarkdownDocumentLinkChecks.views(sheet.contentView).compactMap { $0 as? NSTextField }
+            let prepared = wait(detail, timeout: 8) {
+                paste.isEnabled || fields.contains { !$0.isHidden && !$0.stringValue.isEmpty }
+            }
+            let feedback = fields.filter { !$0.isHidden }.map(\.stringValue).joined(separator: " ")
+            try require(prepared && paste.isEnabled, "\(detail): \(feedback)")
+        }
+        try require(editor.setSelectionAnchor(6, caret: 6), "mid-paragraph caret for table paste")
+        let review = try begin()
+        check(
+            !review.paste.isEnabled && review.output.string.isEmpty, "no conversion or Apply before choosing a format")
+        defer {
+            if let sheet = window.attachedSheet, sheet.identifier?.rawValue == "paste.review" {
+                FormPanel.visible.first(where: { $0.window === sheet })?.close()
+            }
+        }
+        try choose("HTML as Plain Text", in: review.formats)
+        try ready("inert HTML materialized", in: review.sheet, paste: review.paste)
+        check(
+            review.output.string.contains("HTML") && listener.connections == connectionCount,
+            "HTML preview extracts text without navigating to external resources")
+        try choose("Web Link as Markdown", in: review.formats)
+        try ready("Markdown web link materialized", in: review.sheet, paste: review.paste)
+        check(
+            review.output.string == "[https://example.invalid/path](https://example.invalid/path)",
+            "the Markdown URL choice previews the actual link markup")
+        try choose("Table as Markdown", in: review.formats)
+        try ready("Markdown table materialized", in: review.sheet, paste: review.paste)
+        let table = review.output.string
+        check(
+            table.hasPrefix("\r\n\r\n|") && table.hasSuffix("\r\n\r\n"),
+            "shown conversion includes the exact Markdown table boundaries")
+        try inspectReview(
+            review.sheet, name: "paste-review",
+            identifiers: ["paste.review.format", "paste.review.cancel", "paste.review.apply"])
+        review.paste.performClick(nil)
+        try require(wait("shown bytes pasted", timeout: 8) { window.attachedSheet == nil }, "Apply closes the review")
+        check(
+            editor.text.utf8.elementsEqual(("before" + table + " after\r\n").utf8),
+            "Apply inserts exactly the displayed conversion")
+        editor.executeCommand(undo)
+        check(editor.text == "before after\r\n", "Undo restores the previous state")
+        let stale = try begin()
+        try choose("Plain Text", in: stale.formats)
+        try ready("plain text preview", in: stale.sheet, paste: stale.paste)
+        let revision = editor.revision
+        board.clearContents()
+        board.setString("same format, new text", forType: .string)
+        stale.paste.performClick(nil)
+        check(editor.revision == revision && !stale.paste.isEnabled, "replaced clipboard cannot apply the old preview")
+        let cancel = MarkdownDocumentLinkChecks.views(stale.sheet.contentView).compactMap { $0 as? NSButton }
+            .first { $0.identifier?.rawValue == "paste.review.cancel" }
+        try require(cancel?.keyEquivalent == "\u{1b}", "Escape cancels the conversion review")
+        cancel?.performClick(nil)
+        wait("preview review canceled") { window.attachedSheet == nil }
+        check(editor.revision == revision && editor.text == "before after\r\n", "Cancel preserves document bytes")
+    }
+
+    private static func dropAsReference(root: URL) throws {
+        let folder = root.appendingPathComponent("drop-reference", isDirectory: true)
+        let (document, tab) = try open("reference.md", "é after\n", in: folder)
+        let editor = tab.activeEditor
+        defer { document.close() }
+        try document.read(
+            from: try requireValue(document.fileURL, "saved Markdown base"), ofType: TextDocument.plainTextType)
+        try require(document.diskReadIdentity != nil, "disk admission records the reference base identity")
+        let file = folder.appendingPathComponent("a [b] #.txt")
+        try Data([0, 0xff]).write(to: file, options: .withoutOverwriting)
+        let window = try requireValue(tab.hostWindow, "reference sheet parent")
+        _ = window.makeFirstResponder(editor)
+        try require(editor.setSelectionAnchor(3, caret: 8), "selection separate from drop")
+        func begin() throws -> NSWindow {
+            try require(tab.canDropFileReference(in: editor), "eligible Markdown source reference target")
+            tab.reviewDroppedFileReference(file, at: 2, in: editor)
+            wait("owned file reference sheet") { window.attachedSheet != nil }
+            return try requireValue(window.attachedSheet, "file reference review")
+        }
+        func button(_ action: String, in sheet: NSWindow) throws -> NSButton {
+            try requireValue(
+                MarkdownDocumentLinkChecks.views(sheet.contentView).compactMap { $0 as? NSButton }.first {
+                    $0.identifier?.rawValue == "fileReference." + action
+                }, "file reference action " + action)
+        }
+        let sheet = try begin()
+        let cancel = try button("cancel", in: sheet)
+        try inspectReview(
+            sheet, name: "file-reference",
+            identifiers: ["fileReference.cancel", "fileReference.open", "fileReference.path", "fileReference.link"])
+        check(cancel.keyEquivalent == "\u{1b}", "reference review can be canceled by Escape")
+        let revision = editor.revision
+        cancel.performClick(nil)
+        wait("reference cancellation") { window.attachedSheet == nil }
+        check(
+            editor.revision == revision && editor.selectionAnchor == 3 && editor.selectionCaret == 8,
+            "cancel leaves the exact selection and editor unchanged")
+        let next = try begin()
+        let link = try button("link", in: next)
+        try require(link.isEnabled, "a verified saved file provides a relative base")
+        link.performClick(nil)
+        try require(
+            wait("relative reference inserted", timeout: 8) { window.attachedSheet == nil }, "insert closes the review")
+        check(
+            editor.text == "é[a \\[b\\] #.txt](a%20%5Bb%5D%20%23.txt) after\n",
+            "insert binds to the captured UTF-8 drop offset rather than the unrelated selection")
+        check(
+            NSDocumentController.shared.document(for: file) == nil && (try? Data(contentsOf: file)) == Data([0, 0xff]),
+            "referencing leaves the binary target unopened and its bytes intact")
+        editor.executeCommand(undo)
+        check(editor.text == "é after\n", "one Undo restores the original reference source")
+        let stale = try begin()
+        try FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("original-reference.txt"))
+        try Data([0xff, 0]).write(to: file, options: .withoutOverwriting)
+        try button("path", in: stale).performClick(nil)
+        wait("changed file refused") {
+            MarkdownDocumentLinkChecks.views(stale.contentView).compactMap { $0 as? NSTextField }
+                .contains { !$0.isHidden && $0.stringValue.contains("file changed") }
+        }
+        check(editor.text == "é after\n", "a replacement cannot authorize the reviewed path insertion")
+        try button("cancel", in: stale).performClick(nil)
+        wait("stale review dismissed") { window.attachedSheet == nil }
     }
 
     private static func untitledSpreadsheet() throws {

@@ -419,6 +419,9 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, copy, nullable) NSArray<NSMenuItem *> * _Nonnull (^sourceActions)(void);
 /// The application builds a fresh Paste Through submenu for the focused source pane.
 @property(nonatomic, copy, nullable) NSMenu * _Nullable (^pasteThroughMenu)(void);
+/// Deliberate file referencing is offered only for an eligible mounted Markdown source view.
+@property(nonatomic, copy, nullable) BOOL (^allowsFileReferenceDrop)(void);
+@property(nonatomic, copy, nullable) void (^reviewFileReferenceDrop)(NSURL *file, NSInteger byte);
 @property(nonatomic, copy, nullable) void (^onWordTyped)(void);
 /// Active snippet only: +1 Tab, -1 Backtab, 0 Escape. NO keeps ordinary editor routing.
 @property(nonatomic, copy, nullable) BOOL (^onSnippetKey)(NSInteger direction);

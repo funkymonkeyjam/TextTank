@@ -254,6 +254,9 @@ extension AppDelegate {
             title: Strings.text("links.insert", "Insert Document Link…"),
             action: #selector(EditorWindowController.insertDocumentLink(_:)))
         typing.addItem(
+            title: Strings.text("reference.insert.command", "Insert File Reference…"),
+            action: #selector(EditorWindowController.chooseFileReference(_:)))
+        typing.addItem(
             title: "Manage Snippets…", action: #selector(SnippetController.manageSnippets(_:)), target: snippets)
         typing.addItem(
             title: Strings.text("typing.symbols", "Emoji & Symbols"),

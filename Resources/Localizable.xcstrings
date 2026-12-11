@@ -1,6 +1,446 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "form.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "paste.review.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "paste.review.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard or insertion point changed. Try again."
+          }
+        }
+      }
+    },
+    "paste.review.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Format"
+          }
+        }
+      }
+    },
+    "paste.review.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste with a Preview…"
+          }
+        }
+      }
+    },
+    "paste.review.converting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Paste Preview"
+          }
+        }
+      }
+    },
+    "paste.review.format": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard Format"
+          }
+        }
+      }
+    },
+    "paste.review.html": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTML as Plain Text"
+          }
+        }
+      }
+    },
+    "paste.review.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This paste command is not recorded in macros."
+          }
+        }
+      }
+    },
+    "paste.review.noFormats": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copied item has no supported text format."
+          }
+        }
+      }
+    },
+    "paste.review.oneItem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy one item to review it before pasting."
+          }
+        }
+      }
+    },
+    "paste.review.output": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text to Insert"
+          }
+        }
+      }
+    },
+    "paste.review.plain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plain Text"
+          }
+        }
+      }
+    },
+    "paste.review.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Preview Ready"
+          }
+        }
+      }
+    },
+    "paste.review.rich": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rich Text as Plain Text"
+          }
+        }
+      }
+    },
+    "paste.review.table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table as Markdown"
+          }
+        }
+      }
+    },
+    "paste.review.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste with a Preview"
+          }
+        }
+      }
+    },
+    "paste.review.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This format is unavailable, unsupported or exceeds the 256 KiB paste limit."
+          }
+        }
+      }
+    },
+    "paste.review.url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Address"
+          }
+        }
+      }
+    },
+    "paste.review.webLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Link as Markdown"
+          }
+        }
+      }
+    },
+    "paste.web.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy one web URL and use a caret or a short single-line label."
+          }
+        }
+      }
+    },
+    "paste.web.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Web Link"
+          }
+        }
+      }
+    },
+    "reference.insert.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "reference.insert.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed. Cancel and choose it again."
+          }
+        }
+      }
+    },
+    "reference.insert.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose File"
+          }
+        }
+      }
+    },
+    "reference.insert.choose.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local file to reference."
+          }
+        }
+      }
+    },
+    "reference.insert.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert File Reference…"
+          }
+        }
+      }
+    },
+    "reference.insert.invalidPath": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a file with a shorter path and without control characters."
+          }
+        }
+      }
+    },
+    "reference.insert.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Relative Link"
+          }
+        }
+      }
+    },
+    "reference.insert.longLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The relative path is too long for a Markdown link."
+          }
+        }
+      }
+    },
+    "reference.insert.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File reference insertion is not recorded in macros."
+          }
+        }
+      }
+    },
+    "reference.insert.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open File"
+          }
+        }
+      }
+    },
+    "reference.insert.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Path"
+          }
+        }
+      }
+    },
+    "reference.insert.preview.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File reference text"
+          }
+        }
+      }
+    },
+    "reference.insert.preview.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative Markdown link"
+          }
+        }
+      }
+    },
+    "reference.insert.preview.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose how to use this file. Insert Path adds its absolute location to your document."
+          }
+        }
+      }
+    },
+    "reference.insert.preview.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absolute path"
+          }
+        }
+      }
+    },
+    "reference.insert.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save this document in a verified local folder to insert a relative link."
+          }
+        }
+      }
+    },
+    "reference.insert.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert File Reference"
+          }
+        }
+      }
+    },
+    "reference.insert.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The location isn’t responding. Check the file in Finder and try again."
+          }
+        }
+      }
+    },
     "favorites.opening": {
       "extractionState": "manual",
       "localizations": {

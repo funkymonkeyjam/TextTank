@@ -8,6 +8,26 @@ enum MarkdownTablePasteStyle: String {
     case withoutHeaders = "Paste as Markdown Table without Headers"
 }
 
+@MainActor func markdownTableInsertion(
+    _ table: String, in editor: TTEditor, from start: Int, to end: Int, newline: String
+)
+    -> String
+{
+    var prefix = "", suffix = ""
+    if start > 0 {
+        let line = editor.physicalLineRange(at: start)
+        if start > line.location {
+            prefix = newline + newline
+        } else if editor.physicalLineRange(at: start - 1).length > 0 {
+            prefix = newline
+        }
+    }
+    if end < editor.byteLength {
+        suffix = end < NSMaxRange(editor.physicalLineRange(at: end)) ? newline + newline : newline
+    }
+    return prefix + table + suffix
+}
+
 extension EditorWindowController {
     var canPasteMarkdownTable: Bool {
         isActiveTab && viewMode != .preview && !activeEditor.readOnly && activeEditor.selectionCount == 1
@@ -51,22 +71,13 @@ extension EditorWindowController {
                 return
             }
             let start = min(anchor, caret), end = max(anchor, caret)
-            var prefix = "", suffix = ""
-            if start > 0 {
-                let line = editor.physicalLineRange(at: start)
-                if start > line.location {
-                    prefix = newline + newline
-                } else if editor.physicalLineRange(at: start - 1).length > 0 {
-                    prefix = newline
-                }
-            }
-            if end < editor.byteLength {
-                suffix = end < NSMaxRange(editor.physicalLineRange(at: end)) ? newline + newline : newline
-            }
             let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
                 in: editor, reason: "Pasting a Markdown table is not recorded in macros yet.")
             let prior = editor.exchangeNextUndoName(style.rawValue)
-            let changed = editor.replaceSelection(prefix + table + suffix)
+            let changed = editor.replaceSelection(
+                markdownTableInsertion(
+                    table, in: editor, from: start, to: end,
+                    newline: newline))
             _ = editor.exchangeNextUndoName(prior)
             finish?(changed)
         }

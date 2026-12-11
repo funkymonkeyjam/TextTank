@@ -388,6 +388,7 @@ struct CommandRecents: Equatable {
         case "copyLinkToRange:": return ("Copies a selection location and the full local file path", nil)
         case "copyLinkToSymbol:": return ("Copies a symbol name and the full local file path", nil)
         case "insertDocumentLink:": return ("Choose a file and optional heading • Edits Markdown", nil)
+        case "chooseFileReference:": return ("Reviews a local file path or relative Markdown link", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
         case "manageNamedBookmarkSets:":
@@ -408,6 +409,8 @@ struct CommandRecents: Equatable {
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)
         case "copy:": return ("Reads selection • Writes clipboard", nil)
         case "paste:": return ("Reads clipboard • Changes editor text", nil)
+        case "pasteWebLink:": return ("Reads a clipboard web URL • Inserts a Markdown link", nil)
+        case "pasteWithPreview:": return ("Reviews a clipboard format before inserting its converted text", nil)
         case "undo:", "redo:": return ("Reads edit history • Changes active text", nil)
         case "saveDocument:", "saveDocumentAs:", "saveAllDocuments:", "saveCopy:":
             return ("Reads document text • Writes files to disk", nil)

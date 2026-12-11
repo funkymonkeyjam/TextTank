@@ -218,8 +218,12 @@ private struct AutomationCheckboxEdits {
         populateInvocations(result)
         return result
     }
-    func pasteThroughMenu() -> NSMenu {
-        let menu = NSMenu(title: Strings.text("automation.paste_through", "Paste Through"))
+    private final class PasteThroughMenu: NSMenu {
+        var configureEditorAction: ((NSMenuItem) -> Void)?
+    }
+    func pasteThroughMenu(configureEditorAction: ((NSMenuItem) -> Void)? = nil) -> NSMenu {
+        let menu = PasteThroughMenu(title: Strings.text("automation.paste_through", "Paste Through"))
+        menu.configureEditorAction = configureEditorAction
         menu.identifier = .init("TextTank.PasteThrough")
         menu.delegate = self
         populateInvocations(menu)
@@ -258,6 +262,17 @@ private struct AutomationCheckboxEdits {
                 withTitle: MarkdownTablePasteStyle.withoutHeaders.rawValue,
                 action: #selector(EditorWindowController.pasteAsMarkdownTableWithoutHeaders(_:)),
                 keyEquivalent: "")
+            for (title, action) in [
+                (Strings.text("paste.web.title", "Paste Web Link"), #selector(EditorWindowController.pasteWebLink(_:))),
+                (
+                    Strings.text("paste.review.command", "Paste with a Preview…"),
+                    #selector(EditorWindowController.pasteWithPreview(_:))
+                )
+            ] {
+                let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                (menu as? PasteThroughMenu)?.configureEditorAction?(item)
+                menu.addItem(item)
+            }
         }
         let lastPaste = paste ? try? savedPasteChoice() : nil
         if menu.identifier?.rawValue == "TextTank.AutomationLauncher" {
