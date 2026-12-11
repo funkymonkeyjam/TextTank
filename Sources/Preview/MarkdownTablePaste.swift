@@ -8,7 +8,9 @@ enum MarkdownTablePasteStyle: String {
     case withoutHeaders = "Paste as Markdown Table without Headers"
 }
 
-func markdownTableInsertion(_ table: String, in editor: TTEditor, from start: Int, to end: Int, newline: String)
+@MainActor func markdownTableInsertion(
+    _ table: String, in editor: TTEditor, from start: Int, to end: Int, newline: String
+)
     -> String
 {
     var prefix = "", suffix = ""

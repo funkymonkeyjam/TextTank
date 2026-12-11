@@ -133,7 +133,7 @@ extension EditorWindowController {
     func review(_ file: URL, base: FileReferenceBase?) async {
         guard windowForPresentation != nil else { return }
         do {
-            let identity = try await FileReferenceProbe.read(file, read: FileReferenceProbe.fileIdentity)
+            let identity = try await FileReferenceProbe.read(file) { try FileReferenceProbe.fileIdentity($0) }
             guard let window = windowForPresentation else { throw FormFailure.documentChanged }
             FileReferenceReview(target: self, file: file, identity: identity, base: base).show(in: window)
         } catch {
@@ -167,7 +167,8 @@ extension EditorWindowController {
 
     func open(_ file: URL, identity: WorkspaceLocationIdentity) async {
         do {
-            guard try await FileReferenceProbe.read(file, read: FileReferenceProbe.fileIdentity) == identity else {
+            let current = try await FileReferenceProbe.read(file) { try FileReferenceProbe.fileIdentity($0) }
+            guard current == identity else {
                 throw FormFailure.documentChanged
             }
             try requireCurrent()
