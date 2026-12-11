@@ -774,11 +774,29 @@
     "title" : "Paste Through"
   },
   {
-    "action" : "pasteAsMarkdownTable:",
+    "action" : "pasteWebLink:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.7.0",
+    "target" : "responder",
+    "title" : "Paste Web Link"
+  },
+  {
+    "action" : "pasteWithPreview:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.7.1",
+    "target" : "responder",
+    "title" : "Paste with a Preview…"
+  },
+  {
+    "action" : "pasteAsMarkdownTable:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.7.2",
     "target" : "responder",
     "title" : "Paste as Markdown Table with Headers"
   },
@@ -787,7 +805,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.7.1",
+    "position" : "2.7.3",
     "target" : "responder",
     "title" : "Paste as Markdown Table without Headers"
   },
@@ -796,7 +814,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "AE932D35-4371-4D64-9091-95780DCD2441",
-    "position" : "2.7.2",
+    "position" : "2.7.4",
     "target" : "explicit",
     "title" : "★ Add to Reminders"
   },
@@ -805,7 +823,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.7.3",
+    "position" : "2.7.5",
     "target" : "explicit",
     "title" : "Manage Automations…"
   },
@@ -1845,11 +1863,20 @@
     "title" : "Insert Document Link…"
   },
   {
-    "action" : "manageSnippets:",
+    "action" : "chooseFileReference:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.23.6",
+    "target" : "responder",
+    "title" : "Insert File Reference…"
+  },
+  {
+    "action" : "manageSnippets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.7",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },
@@ -1858,7 +1885,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.7",
+    "position" : "2.23.8",
     "target" : "explicit",
     "title" : "Emoji & Symbols"
   },

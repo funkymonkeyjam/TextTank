@@ -168,3 +168,6 @@ Open Compare with Saved Version and Compare with Earlier Version. Check source t
 
 Create a recovery draft from a synthetic crash or a disposable copy, then launch TextTank. Choose Review… in the recovery prompt: check the draft, its saved file and its state, cancel the comparison, then use Recover Selected. Confirm the recovery copy is still present after Cancel and that comparing never wrote either side. Provider-backed originals and physical VoiceOver need separate observation.
 
+## Reviewed paste and file references (Batch 12, DS-107)
+
+Use private clipboard fixtures and disposable files. Run Paste Web Link with a selected label and with a typed URL title. Check rendered link meaning, Undo, and a rejected URL. In Paste with a Preview, change formats while conversion is pending, check minimum size, light and dark and Tab/Escape, then replace the clipboard and confirm Apply refuses the old preview. Verify ordinary Paste and Paste Through. In a saved Markdown document, Option-drop one file into the middle of a line. Inspect the path and link text, cancel and retry, insert at the drop point and undo. Use the keyboard picker, test a changed file, a clone and an unsaved document. Record physical Finder, assistive technology and provider cases separately.

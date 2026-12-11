@@ -1387,7 +1387,8 @@ extension DocumentChecks {
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
                     "shareDocumentCopy:", "reviewSelectionForSharing:", "dragExcerpt:", "showFileInformation:",
                     "copyForThisMacOnly:",
-                    "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:"
+                    "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
+                    "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:"
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })

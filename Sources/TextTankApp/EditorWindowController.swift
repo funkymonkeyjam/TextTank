@@ -318,7 +318,22 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
                 return item
             }
         }
-        editor.pasteThroughMenu = { EditorServices.current?.automations?.pasteThroughMenu() }
+        editor.pasteThroughMenu = { [weak self, weak editor] in
+            guard let self, let editor, activeEditor === editor else { return nil }
+            let captured = sourceContext
+            return EditorServices.current?.automations?.pasteThroughMenu { [weak self] item in
+                item.target = self
+                item.representedObject = captured
+            }
+        }
+        editor.allowsFileReferenceDrop = { [weak self, weak editor] in
+            guard let self, let editor else { return false }
+            return canDropFileReference(in: editor)
+        }
+        editor.reviewFileReferenceDrop = { [weak self, weak editor] file, byte in
+            guard let self, let editor else { return }
+            reviewDroppedFileReference(file, at: byte, in: editor)
+        }
         editor.menu = EditorServices.current?.automations?.contextMenu()
     }
     /// Reading currentEditor never creates the window's shared field editor.
@@ -2172,6 +2187,11 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(copyLinkToRange(_:)): return matchesSourceContext(item) && canCopyLinkToRange
         case #selector(copyLinkToSymbol(_:)): return matchesSourceContext(item) && canCopyLinkToSymbol
         case #selector(insertDocumentLink(_:)): return canInsertDocumentLink
+        case #selector(pasteWebLink(_:)):
+            return matchesSourceContext(item) && canStartReviewedPaste(markdown: true)
+        case #selector(pasteWithPreview(_:)):
+            return matchesSourceContext(item) && canStartReviewedPaste(markdown: false)
+        case #selector(chooseFileReference(_:)): return canChooseFileReference
         case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument
         case #selector(showFileInformation(_:)): return canShowFileInformation

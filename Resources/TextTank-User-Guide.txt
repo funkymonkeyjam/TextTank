@@ -109,6 +109,10 @@ View → Preview → Source / Preview / Both chooses what a tab shows. Source is
 
 Copy a range of spreadsheet cells, place the caret in Source, then right-click or Control-click and choose Paste Through. The same choices are available under Edit → Paste Through. Choose Paste as Markdown Table with Headers to use the first copied row as column headings. Choose Paste as Markdown Table without Headers to keep every copied row as data. The latter writes an empty header line in Markdown source, which Preview hides. A line break within a cell becomes a space. Undo removes the whole paste.
 
+In Markdown Source, choose Edit → Paste Through → Paste Web Link to use the copied web address and selected text. With a caret, TextTank uses a supplied page title or the web address. Choose Paste with a Preview to review one clipboard representation. Rich Text and HTML are converted to plain text; Table is converted to Markdown. Choose a format, inspect the exact output, then choose Paste. The maximum input and output are 256 KiB. Press Escape to cancel.
+
+In Markdown Source, hold Option while dropping one local file to review a relative Markdown link, its full path, or opening the file. The keyboard route is Edit → Typing → Insert File Reference. A relative link uses the saved document’s folder. The Insert Path choice shows the full path that will become part of the document.
+
 To copy a Markdown table into Excel, right-click a cell in Preview or Both and choose Copy Table for Excel. Paste into the first destination cell in your spreadsheet. TextTank copies the entire table as tab-separated values, using the displayed text and any visible header row. Excel applies its own number and date formatting.
 
 In Markdown Preview or Both, click a task checkbox to check or uncheck it. You can also focus it with Tab and press Space. Click the text beside a checkbox to edit the task’s Markdown, or Tab to the text and press Return. Return applies the edit, Shift-Return adds a line, and Escape cancels. Each toggle updates the task’s marker in Source and takes one Undo. Save writes the changes to the Markdown file.
