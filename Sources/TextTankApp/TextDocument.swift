@@ -415,6 +415,7 @@ import UniformTypeIdentifiers
     }
 
     func externalNoticeChanged() {
+        NotificationCenter.default.post(name: .textTankExternalNoticesDidChange, object: self)
         showSaveState(recoveryCopyKept: recoveryCopyKept)
         for p in presentations { p.configureExternalReload() }
         presentation?.host.metadataChanged()

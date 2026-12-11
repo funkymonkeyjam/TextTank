@@ -419,6 +419,8 @@ struct CommandRecents: Equatable {
         case "convertEncoding:": return ("Reads current document • Changes format used on its next save", nil)
         case "reloadEncoding:", "revertDocumentToSaved:":
             return ("Reads saved file • Reloads document contents after the normal review", nil)
+        case "reviewConflicts:":
+            return ("Lists every open file that changed on disk and reviews each one individually", nil)
         case "checkExternalChanges:", "compareWithSavedVersion:":
             return ("Reads active document and saved file • Shows differences or external status", nil)
         case "compareWithEarlierVersion:":

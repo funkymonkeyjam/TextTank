@@ -664,6 +664,9 @@ package struct LocalHistoryVersion: Codable, Equatable, Sendable {
     package let kind: Kind
     /// How the bytes were encoded, when TextTank knew. Nil means detect when reading.
     package let format: FileFormat?
+    /// 035: an optional label the person gave this exact save. Display only: a name never
+    /// changes which bytes are kept or how long they are kept.
+    package var name: String? = nil
 }
 
 /// Owner decision B, 23 November 2026. `totalBytes` is decimal megabytes so the store never
@@ -783,6 +786,42 @@ final package class LocalHistoryStore: @unchecked Sendable {
     /// Deletes the kept versions of one file, or of every file, without blocking the caller.
     package func clear(path: String?, completion: @escaping @Sendable (Result<LocalHistoryUsage, Error>) -> Void) {
         queue.async { [self] in completion(Result { try clearNow(path) }) }
+    }
+    /// 035: labels one kept version, or removes its label when `name` is nil or blank. Only the
+    /// manifest changes; the bytes and the retention rules stay exactly as they were.
+    package func setName(
+        _ name: String?, forPath path: String, version id: UUID,
+        completion: (@Sendable (Result<Void, Error>) -> Void)? = nil
+    ) {
+        queue.async { [self] in
+            let result = Result { try setNameNow(name, path: path, version: id) }
+            completion?(result)
+        }
+    }
+    package func setName(_ name: String?, forPath path: String, version id: UUID) throws {
+        try queue.sync { try setNameNow(name, path: path, version: id) }
+    }
+    /// Long enough for a sentence, short enough for a row. Control characters and newlines are
+    /// removed; the result is trimmed again.
+    package static func normalizedVersionName(_ name: String?) -> String? {
+        guard let name else { return nil }
+        let cleaned = String(
+            name.unicodeScalars.filter {
+                $0.properties.generalCategory != .control && $0.properties.generalCategory != .lineSeparator
+                    && $0.properties.generalCategory != .paragraphSeparator
+            }.prefix(120))
+        let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+    private func setNameNow(_ name: String?, path: String, version id: UUID) throws {
+        guard path.hasPrefix("/") else { throw LocalHistoryError.missing }
+        let home = folder(path)
+        guard let found = load(home, path: path), !found.foreign,
+            let index = found.versions.firstIndex(where: { $0.id == id })
+        else { throw LocalHistoryError.missing }
+        var value = Manifest(version: 1, path: path, versions: found.versions)
+        value.versions[index].name = Self.normalizedVersionName(name)
+        try publish(value, in: home)
     }
     /// Newest first.
     package func versions(forPath path: String) throws -> [LocalHistoryVersion] {

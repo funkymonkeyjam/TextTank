@@ -301,6 +301,13 @@ enum SnapshotLabel {
         return url
     }
     static func originName(of snapshot: RecoverySnapshot) -> String? { origin(of: snapshot)?.lastPathComponent }
+    /// The draft's display name: the Keep Both copy name when there is one, otherwise the saved
+    /// file's name, otherwise a plain untitled description (033).
+    static func name(originalURL: String?, diskCopyName: String?) -> String {
+        if let diskCopyName, !diskCopyName.isEmpty { return diskCopyName }
+        guard let text = originalURL, let url = URL(string: text), url.isFileURL else { return "Untitled draft" }
+        return url.lastPathComponent
+    }
     /// One line of the launch prompt: name, folder and time.
     static func line(for snapshot: RecoverySnapshot) -> String {
         line(originalURL: snapshot.originalURL, saved: snapshot.savedAt)

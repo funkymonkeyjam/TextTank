@@ -67,3 +67,8 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 ## Workspace navigation
 
 042 maps to NamedWorkspace, NamedWorkspacePanel and AutomaticSessionChecks. 044 maps to WorkspaceBrowserCore, WorkspaceBrowserController, WorkspaceBrowserChecks and WorkspaceSidebarChecks. 045 maps to CreateBeside and WorkspaceSidebarChecks. 048 maps to TabOverview, TabGroupCore, TabGroupCoreChecks and TabGroupNativeChecks. 018 maps to NamedBookmarkSets, NamedBookmarkPanel, RangeLink and DocumentOpenSaveChecks. These Mac additions retain the existing per-capability parity requirements.
+
+## Recovery, versions and changed files (Batch 11)
+
+031 maps to TextTankApp/ConflictQueue.swift, ExternalFileObservation and AppDelegate. ConflictQueueChecks covers one row per document, unchanged documents, completion, Keep Both and clearing. 036 maps to CompareService/CompareProvenance, CompareController.sourceHeading and MergeController; CompareProvenanceChecks covers the headings and roles. 033 maps to TextTankApp/RecoveryReview.swift and AppDelegate's launch prompt; RecoveryReviewChecks covers matching, differing, missing and unchanged drafts. 034 and 035 map to EarlierVersionsPanel, LocalHistoryStore.setName and PrivateFileStore; VersionHistoryNamingChecks covers naming, persistence, bounds and line counting. Physical assistive technology, provider-backed files and real crash states remain outside these checks.
+

@@ -146,6 +146,7 @@ import EditorBridge
     @discardableResult func chooseDestination(_ side: CompareSide) -> Bool {
         guard ready, canChoose(side) else { return false }
         destination = side
+        comparison?.destinationChanged()
         selectedBlocks.removeAll()
         selectionStamp = comparison?.comparisonStamp
         updateSelection()

@@ -69,6 +69,13 @@ import AppKit
             return CompareController.key?.validateMenuItem(item) ?? false
         case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil
         case #selector(newDocument(_:)), #selector(clearLocalHistory(_:)): return !CompareCommandScope.blocksWorkspace
+        case #selector(reviewConflicts(_:)):
+            let pending = ConflictQueue.rows().count
+            item.toolTip =
+                pending == 0
+                ? "No open file has changed on disk."
+                : "Review \(pending) changed file\(pending == 1 ? "" : "s") in one list."
+            return pending > 0 && !CompareCommandScope.blocksWorkspace
         case #selector(performTabCommand(_:)):
             guard let raw = item.representedObject as? String, let command = TabCommand(rawValue: raw) else {
                 return false
@@ -711,6 +718,20 @@ import AppKit
     }
     /// Compare › Clear Local History… (DS-D10): for the current file, or for everything, after a
     /// confirmation sheet. It deletes private copies only.
+    private var conflictQueue: ConflictQueue?
+    /// 031: one list for every open document whose saved file changed outside TextTank.
+    @objc func reviewConflicts(_ sender: Any?) {
+        guard !CompareCommandScope.blocksWorkspace else { return }
+        if let open = conflictQueue, open.isVisible {
+            open.show()
+            return
+        }
+        // A closed FormPanel cannot be reopened; each review starts from a fresh list.
+        let queue = ConflictQueue(app: self)
+        conflictQueue = queue
+        queue.onClose = { [weak self] in self?.conflictQueue = nil }
+        queue.show()
+    }
     @objc func clearLocalHistory(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace else { return }
         LocalHistory.clear(for: currentDocument, in: workspaceWindow)
@@ -1092,14 +1113,20 @@ import AppKit
             alert.messageText = "Recover unsaved documents?"
             alert.informativeText = Self.recoveryPromptText(headers: headers)
             alert.addButton(withTitle: "Recover")
+            // 033: review the drafts against their saved files before deciding. The panel never
+            // recovers, discards or writes anything.
+            alert.addButton(withTitle: "Review…")
             alert.addButton(withTitle: "Later")
             alert.addButton(withTitle: "Discard…")
-            switch alert.runModal() {
-            case .alertFirstButtonReturn:
+            switch alert.run() {
+            case .button(0):
                 for header in headers {
                     try openRecovered([TextDocument.recovery.load(listed: header)], originals: originals)
                 }
-            case .alertThirdButtonReturn:
+            case .button(1):
+                showRecoveryReview(headers)
+                return
+            case .button(3):
                 let confirm = TTAlert()
                 confirm.alertStyle = .warning
                 confirm.messageText = "Discard \(headers.count) recovery snapshots?"
@@ -1124,6 +1151,20 @@ import AppKit
             default: return
             }
         } catch { TTAlert.present(error) }
+    }
+    /// 033: the launch prompt's Review button. The panel keeps its own list and offers a
+    /// read-only comparison; recovering from it uses the same path as the prompt.
+    private var recoveryReview: RecoveryReview?
+    private func showRecoveryReview(_ headers: [RecoveryHeader]) {
+        let review = RecoveryReview(headers: headers) { [weak self] header in
+            guard let self else { return }
+            do {
+                try self.openRecovered([TextDocument.recovery.load(listed: header)])
+            } catch { TTAlert.present(error) }
+        }
+        recoveryReview = review
+        review.onClose = { [weak self] in self?.recoveryReview = nil }
+        review.show()
     }
     /// The About panel's options. The name, version, build and copyright come from the bundle,
     /// so they cannot disagree with Finder's Get Info; only the preview notice is added to the

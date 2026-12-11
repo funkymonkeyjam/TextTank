@@ -150,6 +150,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     let retryButton = NSButton(title: "Retry with More Time", target: nil, action: nil)
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private var navigation = CompareNavigation(count: 0)
+    private var selectFirstChangeWhenReady = false
     private var unifiedMode = false, linked = true, collapsed = false, whitespace = false, wrapped = false
     private var expanded = Set<Int>()
     private enum TableRow { case segment(Int), fold(Int) }
@@ -376,16 +377,70 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         }
         updateLabels()
     }
+    /// 036: the side's provenance and whether edits can go there, then the existing source label.
     private func updateLabels() {
         for (i, source) in [original, modified].enumerated() {
-            let value = (i == 0 ? "Original: " : "Modified: ") + (source?.label ?? "Closed")
-            if sourceLabels[i].stringValue != value {
-                sourceLabels[i].stringValue = value
-                sourceLabels[i].setAccessibilityLabel(value)
-                if case .finderFile(let url) = source?.input { sourceLabels[i].toolTip = url.path }
-                (i == 0 ? left : right).editor.accessibilityDocumentName =
-                    (i == 0 ? "Original" : "Modified") + " comparison for " + (source?.displayName ?? "closed source")
+            guard let source else {
+                let closed = (i == 0 ? "Original" : "Modified") + ": Closed"
+                if sourceLabels[i].stringValue != closed {
+                    sourceLabels[i].stringValue = closed
+                    sourceLabels[i].setAccessibilityLabel(closed)
+                }
+                continue
             }
+            let heading = sourceHeading(i == 0 ? .original : .modified)
+            if sourceLabels[i].stringValue != heading.text {
+                sourceLabels[i].stringValue = heading.text
+                sourceLabels[i].setAccessibilityLabel(heading.accessibility)
+                if case .finderFile(let url) = source.input { sourceLabels[i].toolTip = url.path }
+                (i == 0 ? left : right).editor.accessibilityDocumentName = heading.accessibilityDocument
+            }
+        }
+    }
+    /// 036: what the heading says for one side, computed from the current sources and merge
+    /// destination. Kept as one value so the visible text and the accessible text cannot drift.
+    func sourceHeading(_ side: CompareSide) -> (
+        text: String, accessibility: String, accessibilityDocument: String
+    ) {
+        let heading = side == .original ? "Original" : "Modified"
+        guard let source = side == .original ? original : modified else {
+            return (heading + ": Closed", heading + ": Closed", heading)
+        }
+        let role = role(of: side, source: source)
+        return (
+            heading + " · " + source.provenance.title + " · " + role + "\n" + source.label,
+            heading + " side. " + source.provenance.title + ", " + role + ". " + source.label,
+            heading + " comparison for " + source.displayName + " (" + source.provenance.title + ")"
+        )
+    }
+    /// Where a merge would write. A fixed source can never be a destination, so it is read-only.
+    private func role(of side: CompareSide, source: CompareSource) -> String {
+        if merge.destination == side {
+            return merge.canChoose(side) ? "edits go here" : "destination " + editability(of: source)
+        }
+        if case .document = source.input {
+            guard merge.canChoose(side) else { return editability(of: source) }
+            return merge.destination == nil ? "choose as destination to apply changes" : "not the destination"
+        }
+        return "read-only"
+    }
+    /// Why a document side cannot receive edits now: out of date needs Refresh, anything else is
+    /// read-only. A fixed source is never an editable side.
+    private func editability(of source: CompareSource) -> String {
+        guard case .document(let input) = source.input else { return "read-only" }
+        return (try? input.validateMetadata()) == nil ? "is out of date; refresh to edit" : "is read-only"
+    }
+    /// Called when the merge destination changes so the two headings stay truthful.
+    func destinationChanged() { updateLabels() }
+    /// 034: lands on the first change as soon as the rows exist, as Next Change would from the
+    /// start, so a version opened for review shows the changed lines rather than the top.
+    func selectFirstChange() {
+        guard !isClosed else { return }
+        selectFirstChangeWhenReady = true
+        navigation.select(0)
+        if presentationComplete {
+            selectFirstChangeWhenReady = false
+            announcePosition()
         }
     }
     func showStatus(_ text: String) {
@@ -709,6 +764,11 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
                 if presentationComplete {
                     merge.presentationCompleted()
                     showResultStatus()
+                    if selectFirstChangeWhenReady {
+                        selectFirstChangeWhenReady = false
+                        navigation.select(0)
+                        announcePosition()
+                    }
                 }
             }
         }
@@ -1116,6 +1176,9 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
                     guard let service else { return }
                     let pair = try await service.capturePair(x, y, token: ReviewCancellation())
                     guard let self, !self.isClosed, self.generation == stamp else { return }
+                    // 036: a fixed side keeps the provenance its first capture established.
+                    if case .snapshot = a.input { pair.0.provenance = a.provenance }
+                    if case .snapshot = b.input { pair.1.provenance = b.provenance }
                     self.pending = pair
                     service.enqueue(self)
                 } catch {

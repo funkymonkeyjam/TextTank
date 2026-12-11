@@ -51,7 +51,7 @@ package struct RecoveryHeader: Codable, Equatable, Sendable {
     let generation: UUID?
     let previousGeneration: UUID?
     package let byteCount: Int?
-    let sha256: String?
+    package let sha256: String?
     init(
         _ snapshot: RecoverySnapshot, generation: UUID? = nil, previousGeneration: UUID? = nil, bytes: Data? = nil,
         legacyDigest: String? = nil

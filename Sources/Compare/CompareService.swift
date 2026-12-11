@@ -123,6 +123,22 @@ import EditorBridge
         return .savedFile(try CompareSavedFileInput(CompareDocumentInput(editor), encoding: overrideEncoding))
     }
 }
+/// 036: what a comparison side is, in words a person can act on. Provider provenance is absent
+/// on purpose: no current source establishes it, and a guess would be worse than no label.
+enum CompareProvenance: String, Equatable, Sendable {
+    case openDocument, savedDisk, localHistory, gitRevision, capturedText, clipboard, recoveryDraft
+    var title: String {
+        switch self {
+        case .openDocument: return "Open document"
+        case .savedDisk: return "Saved file on disk"
+        case .localHistory: return "Local history copy"
+        case .gitRevision: return "Git revision"
+        case .capturedText: return "Captured text"
+        case .clipboard: return "Clipboard text"
+        case .recoveryDraft: return "Recovered draft"
+        }
+    }
+}
 @MainActor enum CompareInput {
     case snapshot(TextSnapshot)
     case automationResult(TextSnapshot)
@@ -142,10 +158,25 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     let snapshot: TextSnapshot
     let input: CompareInput
     let clipboardChange: Int?
-    init(snapshot: TextSnapshot, input: CompareInput, clipboardChange: Int? = nil) {
+    /// 036: carried across an explicit Refresh, so a fixed local-history or Git side keeps its
+    /// name after the other side is recaptured.
+    var provenance: CompareProvenance
+    init(
+        snapshot: TextSnapshot, input: CompareInput, clipboardChange: Int? = nil,
+        provenance: CompareProvenance? = nil
+    ) {
         self.snapshot = snapshot
         self.input = input
         self.clipboardChange = clipboardChange
+        self.provenance = provenance ?? Self.derived(from: input)
+    }
+    private static func derived(from input: CompareInput) -> CompareProvenance {
+        switch input {
+        case .document: return .openDocument
+        case .savedFile, .file, .finderFile: return .savedDisk
+        case .clipboard: return .clipboard
+        case .snapshot, .automationResult, .formatterResult: return .capturedText
+        }
     }
     func validate() throws {
         if case .document(let source) = input { try source.validateMetadata() }
@@ -455,9 +486,10 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
 
     /// The sole comparison-opening entry. Caller document inputs are already captured before awaits.
-    func open(original: CompareInput, modified: CompareInput, destination: CompareSide? = nil) async throws
-        -> CompareController
-    {
+    func open(
+        original: CompareInput, modified: CompareInput, destination: CompareSide? = nil,
+        provenance: (CompareProvenance?, CompareProvenance?) = (nil, nil)
+    ) async throws -> CompareController {
         guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
         admissions += 1
         defer { admissions -= 1 }
@@ -468,6 +500,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             cancellation.cancel()
         }
         try Task.checkCancellation()
+        if let first = provenance.0 { pair.0.provenance = first }
+        if let second = provenance.1 { pair.1.provenance = second }
         let controller = CompareController(service: self, original: pair.0, modified: pair.1, destination: destination)
         windows.append(controller)
         if showWindows {
@@ -595,14 +629,14 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
     }
 
     // MARK: Local history (DS-D10)
-    private var earlierPickers: [DocumentID: ChoicePanel] = [:]
-    /// Lists the earlier versions kept for the document's file, newest first, by date and size.
+    private var earlierPickers: [DocumentID: EarlierVersionsPanel] = [:]
+    /// Lists the earlier versions kept for the document's file, newest first, with what each
+    /// save changed and when it can expire (034), and a name and Save Copy for each (035).
     func chooseEarlierVersion(of document: TextDocument) {
         guard LocalHistory.unavailableReason(for: document) == nil, let path = document.diskURL?.path else { return }
         let id = document.runtimeID
-        if let open = earlierPickers[id] {
-            open.refresh()
-            open.form.window.makeKeyAndOrderFront(nil)
+        if let open = earlierPickers[id], open.isVisible {
+            open.showAgain()
             return
         }
         let versions: [LocalHistoryVersion]
@@ -616,20 +650,10 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
                 seconds: 8)
             return
         }
-        let panel = ChoicePanel(
-            title: "Earlier Versions of “\(document.displayName ?? "")”", identifier: "TextTank.EarlierVersions",
-            action: "Compare", filterLabel: "Filter earlier versions by date or size")
+        let panel = EarlierVersionsPanel(
+            service: self, document: document, versions: versions, path: path, limits: LocalHistory.store.limits)
         earlierPickers[id] = panel
-        panel.retainController(self)
         panel.onClose = { [weak self] in self?.earlierPickers[id] = nil }
-        panel.rows = { versions.map { ChoicePanel.Row(id: $0.id.uuidString, title: LocalHistory.title($0)) } }
-        panel.choose = { [weak self, weak document] chosen in
-            guard let self, let document, document.isOpen,
-                let version = versions.first(where: { $0.id.uuidString == chosen })
-            else { throw FormFailure.documentChanged }
-            try self.compareEarlier(document, version: version)
-            return true
-        }
         panel.show()
     }
     /// Opens the existing comparison with the earlier version as fixed, read-only text on the
@@ -646,7 +670,28 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
             guard let self else { return }
             do {
                 _ = try await self.open(
-                    original: .snapshot(earlier), modified: .document(current), destination: .modified)
+                    original: .snapshot(earlier), modified: .document(current), destination: .modified,
+                    provenance: (.localHistory, nil))
+            } catch { self.report(error) }
+        }
+    }
+
+    /// 034: a read-only comparison of that version with the saved file, landing on its first
+    /// change. It reads the same two sides the row summary counted, so the two agree.
+    func reviewEarlierChanges(_ document: TextDocument, version: LocalHistoryVersion) throws {
+        guard let url = document.diskURL, let path = document.diskURL?.path else {
+            throw LocalHistoryError.missing
+        }
+        guard windows.count + admissions < 2 else { throw CompareOpenFailure.limit }
+        let bytes = try LocalHistory.store.data(forPath: path, version: version.id)
+        let earlier = try LocalHistory.snapshot(bytes, of: version, name: document.displayName ?? "")
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let controller = try await self.open(
+                    original: .snapshot(earlier), modified: .file(url, encoding: version.format?.encoding),
+                    provenance: (.localHistory, .savedDisk))
+                controller.selectFirstChange()
             } catch { self.report(error) }
         }
     }
@@ -659,7 +704,8 @@ enum CompareOpenFailure: Error { case sameDocument, limit, selection, originClos
         let snapshot = try await lastCommitSnapshot(source.url, encoding)
         try Task.checkCancellation()
         try source.validate()
-        _ = try await open(original: .snapshot(snapshot), modified: .document(source.parent))
+        _ = try await open(
+            original: .snapshot(snapshot), modified: .document(source.parent), provenance: (.gitRevision, nil))
     }
 
     @objc func markCurrent(_ sender: Any?) {

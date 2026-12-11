@@ -43,6 +43,7 @@ import TextTankCore
     private var known: FileSample?
     private var candidate: Candidate?
     private var attemptedAutomatic: Candidate?
+    private var pendingCheckCompletions: [() -> Void] = []
     private var policy: ExternalChangePolicy
     private(set) var notice: String?
     private var missing: State?
@@ -95,6 +96,8 @@ import TextTankCore
             inspectionOperation = nil
             checking = false
             checkAgain = false
+            // A caller waiting for a settled notice must not be left waiting forever.
+            flushCheckCompletions()
         }
         missing = nil
         known = nil
@@ -107,9 +110,16 @@ import TextTankCore
             document?.externalNoticeChanged()
         }
     }
-    func check(prioritized: Bool = false) {
+    /// `completion` runs on the main thread once a check has settled the notice for the state
+    /// current at that moment. A check that has to run again keeps the caller waiting, so the
+    /// caller never reads a notice older than the one it asked for.
+    func check(prioritized: Bool = false, completion: (() -> Void)? = nil) {
+        if let completion { pendingCheckCompletions.append(completion) }
         synchronizeWatch()
-        guard policy != .ignore, let expected = state else { return }
+        guard policy != .ignore, let expected = state else {
+            flushCheckCompletions()
+            return
+        }
         frontmost = frontmost || prioritized
         guard !checking else {
             if prioritized { inspectionOperation?.queuePriority = .veryHigh }
@@ -158,6 +168,7 @@ import TextTankCore
                 self.notice = message
                 self.document?.externalNoticeChanged()
             }
+            self.flushCheckCompletions()
             if self.policy == .reloadIfUnmodified, !expected.dirty, contentCheck == nil, let offered = self.candidate,
                 offered.identity.size <= DocumentMonitor.maximumBytes, offered != self.attemptedAutomatic
             {
@@ -178,6 +189,36 @@ import TextTankCore
         op.queuePriority = highPriority ? .veryHigh : .normal
         inspectionOperation = op
         Self.workers.addOperation(op)
+    }
+
+    private func flushCheckCompletions() {
+        let completions = pendingCheckCompletions
+        pendingCheckCompletions = []
+        completions.forEach { $0() }
+    }
+
+    /// 031: Keep Both from the conflict queue. It reuses the reload sheet's decision object and
+    /// its identity checks, opens the disk version as a separate unsaved document and never
+    /// writes either side.
+    var offersKeepingBoth: Bool {
+        guard candidate?.state.dirty == true, let document, candidate?.state == state else { return false }
+        return SavedVersionDecision(
+            document, at: state?.url ?? document.diskURL ?? URL(fileURLWithPath: "/"),
+            observed: candidate?.identity, digest: candidate?.digest
+        ).allowsKeepingBoth
+    }
+    func keepBoth() {
+        guard !reloading, let candidate, let document, candidate.state == state else {
+            check(prioritized: true)
+            return
+        }
+        let decision = SavedVersionDecision(
+            document, at: candidate.state.url, observed: candidate.identity, digest: candidate.digest)
+        guard decision.allowsKeepingBoth else {
+            check(prioritized: true)
+            return
+        }
+        decision.keepBothAfterDismissal()
     }
 
     var offersComparison: Bool {
