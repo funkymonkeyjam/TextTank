@@ -40,7 +40,7 @@ package enum MarkdownRenderer {
     ///
     /// Lines are counted as the editor counts them: a line ends at LF, CRLF or CR.
     package static func renderWithScrollMap(
-        _ source: Data, limits: PreviewLimits = .standard, includesHeadingAnchors: Bool = false,
+        _ source: Data, limits: PreviewLimits = .standard, headingFragmentsByByte: [Int: String] = [:],
         isCancelled: @escaping () -> Bool = { Task.isCancelled }
     ) -> (rendering: MarkdownRendering, map: PreviewScrollMap?) {
         guard source.count <= limits.maxSourceBytes else {
@@ -49,7 +49,7 @@ package enum MarkdownRenderer {
         var map: PreviewScrollMap?
         let rendering = render(
             bytes: Array(source), limits: limits, isCancelled: isCancelled, map: &map,
-            includesHeadingAnchors: includesHeadingAnchors)
+            headingFragmentsByByte: headingFragmentsByByte)
         return (rendering, map)
     }
 
@@ -70,7 +70,8 @@ package enum MarkdownRenderer {
 
     private static func render(
         bytes: [UInt8], limits: PreviewLimits, isCancelled: @escaping () -> Bool, map: inout PreviewScrollMap?,
-        wantsMap: Bool = true, references: [String: MarkdownReference]? = nil, includesHeadingAnchors: Bool = false
+        wantsMap: Bool = true, references: [String: MarkdownReference]? = nil,
+        headingFragmentsByByte: [Int: String] = [:]
     ) -> MarkdownRendering {
         guard bytes.count <= limits.maxSourceBytes else {
             return .limited(.sourceTooLarge(maxBytes: limits.maxSourceBytes))
@@ -83,7 +84,13 @@ package enum MarkdownRenderer {
             let parsed = try parser.parse(lines, depth: 0)
             var writer = MarkdownHTMLWriter(
                 inline: MarkdownInlineRenderer(references: references ?? parser.references, poll: poll),
-                maxOutputBytes: limits.maxOutputBytes, poll: poll, includesHeadingAnchors: includesHeadingAnchors)
+                maxOutputBytes: limits.maxOutputBytes, poll: poll,
+                headingFragments: headingFragmentsByByte.isEmpty
+                    ? [:]
+                    : Dictionary(
+                        uniqueKeysWithValues: lines.enumerated().compactMap { index, line in
+                            headingFragmentsByByte[line.startIndex].map { (index, $0) }
+                        }))
             try writer.write(parsed.blocks, isTight: false)
             if wantsMap {
                 var blocks: [PreviewScrollMap.Block] = []
@@ -113,48 +120,20 @@ package enum MarkdownRenderer {
     }
 }
 
-/// Allocates the fragments used by Copy Link to Heading and printable Markdown.
-package struct MarkdownHeadingAnchors {
-    package static let maximumSourceBytes = 512
-    private var used = Set<String>()
-    private var nextSuffix: [String: Int] = [:]
-
-    package init() {}
-
-    package mutating func add(_ source: String) -> (title: String, fragment: String) {
-        let title = MarkdownRenderer.headingTitle(source).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let stem = String(
-            title.lowercased().compactMap { char -> Character? in
-                if char.isWhitespace { return "-" }
-                if char.isLetter || char.isNumber || char == "-" || char == "_" { return char }
-                return nil
-            })
-        let base = stem.isEmpty ? "section" : stem
-        var fragment = base
-        var suffix = nextSuffix[base, default: 1]
-        while !used.insert(fragment).inserted {
-            fragment = "\(base)-\(suffix)"
-            suffix += 1
-        }
-        nextSuffix[base] = suffix
-        return (title, fragment)
-    }
-}
-
 /// Writes blocks as HTML, one block per line in the style of the CommonMark reference output.
 private struct MarkdownHTMLWriter {
     let inline: MarkdownInlineRenderer
     let maxOutputBytes: Int
     let poll: CancellationPoll
-    private var headingAnchors: MarkdownHeadingAnchors?
+    let headingFragments: [Int: String]
     private(set) var tasks: [MarkdownTaskSource] = []
     private(set) var output: [UInt8] = []
 
-    init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll, includesHeadingAnchors: Bool) {
+    init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll, headingFragments: [Int: String]) {
         self.inline = inline
         self.maxOutputBytes = maxOutputBytes
         self.poll = poll
-        if includesHeadingAnchors { headingAnchors = MarkdownHeadingAnchors() }
+        self.headingFragments = headingFragments
     }
 
     /// - Parameter isTight: true inside an item of a tight list, where a paragraph is written
@@ -178,15 +157,11 @@ private struct MarkdownHTMLWriter {
                 try inline.render(text, into: &output)
                 append("</p>\n")
             }
-        case .heading(let level, let text):
+        case .heading(let level, let text, let sourceLine):
             startLine()
             append("<h\(level)")
-            if !text.isEmpty, text.count <= MarkdownHeadingAnchors.maximumSourceBytes,
-                let heading = headingAnchors?.add(String(decoding: text, as: UTF8.self))
-            {
-                append(" id=\"")
-                append(HTMLText.escaped(heading.fragment))
-                append("\"")
+            if let fragment = headingFragments[sourceLine] {
+                append(" id=\"" + HTMLText.escaped(fragment) + "\"")
             }
             append(">")
             try inline.render(text, into: &output)

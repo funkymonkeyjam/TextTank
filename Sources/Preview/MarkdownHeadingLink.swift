@@ -17,20 +17,35 @@ struct MarkdownHeading: Sendable {
             let ranges = tree?.definitionNameRanges(in: bytes, progress: progress)
         else { return nil }
         var headings: [Self] = []
-        var anchors = MarkdownHeadingAnchors()
+        var used = Set<String>()
+        var nextSuffix: [String: Int] = [:]
         for value in ranges {
             if progress.isCancelled { return nil }
             let range = value.rangeValue
-            guard range.length <= MarkdownHeadingAnchors.maximumSourceBytes, NSMaxRange(range) <= bytes.count,
+            guard range.length <= 512, NSMaxRange(range) <= bytes.count,
                 let raw = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
             else {
                 if requireComplete { return nil }
                 continue
             }
-            let heading = anchors.add(raw)
+            let title = MarkdownRenderer.headingTitle(raw).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let stem = String(
+                title.lowercased().compactMap { char -> Character? in
+                    if char.isWhitespace { return "-" }
+                    if char.isLetter || char.isNumber || char == "-" || char == "_" { return char }
+                    return nil
+                })
+            let base = stem.isEmpty ? "section" : stem
+            var slug = base
+            var suffix = nextSuffix[base, default: 1]
+            while !used.insert(slug).inserted {
+                slug = "\(base)-\(suffix)"
+                suffix += 1
+            }
+            nextSuffix[base] = suffix
             var start = range.location
             while start > 0 && bytes[start - 1] != 10 && bytes[start - 1] != 13 { start -= 1 }
-            headings.append(Self(title: heading.title, fragment: heading.fragment, byte: start))
+            headings.append(Self(title: title, fragment: slug, byte: start))
         }
         return headings
     }

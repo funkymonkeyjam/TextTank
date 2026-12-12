@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import EditorBridge
 import TextTankCore
 import WebKit
 
@@ -133,7 +134,7 @@ enum PreviewPrintResult: Sendable {
         }
         var printRequest = request
         printRequest.stylesheet += css
-        switch PreviewRenderer.render(printRequest, includesHeadingAnchors: true) {
+        switch PreviewRenderer.render(printRequest, headingFragmentsByByte: headingFragments(for: request)) {
         case .message(let message): return .message(message)
         case .page(let page): return .page(page)
         case .table(let table):
@@ -145,6 +146,20 @@ enum PreviewPrintResult: Sendable {
             return generatedPage(treeHTML(tree), request: request)
         case nil: return nil
         }
+    }
+
+    private static func headingFragments(for request: PreviewRequest) -> [Int: String] {
+        switch request.kind {
+        case .markdown, .untitledText: break
+        default: return [:]
+        }
+        guard !Task.isCancelled, request.source.count <= SizePolicy.standard.functionNavigation else { return [:] }
+        let progress = Progress(totalUnitCount: 1)
+        let tree = TTStructureSnapshot.parse(
+            grammar: "markdown", bytes: request.source, previous: nil, prefix: 0, suffix: 0, progress: progress)
+        return Dictionary(
+            MarkdownHeading.read(tree, bytes: request.source, progress: progress).map { ($0.byte, $0.fragment) },
+            uniquingKeysWith: { first, _ in first })
     }
 
     private static var tooLarge: String {
