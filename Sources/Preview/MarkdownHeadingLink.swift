@@ -17,8 +17,7 @@ struct MarkdownHeading: Sendable {
             let ranges = tree?.definitionNameRanges(in: bytes, progress: progress)
         else { return nil }
         var headings: [Self] = []
-        var used = Set<String>()
-        var nextSuffix: [String: Int] = [:]
+        var anchors = MarkdownHeadingAnchors()
         for value in ranges {
             if progress.isCancelled { return nil }
             let range = value.rangeValue
@@ -28,24 +27,10 @@ struct MarkdownHeading: Sendable {
                 if requireComplete { return nil }
                 continue
             }
-            let title = MarkdownRenderer.headingTitle(raw).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            let stem = String(
-                title.lowercased().compactMap { char -> Character? in
-                    if char.isWhitespace { return "-" }
-                    if char.isLetter || char.isNumber || char == "-" || char == "_" { return char }
-                    return nil
-                })
-            let base = stem.isEmpty ? "section" : stem
-            var slug = base
-            var suffix = nextSuffix[base, default: 1]
-            while !used.insert(slug).inserted {
-                slug = "\(base)-\(suffix)"
-                suffix += 1
-            }
-            nextSuffix[base] = suffix
+            let heading = anchors.add(raw)
             var start = range.location
             while start > 0 && bytes[start - 1] != 10 && bytes[start - 1] != 13 { start -= 1 }
-            headings.append(Self(title: title, fragment: slug, byte: start))
+            headings.append(Self(title: heading.title, fragment: heading.fragment, byte: start))
         }
         return headings
     }

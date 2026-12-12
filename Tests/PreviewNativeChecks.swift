@@ -414,6 +414,20 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 kind: .markdown, source: Data([0xFF]), revision: 3, title: "Damaged fixture", stylesheet: "")
             let refused = if case .message? = PreviewPrintResult.make(invalid) { true } else { false }
             check(refused, "rendered print refuses damaged UTF-8")
+
+            let referenceHeading = "See [Guide][guide]"
+            let markdown = "# \(referenceHeading)\n\n# \(referenceHeading)\n\n[guide]: https://example.invalid/\n"
+            let markdownInput = PreviewRequest(
+                kind: .markdown, source: Data(markdown.utf8), revision: 4, title: "Heading links", stylesheet: "")
+            guard case .page(let headingPage)? = PreviewPrintResult.make(markdownInput) else {
+                check(false, "Markdown with reference-linked headings makes a printable page")
+                return
+            }
+            let headingHTML = String(decoding: headingPage.html, as: UTF8.self)
+            check(
+                headingHTML.contains("<h1 id=\"see-guideguide\">See <a")
+                    && headingHTML.contains("<h1 id=\"see-guideguide-1\">See <a"),
+                "printed headings use the editor's link fragments even when the visible title resolves a reference")
         }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }

@@ -185,23 +185,6 @@ enum PDFPublicationPage {
 
         const ids = new Set([...document.querySelectorAll('[id]')].map(element => element.id));
         for (const anchor of document.querySelectorAll('a[name]')) ids.add(anchor.name);
-        const suffixes = new Map();
-        const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
-        function slug(text) {
-            let stem = '';
-            for (const {segment} of segmenter.segment(text.toLowerCase())) {
-                if (/^\s+$/u.test(segment)) stem += '-';
-                else if (/^[\p{L}\p{N}_-]/u.test(segment)) stem += segment;
-            }
-            const base = stem || 'section';
-            let fragment = base;
-            let suffix = suffixes.get(base) || 1;
-            while (ids.has(fragment)) fragment = base + '-' + suffix++;
-            suffixes.set(base, suffix);
-            ids.add(fragment);
-            return fragment;
-        }
-
         function headingTitle(node) {
             if (node.nodeType === Node.TEXT_NODE) return node.data;
             if (node instanceof HTMLImageElement) return node.alt;
@@ -210,10 +193,8 @@ enum PDFPublicationPage {
         }
 
         const headings = [];
-        const isMarkdown = document.body.classList.contains('markdown');
         for (const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
             const title = headingTitle(heading).replace(/\s+/gu, ' ').trim();
-            if (isMarkdown && !heading.id) heading.id = slug(title);
             if (!title || !isVisible(heading)) continue;
             if (headings.length === headingLimit) return failure('limit');
             const marker = document.createElement('a');

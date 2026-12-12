@@ -133,7 +133,7 @@ enum PreviewPrintResult: Sendable {
         }
         var printRequest = request
         printRequest.stylesheet += css
-        switch PreviewRenderer.render(printRequest) {
+        switch PreviewRenderer.render(printRequest, includesHeadingAnchors: true) {
         case .message(let message): return .message(message)
         case .page(let page): return .page(page)
         case .table(let table):
