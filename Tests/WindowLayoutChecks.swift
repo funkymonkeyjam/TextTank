@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import WebKit
+import Synchronization
+import UniformTypeIdentifiers
 import EditorBridge
 @testable import TextTankCore
 @testable import TextTankRuntime
@@ -364,8 +366,231 @@ import EditorBridge
         check(editor.text == "outside", "one Undo still undoes the original insertion")
     }
 
+    private static func inspectSelectionFile(_ sheet: NSWindow) throws {
+        let content = try requireValue(sheet.contentView, "file promise content")
+        let original = sheet.appearance
+        defer { sheet.appearance = original }
+        for (appearance, suffix) in [
+            (NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.accessibilityHighContrastAqua, "contrast")
+        ] {
+            sheet.appearance = NSAppearance(named: appearance)
+            content.layoutSubtreeIfNeeded()
+            let controls = descendants(content).filter {
+                ["promise.format", "promise.save", "promise.handle"].contains($0.identifier?.rawValue)
+            }
+            check(
+                controls.count == 3
+                    && controls.allSatisfy {
+                        !$0.isHiddenOrHasHiddenAncestor && content.bounds.contains($0.convert($0.bounds, to: content))
+                            && $0.accessibilityLabel()?.isEmpty == false
+                    }, "named, visible file controls within the \(suffix) sheet")
+            if let path = ProcessInfo.processInfo.environment["TEXTTANK_REVIEW_CAPTURE_DIR"] {
+                let directory = URL(fileURLWithPath: path, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                content.displayIfNeeded()
+                let bitmap = try requireValue(
+                    content.bitmapImageRepForCachingDisplay(in: content.bounds), "promise bitmap")
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                let png = try requireValue(bitmap.representation(using: .png, properties: [:]), "promise PNG")
+                try png.write(to: directory.appendingPathComponent("promise-" + suffix + ".png"), options: .atomic)
+            }
+        }
+    }
+
+    private static func receiveFile(_ provider: NSFilePromiseProvider, in folder: URL, expected: Data) throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try require(board.writeObjects([provider]), "publish the production file provider on a private board")
+        let items = try requireValue(
+            board.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver],
+            "AppKit decodes file promises")
+        try require(items.count == 1, "one file promise receiver")
+        check(items[0].fileTypes == [provider.fileType], "the receiver sees the selected file type")
+        // AppKit only permits receivePromisedFiles inside an actual drag destination.
+        // Simulate the receiver's write request on the provider's own queue. The
+        // provider travels as an opaque argument and is never mutated off main.
+        final class Request: @unchecked Sendable {
+            let provider: NSFilePromiseProvider
+            init(_ provider: NSFilePromiseProvider) { self.provider = provider }
+        }
+        let request = Request(provider)
+        let file = try requireValue(provider.delegate as? SelectionFile, "provider owns the delegate")
+        let queue = file.operationQueue(for: provider)
+        let url = folder.appendingPathComponent(file.filePromiseProvider(provider, fileNameForType: provider.fileType))
+        let replies = Mutex<[Bool]>([])
+        queue.addOperation {
+            file.filePromiseProvider(request.provider, writePromiseTo: url) { error in
+                let valid =
+                    error == nil && !Thread.isMainThread && url.lastPathComponent == "Field Notes.md"
+                    && (try? Data(contentsOf: url)) == expected
+                replies.withLock { $0.append(valid) }
+            }
+        }
+        _ = spinUntil(timeout: 8, "promised file writer") { replies.withLock { !$0.isEmpty } }
+        check(replies.withLock { $0 == [true] }, "background delegate writes exact selected bytes once")
+    }
+
+    private static func selectionFile(in folder: URL) throws {
+        let (doc, tab) = try open("File promise.txt", "outside", in: folder)
+        defer { doc.close() }
+        let editor = tab.activeEditor
+        let window = try requireValue(tab.hostWindow, "file promise window")
+        let command = try item(["File", "Share", "Drag Selection as File…"])
+        check(!tab.validateMenuItem(command), "empty ranges cannot promise a file")
+        let sample = "~~~\n# Ignore\n~~~\n\n# Field Notes\r\nשלום\r🧭 cafe\u{301}\nlast"
+        let bytes = Data(sample.utf8)
+        editor.replaceSelection(sample)
+        try require(editor.setSelectionAnchor(bytes.count, caret: 0), "backward file selection")
+        let revision = editor.revision, selection = editor.selectionSnapshot
+        let board = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { board }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        }
+        board.setString("untouched", forType: .string)
+        func present(_ choose: SelectionFileSheet.Choose? = nil) throws -> (NSWindow, ExcerptDragHandle) {
+            try require(tab.validateMenuItem(command), "single current Source range enables file drag")
+            if let choose {
+                tab.beginSelectionFile(choose: choose)
+            } else {
+                try require(
+                    NSApp.sendAction(command.action!, to: tab, from: command), "open file drag from File > Share")
+            }
+            _ = spinUntil(timeout: 4, "selection filename ready") { window.attachedSheet != nil }
+            let sheet = try requireValue(window.attachedSheet, "file drag sheet")
+            let handle = try requireValue(
+                descendants(sheet.contentView!).compactMap { $0 as? ExcerptDragHandle }.first, "file drag icon")
+            return (sheet, handle)
+        }
+        let (sheet, handle) = try present()
+        try inspectSelectionFile(sheet)
+        let plain = try requireValue(handle.currentFile?(), "plain text promise")
+        check(
+            plain.fileType == UTType.plainText.identifier && handle.currentItem == nil
+                && handle.accessibilityLabel() == "Field Notes.txt",
+            "file handle offers only a file with the first real heading")
+        let controls = descendants(sheet.contentView!)
+        let format = try requireValue(controls.compactMap { $0 as? NSPopUpButton }.first, "format selector")
+        check(sheet.makeFirstResponder(format) && sheet.firstResponder === format, "file format accepts keyboard focus")
+        format.selectItem(at: 1)
+        try require(format.sendAction(format.action, to: format.target), "change file type")
+        let provider = try requireValue(handle.currentFile?(), "Markdown file promise")
+        check(
+            handle.accessibilityLabel() == "Field Notes.md" && provider.fileType != plain.fileType,
+            "Markdown has its own file type and announced filename")
+        let cancel = try requireValue(
+            controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\u{1b}" }, "Escape")
+        cancel.performClick(nil)
+        _ = spinUntil(timeout: 3, "file drag dismissed") { window.attachedSheet == nil }
+        check(handle.currentFile?() == nil, "dismissed file sheet cannot initiate another promise")
+        let file = try requireValue(provider.delegate as? SelectionFile, "file promise survives sheet dismissal")
+        check(
+            file.filePromiseProvider(provider, fileNameForType: provider.fileType) == "Field Notes.md"
+                && file.operationQueue(for: provider) !== OperationQueue.main && file.data == bytes,
+            "late request uses the bounded frozen bytes and a background writer")
+        try receiveFile(provider, in: folder.appendingPathComponent("receiver"), expected: bytes)
+        let (_, stale) = try present()
+        try require(editor.setSelectionAnchor(0, caret: 1), "selection changed before a drag")
+        check(stale.currentFile?() == nil, "stale selection refuses the promise")
+        _ = spinUntil(timeout: 3, "stale file sheet closes") { window.attachedSheet == nil }
+        func fulfill(_ url: URL, success: Bool) {
+            let replies = Mutex<[Bool]>([])
+            file.filePromiseProvider(provider, writePromiseTo: url) { error in
+                replies.withLock { $0.append(error == nil) }
+            }
+            check(
+                replies.withLock { $0 == [success] }, "promise reports exactly one outcome for \(url.lastPathComponent)"
+            )
+        }
+        let first = folder.appendingPathComponent("Field Notes 2.md")
+        fulfill(first, success: true)
+        check(
+            try Data(contentsOf: first) == bytes, "receiver-selected suffix and mixed endings survive changed selection"
+        )
+        let second = folder.appendingPathComponent("Again.md")
+        fulfill(second, success: true)
+        check(try Data(contentsOf: second) == bytes, "another request reads the same snapshot")
+        let kept = folder.appendingPathComponent("Kept.md")
+        let sentinel = Data("keep me".utf8)
+        try sentinel.write(to: kept)
+        let link = folder.appendingPathComponent("Link.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: kept)
+        fulfill(kept, success: false)
+        fulfill(link, success: false)
+        fulfill(folder.appendingPathComponent("missing/failure.md"), success: false)
+        check(
+            try Data(contentsOf: kept) == sentinel && Data(contentsOf: link) == sentinel, "a collision never overwrites"
+        )
+        // Exercise both publication primitives with an unrelated writer winning after staging.
+        let late = folder.appendingPathComponent("Late.md")
+        do {
+            try PrivateFileStore.write(
+                file.data, to: late, maximumBytes: DragExcerpt.maximumBytes,
+                beforePublication: { try sentinel.write(to: late, options: .withoutOverwriting) }, requireMissing: true)
+            check(false, "a promised file must never replace a late arrival")
+        } catch {
+            check(try Data(contentsOf: late) == sentinel, "exclusive promise publication keeps a late arrival")
+        }
+        let keyboard = folder.appendingPathComponent("Late.txt")
+        let prepared = try PrivateFileStore.prepareOutput(file.data, to: keyboard, expectedTarget: .missing)
+        try sentinel.write(to: keyboard, options: .withoutOverwriting)
+        do {
+            try prepared.commit(requireMissing: true)
+            check(false, "keyboard export must never replace a late arrival")
+        } catch {
+            check(try Data(contentsOf: keyboard) == sentinel, "keyboard publication keeps a late arrival")
+        }
+        let listing = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        check(!listing.contains { $0.hasPrefix(".texttank-") }, "no promise staging files after failure")
+        try require(editor.setSelectionAnchor(bytes.count, caret: 0), "restore the file selection")
+        let saved = folder.appendingPathComponent("Saved.txt")
+        let (save, _) = try present { file, complete in
+            check(file.name == "Field Notes.txt" && file.data == bytes, "keyboard route reviews the same UTF-8 data")
+            complete(saved)
+        }
+        let saveButton = try requireValue(
+            descendants(save.contentView!).first { $0.identifier?.rawValue == "promise.save" } as? NSButton, "Save")
+        let defaultCell = try requireValue(save.defaultButtonCell, "keyboard Save default")
+        try require(defaultCell === saveButton.cell, "Save is the Return action in the native alert")
+        defaultCell.performClick(saveButton)
+        _ = spinUntil(timeout: 4, "keyboard output published") { (try? Data(contentsOf: saved)) == bytes }
+        check(
+            editor.revision == revision && editor.selectionSnapshot == selection && doc.isDocumentEdited
+                && board.string(forType: .string) == "untouched",
+            "file drag, errors and keyboard export preserve editor state and clipboard")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == "outside", "file export adds no edit to Undo")
+        let unsafe = SelectionFile.suggestedStem(Data("# ../A:B/\u{202e}word".utf8))
+        check(
+            !unsafe.hasPrefix(".") && !unsafe.contains("/") && !unsafe.contains(":") && !unsafe.contains("\u{202e}")
+                && SelectionFile.suggestedStem(Data("plain".utf8)) == "Selection",
+            "heading names remove path and direction controls and fall back without borrowing other text")
+        check(SelectionFile.suggestedStem(Data("Title\n=====\n".utf8)) == "Title", "Setext heading suggests a name")
+        let long = SelectionFile.suggestedStem(Data(("# " + String(repeating: "é", count: 400) + "\n# Next").utf8))
+        check(long.utf8.count <= 120 && long.hasPrefix("é"), "names are bounded at character boundaries")
+        let limit = String(repeating: "x", count: DragExcerpt.maximumBytes + 1)
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        editor.replaceSelection(limit)
+        _ = editor.setSelectionAnchor(0, caret: DragExcerpt.maximumBytes)
+        check(tab.validateMenuItem(command), "32 KiB of Source can be exported")
+        _ = editor.setSelectionAnchor(0, caret: limit.utf8.count)
+        check(!tab.validateMenuItem(command), "oversized selections cannot be exported")
+        try require(
+            editor.setSelectionRanges([
+                TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: 3, caret: 4)
+            ]), "two ranges for a file")
+        check(!tab.validateMenuItem(command), "multiple selections cannot be exported as one file")
+    }
+
     static func sharing(in folder: URL) throws {
         try dragExcerpt(in: folder.appendingPathComponent("excerpt"))
+        try selectionFile(in: folder.appendingPathComponent("selection-file"))
 
         let sample = "🧭 cafe\u{301}\r\nשלום\n"
         let (source, tab) = try open("A #1.txt", "saved\r\n", in: folder)

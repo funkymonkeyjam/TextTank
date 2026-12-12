@@ -36,6 +36,7 @@ struct DragExcerpt {
 /// This separate drag source has no reference to an editor and never dispatches a deletion.
 @MainActor final class ExcerptDragHandle: NSImageView, NSDraggingSource {
     var currentItem: (() -> NSPasteboardItem?)?
+    var currentFile: (() -> NSFilePromiseProvider?)?
     private var press: NSPoint?
 
     override func mouseDown(with event: NSEvent) { press = event.locationInWindow }
@@ -45,7 +46,8 @@ struct DragExcerpt {
         guard let press, hypot(event.locationInWindow.x - press.x, event.locationInWindow.y - press.y) >= 3
         else { return }
         self.press = nil
-        guard let item = currentItem?(), let image else { return }
+        let writer: NSPasteboardWriting? = currentFile?() ?? (currentItem?() as NSPasteboardWriting?)
+        guard let item = writer, let image else { return }
         let drag = NSDraggingItem(pasteboardWriter: item)
         drag.setDraggingFrame(bounds, contents: image)
         beginDraggingSession(with: [drag], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = true

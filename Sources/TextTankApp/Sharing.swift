@@ -119,6 +119,7 @@ struct ShareFile: Sendable {
     enum Contents: Sendable {
         case current(Data, FileFormat)
         case saved(URL, String)
+        case pdf(Data)
     }
 
     static func prepare(_ contents: Contents, name: String) throws -> ShareFile {
@@ -134,6 +135,11 @@ struct ShareFile: Sendable {
                 let text = data.withUnsafeBytes(FileCodec.decodeUTF8Content)
             else { throw CocoaError(.fileReadCorruptFile) }
             bytes = try FileCodec.encode(text, format: format)
+        case .pdf(let pdf):
+            guard pdf.count <= SizePolicy.standard.privateOutput, pdf.starts(with: "%PDF-".utf8) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            bytes = pdf
         case .saved(let file, let digest):
             bytes = try PrivateFileStore.read(file, maximumBytes: limit)
             guard WorkspaceStore.fingerprint(bytes) == digest else {

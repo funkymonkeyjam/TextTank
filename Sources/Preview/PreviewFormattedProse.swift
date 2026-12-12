@@ -97,6 +97,74 @@ extension EditorWindowController {
         return item
     }
 
+    var canShareFormatted: Bool {
+        guard let document = document as? TextDocument else { return false }
+        return !preparingShare && !document.isHeldForQuit && hostWindow?.attachedSheet == nil
+            && formattedCopyTarget != nil
+    }
+
+    @objc func shareFormattedSelection(_ sender: Any?) {
+        beginFormattedShare { [weak self] item in
+            guard let self else { return }
+            ShareSession(item: item, tab: self).present(in: self.presentationRoot)
+        }
+    }
+
+    func beginFormattedShare(send: @escaping (NSPasteboardItem) -> Void) {
+        guard canShareFormatted, let (presenter, context) = formattedCopyTarget,
+            let source = document as? TextDocument, let window = hostWindow
+        else { return }
+        let location = source.fileURL
+        let edited = source.isDocumentEdited
+        preparingShare = true
+        Task { [weak self, weak presenter] in
+            guard let self else { return }
+            defer { self.preparingShare = false }
+            guard let presenter else { return }
+            let result = await presenter.captureFormattedProse(context.selection)
+            @MainActor func current() -> Bool {
+                self.formattedCopyTarget?.1 == context && self.hostWindow === window && window.attachedSheet == nil
+                    && !source.isHeldForQuit && source.fileURL == location && source.isDocumentEdited == edited
+            }
+            guard current() else { return self.showTransientStatus(Self.changedOutput) }
+            guard case .ready(let payload) = result, let item = payload.item() else {
+                if case .tooLarge = result {
+                    return self.showTransientStatus(
+                        Strings.text("output.share.limit", "Select a shorter passage to share with formatting."))
+                }
+                return self.showTransientStatus(Self.failedOutput)
+            }
+            let info =
+                self.renderedSummary(source) + " "
+                + Strings.text(
+                    "output.share.richInfo",
+                    "Includes web links but omits images and local link destinations. The recipient may see plain text."
+                )
+            let review = OutputReview(
+                title: Strings.text("output.share.richTitle", "Review Formatted Selection"),
+                detail: info, action: Self.chooseServiceTitle, html: payload.html)
+            review.present(in: window) { accepted in
+                // Regaining key status renews the menu scope. Rebind only that scope,
+                // then confirm the same DOM range before and after the WebKit reply.
+                guard accepted else { return }
+                Task {
+                    guard let (_, fresh) = self.formattedCopyTarget,
+                        fresh.presenter == context.presenter, fresh.document == context.document,
+                        fresh.responder == context.responder, fresh.revision == context.revision,
+                        fresh.mode == context.mode, fresh.loadEpoch == context.loadEpoch,
+                        fresh.selection.ticket == context.selection.ticket,
+                        fresh.selection.address == context.selection.address,
+                        await presenter.confirmFormattedCopySelection(fresh.selection),
+                        self.formattedCopyTarget?.1 == fresh, self.hostWindow === window,
+                        self.document === source, !source.isHeldForQuit, source.fileURL == location,
+                        source.isDocumentEdited == edited, !self.preparingShare
+                    else { return self.showTransientStatus(Self.changedOutput) }
+                    send(item)
+                }
+            }
+        }
+    }
+
     @objc func copyAsFormattedProse(_ sender: Any?) {
         guard canCopyAsFormattedProse(sender), let (presenter, context) = formattedCopyTarget else { return }
         guard let board = RuntimeEnvironment.current.generalPasteboard() else {

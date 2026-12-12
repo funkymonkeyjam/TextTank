@@ -68,7 +68,13 @@ import WebKit
         super.init()
     }
 
-    func beginPublishing() { open(.preview, publishing: true) }
+    private var sharing = false
+    private var shareEdited = false
+    func beginPublishing(forSharing: Bool = false) {
+        sharing = forSharing
+        shareEdited = document?.isDocumentEdited == true
+        open(.preview, publishing: true)
+    }
 
     func begin() {
         guard let window, window.attachedSheet == nil else { return finish() }
@@ -119,6 +125,10 @@ import WebKit
         return !document.isClosed && tab.isActiveTab && !tab.isRetired && tab.hostWindow === window
             && document.loadEpoch == epoch && document.editor.revision == revision && document.fileURL == documentURL
             && tab.previewKind == previewKind
+            && (!sharing
+                || (tab.document === document && document.isOpen && !document.isHeldForQuit
+                    && tab.isPresented && tab.currentMarkdownPage
+                    && document.isDocumentEdited == shareEdited && !CompareCommandScope.blocksWorkspace))
     }
 
     private func open(_ choice: Scope, publishing: Bool = false) {
@@ -321,7 +331,21 @@ import WebKit
                 try Task.checkCancellation()
                 guard let self else { return }
                 guard isCurrent else { return stale() }
-                endPreparation { [weak self] in self?.choosePDFDestination(job, data: data) }
+                endPreparation { [weak self] in
+                    guard let self, let tab = self.tab else { return }
+                    guard self.sharing else { return self.choosePDFDestination(job, data: data) }
+                    guard self.isCurrent else { return self.stale() }
+                    self.finish()
+                    tab.reviewPDF(
+                        data, omitted: job.omittedAssets > 0,
+                        current: {
+                            self.isCurrent && self.document?.printSession == nil
+                        }
+                    ) { [weak tab] file in
+                        guard let tab else { return file.remove() }
+                        ShareSession(item: file.url, temporaryFile: file, tab: tab).present(in: tab.presentationRoot)
+                    }
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -423,7 +447,9 @@ import WebKit
     private func stale() {
         finish()
         tab?.showTransientStatus(
-            Strings.text("print.changed", "The document or selection changed. Choose Print again."))
+            sharing
+                ? EditorWindowController.changedOutput
+                : Strings.text("print.changed", "The document or selection changed. Choose Print again."))
     }
 
     private func fail(_ message: String) {

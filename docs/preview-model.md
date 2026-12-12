@@ -1,13 +1,14 @@
 # Preview model
 
-This document describes the preview in two parts. The first is the Foundation-only preview core
-in `Sources/Preview/`. It is part of TextTankCore: it has no AppKit or WebKit dependency, reads no
-files and opens no network connection. The second, [Presentation](#presentation), is the
-per-tab Source, Preview and Both views built on it: a web view with page JavaScript disabled for
-Markdown, HTML and SVG, a table view for delimited text and an outline view for JSON. The
-presentation files are in the same folder and belong to TextTankRuntime.
+The ordinary preview parsers and renderers in `Sources/Preview/` belong to TextTankCore.
+They read no files and open no network connections. [Standalone HTML export](#standalone-html-export)
+has a separate core path for inspecting and reading local images on request.
 
-Every entry point is a pure function of its input. Each one
+[Presentation](#presentation) covers the per-tab Source, Preview and Both views. TextTankRuntime
+uses a web view with page JavaScript disabled for Markdown, HTML and SVG, a table view for
+delimited text and an outline view for JSON.
+
+Each ordinary preview parser or renderer is a pure function of its input. Each one
 
 - takes the document as `String` or UTF-8 `Data`;
 - enforces the limits in `PreviewLimits` and reports a typed `PreviewLimit` whose `message` is a
@@ -16,9 +17,10 @@ Every entry point is a pure function of its input. Each one
   case. The default is `{ Task.isCancelled }`, which reads the task that calls the function and so
   works from `Task.detached`. Run these functions off the main thread (DS-100).
 
-`Tests/PreviewCoreChecks.swift` (run by `scripts/test-preview.sh`) checks everything stated here.
-Timings printed by that suite are from the unoptimized Debug build and are not a speed claim
-(DS-101).
+`Tests/PreviewCoreChecks.swift` (run by `scripts/test-preview.sh`) covers the core.
+See `Tests/PreviewNativeChecks.swift` for presentation and [manual checks](REVIEW-ME.md)
+for interactions with other apps.
+Treat the core suite’s unoptimized Debug timings as diagnostic measurements (DS-101).
 
 ## Selecting source from a preview
 
@@ -560,8 +562,14 @@ keeps the selection where the rows still exist.
 
 ### The tree (JSON)
 
-An `NSOutlineView` with Name and Value columns over `JSONTree`. Rows are made when their parent
-is opened. The outermost value is the row "Document", open at first. An array item is named by
+An `NSOutlineView` presents Name and Value columns over `JSONTree`. Row identities are usually
+made as parents open. For a root with at least 32,768 immediate children, the cancellable
+render worker can prepare the root and those children in one flat cache indexed by node.
+It skips preparation for a collapsed root or an unchanged child count. The presenter checks
+the live disclosure state again before adopting the cache. Deeper rows remain lazy. An edit
+that preserves the tree shape can reuse the existing outline and refresh visible cells.
+
+The outermost value is the row "Document", open at first. An array item is named by
 its position; a container's value is its count ("3 items"); other values are `displayValue`, and
 the tooltip is the literal as written. The first tree that has a value starts with its
 outermost row open, also when the text before it was not JSON at all. When the document is
@@ -754,6 +762,48 @@ The native command stages one pasteboard item with HTML, native plain text and e
 Print Options uses a detached WebKit view for Preview. A rendered print starts with a revision and saved location captured from the active document. It uses the existing offline resource rules and the local asset resolver. The native Print panel owns the choice of printer, pages and paper.
 
 Publish PDF uses the same offline print view and the document’s Page Setup. It writes a private temporary print job, builds a heading outline from PDF page destinations and includes safe external links. Tables with headings repeat them on later pages. The native Save panel reports unavailable assets. TextTank verifies the PDF before offering a destination and stages it in the chosen directory. A file that already exists or appears before the final commit keeps its bytes.
+
+### Share rendered content
+
+File → Share → Share Preview as PDF… uses the same publishing path up to the PDF review.
+Limits include 12 MiB of source, 2,048 headings, 2,000 pages, 64 MiB of intermediate PDF and
+32 MiB of finished PDF. Review includes the document name, any unsaved state and a warning
+when assets are missing. The neutral filename `Preview.pdf` does not hide the PDF title.
+
+Share Formatted Selection… uses the [formatted prose](#copy-as-formatted-prose) capture
+and bounds. The review displays the HTML. Eligible HTTP and HTTPS links can include queries.
+The system picker gets one item with alternative representations after the original selection
+is confirmed again. A destination may use only plain text. Neither review follows links.
+
+## Standalone HTML export
+
+File → Document → Export Standalone HTML… starts from the current Markdown source in Preview
+or Both. The portable renderer escapes raw markup, turns links into their labels and keeps
+alternative text for omitted images. It does not copy the live page or its controls.
+The optional stylesheet comes from TextTank. The file's content security policy permits
+inline styling and embedded image data and blocks external loads.
+
+`StandaloneHTML` inspects metadata first. All images start unchecked. Eligible files are local,
+resident PNG or JPEG files under the saved document's directory, on its volume. The resolver
+excludes the home directory itself and the filesystem root as base folders. It refuses path
+traversal, symbolic links and files with multiple hard links. A document without a file URL
+has no image base. For selected images, ImageIO and Core Graphics apply orientation and
+encode the pixels as PNG. The source container and its metadata stay out of the page.
+Visible content can still reveal sensitive information.
+
+| Resource | Limit |
+| --- | --- |
+| Markdown source and optional stylesheet | 2 MiB and 64 KiB respectively |
+| Image references | 256 uses, 64 distinct targets, 2,048 bytes per target, 32 path components for eligibility |
+| Selected input files | 8 MiB each, 24 MiB total |
+| Decoded image | One frame, 16,384 pixels per side, 8 million pixels per image |
+| Page image budget | 24 million pixels counting repeated uses |
+| Final UTF-8 HTML | 32 MiB including repeated encoded images |
+
+Review Page… shows the resulting HTML and the inventory of styles, images, omissions and
+sizes. Save As… stages those same bytes and checks the selected files again by identity and
+content before committing. If a selected file changes, start a new review. Choose a new name
+for an existing destination.
 
 ## Table tools
 

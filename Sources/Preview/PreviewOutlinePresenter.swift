@@ -3,9 +3,31 @@ import AppKit
 import TextTankCore
 
 /// One row of the JSON outline: a node of the tree that is showing.
-private final class JSONOutlineItem: NSObject {
+private final class JSONOutlineItem: NSObject, Sendable {
     let node: Int
     init(node: Int) { self.node = node }
+}
+
+/// DS-100. Allocate the identities of a wide root's immediate children on the render
+/// worker. These immutable objects contain only node numbers. AppKit stays on the main actor.
+struct PreparedJSONRows: Sendable {
+    fileprivate let items: [JSONOutlineItem?]
+
+    init?(_ tree: JSONTree, previousWidth: Int) {
+        guard let root = tree.root, !Task.isCancelled else { return nil }
+        let children = tree.children(of: root)
+        // Ordinary edits keep the existing outline. Avoid preparing a second set of rows
+        // for an unchanged width or for small groups that are cheap to open on demand.
+        guard children.count >= 32_768, children.count != previousWidth else { return nil }
+        var rows = [JSONOutlineItem?](repeating: nil, count: tree.nodes.count)
+        rows[root] = JSONOutlineItem(node: root)
+        for index in children.indices {
+            if index.isMultiple(of: 4_096), Task.isCancelled { return nil }
+            let node = children[index]
+            rows[node] = JSONOutlineItem(node: node)
+        }
+        items = rows
+    }
 }
 
 /// Finds, for a value of the tree that was showing, the same value in a newer tree.
@@ -144,11 +166,17 @@ private struct JSONNodeMatcher {
         scrollView.borderType = .noBorder
     }
 
+    /// A collapsed root needs no preparation. With no old root, show opens the first value.
+    var expandedRootWidth: Int? {
+        guard let tree, let root = tree.root else { return 0 }
+        return openNodes.contains(root) ? tree.nodes[root].childCount : nil
+    }
+
     /// Replaces the tree, keeping open rows and the selection where their values still exist.
     /// The outermost value is opened the first time there is one: a tree with no value at all,
     /// which is what text that is not JSON from its first byte gives, has no row to keep open
     /// or closed, so the tree after it starts open too.
-    func show(_ newTree: JSONTree) {
+    func show(_ newTree: JSONTree, preparedRows: PreparedJSONRows? = nil) {
         restoring = true
         defer { restoring = false }
         let oldTree = tree
@@ -168,8 +196,15 @@ private struct JSONNodeMatcher {
             return
         }
         let open = oldTree.map(openRowNodes(in:)) ?? []
+        // A user can collapse the root while the worker is running. Always restore the
+        // current disclosure state. Adopt the prepared cache only if still needed.
+        let willExpand = expandedRootWidth != nil
         tree = newTree
-        items = Array(repeating: nil, count: newTree.nodes.count)
+        if willExpand, let preparedRows, preparedRows.items.count == newTree.nodes.count {
+            items = preparedRows.items
+        } else {
+            items = Array(repeating: nil, count: newTree.nodes.count)
+        }
         openNodes = []
         lastParent = nil
         lastChildren = []

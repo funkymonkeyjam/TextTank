@@ -5,6 +5,7 @@ import Foundation
 struct MarkdownInlineRenderer {
     let references: [String: MarkdownReference]
     let poll: CancellationPoll
+    var portableLinks: StandaloneHTML.Links?
 
     /// Report the source syntax that does not contribute words. Link text stays visible
     /// even when the scope only intersects part of the label.
@@ -16,6 +17,7 @@ struct MarkdownInlineRenderer {
 
     func render(_ text: [UInt8], into output: inout [UInt8]) throws {
         var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
+        pass.portableLinks = portableLinks
         try pass.run()
         pass.appendHTML(to: &output)
     }
@@ -95,6 +97,7 @@ private struct MarkdownInlinePass {
     private let references: [String: MarkdownReference]
     private let poll: CancellationPoll
     var omit: ((Range<Int>) -> Void)?
+    var portableLinks: StandaloneHTML.Links?
     private var delimiterPositions: [Int] = []
     private var nodes: [Node] = []
     private var runs: [DelimiterRun] = []
@@ -335,6 +338,12 @@ private struct MarkdownInlinePass {
         flushText(upTo: position)
         var label: [UInt8] = []
         HTMLText.appendEscaped(address, to: &label)
+        if let portableLinks {
+            portableLinks.removed += 1
+            nodes.append(.fragment(html: label, plain: label))
+            resume(at: end + 1)
+            return
+        }
         var html = Array("<a href=\"".utf8)
         HTMLText.appendEscaped(destination, to: &html)
         html.append(contentsOf: Array("\">".utf8))
@@ -546,10 +555,20 @@ private struct MarkdownInlinePass {
             appendHTML(of: nodes[(opener.nodeIndex + 1)...], to: &contentHTML)
             appendPlainText(of: nodes[(opener.nodeIndex + 1)...], to: &contentPlain)
             nodes.removeSubrange(opener.nodeIndex...)
-            nodes.append(
-                .fragment(
-                    html: Self.linkHTML(target, isImage: opener.isImage, content: contentHTML, plain: contentPlain),
-                    plain: contentPlain))
+            // A repeated definition may be much larger than its label. For standalone
+            // output, never expand its title or address into the intermediate HTML.
+            let html: [UInt8]
+            if let portableLinks {
+                if opener.isImage {
+                    html = try portableLinks.image(target.destination, alt: contentPlain)
+                } else {
+                    portableLinks.removed += 1
+                    html = contentHTML
+                }
+            } else {
+                html = Self.linkHTML(target, isImage: opener.isImage, content: contentHTML, plain: contentPlain)
+            }
+            nodes.append(.fragment(html: html, plain: contentPlain))
         }
         if !opener.isImage {
             for index in brackets.indices where !brackets[index].isImage { brackets[index].isActive = false }

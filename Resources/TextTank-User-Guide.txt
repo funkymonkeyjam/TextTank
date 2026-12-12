@@ -35,6 +35,10 @@ To drag a saved document to Finder or another app, hover over its window title a
 Share and duplicate
 File → Share → Share Selection… opens the Mac share picker for just the selected text. Choose a destination in the Mac share picker or press Escape to cancel. File → Share → Share Document… shares a copy. If a saved document has edits, choose Current Copy to include your edits or Last Saved File to leave them out. If the file changed elsewhere, review it first. Neither choice saves your edits. To add Share Document to the toolbar, choose View → Customize Toolbar…. For a local, editable copy, choose Review Selection Before Sharing… in the same menu. Apply Suggested Redactions if offered and check the entire copy before choosing a destination. Suggestions can miss private text. The review accepts up to 256 KiB.
 
+With a current Markdown page in Preview or Both, choose File → Share → Share Preview as PDF… for sources up to 12 MiB. To share a passage, select it in Preview and choose Share Formatted Selection…. Review the result, including any unsaved text. The PDF can include the document title and links. A formatted passage can include web links and is limited to 256 KiB per representation. It omits images and local link destinations. Choose Destination… opens the Mac share picker. The service decides which formats it accepts. To send the source instead, use Share Document….
+
+To make a single offline page from up to 2 MiB of Markdown, choose File → Document → Export Standalone HTML…. Choose whether to include TextTank styles and select any local PNG or JPEG images to embed. Images start off. Review Page… shows the final page, size and resource list. Link labels stay visible without their destinations. Check visible text and images for private information. Choose Save As… and use a new filename. Changing the source or a selected image can require another review.
+
 File → Document → Duplicate Document opens your current text in an independent untitled tab with its own Undo history. Split Tab View shows the same document in two panes. Save Copy writes a separate file. Sharing and duplication accept up to 16 MiB of source text for the chosen operation.
 
 Copy and return
@@ -217,6 +221,8 @@ When you edit a Markdown table cell, its accessible name includes its position. 
 Use the Mac Window menu to tile the workspace. Your editor groups stay together as you resize it. In a right-to-left interface the Workspace Browser and the first document tab start on the right. Tab movement and commands named Left or Right follow their on-screen direction.
 
 To drag an excerpt, select up to 32 KiB of source and choose File → Share → Drag Excerpt… or use its context menu. Drag the text icon to a destination, or choose Copy using the keyboard. The receiving app chooses plain text or RTF. The source keeps its selection.
+
+To create a file from one Source selection up to 32 KiB, choose File → Share → Drag Selection as File…. Choose Plain Text (.txt) or Markdown (.md). Check the suggested filename, which can include the first selected heading. Drag the file icon to a folder in Finder, or choose Save… and enter a new name. Both formats keep the selected UTF-8 text and line endings.
 
 In a comparison, choose Compare → Patch → Share Unified Patch… or Share Change Summary…. Review the contents before choosing a destination. Both cover all changes, including unchecked blocks. The patch can include three unchanged lines on either side of each change. The summary counts all changes and lists locations for the first 100. A patch above the 256 KiB sharing limit can still be exported using Export Unified Patch… within the existing export limits.
 

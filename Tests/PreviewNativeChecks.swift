@@ -13,6 +13,7 @@ import NativeSearch
 @testable import TextTankCore
 @testable import TextTankRuntime
 import WebKit
+import PDFKit
 
 /// A mutable value shared with a completion handler or a background task.
 private final class Box<Value>: @unchecked Sendable {
@@ -394,6 +395,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
         Checks.section("Find in rendered Preview") { try renderedFind(root: root, app: app) }
+        Checks.section("Standalone HTML") { try portablePage(root: root, listener: listener) }
         Checks.section("Copy as Formatted Prose") { try formattedProseCopy(root: root, listener: listener) }
         Checks.section("print captures a separate rendered representation") {
             let input = PreviewRequest(
@@ -895,6 +897,23 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         wait("close stale sheet") { window.attachedSheet == nil }
     }
 
+    private static func outputTab(_ sheet: NSWindow, backward: Bool = false) throws {
+        let event = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: backward ? [.shift] : [], timestamp: 0,
+                windowNumber: sheet.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48), "output Tab")
+        sheet.sendEvent(event)
+    }
+    private static func approveOutput(_ sheet: NSWindow) throws {
+        let event = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: sheet.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36), "output Return")
+        check(sheet.performKeyEquivalent(with: event), "Return activates the default review action")
+    }
+
     private static func inspectReview(_ window: NSWindow, name: String, identifiers: Set<String>) throws {
         let content = try requireValue(window.contentView, "review content")
         let oldAppearance = window.appearance
@@ -918,8 +937,19 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             check(
                 controls.count == identifiers.count
                     && controls.allSatisfy {
-                        !$0.isHiddenOrHasHiddenAncestor && content.bounds.contains($0.convert($0.bounds, to: content))
-                            && $0.accessibilityLabel()?.isEmpty == false
+                        let view = $0
+                        // A scrollable inventory can extend past its viewport. Verify the
+                        // entire enclosing control fits and the named text is visible.
+                        let frameView: NSView
+                        if view.identifier?.rawValue == "portable.inventory" {
+                            guard let scroll = view.enclosingScrollView, !view.visibleRect.isEmpty else { return false }
+                            frameView = scroll
+                        } else {
+                            frameView = view
+                        }
+                        return !view.isHiddenOrHasHiddenAncestor
+                            && content.bounds.contains(frameView.convert(frameView.bounds, to: content))
+                            && view.accessibilityLabel()?.isEmpty == false
                     },
                 "review controls are named and inside minimum bounds in \(suffix): \(name)")
             if let directory {
@@ -1171,6 +1201,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         editor.text = cells
         tab.setViewMode(.both)
         waitCurrent(tab, "raw spreadsheet rows")
+        check(
+            !tab.currentMarkdownPage && !tab.canSharePreviewPDF, "003 an untitled TSV grid cannot share a Markdown PDF")
         let table = try requireValue(tab.previewCoordinator?.pane.tablePresenter?.table, "untitled TSV table")
         check(
             table.rowCount == 2 && table.row(1) == ["Tea", "001"] && editor.text == cells && document.fileURL == nil,
@@ -2136,6 +2168,149 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             "formatted Copy keeps Source bytes and revision, Preview selection and keyboard focus")
         check(listener.connections == 1, "formatted Copy makes no external connection")
 
+        let share = NSApp.mainMenu?.item(withTitle: "File")?.submenu?.item(withTitle: "Share")?.submenu
+        let excerpt = try requireValue(share?.item(withTitle: "Share Formatted Selection…"), "003 rich command")
+        let pdf = try requireValue(share?.item(withTitle: "Share Preview as PDF…"), "003 PDF command")
+        check(tab.validateMenuItem(excerpt) && tab.validateMenuItem(pdf), "003 focused Markdown enables both")
+        let beforeShare = board.changeCount
+        let originSelection = presenter.formattedCopySelection
+        var received: NSPasteboardItem?
+        func review(_ title: String) throws -> NSWindow {
+            try require(
+                wait("003 review " + title, timeout: 45) {
+                    guard let sheet = window.attachedSheet, sheet.title == title else { return false }
+                    return MarkdownDocumentLinkChecks.views(sheet.contentView).contains {
+                        $0.identifier?.rawValue == "output.proceed" && ($0 as? NSButton)?.isEnabled == true
+                    }
+                }, "003 ready for review")
+            return try requireValue(window.attachedSheet, "003 sheet")
+        }
+        tab.beginFormattedShare { received = $0 }
+        let richSheet = try review("Review Formatted Selection")
+        try inspectReview(richSheet, name: "003-selection", identifiers: ["output.proceed"])
+        let richView = try requireValue(
+            MarkdownDocumentLinkChecks.views(richSheet.contentView).compactMap { $0 as? WKWebView }.first,
+            "003 review view")
+        let cancelled = script(
+            richView,
+            """
+            (() => {
+              const a = document.querySelector("a");
+              a.href = 'http://127.0.0.1:\(listener.port)/blocked';
+              const child = a.appendChild(document.createElement('strong'));
+              return ['click','auxclick'].every(type => !child.dispatchEvent(
+                new MouseEvent(type,{cancelable:true, bubbles:true})));
+            })()
+            """)
+        check(
+            cancelled as? Bool == true && listener.connections == 1,
+            "003 nested web and auxiliary clicks suppressed before navigation")
+        _ = richSheet.makeFirstResponder(richView)
+        try outputTab(richSheet)
+        check(
+            (richSheet.firstResponder as? NSButton)?.keyEquivalent == "\u{1b}",
+            "003 Tab from formatted output reaches Cancel")
+        try outputTab(richSheet, backward: true)
+        try approveOutput(richSheet)
+        settle(0.2)
+        print(
+            "003 after review: selection unchanged \(originSelection == presenter.formattedCopySelection), focus \(tab.previewHasFocus), workspace \(tab.workspaceOwnsCommandFocus), scope \(tab.currentMarkdownPage), sheet \(window.attachedSheet != nil), busy \(tab.preparingShare), rejected \(tab.statusText == EditorWindowController.changedOutput)"
+        )
+        try require(wait("003 rich item") { received != nil }, "003 receives one reviewed item")
+        check(
+            received?.data(forType: .html) == Data(html.utf8) && received?.string(forType: .string) == plain
+                && board.changeCount == beforeShare, "003 shares exact HTML and text without touching Copy")
+        received = nil
+        tab.beginFormattedShare { received = $0 }
+        let oldSheet = try review("Review Formatted Selection")
+        _ = script(web, "getSelection().removeAllRanges()")
+        window.endSheet(oldSheet, returnCode: .OK)
+        try require(
+            wait("003 stale selection") { tab.statusText == EditorWindowController.changedOutput },
+            "003 stale selection rejected")
+        check(
+            received == nil && !tab.validateMenuItem(excerpt) && tab.validateMenuItem(pdf),
+            "003 no stale or empty excerpt")
+        tab.sharePreviewPDF(pdf)
+        let pdfSheet = try review("Review PDF")
+        try inspectReview(pdfSheet, name: "003-pdf", identifiers: ["output.proceed"])
+        let pdfView = try requireValue(
+            MarkdownDocumentLinkChecks.views(pdfSheet.contentView).compactMap { $0 as? PDFView }.first, "003 PDF review"
+        )
+        let reviewed = try requireValue(pdfView.document, "003 final PDF")
+        check(
+            reviewed.pageCount > 0 && reviewed.string?.contains("Selected heading") == true
+                && reviewed.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+                    == "Preview-path-canary.md",
+            "003 PDF includes the visible title and content")
+        let urls = (0..<reviewed.pageCount).flatMap { reviewed.page(at: $0)?.annotations ?? [] }.compactMap {
+            ($0.action as? PDFActionURL)?.url
+        }
+        check(
+            urls.contains { $0.host == "example.invalid" } && urls.allSatisfy { $0.scheme == "https" },
+            "003 shares web links without local paths")
+        _ = pdfSheet.makeFirstResponder(pdfView)
+        try outputTab(pdfSheet)
+        check((pdfSheet.firstResponder as? NSButton)?.keyEquivalent == "\u{1b}", "003 Tab from PDF reaches Cancel")
+        pdfSheet.cancelOperation(nil)
+        try require(
+            wait("003 cancel") { window.attachedSheet == nil && !tab.preparingShare }, "003 cancels before picker")
+        let pdfBytes = try requireValue(reviewed.dataRepresentation(), "003 sample PDF")
+        var staged: ShareFile?
+        tab.reviewPDF(pdfBytes, omitted: true, current: { true }) { staged = $0 }
+        window.endSheet(try review("Review PDF"), returnCode: .OK)
+        try require(wait("003 byte handoff") { staged != nil }, "003 reaches file handoff")
+        let file = try requireValue(staged, "003 private copy")
+        let stagedBytes = try Data(contentsOf: file.url)
+        check(
+            stagedBytes == pdfBytes && file.url.lastPathComponent == "Preview.pdf",
+            "003 binary bytes and neutral filename")
+        let service = ShareSession(item: file.url, temporaryFile: file, tab: tab)
+        service.sharingServicePicker(NSSharingServicePicker(items: [file.url]), didChoose: nil)
+        try require(
+            wait("003 retires shared copy") { !FileManager.default.fileExists(atPath: file.url.path) },
+            "003 removed file")
+        var checks = 0
+        tab.reviewPDF(
+            pdfBytes, omitted: false,
+            current: {
+                checks += 1
+                return checks < 3
+            }
+        ) { _ in
+            check(false, "003 must refuse a target lost while staging")
+        }
+        try approveOutput(try review("Review PDF"))
+        try require(
+            wait("003 stale staged target") { checks >= 3 && !tab.preparingShare }, "003 rejects late target loss")
+        let mock = NSSharingService(
+            title: "Fixture", image: NSImage(size: NSSize(width: 16, height: 16)), alternateImage: nil
+        ) {}
+        for failed in [true, false] {
+            let copy = try ShareFile.prepare(.pdf(pdfBytes), name: "Preview.pdf")
+            var failures = 0
+            let handoff = ShareSession(
+                item: copy.url, temporaryFile: copy, window: nil, isCurrent: { false }, reportFailure: { failures += 1 }
+            )
+            handoff.sharingServicePicker(NSSharingServicePicker(items: [copy.url]), didChoose: mock)
+            settle(0.05)
+            check(
+                FileManager.default.fileExists(atPath: copy.url.path),
+                "003 retained until service callback without a window")
+            if failed {
+                handoff.sharingService(mock, didFailToShareItems: [copy.url], error: CocoaError(.fileWriteUnknown))
+            } else {
+                handoff.sharingService(mock, didShareItems: [copy.url])
+            }
+            try require(
+                wait("003 callback cleanup") {
+                    !FileManager.default.fileExists(atPath: copy.url.path) && failures == (failed ? 1 : 0)
+                }, "003 simulated callback retires file")
+        }
+        check(
+            board.changeCount == beforeShare && editor.utf8Data == bytes && editor.revision == revision
+                && listener.connections == 1, "003 preserved bytes, clipboard and network boundary")
+        check(tab.previewHasFocus, "003 returns focus to Preview")
         let captured = presenter.formattedCopySelection
         _ = script(
             web,
@@ -2558,6 +2733,159 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     private static let pixel = Data(
         base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
+
+    private static func portablePage(root: URL, listener: LoopbackListener) throws {
+        let folder = root.appendingPathComponent("portable")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let local = folder.appendingPathComponent("image.png")
+        try pixel.write(to: local)
+        try pixel.write(to: folder.appendingPathComponent("end.png"))
+        let missing = (0..<12).map { "![Missing](absent-\($0).png)" }.joined(separator: "\n\n")
+        let long = String(repeating: "example", count: 29)
+        let text = """
+            # Offline café
+
+            ![Dot](image.png)
+
+            ![Remote](http://127.0.0.1:\(listener.port)/must-not-load.png)
+
+            [Title](https://example.invalid/hidden) and **bold**.
+
+            <script>document.title='changed'</script>
+
+            ![Long](\(long).png)
+
+            \(missing)
+
+            ![Last](end.png)
+            """
+        let (doc, tab) = try open("page.md", text, in: folder)
+        defer { doc.close() }
+        let window = try requireValue(tab.hostWindow, "118 workspace")
+        defer { window.attachedSheet?.cancelOperation(nil) }
+        let item = try requireValue(
+            NSApp.mainMenu?.item(withTitle: "File")?.submenu?.item(withTitle: "Document")?.submenu?.item(
+                withTitle: "Export Standalone HTML…"), "118 menu")
+        check(!tab.validateMenuItem(item), "118 Source export is separate")
+        tab.setViewMode(.both)
+        waitCurrent(tab, "118 rendered Markdown")
+        let revision = doc.editor.revision
+        let file = root.appendingPathComponent("moved.html")
+        var writes = 0
+        func ready(_ title: String) throws -> NSWindow {
+            try require(
+                wait("118 " + title) {
+                    guard let sheet = window.attachedSheet, sheet.title == title else { return false }
+                    return MarkdownDocumentLinkChecks.views(sheet.contentView).contains {
+                        $0.identifier?.rawValue == "output.proceed" && ($0 as? NSButton)?.isEnabled == true
+                    }
+                }, "118 review ready")
+            return try requireValue(window.attachedSheet, "118 sheet")
+        }
+        func start() throws -> NSWindow {
+            try require(tab.validateMenuItem(item), "118 available for current Markdown")
+            tab.beginStandaloneExport { callback in
+                writes += 1
+                callback(file)
+            }
+            return try ready("Choose Page Contents")
+        }
+        let canceled = try start()
+        canceled.cancelOperation(nil)
+        try require(
+            wait("118 cancelled") { tab.standaloneExport == nil && window.attachedSheet == nil },
+            "118 Escape exits before writing")
+        check(writes == 0 && !FileManager.default.fileExists(atPath: file.path), "118 no destination on Cancel")
+        let options = try start()
+        try inspectReview(
+            options, name: "118-options",
+            identifiers: ["portable.style", "portable.image.0", "portable.image.1", "output.proceed"])
+        let controls = MarkdownDocumentLinkChecks.views(options.contentView).compactMap { $0 as? NSButton }
+        let image = try requireValue(
+            controls.first { $0.identifier?.rawValue == "portable.image.0" }, "118 local image")
+        let remote = try requireValue(
+            MarkdownDocumentLinkChecks.views(options.contentView).first {
+                $0.identifier?.rawValue == "portable.image.1"
+            } as? NSTextField, "118 remote image")
+        check(
+            image.isEnabled && image.state == .off && remote.stringValue.contains("Omitted")
+                && remote.stringValue.contains("External") && remote.textColor == .labelColor,
+            "118 only local asset may be selected, off by default")
+        let last = try requireValue(
+            controls.first { $0.identifier?.rawValue == "portable.image.15" }, "118 last local image")
+        options.setContentSize(options.contentMinSize)
+        options.contentView?.layoutSubtreeIfNeeded()
+        _ = options.makeFirstResponder(image)
+        try outputTab(options)
+        settle(0.1)
+        check(
+            options.firstResponder === last && !last.visibleRect.isEmpty,
+            "118 Tab scrolls to the next eligible image past long and unavailable entries")
+        try outputTab(options, backward: true)
+        check(
+            options.firstResponder === image && !image.visibleRect.isEmpty,
+            "118 reverse navigation scrolls to the first eligible image")
+        image.performClick(nil)
+        try approveOutput(options)
+        let review = try ready("Review Offline Page")
+        try inspectReview(review, name: "118-review", identifiers: ["portable.inventory", "output.proceed"])
+        let views = MarkdownDocumentLinkChecks.views(review.contentView)
+        let list = try requireValue(
+            views.compactMap { $0 as? NSTextView }.first { $0.identifier?.rawValue == "portable.inventory" },
+            "118 review list")
+        check(
+            list.string.contains("Included") && list.string.contains("image.png") && list.string.contains("Omitted")
+                && list.string.contains("Embedded styles"), "118 lists reviewed styles, inclusions and omissions")
+        let preview = try requireValue(views.compactMap { $0 as? WKWebView }.first, "118 offline review view")
+        check(script(preview, "document.images[0].naturalWidth") as? Int == 1, "118 selected pixels visible")
+        _ = review.makeFirstResponder(preview)
+        try outputTab(review)
+        check(review.firstResponder === list, "118 Tab to inventory")
+        try outputTab(review)
+        check((review.firstResponder as? NSButton)?.keyEquivalent == "\u{1b}", "118 Tab to Cancel")
+        try outputTab(review, backward: true)
+        check(review.firstResponder === list, "118 Shift-Tab returns to inventory")
+        try approveOutput(review)
+        try require(wait("118 save") { tab.standaloneExport == nil }, "118 save ends")
+        let data = try Data(contentsOf: file)
+        let string = String(decoding: data, as: UTF8.self)
+        check(
+            writes == 1 && !string.contains("127.0.0.1") && !string.contains("example.invalid")
+                && !string.contains("texttank-preview:") && !string.contains("<script>")
+                && !string.contains(folder.path) && string.contains("data:image/png;base64,"),
+            "118 saved bytes exclude links, scripts and local references")
+        // No Preview scheme, extensions, rules, script worlds or app delegate. The only
+        // local read grant is for the new file, stored away from its original assets.
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let browser = WKWebView(frame: NSRect(x: 0, y: 0, width: 720, height: 500), configuration: configuration)
+        _ = browser.loadFileURL(file, allowingReadAccessTo: file)
+        try require(
+            wait("118 independent browser") {
+                !browser.isLoading
+                    && script(
+                        browser,
+                        "document.images.length === 1 && document.images[0].naturalWidth === 1 && document.querySelector('strong')?.textContent === 'bold' && document.title === 'Markdown'"
+                    ) as? Bool == true
+            }, "118 saved file opens independently with local image")
+        settle(0.15)
+        check(listener.connections == 1, "118 no new loopback requests after the positive control")
+        let collision = try start()
+        window.endSheet(collision, returnCode: .OK)
+        let plain = try ready("Review Offline Page")
+        window.endSheet(plain, returnCode: .OK)
+        try require(wait("118 existing target") { tab.standaloneExport == nil }, "118 refuses collision")
+        let kept = try Data(contentsOf: file)
+        check(kept == data && writes == 2, "118 existing file kept")
+        let stale = try start()
+        doc.editor.replaceSelection("updated")
+        window.endSheet(stale, returnCode: .OK)
+        try require(wait("118 stale source") { tab.standaloneExport == nil }, "118 refuses a stale request")
+        _ = doc.editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(
+            doc.editor.revision != revision && doc.editor.utf8Data == Data(text.utf8) && writes == 2,
+            "118 leaves source changes undoable and avoids stale Save")
+    }
 
     private static func staticHTML(root: URL, listener: LoopbackListener, opened: Box<[URL]>) throws {
         let folder = root.appendingPathComponent("site/pages")
@@ -3412,6 +3740,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         largeTab.setViewMode(.both)
         let largeCoordinator = try requireValue(largeTab.previewCoordinator, "coordinator")
         waitCurrent(largeTab, "over the limit")
+        check(!largeTab.canSharePreviewPDF, "003 an oversized document cannot share a PDF")
         check(
             largeCoordinator.pane.explanation == PreviewLimit.sourceTooLarge(maxBytes: limit).message
                 && largeCoordinator.renderCount == 0 && largeCoordinator.pane.webPresenter == nil,
@@ -3510,6 +3839,24 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 )
             }
             check(typing < 0.25, "\(name): a keystroke in Both returned in \(String(format: "%.4f", typing)) s")
+            if name == "wide.json" {
+                let presenter = try requireValue(coordinator.pane.outlinePresenter, "wide JSON presenter")
+                let outline = presenter.outlineView
+                let last = 200_050
+                check(outline.numberOfRows == last + 1, "wide JSON retains every member and 50 expanded arrays")
+                let parent = try requireValue(outline.item(atRow: last - 1) as? NSObject, "last wide JSON array")
+                let child = try requireValue(outline.item(atRow: last) as? NSObject, "last wide JSON scalar")
+                outline.collapseItem(parent)
+                check(outline.numberOfRows == last, "collapsing the last array hides exactly its child")
+                outline.expandItem(parent)
+                outline.selectRowIndexes([last], byExtendingSelection: false)
+                check(
+                    outline.selectedRow == last && outline.isItemExpanded(parent)
+                        && (outline.item(atRow: last) as? NSObject) === child
+                        && (outline.parent(forItem: child) as? NSObject) === parent
+                        && presenter.sourceLine(ofRow: last) == 200_000,
+                    "the last wide JSON child retains its identity, parent, selection and source line")
+            }
             document.close()
         }
         let fiveMiB = 5 * 1024 * 1024

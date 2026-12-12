@@ -193,6 +193,7 @@ private func seconds(_ work: () -> Void) -> Double {
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
             Checks.section("Markdown bounds") { checkMarkdownBounds() }
             await Checks.section("Markdown cancellation") { await checkMarkdownCancellation() }
+            await Checks.section("Standalone HTML") { try await checkStandaloneHTML() }
             Checks.section("HTML wrapper") { checkWrapper() }
             Checks.section("HTML preparation") { try checkHTMLPreparation() }
             Checks.section("resource resolver") { try checkResourceResolver() }
@@ -206,6 +207,192 @@ private func seconds(_ work: () -> Void) -> Double {
             Checks.section("SVG") { try checkSVG() }
             Checks.summary { "PASS PreviewCoreChecks: \(Checks.count) assertions" }
         }
+    }
+
+    // MARK: Portable Markdown
+
+    static func checkStandaloneHTML() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Standalone-\(UUID().uuidString)", isDirectory: true)
+        let folder = root.appendingPathComponent("notes", isDirectory: true)
+        let images = folder.appendingPathComponent("img", isDirectory: true)
+        try fm.createDirectory(at: images, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let document = folder.appendingPathComponent("private-name.md")
+        let file = images.appendingPathComponent("red & green.png")
+        // Two synthetic pixels and a PNG tEXt chunk containing SYNTHETIC_META.
+        let pixel = Data(
+            base64Encoded:
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAGnRFWHREZXNjcmlwdGlvbgBTWU5USEVUSUNfTUVUQYqQ/bcAAAAOSURBVHicY/jPwPAfBAEQ+AP9TpXBbwAAAABJRU5ErkJggg=="
+        )!
+        try pixel.write(to: file)
+        let source = """
+            # 🇨🇦 e\u{301} العربية
+
+            A [**label**](https://example.invalid/query) and [local](../private.md).
+
+            ![A & "B"][pixel] ![second][pixel]
+
+            [pixel]: img/red%20&%20green.png "private tooltip"
+
+            <script>ignored()</script>
+            """
+        let plan = try StandaloneHTML.prepare(source: Data(source.utf8), documentURL: document)
+        check(
+            plan.assets.count == 1 && plan.assets.first?.occurrences == 2
+                && plan.assets.first?.bytes == pixel.count && plan.assets.first?.omission == nil
+                && plan.removedLinks == 2, "118 inventories local assets once and reports removed destinations")
+        let bare = try plan.render(including: [], stylesheet: "")
+        let bareText = String(decoding: bare.html, as: UTF8.self)
+        check(
+            bare.imageBytes.isEmpty && bare.stylesheetBytes == 0 && !bareText.contains("<img")
+                && bareText.contains("A &amp; &quot;B&quot; second") && bareText.contains("<strong>label</strong>")
+                && bareText.contains("🇨🇦 e\u{301} العربية") && bareText.contains("&lt;script&gt;"),
+            "118 omitted images retain escaped descriptions, prose, Unicode and labels")
+        let css = "body { color: CanvasText; }"
+        let page = try plan.render(including: [0], stylesheet: css)
+        try page.revalidate()
+        let html = String(decoding: page.html, as: UTF8.self)
+        let imagesInHTML = html.components(separatedBy: "data:image/png;base64,")
+        let excluded = [
+            "href=", "example.invalid", "private", "img/red", "texttank-preview:", "<script>", "data-index="
+        ]
+        check(
+            imagesInHTML.count == 3 && page.stylesheetBytes == css.utf8.count && html.contains(css)
+                && html.contains("default-src 'none'") && excluded.allSatisfy { !html.contains($0) },
+            "118 keeps only selected CSS and embedded images without source or link metadata")
+        try require(imagesInHTML.count == 3, "118 image occurrence count")
+        let bytes = try requireValue(
+            Data(base64Encoded: String(imagesInHTML[1].prefix { $0 != "\"" })),
+            "118 embedded PNG is valid base64")
+        check(
+            page.imageBytes[0] == bytes.count && bytes.prefix(8) == pixel.prefix(8)
+                && pixel.range(of: Data("SYNTHETIC_META".utf8)) != nil
+                && bytes.range(of: Data("SYNTHETIC_META".utf8)) == nil, "118 published pixels omit source metadata")
+        rejects("118 unknown selection", expecting: StandaloneHTML.Failure.asset) {
+            _ = try plan.render(including: [1], stylesheet: "")
+        }
+        rejects("118 external stylesheet", expecting: StandaloneHTML.Failure.invalid) {
+            _ = try plan.render(including: [], stylesheet: "@import 'https://example.invalid';")
+        }
+        rejects("118 style termination", expecting: StandaloneHTML.Failure.invalid) {
+            _ = try plan.render(including: [], stylesheet: "</style><script></script>")
+        }
+
+        try fm.createSymbolicLink(at: folder.appendingPathComponent("alias.png"), withDestinationURL: file)
+        try fm.createSymbolicLink(at: folder.appendingPathComponent("alias"), withDestinationURL: images)
+        let hidden = root.appendingPathComponent("private.png")
+        try pixel.write(to: hidden)
+        try fm.linkItem(at: hidden, to: folder.appendingPathComponent("hard.png"))
+        try Data("<svg/>".utf8).write(to: folder.appendingPathComponent("wrong.png"))
+        let bad = [
+            "https://example.invalid/private.png", "//example.invalid/private.png", "file:///private.png",
+            "/private.png", "../private.png", "%2e%2e/private.png", "..%2Fprivate.png", "%00.png",
+            "a%5Cb.png", "bad%0Aname.png", "blocked.svg", "missing.png", "alias.png", "alias/red%20&%20green.png",
+            "hard.png"
+        ]
+        let references = bad.map { "![omit](\($0))" }.joined(separator: " ")
+        let denied = try StandaloneHTML.prepare(source: Data(references.utf8), documentURL: document)
+        check(
+            denied.assets.count == bad.count && denied.assets.allSatisfy { $0.omission != nil }
+                && denied.assets.filter { $0.omission == .unsafe }.allSatisfy { $0.name.isEmpty },
+            "118 declines remote, unsafe, unsupported, missing, linked files and linked directories")
+        rejects("118 refused image cannot be selected", expecting: StandaloneHTML.Failure.asset) {
+            _ = try denied.render(including: [0], stylesheet: "")
+        }
+        let wrong = try StandaloneHTML.prepare(source: Data("![a](wrong.png)".utf8), documentURL: document)
+        rejects("118 inspects selected bytes independently of the extension", expecting: StandaloneHTML.Failure.asset) {
+            _ = try wrong.render(including: [0], stylesheet: "")
+        }
+        let draft = try StandaloneHTML.prepare(source: Data(source.utf8), documentURL: nil)
+        check(draft.assets.first?.omission == .untitled, "118 untitled documents have no implicit asset directory")
+        let homeAlias = root.appendingPathComponent("synthetic-home", isDirectory: true)
+        try fm.createSymbolicLink(at: homeAlias, withDestinationURL: folder)
+        let broad = try StandaloneHTML.prepare(source: Data(source.utf8), documentURL: document) { homeAlias }
+        check(
+            broad.assets.first?.omission == .unavailable,
+            "118 excludes the home directory by identity even when its path differs")
+        var remoteDocument = URLComponents(url: document, resolvingAgainstBaseURL: false)!
+        remoteDocument.host = "example.invalid"
+        let foreign = try StandaloneHTML.prepare(source: Data(source.utf8), documentURL: remoteDocument.url)
+        check(foreign.assets.first?.omission == .unavailable, "118 refuses file URLs with remote hosts")
+        var lookedUpFolder = false
+        let remote = try StandaloneHTML.prepare(
+            source: Data("![a](https://example.invalid/a.png) ![b](b.svg)".utf8), documentURL: document
+        ) {
+            lookedUpFolder = true
+            return homeAlias
+        }
+        check(
+            !lookedUpFolder && remote.assets.map(\.omission) == [.unsafe, .unsupported],
+            "118 skips folder inventory for remote and unsupported images")
+        let nested = try StandaloneHTML.prepare(
+            source: Data("![outer ![nested](wrong.png)](absent.png)".utf8), documentURL: document)
+        check(nested.assets.map(\.name) == ["absent.png"], "118 nested alt syntax does not select hidden resources")
+
+        try pixel.write(to: file, options: .atomic)
+        rejects("118 identical replacement with a new identity after review", expecting: StandaloneHTML.Failure.changed)
+        {
+            try page.revalidate()
+        }
+        rejects("118 same-size replacement after inventory", expecting: StandaloneHTML.Failure.changed) {
+            _ = try plan.render(including: [0], stylesheet: "")
+        }
+        try bare.revalidate()
+        let fresh = try StandaloneHTML.prepare(source: Data(source.utf8), documentURL: document)
+        let restored = try fresh.render(including: [0], stylesheet: "")
+        try fm.moveItem(at: folder, to: root.appendingPathComponent("old"))
+        try fm.createDirectory(at: images, withIntermediateDirectories: true)
+        try pixel.write(to: file)
+        rejects("118 rechecks the containing folder", expecting: StandaloneHTML.Failure.changed) {
+            try restored.revalidate()
+        }
+        for value in [Data(), Data([0xff]), Data([0x61, 0])] {
+            rejects("118 refuses empty, damaged or NUL input", expecting: StandaloneHTML.Failure.invalid) {
+                _ = try StandaloneHTML.prepare(source: value, documentURL: nil)
+            }
+        }
+        rejects("118 source byte cap", expecting: StandaloneHTML.Failure.limit) {
+            _ = try StandaloneHTML.prepare(
+                source: Data(repeating: 97, count: StandaloneHTML.maximumSourceBytes + 1), documentURL: nil)
+        }
+        let many = (0...64).map { "![alt](\($0).png)" }.joined(separator: " ")
+        rejects("118 distinct image cap", expecting: StandaloneHTML.Failure.limit) {
+            _ = try StandaloneHTML.prepare(source: Data(many.utf8), documentURL: nil)
+        }
+        let repeated = String(repeating: "![alt][x] ", count: 257) + "\n\n[x]: one.png"
+        rejects("118 counts repeated image references", expecting: StandaloneHTML.Failure.limit) {
+            _ = try StandaloneHTML.prepare(source: Data(repeated.utf8), documentURL: nil)
+        }
+        let oversized =
+            String(repeating: "[link][x] ", count: 1000) + "\n\n[x]: " + String(repeating: "a", count: 65536)
+        let bounded = try StandaloneHTML.prepare(source: Data(oversized.utf8), documentURL: nil)
+        let small = try bounded.render(including: [], stylesheet: "")
+        check(
+            bounded.removedLinks == 1000 && small.html.count < 8192,
+            "118 repeated long definitions emit only their visible labels")
+        let cancelled = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try plan.render(including: [0], stylesheet: "")
+                return false
+            } catch { return error is CancellationError }
+        }.value
+        check(cancelled, "118 cancellation precedes selected image access")
+
+        let size = StandaloneHTML.maximumSourceBytes
+        let start = ProcessInfo.processInfo.systemUptime
+        let memory = peakMemory()
+        let count = try await Task.detached {
+            let edge = try StandaloneHTML.prepare(source: Data(repeating: 97, count: size), documentURL: nil)
+            return try edge.render(including: [], stylesheet: "").html.count
+        }.value
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        let growth = (peakMemory() - memory) / 1_048_576
+        check(
+            count > size,
+            "118 exports one 2 MiB line, \(count) bytes in \(String(format: "%.3f", elapsed)) s with \(growth) MiB peak growth"
+        )
     }
 
     // MARK: Settings: what a format opens in, and the mode Toggle Preview returns to

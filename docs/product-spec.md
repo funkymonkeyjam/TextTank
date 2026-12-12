@@ -155,3 +155,13 @@ DS-D1, DS-D11, DS-D13, DS-20–25, DS-30, DS-42–45, DS-52, DS-60–67, DS-70�
 **104 Paragraph focus.** View → Show → Paragraph Focus adds a local, optional bracket beside the current paragraph in Source. The setting starts off. Each view follows its own insertion point without changing the selection, spelling or error indicators, source bytes, Undo or comparison display.
 
 **102 Reorder Markdown sections.** In Source or Both, Document Outline offers keyboard and local drag routes to move a Markdown heading and its descendants among same-level siblings. A sheet previews the source lines, destination line and resulting hierarchy. Only Move Section edits the document. A single Undo restores the previous bytes. Unclear boundaries, read-only or changed targets, multiple selections and affected bookmarks prevent a move. No file is saved implicitly.
+
+## Sharing and portable output
+
+**003 Share rendered content.** In Preview or Both, wait for the current Markdown page. File → Share → Share Preview as PDF… reviews the whole page, including unsaved edits, the document title and eligible links. For a passage, select text in the focused Markdown preview and use Share Formatted Selection… in the same menu. This offers HTML and plain text, up to 256 KiB each. Web addresses can include query strings. Images and local link destinations are omitted. Choose Destination… opens the system picker. The service determines which formats it accepts and how they appear. Cancel to keep the review local.
+
+**075 Drag text to Finder.** Select one continuous range of up to 32 KiB in Source. File → Share → Drag Selection as File… suggests a filename from the first Markdown heading in the selection, falling back to Selection. Choose plain text (.txt) or Markdown (.md). Drag the file icon to Finder or use Save… with the keyboard. Both copy the selected UTF-8 bytes, including their line endings. An existing file keeps its contents. Ordinary text dragging and Drag Excerpt… remain available.
+
+**118 Standalone HTML.** For a current Markdown page up to 2 MiB of source, choose File → Document → Export Standalone HTML…. Choose whether to include TextTank styles and which eligible local PNG or JPEG images to embed. Images start off. Untitled documents can export without images. Review Page… shows the page, omissions and sizes before Save As… creates a new HTML file of up to 32 MiB. Link labels remain without their destinations. Check the visible text and pictures for sensitive details before distributing the file.
+
+These actions leave the open document, its saved file, recovery and Undo history intact. DS-D1, DS-20–25, DS-42–45, DS-52, DS-67, DS-70–74, DS-84, DS-90, DS-97, DS-100–101 and DS-106–107 apply.
