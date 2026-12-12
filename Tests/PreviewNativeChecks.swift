@@ -399,7 +399,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 kind: .delimited(","), source: Data("first,<literal>\nnext,東京".utf8),
                 revision: 1, title: "Print fixture", stylesheet: "")
             guard case .page(let printed)? = PreviewPrintResult.make(input) else {
-                return check(false, "delimited Preview makes a printable page")
+                check(false, "delimited Preview makes a printable page")
+                return
             }
             let html = String(decoding: printed.html, as: UTF8.self)
             check(
@@ -411,9 +412,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                 "printing preserves both data rows and escapes literal markup")
             let invalid = PreviewRequest(
                 kind: .markdown, source: Data([0xFF]), revision: 3, title: "Damaged fixture", stylesheet: "")
-            guard case .message? = PreviewPrintResult.make(invalid) else {
-                return check(false, "rendered print refuses damaged UTF-8")
-            }
+            let refused = if case .message? = PreviewPrintResult.make(invalid) { true } else { false }
+            check(refused, "rendered print refuses damaged UTF-8")
         }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }

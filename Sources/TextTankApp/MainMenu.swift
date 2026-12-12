@@ -65,6 +65,8 @@ extension AppDelegate {
         document.addItem(title: "Move To…", action: #selector(EditorWindowController.moveOpenDocument(_:)))
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
+        document.addItem(
+            title: Strings.text("pdf.publish.command", "Publish PDF…"), action: #selector(TextDocument.publishPDF(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
@@ -115,8 +117,6 @@ extension AppDelegate {
         file.addItem(.separator())
         file.addItem(title: "Page Setup…", action: #selector(NSDocument.runPageLayout(_:)))
         file.addItem(title: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")
-        file.addItem(
-            title: Strings.text("pdf.publish.command", "Publish PDF…"), action: #selector(TextDocument.publishPDF(_:)))
         return file
     }
 
