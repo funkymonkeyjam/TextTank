@@ -226,3 +226,13 @@ Choose New File or Folder Here from a saved tab’s menu or a folder’s menu in
 View > Editor Groups > Tab Overview… lists open views under their nearest workspace folder. Filter by Edited, Pinned or both. Select views, choose an existing editor group, then choose Move Selected Views. A destination can hold one view per document. If the selection would combine clones, choose another group or change the selection.
 
 Find > Bookmarks > Named Bookmark Sets saves a list of places across files. Create a set, add a bookmark from a saved Source view and optionally give it a label and local note. Select a bookmark to revisit it. If its file or revision changed, open the intended file, select the right line and choose Locate Here. Editing the bookmark can clear its note. Removing a set preserves ordinary editor bookmarks.
+
+Table tools
+
+For CSV or TSV, switch to Preview or Both. Choose View → Preview → Review Table… or use the table’s contextual menu. The table must be complete and correctly quoted. The review starts with all rows. Filter by text anywhere in a cell and choose Keep First Row as Header if needed. The header stays visible and is included in the counts and output.
+
+Choose a sort column and an optional second column to break ties. Text sorting ignores case. Number sorting recognizes signed decimals with a period. Other text follows numbers, and empty values come last. Clear the filter and choose Apply Sort to Source to reorder the document in one undoable edit. Otherwise your source stays as it was.
+
+Copy Visible Rows and Export Visible Rows… use tab-separated text in the displayed order. Export requires a new filename. Check identifiers like 007, dates, formulas and multiline fields before opening them in Numbers. The apostrophe option changes the transferred values flagged in the review. The receiving app may display the apostrophe or interpret other values. Review untrusted formulas before opening a spreadsheet.
+
+In Markdown Preview, use a table cell’s contextual menu or press Control-Return on the focused cell. Choose Paste Table Range… to review a rectangular block of tab-separated text. Paste Cells replaces the shown values and adds rows if needed. Add extra columns first. Use Undo once to restore the original. Ragged ranges and line breaks inside a cell are unsupported. Copy up to 4,096 cells and 256 KiB at a time.

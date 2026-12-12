@@ -257,9 +257,16 @@ import TextTankCore
         return presenter
     }
 
+    let tableContextID = UUID()
+
     private func makeTablePresenter() -> PreviewTablePresenter {
         let presenter = PreviewTablePresenter()
         presenter.onSelection = { [weak self] ranges in self?.onSelection?(ranges) }
+        let menu = NSMenu()
+        menu.addItem(
+            title: TableReviewSheet.title, action: #selector(EditorWindowController.reviewTable(_:)),
+            representedObject: tableContextID)
+        presenter.tableView.menu = menu
         presenter.tableView.setAccessibilityLabel(accessibilityName)
         host(presenter.scrollView)
         tablePresenter = presenter

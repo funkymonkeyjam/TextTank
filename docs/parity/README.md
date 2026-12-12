@@ -84,3 +84,7 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 
 
 116 and 117 map to DocumentPrinting, PrintWebPage, PDFPublicationPage, NavigablePDF and the File menu. DocumentChecks covers the Source layout, paper width, line numbers and compatibility path. PreviewNativeChecks covers the detached print snapshot and table presentation. The exact-candidate record covers the system panels, paginated output and PDF destinations.
+
+## Table tools (12 December 2026)
+
+Apple 111, 114 and 113 map to TableReview, TableReviewSheet, TableReviewChecks and PreviewNativeChecks. Apple 112 maps to MarkdownTableSource, PreviewMarkdownEditor and MarkdownBlockPasteChecks. ViewMenuChecks verifies the Review Table command. These are Mac additions. Destination-specific interpretation requires a separate receiver check.

@@ -689,10 +689,10 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             view.items.first?.title == "Preview" && view.items[1].isSeparatorItem
                 && preview.items.map(\.title) == [
-                    "Source", "Preview", "Both", "Toggle Preview", "", "Sync Scrolling in Both"
+                    "Source", "Preview", "Both", "Toggle Preview", "", "Sync Scrolling in Both", "Review Table…"
                 ]
                 && preview.items[4].isSeparatorItem,
-            "DS-D13 the Preview submenu opens the View menu with the three commands, Toggle Preview, a separator and Sync Scrolling in Both"
+            "DS-D13 the Preview submenu opens the View menu with the three commands, Toggle Preview, a separator, Sync Scrolling in Both and Review Table…"
         )
 
         let document = DocumentFactory.makeUntitled()
@@ -1438,6 +1438,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             script(web, focusedCell) as? Bool == true && editor.revision == revision,
             "dismissing table actions keeps the cell and source")
         try checkTableCopy(keyboardMenu, expected: "café\t001\nnext\t002", editor: editor)
+        try checkMarkdownBlockPaste(keyboardMenu, editor: editor, web: web)
         func item(_ insertion: MarkdownTableSource.Action) throws -> NSMenuItem {
             try requireValue(
                 keyboardMenu.item(withTitle: insertion.rawValue), "focused cell command \(insertion.rawValue)")
@@ -1526,6 +1527,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(savedColumn == Data(oneColumn.utf8), "Save writes the exact remaining Markdown")
         _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
         check(editor.text == original, "one Undo restores every deleted column cell")
+        waitCurrent(tab, "table ready for block paste")
+        try checkMarkdownBlockApply(try menu(for: "tbody tr:first-child td:first-child"), editor: editor, web: web)
     }
 
     private static func tableKeyboardViewport(root: URL) throws {
@@ -2837,6 +2840,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let pane = try requireValue(tab.previewCoordinator?.pane, "pane")
         let presenter = try requireValue(pane.tablePresenter, "table presenter")
         let table = try requireValue(presenter.table, "parsed table")
+        check(!tab.canReviewTable, "incomplete CSV stays readable but cannot be exported as complete")
         let expected: [[String]] = [
             ["name", "value", "note", ""], ["a,b", "00123", "=SUM(A1)", ""], ["line1\nline2", "+1", "1e5", ""],
             ["", "", "", ""], ["short", "", "", ""], ["x", " y ", "z", "extra"], ["unterminated,1,2", "", "", ""]
@@ -2924,6 +2928,68 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(
             tsvTable.columnCount == 3 && tsvTable.diagnostics.isEmpty && tabTab.previewCoordinator?.pane.message == nil,
             "well-formed TSV has no message row")
+        try require(tabTab.canReviewTable, "complete TSV allows Review Table in Both")
+        let reviewItem = try requireValue(
+            tabTab.previewCoordinator?.pane.tablePresenter?.tableView.menu?.item(withTitle: "Review Table…"),
+            "contextual table review")
+        let otherPane = NSMenuItem(title: "Review Table…", action: reviewItem.action, keyEquivalent: "")
+        otherPane.representedObject = UUID()
+        check(
+            reviewItem.representedObject is UUID && tabTab.validateMenuItem(reviewItem)
+                && !tabTab.validateMenuItem(otherPane),
+            "only the originating table can receive a contextual review action")
+        let parent = try requireValue(tabTab.hostWindow, "table review window")
+        let sheet = TableReviewSheet(tabTab, document: tabDocument, table: tsvTable)
+        sheet.begin(in: parent)
+        defer { sheet.endReview() }
+        try require(wait("initial table review") { sheet.result != nil }, "review loads")
+        check(
+            sheet.result?.riskCount == 3 && !sheet.apply.isEnabled && !tabTab.canReviewTable,
+            "risk count, no initial sort and no second sheet")
+        sheet.header.state = .on
+        sheet.filter.stringValue = "007"
+        sheet.primary.selectItem(at: 2)
+        sheet.refresh()
+        try require(wait("filter by value") { sheet.result?.rows == [0, 1] }, "header kept alongside one result")
+        check(!sheet.apply.isEnabled && sheet.result?.hiddenCount == 1, "filter never enables source sort")
+        sheet.literal.performClick(nil)
+        let id = sheet.tableView(sheet.grid, objectValueFor: sheet.grid.tableColumns[2], row: 1) as? String
+        check(id == "'007", "prefix preview matches the exported identifier")
+        try recordReviewAppearances(sheet.sheet, as: "table-review")
+        let output = folder.appendingPathComponent("visible.tsv")
+        sheet.writeRows(to: output)
+        try require(wait("visible TSV") { sheet.filter.isEnabled }, "export completed")
+        let bytes = try Data(contentsOf: output)
+        check(
+            bytes == Data("a\tb\tc\n\"q\tr\"\t'007\t".utf8),
+            "export includes header, quoting, literal and no hidden row")
+        sheet.writeRows(to: output)
+        check(
+            try Data(contentsOf: output) == bytes && sheet.message.stringValue.contains("Couldn’t"), "reject overwrite")
+        sheet.filter.stringValue = ""
+        sheet.primary.selectItem(at: 1)
+        sheet.refresh()
+        try require(wait("sorted table") { sheet.result?.rows == [0, 2, 1] }, "stable sort preview")
+        let source = tabTab.activeEditor
+        check(source.text == tsv && sheet.apply.isEnabled, "preview has no source effect")
+        sheet.applySort()
+        try require(wait("apply table order") { parent.attachedSheet == nil }, "sort applied")
+        check(
+            source.text == "a\tb\tc\n,\t=1+1\t\"multi\nline\"\n\"q\tr\"\t007\t\n", "original record bytes move together"
+        )
+        check(source.executeCommand(undo) && source.text == tsv, "single Undo restores exact TSV")
+        waitCurrent(tabTab, "undo table sort")
+        let stale = TableReviewSheet(tabTab, document: tabDocument, table: tsvTable)
+        stale.begin(in: parent)
+        stale.header.state = .on
+        stale.primary.selectItem(at: 1)
+        stale.refresh()
+        try require(wait("prepare stale review") { stale.apply.isEnabled }, "ready to exercise stale target")
+        source.text = "changed\telsewhere"
+        stale.applySort()
+        check(source.text == "changed\telsewhere" && !stale.apply.isEnabled, "stale sort refused")
+        stale.endReview()
+        wait("close table review") { parent.attachedSheet == nil }
         tabDocument.close()
     }
 

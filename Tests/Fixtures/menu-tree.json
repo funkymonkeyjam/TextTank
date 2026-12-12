@@ -2232,6 +2232,15 @@
     "title" : "Sync Scrolling in Both"
   },
   {
+    "action" : "reviewTable:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "4.0.6",
+    "target" : "responder",
+    "title" : "Review Table…"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",

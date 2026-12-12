@@ -134,13 +134,13 @@ import EditorBridge
             "runToolbarCustomizationPalette://responder/", "command:/zoomIn/responder/="
         ]
         let added = [
-            "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
+            "reviewTable://responder/", "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
             "toggleCenteredColumn://explicit/"
         ]
         let now = commands(view)
         check(
             now.sorted() == (before + added).sorted(),
-            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the three additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
+            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the four additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
         )
 
         // The same rows as the golden menu fixture, which the document suite compares whole.
