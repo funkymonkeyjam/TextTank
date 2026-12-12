@@ -64,6 +64,10 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 
 012 and 055 map to RangeLink, DocumentOpening, TTEditor and the Open at Location App Intent. 013 maps to SymbolLink and the native definition index. DocumentOpenSaveChecks covers strict coordinates and file-local definition resolution. 015 maps to MarkdownDocumentLink, MarkdownHeadingLink and MarkdownDocumentLinkChecks. 046 maps to CopyPathFormat, TabCommands and TabCommandNativeChecks. The native menu fixture retains the existing line link, heading link and Copy File Path.
 
+014 maps to MovedLinks, TextDocument.changeLocation, AppDelegate, RangeLink, SymbolLink and DocumentOpening. MovedLinkChecks and DocumentOpenSaveChecks exercise relocation and existing URL behavior.
+
+016 and 017 share MarkdownLinkIndex, ReferenceSearch and LinkReview. RepairPlan and LinkRepair handle the reviewed edits. Coverage includes PreviewCoreChecks, ReferenceSearchChecks, BacklinkPanelChecks, RepairPlanChecks, LinkRepairChecks and RepairPanelChecks. Test with a local folder, renamed target, edited tab and unopened source.
+
 ## Workspace navigation
 
 042 maps to NamedWorkspace, NamedWorkspacePanel and AutomaticSessionChecks. 044 maps to WorkspaceBrowserCore, WorkspaceBrowserController, WorkspaceBrowserChecks and WorkspaceSidebarChecks. 045 maps to CreateBeside and WorkspaceSidebarChecks. 048 maps to TabOverview, TabGroupCore, TabGroupCoreChecks and TabGroupNativeChecks. 018 maps to NamedBookmarkSets, NamedBookmarkPanel, RangeLink and DocumentOpenSaveChecks. These Mac additions retain the existing per-capability parity requirements.

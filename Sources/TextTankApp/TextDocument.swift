@@ -368,6 +368,7 @@ import UniformTypeIdentifiers
                     return
                 }
                 adoptVerifiedLocation(destination, identity: identity, original: original, previousDiskURL: old)
+                MovedLinks.record(self, from: old, to: destination)
                 completion(nil)
             } catch is CancellationError {
                 completion("Move cancelled. The file stayed in its original folder.")

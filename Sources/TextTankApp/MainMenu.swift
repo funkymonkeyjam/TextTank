@@ -315,6 +315,12 @@ extension AppDelegate {
         find.addItem(
             title: "Find in Folder…", action: #selector(FolderSearchController.showSearch(_:)), keyEquivalent: "F",
             target: folderSearch)
+        find.addItem(
+            title: Strings.text("links.find", "Find Backlinks…"),
+            action: #selector(EditorWindowController.findBacklinks(_:)))
+        find.addItem(
+            title: Strings.text("repair.command", "Repair Markdown Links…"),
+            action: #selector(EditorWindowController.repairMarkdownLinks(_:)))
         find.addItem(.separator())
         find.addItem(title: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
         find.addCommand(.gotoMatchingBrace)

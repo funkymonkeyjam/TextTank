@@ -188,6 +188,7 @@ private func seconds(_ work: () -> Void) -> Double {
             }
             Checks.section("Markdown constructs") { checkMarkdownConstructs() }
             Checks.section("Reading statistics") { try checkReadingStatistics() }
+            Checks.section("Markdown link discovery") { try checkLinkIndex() }
             Checks.section("Markdown section moves") { try checkSectionMoves() }
             Checks.section("Unchecked Markdown tasks") { try checkReminderTasks() }
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
@@ -1163,6 +1164,120 @@ private func seconds(_ work: () -> Void) -> Double {
         check(
             (try? count(String(repeating: "\n", count: ReadingStatistics.maximumLines + 1))) == nil,
             "Bound line storage before parsing Markdown")
+    }
+
+    static func checkLinkIndex() throws {
+        func scan(_ source: String) throws -> MarkdownLinkIndex {
+            try MarkdownLinkIndex.scan(Data(source.utf8), progress: Progress(totalUnitCount: 1))
+        }
+        let source =
+            "---\r\nskip: [text](front.md)\n---\r\n"
+            + "# [見出し](../Guide%20One.md#top) ###\r\n\r\n"
+            + "> Earlier. Follow [this\r\n> guide](<Guide One.md#top> \"title\"). Later!\n\n"
+            + "- [x] See [label][Ref] and [REF][] and [ref].\r\n\r\n"
+            + "| a | b |\n| --- | --- |\n| a\\|b [cell](x.md) | [here](#here) | [extra](lost.md) |\n\n"
+            + "> [ref]: <cafe\u{301}.md#here> 'retain title'\r\n\r\n[x]: unused.md"
+        let bytes = Data(source.utf8)
+        let index = try scan(source)
+        check(
+            !index.incomplete && index.uses.count == 7,
+            "016 find headings, quote continuations, task labels and table cells")
+        let labels = [
+            "[見出し](../Guide%20One.md#top)", "[this\r\n> guide](<Guide One.md#top> \"title\")",
+            "[label][Ref]", "[REF][]", "[ref]", "[cell](x.md)", "[here](#here)"
+        ]
+        let addresses =
+            ["../Guide%20One.md#top", "Guide One.md#top"] + Array(repeating: "cafe\u{301}.md#here", count: 3)
+            + ["x.md", "#here"]
+        for (offset, hit) in index.uses.prefix(labels.count).enumerated() {
+            check(
+                bytes[hit.use].elementsEqual(labels[offset].utf8)
+                    && bytes[hit.destination].elementsEqual(addresses[offset].utf8)
+                    && hit.address.utf8.elementsEqual(addresses[offset].utf8) && hit.repairable,
+                "016 exact use and destination bytes \(offset)")
+        }
+        check(
+            index.uses.dropFirst().first?.context == "Follow [this guide](<Guide One.md#top> \"title\").",
+            "016 show the use sentence without container markers or adjacent sentences")
+        let references = index.uses.dropFirst(2).prefix(3)
+        check(
+            Set(references.map(\.destination)).count == 1 && Set(references.map(\.use)).count == 3,
+            "016 distinguish three uses of a shared definition")
+
+        let hidden =
+            "    [code](a.md)\n\n~~~\n[fence](b.md)\n~~~\n\n"
+            + "<!-- [comment](c.md) -->\n\n<pre>\n[example](d.md)\n</pre>\n\n"
+            + "\u{60}[literal](e.md)\u{60} ![![alt](g.md) [nested](h.md)](i.md) \\[escaped](j.md)\n\n[real](old\\(1\\).md)"
+        let found = try scan(hidden)
+        check(
+            found.uses.map(\.address) == ["old(1).md"] && found.uses.first?.repairable == false,
+            "016 exclude code, raw examples, comments, images, alt links and escaped brackets")
+        let deep = try scan(
+            "[prior](skip.md) " + String(repeating: "[", count: 32)
+                + "![alt](old.md)\n\n[ordinary](safe.md)")
+        check(
+            deep.incomplete && deep.uses.map(\.address) == ["safe.md"],
+            "016 reject the entire limited region when an image opener exceeds bracket depth")
+        let balanced = String(repeating: "(", count: 32) + "old.md" + String(repeating: ")", count: 32)
+        let deepest = try scan("[edge](\(balanced))")
+        check(
+            !deepest.incomplete && deepest.uses.map(\.address) == [balanced],
+            "016 accept a destination with 32 nested parentheses")
+        let overDepth = try scan("[prior](skip.md) [deep]((\(balanced)))\n\n[next](safe.md)")
+        check(
+            overDepth.incomplete && overDepth.uses.map(\.address) == ["safe.md"],
+            "016 omit a region with 33 nested destination parentheses and resume in the next paragraph")
+        let quote = String(repeating: "> ", count: PreviewLimits.standard.markdownMaxNesting)
+        let quoted = try scan(quote + "[plain](old.md)")
+        check(
+            !quoted.incomplete && quoted.uses.map(\.address) == ["old.md"],
+            "016 accept links at the container depth limit")
+        let example = ["~~~", "[x](old.md)", "~~~"].map { quote + "> " + $0 }.joined(separator: "\r\n")
+        let nested = try scan(example)
+        check(
+            nested.incomplete && nested.uses.isEmpty,
+            "016 never repair a code example beyond the container nesting limit")
+        let row = "|[a](one.md)|" + String(repeating: "z|", count: 250_000) + "[b](hidden.md)|"
+        var visits = 0
+        MarkdownBlockParser.visitTableCells(Array(row.utf8)[...], limit: 1) { _ in visits += 1 }
+        let narrow = try scan("| Heading |\n| --- |\n" + row)
+        check(
+            visits == 1 && !narrow.incomplete && narrow.uses.map(\.address) == ["one.md"],
+            "016 stop at the header width before expanding discarded cells")
+        let broken = try scan("![broken [real](old.md)")
+        check(
+            !broken.incomplete && broken.uses.map(\.address) == ["old.md"],
+            "016 a literal unmatched image opener does not hide an actual link")
+        let image = try scan("![description [hidden](old.md)](image.png) [![a](a.png)](visible.md)")
+        check(
+            !image.incomplete && image.uses.map(\.address) == ["visible.md"],
+            "016 suppress only links within completed image descriptions")
+        let shared = try scan("[use][a]\n\n[a]: old.md\n\n![picture][a]")
+        check(
+            shared.uses.count == 1 && shared.uses.first?.repairable == false,
+            "016 shared image definitions cannot be rewritten through a text link")
+        let duplicate = try scan("[a]\n\n[A]: old.md\n[a]: new.md")
+        check(
+            duplicate.incomplete && duplicate.uses.map(\.address) == ["old.md"]
+                && duplicate.uses.first?.repairable == false,
+            "016 first definition wins but no edit of ambiguous definitions")
+        let huge = try scan(String(repeating: "x", count: 132_000) + "[x](a.md)")
+        check(huge.incomplete && huge.uses.isEmpty, "016 oversized inline context is an omission")
+        let repeated = try scan(String(repeating: "[x] ", count: 1500) + "\n\n[x]: a.md")
+        check(
+            repeated.incomplete && repeated.uses.count == 1024 && repeated.uses.allSatisfy { !$0.repairable },
+            "016 bound repeated references and prevent partial shared edits")
+        let expanded = try scan(
+            String(repeating: "[x] ", count: 500) + "\n\n[x]: " + String(repeating: "a", count: 1024))
+        check(expanded.incomplete && expanded.uses.count == 256, "016 cap total address bytes independent of use count")
+        let progress = Progress(totalUnitCount: 1)
+        progress.cancel()
+        do {
+            _ = try MarkdownLinkIndex.scan(bytes, progress: progress)
+            check(false, "016 cancelled search produced results")
+        } catch is CancellationError {
+            check(true, "016 stop before indexing cancelled input")
+        }
     }
 
     static func checkSectionMoves() throws {

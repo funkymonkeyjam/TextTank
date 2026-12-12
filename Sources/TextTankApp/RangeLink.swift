@@ -36,6 +36,14 @@ struct SourceRangeLink {
     private static let invalid = WorkspaceError.invalid("This range link is incomplete or invalid.")
     private static let prefix = "texttank://range?"
 
+    /// Only a version mismatch may invite a different file. Navigation cancellation,
+    /// invalid endpoints and failed permission checks remain terminal errors.
+    struct VersionMismatch: LocalizedError {
+        var errorDescription: String? {
+            Strings.text("moved.version", "This file doesn’t match the linked version. Copy a new range link.")
+        }
+    }
+
     init(_ raw: String) throws {
         guard raw.utf8.count <= 16_384, raw.prefix(Self.prefix.count).lowercased() == Self.prefix,
             let parts = URLComponents(string: raw, encodingInvalidCharacters: false),
@@ -104,18 +112,23 @@ struct SourceRangeLink {
         guard let identity = document.diskReadIdentity, let digest = document.originalDiskFingerprint else {
             return nil
         }
-        var input =
+        let live =
+            document.hasUnsavedState
+            ? ":\(document.runtimeID.rawValue.uuidString):\(document.loadEpoch):\(document.editor.revision)" : ""
+        return version(identity: identity, encoding: document.savedFormat.encoding, digest: digest, live: live)
+    }
+
+    static func version(identity: FileSignature, encoding: FileEncoding, digest: String, live: String = "") -> String {
+        let input =
             "\(identity.device):\(identity.inode):\(identity.size):\(identity.modifiedSeconds)"
             + ":\(identity.modifiedNanoseconds)"
-            + ":\(document.savedFormat.encoding.rawValue):\(digest)"
-        if document.hasUnsavedState {
-            input += ":\(document.runtimeID.rawValue.uuidString):\(document.loadEpoch):\(document.editor.revision)"
-        }
+            + ":\(encoding.rawValue):\(digest)" + live
         return WorkspaceStore.fingerprint(Data(input.utf8))
     }
 
-    @MainActor func open() async throws -> TextDocument {
-        try await ExactLocation.resolve(file: file, anchor: anchor, caret: caret, range: self)
+    @MainActor func open(recovered: MovedLinks.Target? = nil) async throws -> TextDocument {
+        try await ExactLocation.resolve(
+            file: recovered?.url ?? file, anchor: anchor, caret: caret, range: self, recovered: recovered)
     }
 }
 
@@ -178,7 +191,7 @@ struct SourceRangeLink {
 
     fileprivate static func resolve(
         file: URL, anchor: SourceLocation, caret: SourceLocation, range: SourceRangeLink?,
-        bookmark: NamedLineBookmark? = nil
+        bookmark: NamedLineBookmark? = nil, recovered: MovedLinks.Target? = nil
     )
         async throws -> TextDocument
     {
@@ -208,11 +221,19 @@ struct SourceRangeLink {
             guard !document.isClosed, !document.isHeldForQuit, !document.quitCloseDeferred,
                 !document.hasPendingRelocation
             else { throw unavailable }
+            if let recovered {
+                guard initialIdentity == recovered.identity, document.originalDiskFingerprint == recovered.digest,
+                    recovered.isCurrent()
+                else { throw stale }
+            }
             let editor = document.presentation?.activeEditor ?? document.editor
             if let version = range?.version ?? bookmark?.version {
-                guard SourceRangeLink.version(of: document) == version,
-                    let identity = document.diskReadIdentity,
-                    let current = observed ?? SourceRangeLink.currentFile(url),
+                guard SourceRangeLink.version(of: document) == version else {
+                    if range != nil { throw SourceRangeLink.VersionMismatch() }
+                    throw stale
+                }
+                guard let identity = document.diskReadIdentity,
+                    let current = recovered?.identity ?? observed ?? SourceRangeLink.currentFile(url),
                     SourceRangeLink.matchesSavedFile(current, identity)
                 else { throw stale }
                 // AppKit updates metadata on document presentation, advancing ctime alone.
@@ -273,7 +294,10 @@ struct SourceRangeLink {
                     read, from: url, expectedDiskURL: canonical, as: encoding,
                     display: false
                 ) { candidate in
-                    guard let observed = SourceRangeLink.currentFile(url), read.sample.readIdentity == observed else {
+                    // bounds verifies the recovered identity against the path once, including alias checks.
+                    guard let observed = recovered?.identity ?? SourceRangeLink.currentFile(url),
+                        read.sample.readIdentity == observed
+                    else {
                         throw stale
                     }
                     resolved = try bounds(in: candidate, coldWidth: width, observed: observed)

@@ -256,7 +256,7 @@ extension EditorWindowController {
         return (read, Data(text.utf8))
     }
 
-    func open(_ link: SymbolLink, in app: AppDelegate) async throws {
+    func open(_ link: SymbolLink, in app: AppDelegate, recovered: MovedLinks.Target? = nil) async throws {
         let host = app.workspaceWindow
         guard !loading, picker == nil, app.canManageWorkspaces, !host.tabCommands.isBusy else {
             throw WorkspaceError.invalid("Finish the current task, then open the symbol link again.")
@@ -282,6 +282,11 @@ extension EditorWindowController {
         try requireOrigin()
         try Task.checkCancellation()
         let doc = try Self.existing(at: url, identity: identity)
+        if let recovered {
+            guard recovered.identity == identity, try recovered.existing() === doc else {
+                throw FormFailure.documentChanged
+            }
+        }
         let revision = doc?.editor.revision, epoch = doc?.loadEpoch, capturedURL = doc?.diskURL
         let bytes: Data?
         if let doc {
@@ -335,7 +340,12 @@ extension EditorWindowController {
         }
         @MainActor func navigate(_ match: LinkedDefinition) throws {
             try validateTarget()
-            let signature = Self.currentIdentity(of: link.file)
+            if let recovered {
+                guard recovered.isCurrent(), try recovered.existing() === doc,
+                    (read?.sample.digest ?? doc?.originalDiskFingerprint) == recovered.digest
+                else { throw FormFailure.documentChanged }
+            }
+            let signature = recovered?.identity ?? Self.currentIdentity(of: link.file)
             guard let signature, signature.device == identity.device, signature.inode == identity.inode,
                 read.map({ $0.sample.readIdentity == signature }) ?? true
             else { throw FormFailure.documentChanged }

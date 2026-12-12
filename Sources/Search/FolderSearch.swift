@@ -817,6 +817,7 @@ package enum FolderSearch {
     package static func readFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
         cancellation: FolderSearchCancellation,
+        expectedIdentity: FileSignature? = nil,
         requireResident: (URL) throws -> Void = FileResidency.requireLocal,
         onBytes: (Int) -> Void
     ) throws -> Data {
@@ -824,12 +825,13 @@ package enum FolderSearch {
             try readLocalFile(
                 url, root: root, rootFD: rootFD, maximumBytes: maximumBytes,
                 inspectionRemaining: inspectionRemaining, deadline: deadline, cancellation: cancellation,
-                requireResident: requireResident, onBytes: onBytes)
+                expectedIdentity: expectedIdentity, requireResident: requireResident, onBytes: onBytes)
         }
     }
     private static func readLocalFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
-        cancellation: FolderSearchCancellation, requireResident: (URL) throws -> Void, onBytes: (Int) -> Void
+        cancellation: FolderSearchCancellation, expectedIdentity: FileSignature?,
+        requireResident: (URL) throws -> Void, onBytes: (Int) -> Void
     ) throws -> Data {
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         guard let components = relativeComponents(of: url.path, under: prefix) else {
@@ -852,6 +854,9 @@ package enum FolderSearch {
         var info = stat()
         guard fstat(fd, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         guard (info.st_mode & S_IFMT) == S_IFREG else { throw ReadFailure.notRegular }
+        if let expectedIdentity {
+            guard info.st_nlink == 1, FileSignature(info) == expectedIdentity else { throw ReadFailure.changed }
+        }
         guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
         guard info.st_size >= 0 else { throw ReadFailure.tooLarge }
         if cancellation.isCancelled { throw ReadFailure.cancelled }
@@ -882,6 +887,9 @@ package enum FolderSearch {
         }
         var after = stat()
         guard fstat(fd, &after) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        if let expectedIdentity {
+            guard after.st_nlink == 1, FileSignature(after) == expectedIdentity else { throw ReadFailure.changed }
+        }
         guard after.st_size == info.st_size, after.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec,
             after.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec
         else { throw ReadFailure.changed }

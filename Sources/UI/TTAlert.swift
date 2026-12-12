@@ -218,13 +218,32 @@ import AppKit
         modal.title = messageText
         modal.initialFirstResponder = initialFocus ?? accessory
     }
+    /// Opt-in for selectable details and actions that have no default key.
+    var keyboardOrder: [NSView] = []
+    func routeReviewKey(_ event: NSEvent) -> Bool {
+        guard !keyboardOrder.isEmpty, event.window === window else { return false }
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.keyCode == 49, flags.isEmpty, let button = window.firstResponder as? NSButton,
+            buttons.contains(button), button.isEnabled
+        {
+            button.performClick(nil)
+            return true
+        }
+        guard event.keyCode == 48, flags.isEmpty || flags == .shift else { return false }
+        let current = keyboardOrder.firstIndex { $0 === window.firstResponder } ?? 0
+        let step = flags.isEmpty ? 1 : keyboardOrder.count - 1
+        return window.makeFirstResponder(keyboardOrder[(current + step) % keyboardOrder.count])
+    }
+
     private func installKeyMonitor() {
         removeKeyMonitor()
         let roles = keyRoles()
         guard let escapeIndex = roles.escapeIndex else { return }
         let escape = buttons[escapeIndex]
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window, event.keyCode == 53 else { return event }
+            guard let self, event.window === self.window else { return event }
+            if self.routeReviewKey(event) { return nil }
+            guard event.keyCode == 53 else { return event }
             escape.performClick(nil)
             return nil
         }

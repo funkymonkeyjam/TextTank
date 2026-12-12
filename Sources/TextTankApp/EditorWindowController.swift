@@ -2375,6 +2375,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(copyAsFormattedProse(_:)): return canCopyAsFormattedProse(item)
         case #selector(copyLinkToRange(_:)): return matchesSourceContext(item) && canCopyLinkToRange
         case #selector(copyLinkToSymbol(_:)): return matchesSourceContext(item) && canCopyLinkToSymbol
+        case #selector(findBacklinks(_:)): return canFindBacklinks
+        case #selector(repairMarkdownLinks(_:)): return canRepairMarkdownLinks
         case #selector(insertDocumentLink(_:)): return canInsertDocumentLink
         case #selector(pasteWebLink(_:)):
             return matchesSourceContext(item) && canStartReviewedPaste(markdown: true)

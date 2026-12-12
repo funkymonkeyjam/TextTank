@@ -96,6 +96,12 @@ Tools → Run Commands reviews expanded selection arguments and extension standa
 
 A saved Source selection can produce a version-checked link with directional anchor and caret. A named definition link resolves within one file and asks the user to distinguish repeated names. The Markdown authoring sheet inserts a reviewed relative link as a single source edit. Copy Path As offers four clipboard formats from the captured tab. Shortcuts accepts a local text file and strict one-based line and column. All five flows preserve ordinary editing, clipboard and existing point-link behavior. DS-20–24, DS-42, DS-52, DS-70–74, DS-90, DS-97 and DS-107 apply.
 
+014 recovers local return links after a verified move. A versioned range must still match the file and both coordinates. Uncertain locations require explicit review. Relocation history stays in memory and never rewrites a link. DS-42, DS-52, DS-70–73, DS-90, DS-97, DS-100 and DS-107 apply.
+
+016 · Find → Find Backlinks… checks other visible Markdown files in a chosen workspace folder against the current saved file’s section anchor. Search uses unsaved text from open tabs. Inspect a sentence without opening its file. Open Reference verifies and selects the original use.
+
+017 · Find → Repair Markdown Links… reviews relative links to the previous name after a same-directory TextTank rename. Choose up to 16 files explicitly. Apply Edits opens selected sources when needed and preserves titles and fragments. Stop leaves completed edits open. Each changed document has one Undo step and remains unsaved. Reused names, ambiguous definitions and stale sources fail closed. Both commands show limits and skips and keep no persistent index.
+
 A saved tab or browser folder can create an empty file or folder in its reviewed destination. Creation revalidates the captured source and parent and refuses an existing name. File → Workspace and both context menus use the same action. DS-20, DS-21, DS-42, DS-70, DS-73 and DS-107 apply.
 
 Workspace Browser Favorites keeps ordered file and folder references independently of open tabs and recent files. Control-Return exposes navigation, membership and ordering actions. A folder opens a file chooser at its location. DS-D11, DS-20–24, DS-42, DS-67, DS-70–73, DS-90 and DS-107 apply.

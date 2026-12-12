@@ -15,6 +15,28 @@ struct MarkdownInlineRenderer {
         try pass.run()
     }
 
+    /// Resolve the same bracket pairs as Preview, without expanding reused definitions into HTML.
+    func indexLinks(_ text: [UInt8], visit: (Range<Int>, MarkdownLinkTarget, Bool) -> Void) throws -> Bool {
+        var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
+        pass.omit = { _ in }
+        // An unmatched image opener is literal text. Only a completed image
+        // hides links inside its description. Wait for the whole bounded region
+        // before publishing anything, since a dropped bracket can mispair links.
+        var pairs: [(Range<Int>, MarkdownLinkTarget)] = []
+        var images = IndexSet()
+        pass.visit = { range, target, image in
+            pairs.append((range, target))
+            if image { images.insert(integersIn: range) }
+        }
+        try pass.run()
+        guard !pass.limited else { return false }
+        for (range, target) in pairs {
+            try poll.checkpoint()
+            visit(range, target, images.contains(range.lowerBound))
+        }
+        return true
+    }
+
     func render(_ text: [UInt8], into output: inout [UInt8]) throws {
         var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
         pass.portableLinks = portableLinks
@@ -73,6 +95,7 @@ private struct MarkdownInlinePass {
         var title: [UInt8]?
         /// The index after the last byte of the link syntax.
         var end: Int
+        let source: MarkdownLinkTarget
     }
 
     /// Brackets nested deeper than this are literal text, which bounds the repeated rendering
@@ -97,6 +120,8 @@ private struct MarkdownInlinePass {
     private let references: [String: MarkdownReference]
     private let poll: CancellationPoll
     var omit: ((Range<Int>) -> Void)?
+    var visit: ((Range<Int>, MarkdownLinkTarget, Bool) -> Void)?
+    private(set) var limited = false
     var portableLinks: StandaloneHTML.Links?
     private var delimiterPositions: [Int] = []
     private var nodes: [Node] = []
@@ -515,6 +540,7 @@ private struct MarkdownInlinePass {
     private mutating func openBracket(isImage: Bool) {
         let markerLength = isImage ? 2 : 1
         guard brackets.count < Self.maxBracketDepth else {
+            limited = true
             position += markerLength
             return
         }
@@ -541,6 +567,10 @@ private struct MarkdownInlinePass {
         }
         flushText(upTo: position)
         try processEmphasis(from: opener.delimiterBase)
+        if let visit {
+            let start = opener.contentStart - (opener.isImage ? 2 : 1)
+            visit(start..<target.end, target.source, opener.isImage)
+        }
         if let omit {
             // A short reference may point to a very large definition. Counting must not
             // expand the URL into HTML on each use.
@@ -613,6 +643,7 @@ private struct MarkdownInlinePass {
             var furthest = after
             if let target = inlineLinkTarget(openParen: after, furthest: &furthest) { return target }
             failedTargetBytesLeft -= furthest - after
+            if failedTargetBytesLeft <= 0 || furthest - after >= Self.maxLinkPartLength { limited = true }
         }
         guard !references.isEmpty else { return nil }
         var label = text[opener.contentStart..<close]
@@ -624,13 +655,16 @@ private struct MarkdownInlinePass {
             if labelEnd > after + 1 { label = text[(after + 1)..<labelEnd] }
             end = labelEnd + 1
         }
-        guard label.count <= 999, let reference = references[MarkdownText.normalizedLabel(label)] else { return nil }
-        return LinkTarget(destination: reference.destination, title: reference.title, end: end)
+        guard label.count <= 999 else { return nil }
+        let key = MarkdownText.normalizedLabel(label)
+        guard let reference = references[key] else { return nil }
+        return LinkTarget(
+            destination: reference.destination, title: reference.title, end: end, source: .definition(key))
     }
 
     /// Parses `(destination)` or `(destination "title")` starting at the `(`. `furthest` is set
     /// to the last index read, which is what a failed attempt cost.
-    private func inlineLinkTarget(openParen: Int, furthest: inout Int) -> LinkTarget? {
+    private mutating func inlineLinkTarget(openParen: Int, furthest: inout Int) -> LinkTarget? {
         var index = indexAfterWhitespace(from: openParen + 1)
         furthest = index
         guard index < text.count else { return nil }
@@ -660,7 +694,9 @@ private struct MarkdownInlinePass {
         }
         furthest = max(furthest, index)
         guard index < text.count, text[index] == PreviewByte.closeParen else { return nil }
-        return LinkTarget(destination: MarkdownText.unescaped(destination), title: title, end: index + 1)
+        return LinkTarget(
+            destination: MarkdownText.unescaped(destination), title: title, end: index + 1,
+            source: .inline(destination.indices))
     }
 
     private static func titleCloser(for opener: UInt8) -> UInt8? {
@@ -701,7 +737,7 @@ private struct MarkdownInlinePass {
 
     /// The end of a destination written without angle brackets: it stops at whitespace or at the
     /// `)` that closes the link, and may contain balanced parentheses.
-    private func endOfBareDestination(from start: Int, furthest: inout Int) -> Int? {
+    private mutating func endOfBareDestination(from start: Int, furthest: inout Int) -> Int? {
         var index = start
         var depth = 0
         let limit = min(text.count, start + Self.maxLinkPartLength)
@@ -715,7 +751,10 @@ private struct MarkdownInlinePass {
             if byte <= PreviewByte.space || byte == 0x7F { break }
             if byte == PreviewByte.openParen {
                 depth += 1
-                if depth > Self.maxParenthesisDepth { return nil }
+                if depth > Self.maxParenthesisDepth {
+                    limited = true
+                    return nil
+                }
             } else if byte == PreviewByte.closeParen {
                 if depth == 0 { break }
                 depth -= 1
