@@ -115,6 +115,7 @@ package enum MarkdownRenderer {
 
 /// Allocates the fragments used by Copy Link to Heading and printable Markdown.
 package struct MarkdownHeadingAnchors {
+    package static let maximumSourceBytes = 512
     private var used = Set<String>()
     private var nextSuffix: [String: Int] = [:]
 
@@ -180,7 +181,9 @@ private struct MarkdownHTMLWriter {
         case .heading(let level, let text):
             startLine()
             append("<h\(level)")
-            if let heading = headingAnchors?.add(String(decoding: text, as: UTF8.self)) {
+            if !text.isEmpty, text.count <= MarkdownHeadingAnchors.maximumSourceBytes,
+                let heading = headingAnchors?.add(String(decoding: text, as: UTF8.self))
+            {
                 append(" id=\"")
                 append(HTMLText.escaped(heading.fragment))
                 append("\"")

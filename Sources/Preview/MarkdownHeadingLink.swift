@@ -21,7 +21,7 @@ struct MarkdownHeading: Sendable {
         for value in ranges {
             if progress.isCancelled { return nil }
             let range = value.rangeValue
-            guard range.length <= 512, NSMaxRange(range) <= bytes.count,
+            guard range.length <= MarkdownHeadingAnchors.maximumSourceBytes, NSMaxRange(range) <= bytes.count,
                 let raw = String(data: bytes[range.location..<NSMaxRange(range)], encoding: .utf8)
             else {
                 if requireComplete { return nil }

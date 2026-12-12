@@ -416,7 +416,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             check(refused, "rendered print refuses damaged UTF-8")
 
             let referenceHeading = "See [Guide][guide]"
-            let markdown = "# \(referenceHeading)\n\n# \(referenceHeading)\n\n[guide]: https://example.invalid/\n"
+            let overLimit = String(repeating: ".", count: MarkdownHeadingAnchors.maximumSourceBytes)
+            let markdown =
+                "# \(overLimit)Title\n\n# Title\n\n# \(referenceHeading)\n\n# \(referenceHeading)\n\n[guide]: https://example.invalid/\n"
             let markdownInput = PreviewRequest(
                 kind: .markdown, source: Data(markdown.utf8), revision: 4, title: "Heading links", stylesheet: "")
             guard case .page(let headingPage)? = PreviewPrintResult.make(markdownInput) else {
@@ -425,7 +427,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             }
             let headingHTML = String(decoding: headingPage.html, as: UTF8.self)
             check(
-                headingHTML.contains("<h1 id=\"see-guideguide\">See <a")
+                headingHTML.contains("<h1 id=\"title\">Title</h1>")
+                    && headingHTML.contains("<h1 id=\"see-guideguide\">See <a")
                     && headingHTML.contains("<h1 id=\"see-guideguide-1\">See <a"),
                 "printed headings use the editor's link fragments even when the visible title resolves a reference")
         }
