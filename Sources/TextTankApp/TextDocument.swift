@@ -618,6 +618,9 @@ import UniformTypeIdentifiers
     var structureGrammar: String? { structure.grammar }
     var declarationLocations: [DeclarationLocation] { structureMap == nil ? [] : structure.locations }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
+    func observeOutlineIndex(_ update: ((TTStructureSnapshot, Data) -> Void)?) {
+        structure.onPublish = update
+    }
     private func refreshStructure(reset: Bool = false) {
         guard !isClosed, deferredLargeFileLanguage == nil else {
             editor.applyStructureFolds(nil)

@@ -66,6 +66,10 @@ extension AppDelegate {
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
         document.addItem(
+            title: Strings.text("reading.command", "Reading Statistics…"),
+            action: #selector(EditorWindowController.showReadingStatistics(_:))
+        ).toolTip = Strings.text("reading.help", "Count words in a selection or document up to 2 MiB.")
+        document.addItem(
             title: Strings.text("pdf.publish.command", "Publish PDF…"), action: #selector(TextDocument.publishPDF(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
@@ -353,6 +357,8 @@ extension AppDelegate {
         show.addItem(.separator())
         show.addItem(title: "Change Bars", action: #selector(SettingsController.toggleChangeBars(_:)), target: settings)
             .toolTip = EditorSettingsApplication.changeBarsHelp
+        show.addItem(.separator())
+        show.addItem(workspaceBrowser.menuItem(.documentOutline))
         view.addItem(
             title: "Centered Text Column", action: #selector(SettingsController.toggleCenteredColumn(_:)),
             target: settings)

@@ -1451,6 +1451,16 @@ extension DocumentChecks {
             accounted += identities([
                 ["action": "reviewTable:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ])
+            accounted += identities([
+                [
+                    "action": "showReadingStatistics:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
+                [
+                    "action": "toggleDocumentOutline:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ]
+            ])
             var removedRowsInFixture = 0
             for removed in identities(deliberatelyRemoved + quickOpenWithoutKey + closeSplitMerged) {
                 if let index = accounted.firstIndex(of: removed) {

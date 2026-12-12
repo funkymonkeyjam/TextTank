@@ -131,7 +131,8 @@ Owner decision, 23 November 2026:
   checkmark (DS-22): it splits the tab and closes the split. Close Split View has no row; its
   action remains, and a shortcut saved for it is read as Split Tab View's unless that command has
   a saved shortcut of its own. **Show** holds Line Numbers, Whitespace, Line Endings | Indentation
-  Guides, Current Line Highlight, Matching Braces | Change Bars. An item there is titled by what
+  Guides, Current Line Highlight, Matching Braces | Change Bars | Document Outline. The optional
+  outline shares the leading sidebar and its keyboard return path (DS-D11). An item there is titled by what
   it shows (DS-24); the Command Palette and Settings name the command in full ("Show Line
   Numbers"). Guides and Highlights is no longer a submenu. Every moved command keeps its identity,
   shortcut, validation and macro behaviour, and the Command Palette finds it by its former path

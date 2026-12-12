@@ -102,9 +102,9 @@ import EditorBridge
         check(
             show.items.map { $0.isSeparatorItem ? "|" : $0.title } == [
                 "Line Numbers", "Whitespace", "Line Endings", "|", "Indentation Guides", "Current Line Highlight",
-                "Matching Braces", "|", "Change Bars"
+                "Matching Braces", "|", "Change Bars", "|", "Document Outline"
             ] && !view.items.contains { $0.title == "Guides and Highlights" || $0.title == "Close Split View" },
-            "DS-D13 Show holds the seven toggles in three sections; Guides and Highlights and Close Split View have no row"
+            "DS-D13 Show holds the eight toggles in four sections; Guides and Highlights and Close Split View have no row"
         )
 
         // Every command the View menu had keeps its action, target role and represented object.
@@ -135,12 +135,12 @@ import EditorBridge
         ]
         let added = [
             "reviewTable://responder/", "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
-            "toggleCenteredColumn://explicit/"
+            "toggleCenteredColumn://explicit/", "toggleDocumentOutline://explicit/"
         ]
         let now = commands(view)
         check(
             now.sorted() == (before + added).sorted(),
-            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the four additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
+            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the five additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
         )
 
         // The same rows as the golden menu fixture, which the document suite compares whole.
@@ -272,7 +272,7 @@ import EditorBridge
         check(
             shown.map(\.row.title) == [
                 "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
-                "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars"
+                "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars", "Show Document Outline"
             ] && shown.allSatisfy { $0.name == $0.row.title && $0.path == "View › Show › " + $0.item.title },
             "DS-24 a Show item is titled by what it shows in the menu, and the palette names the command in full: \(shown.map(\.row.title))"
         )

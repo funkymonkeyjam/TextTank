@@ -745,7 +745,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Explicit action refreshes keep their immediate metrics capture.
     func refreshStatusDetails(for suppliedDocument: TextDocument? = nil, source: StatusRefreshSource = .explicit) {
         guard let doc = suppliedDocument ?? document as? TextDocument else { return }
-        if isActiveTab { host.fileInformation?.update() }
+        if isActiveTab {
+            host.fileInformation?.update()
+            host.refreshDocumentOutline()
+        }
         pathBar.refresh(doc)
         updateStickyHeadings(doc)
         statusDetails.showsLargeFileAction = doc.deferredLargeFileLanguage != nil
@@ -2353,6 +2356,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             item.state = secondary == nil ? .off : .on
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
+        case #selector(showReadingStatistics(_:)): return canShowReadingStatistics
         case #selector(stopSpelling(_:)): return spellingInProgress && isActiveTab && workspaceOwnsCommandFocus
         case #selector(checkSelectionSpelling(_:)):
             return matchesSourceContext(item) && canCheckSpelling(selection: true)

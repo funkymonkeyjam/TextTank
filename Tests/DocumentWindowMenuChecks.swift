@@ -337,7 +337,8 @@ extension DocumentChecks {
                     }
                     && entries.filter { $0.row.detail == "View › Show" }.map(\.row.title) == [
                         "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
-                        "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars"
+                        "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars",
+                        "Show Document Outline"
                     ],
                 "a palette row shows the command's name and the menu that holds it, never the internal description")
             // Toggle Preview is an ordinary menu item, so the palette lists and validates it

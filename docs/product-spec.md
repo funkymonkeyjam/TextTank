@@ -139,3 +139,11 @@ File → Print… opens Print Options. Choose Source, Preview, or a single conti
 ## Table tools (12 December 2026)
 
 111 and 114 review spreadsheet conversions, filter and export complete CSV and TSV previews to new files. 113 previews stable two-key order with optional header protection. Only an explicit unfiltered Apply Sort to Source changes the document. 112 reviews rectangular paste into existing Markdown tables with exact overwrite and growth disclosure. Preserve normal Copy and Paste and one Undo per applied edit. See [table tools](preview-model.md#table-tools).
+
+## Reading and navigation (105, 101, 107)
+
+- Reading Statistics is an explicit Source operation, including read-only documents. A single selection or the whole document gets a local word count and time estimate. Markdown adds heading counts and independent exclusions for code blocks, syntax and front matter. Preserve the selection, bytes, history and keyboard focus.
+- Document Outline is optional within the leading sidebar. Follow the active document and caret, keep disclosure state, and reject navigation from an outdated index. Keep Function List and workspace files available independently.
+- Reveal in Settings takes a command selected in the palette or an eligible File toolbar item to its shortcut assignment. Highlight and announce the row without running the command, recording a recent command, saving preferences or interrupting a pending shortcut change.
+
+DS-D1, DS-D11, DS-D13, DS-20–25, DS-30, DS-42–45, DS-52, DS-60–67, DS-70–74, DS-80–85, DS-90, DS-97, DS-100–101 and DS-107 apply.

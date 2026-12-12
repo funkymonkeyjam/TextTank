@@ -172,6 +172,18 @@ import NativeSearch
                 controller.toolbarAllowedItemIdentifiers(toolbar).contains(command.identifier),
                 "DS-30 Customize Toolbar still offers " + command.title)
             toolbar.insertItem(withItemIdentifier: command.identifier, at: 0)
+            let split = try requireValue(
+                toolbar.items.first as? NSMenuToolbarItem, "107 optional File item has a native menu")
+            let reveal = try requireValue(split.menu.items.first, "107 secondary toolbar action")
+            let destination = try requireValue(
+                reveal.representedObject as? ShortcutDestination, "107 captured shortcut")
+            check(
+                split.showsIndicator && reveal.title == "Reveal in Settings"
+                    && reveal.action == #selector(SettingsController.revealToolbarShortcut(_:))
+                    && reveal.target === composition.settings
+                    && destination.item === menuItem(command.action, in: NSApp.mainMenu)
+                    && composition.settings.validateMenuItem(reveal),
+                "107 the arrow targets the matching assignment for " + command.title)
         }
         for command in EditorToolbarCommand.allCases {
             let item = try requireValue(
