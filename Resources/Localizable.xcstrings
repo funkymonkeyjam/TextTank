@@ -2553,6 +2553,94 @@
         }
       }
     },
+    "preview.formattedCopy.clipboardChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard changed before the selection was copied."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy as Formatted Prose"
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formatted prose copied."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select text in Markdown Preview to copy."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t copy the formatted selection."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the selected Markdown preview with formatting and plain text."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The formatted selection is too large to copy. Select less text."
+          }
+        }
+      }
+    },
+    "preview.formattedCopy.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Preview selection changed before it was copied."
+          }
+        }
+      }
+    },
     "preview.find.command": {
       "extractionState": "manual",
       "localizations": {

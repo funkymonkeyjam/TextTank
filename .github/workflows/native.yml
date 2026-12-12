@@ -15,7 +15,8 @@ jobs:
   native:
     name: native
     runs-on: xcode-27
-    timeout-minutes: 45
+    # Allow the strict suites, analyzer, and evidence upload to finish on shared runners.
+    timeout-minutes: 60
     env:
       TEXTTANK_PERF_BUDGET_SCALE: 3
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

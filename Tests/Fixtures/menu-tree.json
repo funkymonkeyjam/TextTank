@@ -702,11 +702,20 @@
     "title" : "Copy for This Mac Only"
   },
   {
-    "action" : "",
+    "action" : "copyAsFormattedProse:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.6.1",
+    "target" : "responder",
+    "title" : "Copy as Formatted Prose"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.2",
     "target" : "responder",
     "title" : ""
   },
@@ -715,7 +724,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.2",
+    "position" : "2.6.3",
     "target" : "responder",
     "title" : "Copy Link to This Line"
   },
@@ -724,7 +733,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.3",
+    "position" : "2.6.4",
     "target" : "responder",
     "title" : "Copy Link to Selection"
   },
@@ -733,7 +742,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.4",
+    "position" : "2.6.5",
     "target" : "responder",
     "title" : "Copy Link to Symbol…"
   },
@@ -742,7 +751,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.5",
+    "position" : "2.6.6",
     "target" : "responder",
     "title" : "Copy Link to Heading"
   },
@@ -751,7 +760,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.6",
+    "position" : "2.6.7",
     "target" : "responder",
     "title" : ""
   },
@@ -760,7 +769,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "copyPathAs",
-    "position" : "2.6.7",
+    "position" : "2.6.8",
     "target" : "explicit",
     "title" : "Copy Path As…"
   },
