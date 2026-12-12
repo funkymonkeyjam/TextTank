@@ -182,7 +182,7 @@ private struct MarkdownHTMLWriter {
             append("<h\(level)")
             if let heading = headingAnchors?.add(String(decoding: text, as: UTF8.self)) {
                 append(" id=\"")
-                HTMLText.appendEscaped(heading.fragment, to: &output)
+                append(HTMLText.escaped(heading.fragment))
                 append("\"")
             }
             append(">")
