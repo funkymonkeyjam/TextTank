@@ -179,3 +179,7 @@ Open Settings → Previews. Change the Markdown type size, line spacing and read
 ### Find in rendered text (106)
 
 In Markdown Preview and Both, use Find → Find in Preview… to find a phrase across emphasis and inside a collapsed section. Use Return and Shift-Return to advance and wrap. Press Escape and confirm that the keyboard returns to the invoking pane. Use Command-F and Option-Command-F to exercise the established Source and Find and Replace routes. In CSV and TSV, search for a value beyond both viewport edges and verify the cell mark and existing row selection. Try a rapid query change, editing the document under an active query, switching tabs and a partial scan. Inspect light and dark at the minimum Both size. Recheck the wide JSON apply measurement.
+
+### Copy as Formatted Prose (115, DS-107)
+
+Select a full Markdown passage and a backward partial emphasis run. Use Copy as Formatted Prose from Edit → Copy Options, the contextual menu and command search. Inspect the single private pasteboard item. Check selected headings, nested numbering, table cells, leading zeroes and the accessible plain fallback. Try a local link, a collapsed section and a clipboard replacement during capture. Check the original Source bytes and Undo, Preview focus and the ordinary Command-C and context Copy routes. Paste into a blank Pages document and, when available, a disconnected Mail composer. Record receiver conversions separately from the outgoing payload.

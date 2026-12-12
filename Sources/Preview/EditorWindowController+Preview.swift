@@ -137,6 +137,7 @@ extension EditorWindowController {
         guard mode == .source || previewKind != nil else { return false }
         guard mode != viewMode else { return true }
 
+        previewCoordinator?.pane.webPresenter?.invalidateFormattedCopyScope()
         let focusWasInPreview = previewHasFocus
         let focusWasInTab = (hostWindow?.firstResponder as? NSView)?.isDescendant(of: presentationRoot) == true
         if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
@@ -201,6 +202,7 @@ extension EditorWindowController {
 
     /// The tab was shown or hidden. A hidden tab's preview does no work.
     func previewVisibilityChanged() {
+        previewCoordinator?.pane.webPresenter?.invalidateFormattedCopyScope()
         previewCoordinator?.tabStateChanged()
     }
 
@@ -214,6 +216,7 @@ extension EditorWindowController {
 
     private func makePreviewCoordinator() -> PreviewCoordinator {
         let pane = PreviewPane(frame: viewContainer.bounds)
+        pane.formattedCopyMenuItem = { [weak self] in self?.formattedCopyContextMenuItem() }
         pane.onUnmappedSelection = { [weak self] in
             guard let self, self.isPresented, self.previewCoordinator?.isCurrent == true else { return }
             self.showTransientStatus(

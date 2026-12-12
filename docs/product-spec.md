@@ -128,6 +128,9 @@ TextTank → Settings → Previews includes Markdown type size, line spacing and
 
 Find → Find in Preview… searches Markdown and delimited text in Preview and Both. It shares the query and recent searches with Source Find and uses exact case-sensitive text. Results are tied to the current render. Revealing a Markdown match opens its collapsed ancestors, and revealing a delimited-text match scrolls to its row and column. The result uses a separate highlight and preserves the document, Undo history and ordinary selection. Escape and Done close the scope. Command-F remains Source Find. DS-35, DS-67, DS-70–73, DS-100–101 and DS-107 apply.
 
+### Copy as Formatted Prose (115)
+
+Select text in the focused Markdown preview, then choose Edit → Copy Options → Copy as Formatted Prose or the command beside Copy in the contextual menu. The output includes HTML and Unicode plain text. HTML retains selected headings, emphasis, lists, table cells and valid absolute web links. Relative and local link labels are copied as text. The export excludes Preview controls, image resources and render locations. The command verifies the active render, selection and clipboard generation before writing. DS-20–25, DS-70–74, DS-83–85, DS-90, DS-97, DS-100–101 and DS-107 apply.
 
 ### Print and publish the rendered page (116, 117)
 

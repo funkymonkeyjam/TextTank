@@ -11,6 +11,7 @@ final class PreviewWebView: WKWebView {
     private static let keptMenuItems: Set<String> = ["WKMenuItemIdentifierCopy", "WKMenuItemIdentifierCopyLink"]
 
     weak var markdownEditor: PreviewMarkdownEditor?
+    var formattedCopyMenuItem: (() -> NSMenuItem?)?
 
     nonisolated override func responds(to selector: Selector!) -> Bool {
         if let selector, Self.passedOn.contains(NSStringFromSelector(selector)) { return false }
@@ -22,6 +23,11 @@ final class PreviewWebView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         for item in menu.items where !Self.keptMenuItems.contains(item.identifier?.rawValue ?? "") {
             menu.removeItem(item)
+        }
+        if let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierCopy" }),
+            let item = formattedCopyMenuItem?()
+        {
+            menu.insertItem(item, at: index + 1)
         }
         markdownEditor?.addTableCommands(to: menu)
         super.willOpenMenu(menu, with: event)
@@ -104,6 +110,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     var onWebViewCreated: (() -> Void)?
     /// An in-flight page settled or definitively failed. Its current search may now be retried.
     var onRenderedFindAvailabilityChanged: (() -> Void)?
+    var formattedCopyMenuItem: (() -> NSMenuItem?)?
 
     /// The page waiting for the rule list or for the scroll position of the page before it.
     private var waiting: (page: PreviewPage, documentURL: URL?)?
@@ -200,6 +207,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         _ page: PreviewPage, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init()
     ) {
         clearRenderedFind()
+        clearFormattedCopySelection()
         self.readerPreferences = readerPreferences
         selectionWork?.cancel()
         editReceiver.invalidate()
@@ -393,7 +401,8 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     /// endpoints in the isolated world, so a reply for a superseded selection cannot be applied.
     static let selectionScript = """
         (() => {
-          let serial = 0, dragging = false, last = null, queued = false;
+          let serial = 0, mappedSerial = 0, dragging = false, last = null;
+          let lastBounds = null, lastFormatted = false, queued = false;
           function endpoint(node, offset, end) {
             if (node.nodeType !== Node.TEXT_NODE) {
               node = node.childNodes[end ? offset - 1 : offset];
@@ -414,33 +423,63 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             return {node, offset, top, context: {block,
               before: node.data.slice(start, offset), after: node.data.slice(offset, finish)}};
           }
-          function selection() {
+          function range() {
             const sel = getSelection();
-            if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) return null;
-            const r = sel.getRangeAt(0);
+            return sel && sel.rangeCount === 1 && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+          }
+          function selection(r = range()) {
+            if (!r) return null;
             const a = endpoint(r.startContainer, r.startOffset, false), b = endpoint(r.endContainer, r.endOffset, true);
             return a && b ? [a,b] : null;
+          }
+          function bounds(r) {
+            return r && [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+          }
+          function sameBounds(b) {
+            return lastBounds === b || (lastBounds && b && lastBounds.every((value, index) => value === b[index]));
+          }
+          function formatted(r) {
+            if (!r || !document.body?.classList.contains('markdown')
+              || document.activeElement?.closest('.markdown-editor,[contenteditable="true"]')) return false;
+            return [r.startContainer, r.endContainer].every(node => {
+              const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+              return element && document.body.contains(element)
+                && !element.closest('[hidden],.section-disclosure,.markdown-editor,button,input,textarea,select');
+            });
           }
           const same = (a,b) => a && b && a.every((p,i) => p.node === b[i].node && p.offset === b[i].offset);
           function report() {
             queued = false;
             if (dragging) return;
-            const pair = selection();
-            if (same(pair,last)) return;
-            last = pair; serial++;
-            if (pair) window.webkit.messageHandlers.textTankPreviewSelection.postMessage(
-              { ticket: serial, bounds: pair.map(p => p.context) });
+            const r = range(), next = bounds(r), available = formatted(r);
+            if (sameBounds(next) && available === lastFormatted) return;
+            const pair = selection(r), changedMapping = !same(pair,last);
+            lastBounds = next; last = pair; lastFormatted = available; serial++;
+            if (changedMapping) mappedSerial = serial;
+            if ((changedMapping && last) || document.body?.classList.contains('markdown')) {
+              window.webkit.messageHandlers.textTankPreviewSelection.postMessage({
+                ticket: serial, bounds: changedMapping && last ? last.map(p => p.context) : [], formatted: available
+              });
+            }
           }
           const schedule = () => { if (!queued) { queued = true; setTimeout(report, 0); } };
-          document.addEventListener('pointerdown', () => { dragging = true; }, true);
+          document.addEventListener('pointerdown', event => {
+            if (event.button === 0 && !event.ctrlKey) dragging = true;
+          }, true);
           document.addEventListener('pointerup', () => { dragging = false; schedule(); }, true);
           document.addEventListener('pointercancel', () => { dragging = false; }, true);
           document.addEventListener('selectionchange', schedule, true);
+          document.addEventListener('focusin', schedule, true);
+          document.addEventListener('focusout', schedule, true);
+          globalThis.textTankFormattedSelectionMatches = ticket => {
+            const r = range();
+            return !dragging && ticket === serial && sameBounds(bounds(r)) && formatted(r);
+          };
 
           // Parse in the template's inert document. Neither probe is attached to an active
           // document. Compare the DOM path and the entire text node before accepting a mark.
           globalThis.textTankVerifySelection = (ticket, marker, markdown, probes) => {
-            if (dragging || ticket !== serial || !same(last,selection())) return null;
+            if (dragging || ticket !== mappedSerial || !same(last,selection())) return null;
             if (probes.length !== 2) return [-1,-1];
             function verify(point, html) {
               const template = document.createElement('template');
@@ -484,21 +523,80 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     private struct SelectionRequest: Decodable, Sendable {
         var ticket: Int
         var bounds: [PreviewSelectionProbe.Endpoint]
+        var formatted: Bool
     }
     private var selectionWork: Task<Void, Never>?
+    private var selectionTicket = 0
+    private var selectionMayBeFormatted = false
+    private var formattedCopyScope = 0
     var onSelection: (([Range<Int>]) -> Void)?
     var onUnmappedSelection: (() -> Void)?
 
+    var formattedCopySelection: PreviewFormattedProse.Selection? {
+        guard selectionMayBeFormatted, !view.isHidden, settledScrollMap != nil,
+            Self.formattedCopyScript != nil, let address = pageURL
+        else { return nil }
+        return .init(address: address, ticket: selectionTicket, scope: formattedCopyScope)
+    }
+
+    func invalidateFormattedCopyScope() { formattedCopyScope &+= 1 }
+
+    private func clearFormattedCopySelection() {
+        selectionTicket = 0
+        selectionMayBeFormatted = false
+        invalidateFormattedCopyScope()
+    }
+
+    func captureFormattedProse(_ selection: PreviewFormattedProse.Selection) async -> PreviewFormattedProse.Capture {
+        guard formattedCopySelection == selection, let webView else { return .stale }
+        let reply: Any?
+        do {
+            reply = try await webView.callAsyncJavaScript(
+                "return globalThis.textTankFormattedCopy(path, ticket)",
+                arguments: ["path": selection.address.path(percentEncoded: true), "ticket": selection.ticket],
+                in: nil, contentWorld: Self.scriptWorld)
+        } catch {
+            return formattedCopySelection == selection ? .unavailable : .stale
+        }
+        guard formattedCopySelection == selection else { return .stale }
+        guard let result = reply as? [String: String], let state = result["state"] else { return .unavailable }
+        switch state {
+        case "stale": return .stale
+        case "empty": return .empty
+        case "limit": return .tooLarge
+        case "complete":
+            guard let html = result["html"], let text = result["text"] else { return .unavailable }
+            guard let payload = PreviewFormattedProse.Payload(html: html, text: text) else { return .tooLarge }
+            return .ready(payload)
+        default: return .unavailable
+        }
+    }
+
+    func confirmFormattedCopySelection(_ selection: PreviewFormattedProse.Selection) async -> Bool {
+        guard formattedCopySelection == selection, let webView else { return false }
+        let result = try? await webView.callAsyncJavaScript(
+            "return location.pathname === path && globalThis.textTankFormattedSelectionMatches(ticket)",
+            arguments: ["path": selection.address.path(percentEncoded: true), "ticket": selection.ticket],
+            in: nil, contentWorld: Self.scriptWorld)
+        return result as? Bool == true && formattedCopySelection == selection
+    }
+
     fileprivate func receivedSelection(_ message: WKScriptMessage) {
-        selectionWork?.cancel()
         guard message.frameInfo.isMainFrame, !view.isHidden, isSettled,
             let page = handler.site?.page, page.selectionSource != nil,
             let address = pageURL, message.frameInfo.request.url == address,
             JSONSerialization.isValidJSONObject(message.body),
             let data = try? JSONSerialization.data(withJSONObject: message.body), data.count <= 4096,
             let request = try? JSONDecoder().decode(SelectionRequest.self, from: data),
-            request.bounds.count == 2, request.ticket > 0
+            request.ticket > selectionTicket
         else { return }
+        selectionTicket = request.ticket
+        selectionMayBeFormatted = request.formatted
+        guard request.bounds.count == 2 else {
+            if !request.formatted { selectionWork?.cancel() }
+            return
+        }
+        selectionWork?.cancel()
         let marker = "TTSEL" + UUID().uuidString.replacingOccurrences(of: "-", with: "") + "Q"
         let work = Task.detached(priority: .userInitiated) {
             request.bounds.compactMap { PreviewSelectionProbe.make($0, page: page, marker: marker) }
@@ -852,6 +950,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         guard let directory = PreviewCoordinator.stylesheetURL?.deletingLastPathComponent() else { return nil }
         return try? String(contentsOf: directory.appendingPathComponent("preview-find.js"), encoding: .utf8)
     }()
+    private static let formattedCopyScript: String? = {
+        guard let directory = PreviewCoordinator.stylesheetURL?.deletingLastPathComponent() else { return nil }
+        return try? String(contentsOf: directory.appendingPathComponent("preview-formatted-copy.js"), encoding: .utf8)
+    }()
 
     /// Registers the link catcher and the scroll reporter with their message handlers. This is
     /// the only place either is registered. `world` is always `scriptWorld` in the application;
@@ -882,6 +984,10 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
             controller.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
+        if world == scriptWorld, let source = formattedCopyScript {
+            controller.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        }
     }
 
     private func makeWebView(rules: WKContentRuleList) -> PreviewWebView {
@@ -906,6 +1012,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
         configuration.setURLSchemeHandler(handler, forURLScheme: PreviewScheme.name)
         let created = PreviewWebView(frame: view.bounds, configuration: configuration)
         created.markdownEditor = editReceiver
+        created.formattedCopyMenuItem = formattedCopyMenuItem
         created.navigationDelegate = self
         created.isInspectable = false
         created.allowsBackForwardNavigationGestures = false
@@ -932,6 +1039,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
 
     /// Stops loading and lets go of the web view and everything it was serving.
     func tearDown() {
+        clearFormattedCopySelection()
         waiting = nil
         selectionWork?.cancel()
         webView?.stopLoading()
@@ -1044,6 +1152,7 @@ private final class PreviewSelectionReceiver: NSObject, WKScriptMessageHandler {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        clearFormattedCopySelection()
         checkRecord.contentLostCount += 1
         navigating = false
         pageURL = nil

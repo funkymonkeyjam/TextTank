@@ -143,6 +143,7 @@ extension AppDelegate {
         }
         let copyOptions = edit.addSubmenu(titled: "Copy Options")
         copyOptions.addItem(SourceAction.localCopy.item())
+        copyOptions.addItem(PreviewFormattedProse.menuItem())
         copyOptions.addItem(.separator())
         copyOptions.addItem(SourceAction.lineLink.item())
         copyOptions.addItem(SourceAction.rangeLink.item())
