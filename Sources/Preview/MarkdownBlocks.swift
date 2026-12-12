@@ -292,7 +292,9 @@ struct MarkdownBlockParser {
     /// Table cells in the document so far, counting every row as wide as its header.
     private(set) var tableCellCount = 0
     var sourceLines: [MarkdownLine] = []
-    /// Opt in only during task extraction, so literal HTML in nested code cannot hide later tasks.
+    /// Only the reading statistics command needs per-block syntax ranges.
+    var prose: MarkdownProse?
+    /// Opt in for task extraction and prose counting, including nested code.
     var codeLines: IndexSet?
     private(set) var editableTables: [MarkdownTableSource] = []
     private var sourceLineOffset = 0
@@ -328,6 +330,17 @@ struct MarkdownBlockParser {
                 sawBlankLine = false
                 if codeLines != nil, case .code = blocks[blockCountBefore] {
                     codeLines?.insert(integersIn: (sourceLineOffset + firstLine)..<(sourceLineOffset + index))
+                }
+                if let prose {
+                    let line = sourceLineOffset + firstLine
+                    switch blocks[blockCountBefore] {
+                    case .paragraph, .heading: prose.inline(line..<(sourceLineOffset + index))
+                    case .table:
+                        for row in firstLine..<index where row != firstLine + 1 {
+                            prose.tableRow(lines[row], line: sourceLineOffset + row)
+                        }
+                    default: break
+                    }
                 }
                 // A block is made of at least the line it starts on.
                 if depth == 0 { lineRanges.append(firstLine..<max(firstLine + 1, index)) }
@@ -462,6 +475,7 @@ struct MarkdownBlockParser {
             content.append(contentsOf: MarkdownText.removingIndent(line, columns: fence.indent))
             content.append(PreviewByte.lineFeed)
         }
+        prose?.omitLine(sourceLineOffset + start)
         let language = fence.info.prefix(while: { !PreviewByte.isBlank($0) })
         blocks.append(.code(language: MarkdownText.unescaped(language), content: content))
         return index
@@ -493,6 +507,7 @@ struct MarkdownBlockParser {
         // Reference definitions are only recognized at the start of a paragraph.
         var firstTextLine = 0
         while firstTextLine < textLines.count, let definition = Self.referenceDefinition(textLines[firstTextLine]) {
+            prose?.omitLine(sourceLineOffset + start + firstTextLine)
             if references[definition.label] == nil { references[definition.label] = definition.reference }
             firstTextLine += 1
         }
@@ -678,7 +693,10 @@ struct MarkdownBlockParser {
             }
             let content = try parse(itemLines, depth: depth + 1, firstLine: sourceLineOffset + index)
             if content.hasBlankLineBetweenBlocks { list.isTight = false }
-            list.items.append(Self.listItem(content.blocks))
+            let item = Self.listItem(content.blocks)
+            prose?.omitMarker(
+                line: sourceLineOffset + index, remaining: marker.firstLine, isTask: item.isChecked != nil)
+            list.items.append(item)
 
             let hasNextItem: Bool
             if next < lines.count, !Self.isThematicBreak(lines[next]), let following = MarkdownListMarker(lines[next]),

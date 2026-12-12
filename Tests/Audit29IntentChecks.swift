@@ -77,7 +77,7 @@ import NativeSearch
                 composition.workspaceBrowser,
                 [
                     "show:", "quickOpen:", "quickLookSelected:", "createBeside:", "addFolder:", "toggleMonitor:",
-                    "reloadMonitored:"
+                    "reloadMonitored:", "toggleDocumentOutline:"
                 ]
             ),
             (

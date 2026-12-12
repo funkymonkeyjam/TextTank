@@ -234,11 +234,20 @@
     "title" : "File Information"
   },
   {
-    "action" : "publishPDF:",
+    "action" : "showReadingStatistics:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8.4",
+    "target" : "responder",
+    "title" : "Reading Statistics…"
+  },
+  {
+    "action" : "publishPDF:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.5",
     "target" : "responder",
     "title" : "Publish PDF…"
   },
@@ -2365,6 +2374,24 @@
     "position" : "4.5.8",
     "target" : "explicit",
     "title" : "Change Bars"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "4.5.9",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "toggleDocumentOutline:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "4.5.10",
+    "target" : "explicit",
+    "title" : "Document Outline"
   },
   {
     "action" : "toggleCenteredColumn:",

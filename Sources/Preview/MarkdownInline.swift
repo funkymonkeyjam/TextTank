@@ -6,6 +6,14 @@ struct MarkdownInlineRenderer {
     let references: [String: MarkdownReference]
     let poll: CancellationPoll
 
+    /// Report the source syntax that does not contribute words. Link text stays visible
+    /// even when the scope only intersects part of the label.
+    func markSyntax(_ text: [UInt8], omit: @escaping (Range<Int>) -> Void) throws {
+        var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
+        pass.omit = omit
+        try pass.run()
+    }
+
     func render(_ text: [UInt8], into output: inout [UInt8]) throws {
         var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
         try pass.run()
@@ -86,6 +94,8 @@ private struct MarkdownInlinePass {
     private let text: [UInt8]
     private let references: [String: MarkdownReference]
     private let poll: CancellationPoll
+    var omit: ((Range<Int>) -> Void)?
+    private var delimiterPositions: [Int] = []
     private var nodes: [Node] = []
     private var runs: [DelimiterRun] = []
     /// Indices into `runs` of the runs that may still open or close emphasis.
@@ -126,6 +136,11 @@ private struct MarkdownInlinePass {
         }
         flushText(upTo: text.count)
         try processEmphasis(from: 0)
+        if let omit {
+            for (start, run) in zip(delimiterPositions, runs) where run.count != run.originalCount {
+                omit(start..<(start + run.originalCount - run.count))
+            }
+        }
     }
 
     func appendHTML(to output: inout [UInt8]) {
@@ -228,6 +243,7 @@ private struct MarkdownInlinePass {
             return
         }
         flushText(upTo: position)
+        omit?(position..<(position + length))
         let entity = Array(text[position..<position + length])
         nodes.append(.fragment(html: entity, plain: entity))
         resume(at: position + length)
@@ -243,6 +259,8 @@ private struct MarkdownInlinePass {
             return
         }
         flushText(upTo: position)
+        omit?(position..<openerEnd)
+        omit?(closerStart..<(closerStart + length))
         var content = text[openerEnd..<closerStart].map { $0 == PreviewByte.lineFeed ? PreviewByte.space : $0 }
         // One space of padding on each side is removed, so that `` ` `` can show a backtick.
         if content.count >= 2, content.first == PreviewByte.space, content.last == PreviewByte.space,
@@ -363,6 +381,7 @@ private struct MarkdownInlinePass {
             canClose = rightFlanking && (!leftFlanking || afterIsPunctuation)
         }
         flushText(upTo: position)
+        if omit != nil { delimiterPositions.append(position) }
         runs.append(
             DelimiterRun(
                 marker: marker, originalCount: end - position, count: end - position, canOpen: canOpen,
@@ -513,17 +532,25 @@ private struct MarkdownInlinePass {
         }
         flushText(upTo: position)
         try processEmphasis(from: opener.delimiterBase)
-        var contentHTML: [UInt8] = []
-        var contentPlain: [UInt8] = []
-        // The slice of nodes is not kept in a variable: removing nodes while a slice of the
-        // array is alive would copy the whole array for every link.
-        appendHTML(of: nodes[(opener.nodeIndex + 1)...], to: &contentHTML)
-        appendPlainText(of: nodes[(opener.nodeIndex + 1)...], to: &contentPlain)
-        nodes.removeSubrange(opener.nodeIndex...)
-        nodes.append(
-            .fragment(
-                html: Self.linkHTML(target, isImage: opener.isImage, content: contentHTML, plain: contentPlain),
-                plain: contentPlain))
+        if let omit {
+            // A short reference may point to a very large definition. Counting must not
+            // expand the URL into HTML on each use.
+            omit((opener.contentStart - (opener.isImage ? 2 : 1))..<opener.contentStart)
+            omit(position..<target.end)
+            nodes.removeSubrange(opener.nodeIndex...)
+        } else {
+            var contentHTML: [UInt8] = []
+            var contentPlain: [UInt8] = []
+            // The slice of nodes is not kept in a variable: removing nodes while a slice of the
+            // array is alive would copy the whole array for every link.
+            appendHTML(of: nodes[(opener.nodeIndex + 1)...], to: &contentHTML)
+            appendPlainText(of: nodes[(opener.nodeIndex + 1)...], to: &contentPlain)
+            nodes.removeSubrange(opener.nodeIndex...)
+            nodes.append(
+                .fragment(
+                    html: Self.linkHTML(target, isImage: opener.isImage, content: contentHTML, plain: contentPlain),
+                    plain: contentPlain))
+        }
         if !opener.isImage {
             for index in brackets.indices where !brackets[index].isImage { brackets[index].isActive = false }
         }

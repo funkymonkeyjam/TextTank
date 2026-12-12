@@ -379,6 +379,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
 
         Checks.section("eligibility and commands") { try eligibility(root: root, app: app, host: host) }
         Checks.section("clipboard menu and untitled spreadsheet preview") { try untitledSpreadsheet() }
+        Checks.section("Reading statistics") { try readingStatistics(root: root) }
         Checks.section("Paste Web Link") { try pasteWebLink(root: root) }
         Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
         Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
@@ -818,6 +819,82 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         editor.readOnly = false
     }
 
+    private static func readingStatistics(root: URL) throws {
+        let text = "---\ntitle: Extra\n---\n# Heading\r\nOne [two](https://example.invalid)\n```\nthree four\n```\n"
+        let (document, tab) = try open("measure.md", text, in: root.appendingPathComponent("reading"))
+        defer { document.close() }
+        let editor = tab.activeEditor
+        let window = try requireValue(tab.hostWindow, "reading parent")
+        let item = try requireValue(
+            NSApp.mainMenu?.item(withTitle: "File")?.submenu?.item(withTitle: "Document")?.submenu?.item(
+                withTitle: "Reading Statistics…"), "File > Document > Reading Statistics")
+        _ = tab.setViewMode(.source)
+        _ = window.makeFirstResponder(editor)
+        let start = try requireValue(editor.text.range(of: "One "), "reading selection").lowerBound
+        let offset = editor.text[..<start].utf8.count
+        try require(editor.setSelectionAnchor(offset + 8, caret: offset), "backward selection ending in a label")
+        let bytes = editor.utf8Data, revision = editor.revision
+        let undo = editor.historyName(redo: false), redo = editor.historyName(redo: true)
+        editor.readOnly = true
+        try require(tab.validateMenuItem(item), "read-only Source supports reading statistics")
+        try require(NSApp.sendAction(item.action!, to: tab, from: item), "dispatch reading statistics")
+        let sheet = try requireValue(window.attachedSheet, "reading sheet")
+        defer { if window.attachedSheet === sheet { window.endSheet(sheet) } }
+        let views = MarkdownDocumentLinkChecks.views(sheet.contentView)
+        let scope = try requireValue(views.compactMap { $0 as? NSSegmentedControl }.first, "scope control")
+        let result = try requireValue(
+            views.first { $0.identifier?.rawValue == "reading.result" } as? NSTextField, "reading result")
+        let code = try requireValue(
+            views.compactMap { $0 as? NSButton }.first { $0.title == "Exclude code blocks" }, "code exclusion")
+        func expect(_ prefix: String) throws {
+            try require(
+                wait("count \(prefix)", timeout: 4) { !result.stringValue.hasSuffix("…") }
+                    && result.stringValue.hasPrefix(prefix), "expected \(prefix), saw \(result.stringValue)")
+        }
+        try expect("2 words · 0 headings · Under 1 min")
+        check(
+            !tab.validateMenuItem(item) && scope.selectedSegment == 0,
+            "selection is preferred and a second sheet is disabled")
+        scope.selectedSegment = 1
+        try require(NSApp.sendAction(scope.action!, to: scope.target, from: scope), "switch to document")
+        try expect("3 words · 1 heading")
+        try inspectReview(
+            sheet, name: "reading",
+            identifiers: ["reading.scope", "reading.code", "reading.markup", "reading.frontMatter", "reading.close"])
+        let tabKey = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48),
+            "Tab in Reading Statistics")
+        for name in ["reading.code", "reading.markup", "reading.frontMatter", "reading.close", "reading.scope"] {
+            sheet.sendEvent(tabKey)
+            check((sheet.firstResponder as? NSView)?.identifier?.rawValue == name, "Tab reaches " + name)
+        }
+        code.performClick(nil)
+        try expect("5 words · 1 heading")
+        sheet.cancelOperation(nil)
+        try require(wait("reading closes") { window.attachedSheet == nil }, "Escape ends the sheet")
+        check(
+            editor.utf8Data == bytes && editor.revision == revision && editor.selectionAnchor == offset + 8
+                && editor.selectionCaret == offset && editor.readOnly && editor.historyName(redo: false) == undo
+                && editor.historyName(redo: true) == redo
+                && (window.firstResponder as? NSView)?.isDescendant(of: editor) == true,
+            "counting preserves source, focus, directional selection, access and history")
+        editor.readOnly = false
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        tab.showReadingStatistics(nil)
+        let again = try requireValue(window.attachedSheet, "document scope reading sheet")
+        let fields = MarkdownDocumentLinkChecks.views(again.contentView)
+        let chooser = try requireValue(fields.compactMap { $0 as? NSSegmentedControl }.first, "document scope")
+        check(chooser.selectedSegment == 1 && !chooser.isEnabled(forSegment: 0), "empty selection counts the document")
+        _ = editor.setSelectionAnchor(0, caret: 1)
+        let stale = try requireValue(
+            fields.first { $0.identifier?.rawValue == "reading.result" } as? NSTextField, "stale result")
+        wait("stale source refused") { stale.stringValue.contains("source changed") }
+        again.cancelOperation(nil)
+        wait("close stale sheet") { window.attachedSheet == nil }
+    }
+
     private static func inspectReview(_ window: NSWindow, name: String, identifiers: Set<String>) throws {
         let content = try requireValue(window.contentView, "review content")
         let oldAppearance = window.appearance
@@ -830,7 +907,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let directory = ProcessInfo.processInfo.environment["TEXTTANK_REVIEW_CAPTURE_DIR"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
-        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        for (appearance, suffix) in [
+            (NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.accessibilityHighContrastAqua, "contrast")
+        ] {
             window.appearance = NSAppearance(named: appearance)
             content.layoutSubtreeIfNeeded()
             let controls = MarkdownDocumentLinkChecks.views(content).filter {

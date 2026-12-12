@@ -911,6 +911,210 @@ import EditorBridge
                 && editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo")) && editor.text == lines,
             "after all of it the document is unedited and Undo still steps back the one edit made before")
         _ = notes
+        try documentOutline(in: root.appendingPathComponent("outline"), browser: browser, host: host, window: window)
+    }
+
+    private static func documentOutline(
+        in folder: URL, browser: WorkspaceBrowserController, host: WorkspaceWindowController, window: NSWindow
+    ) throws {
+        browser.hide()
+        let toggle = try item(["View", "Show", "Document Outline"])
+        let source =
+            "# Overview 🦊\r\n\r\n## Details\r\nFirst\r\n\r\n```\r\n# Example\r\n```\r\n\r\n## Details\r\nSecond\r\n\r\nEnd\r\n===\r\n"
+        let (doc, pane) = try open("Guide.md", source, in: folder)
+        let (code, other) = try open(
+            "Release.py", "def outer():\n    def nested():\n        return 1\n    return nested()\n", in: folder)
+        defer {
+            browser.hide()
+            code.close()
+            doc.close()
+        }
+        check(host.setEditorLayout(.twoColumns), "101 fixture: two groups")
+        let otherID = try requireValue(other.tabID, "101 fixture: Python tab")
+        host.moveTabs([otherID], target: otherID, to: .second)
+        host.activate(pane)
+        let editor = pane.activeEditor
+        let revision = editor.revision
+        let selection = editor.selectionSnapshot
+        check(
+            browser.validateMenuItem(toggle) && toggle.state == .off && choose(toggle)
+                && browser.validateMenuItem(toggle) && toggle.state == .on,
+            "101 the native View toggle docks the outline")
+        let panel = try requireValue(browser.documentOutline, "101 the document outline is available")
+        let list = panel.list
+        func waitForRows(_ count: Int) throws {
+            let deadline = Date(timeIntervalSinceNow: 10)
+            repeat {
+                if panel.hasCurrentRows && list.numberOfRows == count { return }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            } while Date() < deadline
+            try require(
+                false, "101 expected \(count) outline rows, got \(list.numberOfRows) with \(panel.status.stringValue)")
+        }
+        try waitForRows(4)
+        check(
+            window.firstResponder === list && list.accessibilityLabel() == "Document Outline"
+                && list.accessibilityHelp()?.contains("Return") == true && editor.selectionSnapshot == selection,
+            "101 the named keyboard list receives focus without editing or selecting the source")
+        check(
+            list.level(forRow: 1) == 1 && list.level(forRow: 2) == 1 && list.level(forRow: 3) == 0,
+            "101 Markdown nesting ignores fenced examples and includes Setext headings")
+        let root = try requireValue(list.item(atRow: 0) as? NSObject, "101 Overview row")
+        list.keyDown(with: try key(48, "\u{19}", in: window, flags: .shift))
+        check(window.firstResponder === browser.outline, "101 Shift-Tab returns to workspace files")
+        browser.outline.keyDown(with: try key(48, "\t", in: window))
+        check(window.firstResponder === list, "101 Tab reaches headings from workspace files")
+        list.keyDown(with: try key(53, "\u{1B}", in: window))
+        check(keyboard(in: editor, of: host) && browser.isShown, "101 Escape returns to the source and keeps the tree")
+        let second = try requireValue(source.range(of: "Second"), "101 fixture: second section")
+        let byte = source[..<second.lowerBound].utf8.count
+        _ = editor.setSelectionAnchor(byte, caret: byte)
+        pane.refreshStatusDetails()
+        check(
+            list.selectedRow == 2 && panel.status.stringValue.contains("Details")
+                && list.item(atRow: 0) as? NSObject === root && keyboard(in: editor, of: host),
+            "101 the current section follows the caret without rebuilding or moving focus")
+        try WorkspaceRoom.resize(window, to: window.contentMinSize)
+        try inspectOutline(window, browser: browser, panel: panel)
+        check(pane.setViewMode(.preview), "101 fixture: Preview only")
+        window.makeFirstResponder(list)
+        list.keyDown(with: try key(53, "\u{1B}", in: window))
+        check(pane.viewMode == .preview && pane.previewHasFocus, "101 Escape in Preview leaves the source hidden")
+        window.makeFirstResponder(list)
+        list.selectRowIndexes([2], byExtendingSelection: false)
+        let expected = try requireValue(
+            source.range(of: "Details", options: .backwards), "101 fixture: duplicate title")
+        list.keyDown(with: try key(36, "\r", in: window))
+        check(
+            editor.selectionStart == source[..<expected.lowerBound].utf8.count && editor.selectedText == "Details"
+                && editor.revision == revision && !doc.isDocumentEdited && keyboard(in: editor, of: host)
+                && pane.viewMode == .both,
+            "101 Return reveals source and selects the exact second title after a Unicode prefix in Scintilla bytes")
+        check(pane.setViewMode(.source), "101 fixture: back to source")
+        // The outline gets the completed index directly, even with status polling suspended.
+        let polling = pane.statusTimerInterval
+        pane.stopStatusTimer()
+        pane.statusTimerInterval = nil
+        defer { pane.statusTimerInterval = polling }
+        list.collapseItem(root)
+        check(list.numberOfRows == 2, "101 disclosure closes the current branch")
+        _ = editor.setSelectionAnchor(editor.byteLength, caret: editor.byteLength)
+        check(editor.replaceSelection("More"), "101 fixture: edit at EOF")
+        let afterEdit = editor.selectionSnapshot
+        pane.refreshStatusDetails()
+        check(
+            !panel.hasCurrentRows && list.numberOfRows == 2,
+            "101 the previous rows stay visible but inert while reindexing")
+        list.keyDown(with: try key(36, "\r", in: window))
+        check(editor.selectionSnapshot == afterEdit, "101 a stale outline cannot redirect the edited selection")
+        try waitForRows(2)
+        check(
+            !list.isItemExpanded(list.item(atRow: 0)) && keyboard(in: editor, of: host)
+                && list.item(atRow: 0) as? NSObject === root && !pane.statusTimerActive,
+            "101 index publication preserves closed branches and editor focus without a status timer")
+        let first = try requireValue(list.item(atRow: 0), "101 updated heading")
+        list.expandItem(first)
+        try waitForRows(4)
+        check(
+            editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo")) && editor.text == source,
+            "101 updating and disclosing the outline leaves source Undo intact")
+        host.focusGroup(.second)
+        try waitForRows(2)
+        check(
+            list.level(forRow: 1) == 1 && host.active?.document === code
+                && panel.heading.stringValue.contains(code.displayName),
+            "101 the other group shows nested symbols from its own source")
+        let secondEditor = try requireValue(host.active?.activeEditor, "101 active Python editor")
+        let inner = try requireValue(code.declarationLocations.first { $0.title == "nested" }, "101 nested function")
+        let end = NSMaxRange(inner.scope)
+        _ = secondEditor.setSelectionAnchor(end, caret: end)
+        host.active?.refreshStatusDetails()
+        check(
+            list.selectedRow == 0 && panel.status.stringValue.contains("outer"),
+            "101 the end of a nested declaration belongs to the enclosing function")
+        window.makeFirstResponder(list)
+        list.selectRowIndexes([1], byExtendingSelection: false)
+        list.keyDown(with: try key(36, "\r", in: window))
+        check(
+            secondEditor.selectedText == "nested" && keyboard(in: secondEditor, of: host)
+                && editor.text == source, "101 a symbol jump targets only the active group")
+        host.activate(pane)
+        try waitForRows(4)
+        let largeText =
+            String(
+                repeating: String(repeating: "x", count: 255) + "\n",
+                count: SizePolicy.standard.functionNavigation / 256) + "x"
+        let (large, largeTab) = try open("Large.txt", largeText, in: folder)
+        host.activate(largeTab)
+        check(
+            list.numberOfRows == 0 && panel.status.stringValue.contains("2 MiB") && !panel.hasCurrentRows,
+            "101 an oversized document clears prior rows before any outline capture")
+        large.close()
+        let chapters = (1...1_000).map { "# Chapter \($0)\n\n## Topic \($0)\n\nBody.\n" }.joined()
+        let (long, longTab) = try open("Chapters.md", chapters, in: folder)
+        defer { long.close() }
+        let clock = ProcessInfo.processInfo
+        let started = clock.systemUptime
+        host.activate(longTab)
+        try waitForRows(2_000)
+        let loaded = clock.systemUptime
+        let chapter = try requireValue(list.item(atRow: 0) as? NSObject, "101 first chapter")
+        let last = longTab.activeEditor.byteLength
+        for i in 0..<100 {
+            let position = last - (i % 4)
+            _ = longTab.activeEditor.setSelectionAnchor(position, caret: position)
+            host.refreshDocumentOutline()
+        }
+        let measured = clock.systemUptime
+        print(
+            "OUTLINE 2000 rows, indexed and shown in \(loaded-started)s, 100 caret updates in one section in \(measured-loaded)s"
+        )
+        check(
+            list.selectedRow == 1_999 && list.item(atRow: 0) as? NSObject === chapter
+                && longTab.activeEditor.text == chapters && !long.isDocumentEdited,
+            "101 large outline follows the last section without rebuilding its rows or editing")
+        host.activate(pane)
+        try waitForRows(4)
+        check(
+            choose(toggle) && browser.validateMenuItem(toggle) && toggle.state == .off
+                && browser.isShown && list.window == nil && list.numberOfRows == 0,
+            "101 hiding the outline releases its rows and preserves the workspace browser")
+        pane.refreshStatusDetails()
+        check(list.numberOfRows == 0, "101 the hidden list does not rebuild on a status update")
+        browser.hide()
+        check(host.setEditorLayout(.single), "101 fixture: restore one group")
+    }
+
+    private static func inspectOutline(_ window: NSWindow, browser: WorkspaceBrowserController, panel: DocumentOutline)
+        throws
+    {
+        let initial = window.appearance
+        defer { window.appearance = initial }
+        let view = browser.sidebarView
+        let directory = ProcessInfo.processInfo.environment["TEXTTANK_OUTLINE_SNAPSHOTS"].map {
+            URL(fileURLWithPath: $0)
+        }
+        for (appearance, suffix) in [
+            (NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.accessibilityHighContrastAqua, "contrast")
+        ] {
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let files = try requireValue(browser.outline.enclosingScrollView, "101 workspace scroll view")
+            let symbols = try requireValue(panel.list.enclosingScrollView, "101 outline scroll view")
+            check(
+                abs(view.bounds.width - 260) < 0.5 && frame(view).contains(frame(panel.container))
+                    && frame(symbols).height >= 100 && !frame(files).intersects(frame(symbols)),
+                "101 at minimum size the two sidebar lists fit separately in \(suffix)")
+            if let directory {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                view.displayIfNeeded()
+                let bitmap = try requireValue(
+                    view.bitmapImageRepForCachingDisplay(in: view.bounds), "101 sidebar bitmap")
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let png = try requireValue(bitmap.representation(using: .png, properties: [:]), "101 sidebar PNG")
+                try png.write(to: directory.appendingPathComponent("outline-" + suffix + ".png"), options: .atomic)
+            }
+        }
     }
     private static func sidebarFavorites(in root: URL, browser: WorkspaceBrowserController, window: NSWindow) throws {
         let left = root.appendingPathComponent("left"), right = root.appendingPathComponent("right")

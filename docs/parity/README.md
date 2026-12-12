@@ -88,3 +88,13 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 ## Table tools (12 December 2026)
 
 Apple 111, 114 and 113 map to TableReview, TableReviewSheet, TableReviewChecks and PreviewNativeChecks. Apple 112 maps to MarkdownTableSource, PreviewMarkdownEditor and MarkdownBlockPasteChecks. ViewMenuChecks verifies the Review Table command. These are Mac additions. Destination-specific interpretation requires a separate receiver check.
+
+## Reading and navigation (12 December 2026)
+
+| Apple ID | Behavior and source | Checks |
+| --- | --- | --- |
+| 105 | ReadingStatistics, MarkdownBlocks, MarkdownInline and ReadingStatisticsSheet count bounded source prose on demand. | PreviewCoreChecks and PreviewNativeChecks cover context, exclusions, selection direction, keyboard scope, cancellation and unchanged history. |
+| 101 | DocumentOutline, DocumentStructure and WorkspaceBrowserController show indexed headings and symbols with revision-checked jumps. | WorkspaceSidebarChecks and ViewMenuChecks cover disclosure, groups, caret, keyboard, size limits and menu placement. |
+| 107 | CommandDiscovery, ChoicePanel, EditorToolbar, SettingsController and SettingsShortcutsPane reveal a shortcut by stable identifier. | DesignSettingsChecks and ToolbarChecks cover filters, keyboard navigation, overflow, pending changes and preference integrity. |
+
+The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70–73, DS-90, DS-97, DS-100–101 and DS-107. The reference matrix keeps its original scope.

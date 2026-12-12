@@ -187,3 +187,9 @@ Select a full Markdown passage and a backward partial emphasis run. Use Copy as 
 ## Table tools (DS-20, DS-43, DS-70–73, DS-90, DS-97, DS-107)
 
 In Both, review a CSV with a header, leading zeros, dates, multiline fields and equal numbers. Filter, check counts, preview two sort keys and export to a new TSV. Compare raw and prefixed cells. Cancel without edits. Clear the filter, apply a sort, then undo. In Markdown Preview, focus a cell and use Control-Return → Paste Table Range…. Check row growth and overwritten values. Change the clipboard before applying and verify refusal. Repeat with a fresh block and undo once.
+
+## Reading and navigation (DS-107)
+
+1. In a small Markdown file, select words across a link. Choose File → Document → Reading Statistics…. Compare Selection with Document, toggle each exclusion and close with Escape. Check the original selection and Undo. The estimate uses 200 words per minute and macOS word segmentation. The whole source must fit in 2 MiB.
+2. Choose View → Show → Document Outline. Collapse a heading, edit its body, switch tabs and jump to a repeated title with Return. Check the line number and active group. Only supported native indexes are included. Custom patterns and CSV headers remain in Function List.
+3. Search for Reading Statistics in Help → Command Palette…. Shift-Tab to Reveal in Settings and press Return. Verify the selected assignment and unchanged preferences. Check ordinary activation and overflow as well as the arrow menu on optional New, Open, Save and Share Document toolbar items. Physical VoiceOver traversal and every keyboard configuration require separate verification.

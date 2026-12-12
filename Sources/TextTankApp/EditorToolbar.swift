@@ -3,6 +3,16 @@ import EditorBridge
 import NativeSearch
 import AppKit
 
+/// AppKit synthesizes a submenu from the arrow even when a menu representation has
+/// been set. Overflow and text-only mode must still send the original File action.
+private final class FileCommandToolbarItem: NSMenuToolbarItem {
+    var fileCommand: NSMenuItem?
+    override var menuFormRepresentation: NSMenuItem? {
+        get { fileCommand ?? super.menuFormRepresentation }
+        set { super.menuFormRepresentation = newValue }
+    }
+}
+
 /// The same selectors and responder-chain targets used by the menu bar.
 enum EditorToolbarCommand: String, CaseIterable {
     case share = "TextTank.ShareDocument"
@@ -77,7 +87,28 @@ enum EditorToolbarCommand: String, CaseIterable {
         }
     }
     @MainActor func makeItem() -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
+        let item: NSToolbarItem
+        // Only the optional File items get an arrow. Keep their ordinary click and
+        // native overflow action identical to File, and the default toolbar intact.
+        if [.new, .open, .save, .share].contains(self), let settings = EditorServices.current?.settings,
+            let menu = NSApp.mainMenu,
+            let destination = ShortcutDestination.available(in: menu).values.first(where: {
+                $0.id == NSStringFromSelector(action) && $0.item.action == action && $0.item.target == nil
+            })
+        {
+            let split = FileCommandToolbarItem(itemIdentifier: identifier)
+            let reveal = NSMenuItem(
+                title: ShortcutDestination.title, action: #selector(SettingsController.revealToolbarShortcut(_:)),
+                keyEquivalent: "")
+            reveal.target = settings
+            reveal.representedObject = destination
+            split.showsIndicator = true
+            split.menu = NSMenu()
+            split.menu.addItem(reveal)
+            item = split
+        } else {
+            item = NSToolbarItem(itemIdentifier: identifier)
+        }
         item.label = title
         item.paletteLabel = title
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: scope)
@@ -87,7 +118,11 @@ enum EditorToolbarCommand: String, CaseIterable {
         // Use the same target as the corresponding menu command.
         let overflow = NSMenuItem(title: title, action: action, keyEquivalent: "")
         overflow.target = item.target
-        item.menuFormRepresentation = overflow
+        if let split = item as? FileCommandToolbarItem {
+            split.fileCommand = overflow
+        } else {
+            item.menuFormRepresentation = overflow
+        }
         return item
     }
 }

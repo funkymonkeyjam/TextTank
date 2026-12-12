@@ -111,6 +111,9 @@ extension EditorSettings {
         editor.centeredColumnCharacters = value.centeredColumnEnabled ? value.centeredColumnCharacters : 0
     }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(revealToolbarShortcut(_:)) {
+            return canRevealShortcut && (item.representedObject as? ShortcutDestination)?.isCurrent == true
+        }
         if item.action == #selector(toggleAutoIndent(_:)) {
             item.state = value.autoIndentEnabled ? .on : .off
         } else if item.action == #selector(toggleAutoPair(_:)) {
@@ -208,6 +211,19 @@ extension EditorSettings {
         return keys
     }
     private var liveForm: LiveSettingsForm?
+    var canRevealShortcut: Bool { liveForm?.canRevealShortcut ?? true }
+    @discardableResult func revealShortcut(_ destination: ShortcutDestination) -> Bool {
+        if canRevealShortcut, destination.isCurrent {
+            showSettings(nil)
+            if liveForm?.revealShortcut(destination.id) == true { return true }
+        }
+        onStatus(ShortcutDestination.unavailable)
+        return false
+    }
+    @objc func revealToolbarShortcut(_ sender: NSMenuItem) {
+        guard let destination = sender.representedObject as? ShortcutDestination else { return }
+        revealShortcut(destination)
+    }
     @objc func showSettings(_ sender: Any?) {
         if let liveForm {
             liveForm.form.window.makeKeyAndOrderFront(nil)
@@ -928,6 +944,31 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         if chosen == .shortcuts { shortcuts.reload() }
         refreshRows()
     }
+    // Moving focus away from a preference field commits it. Never do that, dismiss a
+    // validation error or cancel a shortcut recording just to navigate (DS-45, DS-73).
+    private var revealingShortcut = false
+    var canRevealShortcut: Bool {
+        // Tab Width is focused on opening Settings, even before the first keystroke.
+        // Only that untouched initial value can yield focus without a commit.
+        let widthIsUnchanged = width.currentEditor().map { $0.string == String(displayed.tabWidth) } ?? true
+        return widthIsUnchanged && form.acceptsActions && form.window.attachedSheet == nil && !maintenancePending
+            && !presentingError
+            && form.validation.isHidden && shortcuts.canReveal
+            && [size, zoom, column, toolPath].allSatisfy { $0.currentEditor() == nil }
+    }
+    func revealShortcut(_ id: String) -> Bool {
+        guard canRevealShortcut else { return false }
+        revealingShortcut = true
+        defer { revealingShortcut = false }
+        show(.shortcuts)
+        guard shortcuts.select(id), let row = shortcuts.selectedRow, row.id == id, row.isAssignable,
+            form.window.makeFirstResponder(shortcuts.table)
+        else { return false }
+        form.window.contentView?.layoutSubtreeIfNeeded()
+        shortcuts.table.scrollRowToVisible(shortcuts.table.selectedRow)
+        Announce.say(row.title, from: form.window)
+        return true
+    }
     @objc private func filterChanged(_ sender: Any?) { refreshRows() }
     private var isFiltering: Bool {
         changedOnly.state == .on || !filter.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
@@ -1189,7 +1230,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         } catch { showError(error, field: field) }
     }
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard form.acceptsActions, !maintenancePending, !presentingError,
+        guard form.acceptsActions, !maintenancePending, !presentingError, !revealingShortcut,
             let field = notification.object as? NSTextField, field !== filter,
             notification.userInfo?["NSTextMovement"] as? Int != NSTextMovement.cancel.rawValue
         else { return }

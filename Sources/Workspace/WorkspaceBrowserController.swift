@@ -22,7 +22,7 @@ final class WorkspaceBrowserOutline: NSOutlineView {
     var onReturn: (() -> Void)?
     var onQuickLook: (() -> Void)?
     var onEscape: (() -> Void)?
-    var onTab: (() -> Bool)?
+    var onTab: ((_ backwards: Bool) -> Bool)?
     var menuForRow: ((Int) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
         let clicked = row(at: convert(event.locationInWindow, from: nil))
@@ -39,7 +39,7 @@ final class WorkspaceBrowserOutline: NSOutlineView {
         let plain = flags.isEmpty
         if flags == .control && event.keyCode == 36 {
             _ = accessibilityPerformShowMenu()
-        } else if event.keyCode == 48 && (plain || flags == .shift), onTab?() == true {
+        } else if event.keyCode == 48 && (plain || flags == .shift), onTab?(flags == .shift) == true {
             return
         } else if plain, event.keyCode == 49, let onQuickLook {
             if !event.isARepeat { onQuickLook() }
@@ -61,6 +61,11 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
         switch item.action {
+        case #selector(toggleDocumentOutline(_:)):
+            let waiting = outlineEnabled && host().sidebarAwaitsRoom
+            item.state = outlineEnabled && isShown ? .on : (waiting ? .mixed : .off)
+            item.toolTip = waiting ? Self.awaitingRoomHelp : nil
+            return !host().hasAttachedSheet
         case #selector(addNavigationFavorite(_:)):
             return favoriteCandidate(actionRow(item)) != nil || (actionRow(item) as? Section) === favorites
         case #selector(removeNavigationFavorite(_:)):
@@ -114,6 +119,10 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return host.isSidebarShown && host.sidebarSplit.sidebar === builtSidebar
     }
     let outline = WorkspaceBrowserOutline()
+    private var sidebarStack: NSStackView?
+    private var outlineEnabled = false
+    private(set) var documentOutline: DocumentOutline?
+    private var outlineConstraints: [NSLayoutConstraint] = []
     let fileChooser = WorkspaceQuickOpen()
     let quickLook = WorkspaceQuickLook()
     /// Shift-Command-O: free in the menu bar, in Scintilla's key map and in the reserved set.
@@ -261,11 +270,12 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// The browser's menu commands. The menu bar places each where a person looks for it:
     /// opening files in File, the browser itself in View (DS-23).
     enum MenuCommand {
-        case show, quickOpen, quickLook, addFolder, monitor, reloadMonitored
+        case show, documentOutline, quickOpen, quickLook, addFolder, monitor, reloadMonitored
     }
     func menuItem(_ command: MenuCommand) -> NSMenuItem {
         let title: String, action: Selector
         switch command {
+        case .documentOutline: (title, action) = (DocumentOutline.title, #selector(toggleDocumentOutline(_:)))
         case .show: (title, action) = ("Workspace Browser", #selector(show(_:)))
         case .quickOpen: (title, action) = ("Quick Open…", #selector(quickOpen(_:)))
         case .quickLook: (title, action) = ("Quick Look Saved File", #selector(quickLookSelected(_:)))
@@ -383,9 +393,55 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return true
     }
     func hide() { if isShown { host().setSidebarShown(false, browser: self) } }
-    func sidebarDidShow() { refresh(nil) }
+    func sidebarDidShow() {
+        refresh(nil)
+        refreshDocumentOutline()
+    }
+    /// View → Show → Document Outline (DS-D11, DS-22, DS-73). No extra sidebar or window.
+    @objc func toggleDocumentOutline(_ sender: Any?) {
+        let workspace = host()
+        guard !CompareCommandScope.blocksWorkspace, !workspace.hasAttachedSheet else { return }
+        if outlineEnabled && (isShown || workspace.sidebarAwaitsRoom) {
+            outlineEnabled = false
+            if workspace.sidebarAwaitsRoom { workspace.withdrawSidebarRequest() }
+            if let view = documentOutline {
+                if workspace.window?.firstResponder === view.list { workspace.returnKeyboardFromSidebar() }
+                view.reset()
+                NSLayoutConstraint.deactivate(outlineConstraints)
+                outlineConstraints.removeAll()
+                sidebarStack?.removeArrangedSubview(view.container)
+                view.container.removeFromSuperview()
+            }
+            return
+        }
+        outlineEnabled = true
+        guard workspace.setSidebarShown(true, browser: self, focus: true) else { return }
+        refreshDocumentOutline()
+        if let list = documentOutline?.list { workspace.window?.makeFirstResponder(list) }
+    }
+    func refreshDocumentOutline() {
+        guard outlineEnabled, isShown, let stack = sidebarStack else { return }
+        if outlineConstraints.isEmpty {
+            let view = documentOutline ?? DocumentOutline()
+            documentOutline = view
+            view.list.onEscape = outline.onEscape
+            view.list.onTab = { [weak self] backwards in
+                guard let self, let window = outline.window else { return false }
+                if backwards { return window.makeFirstResponder(outline) }
+                return window.makeFirstResponder(host().active?.keyboardFocusView ?? outline)
+            }
+            stack.addArrangedSubview(view.container)
+            outlineConstraints = [
+                view.container.widthAnchor.constraint(equalTo: stack.widthAnchor),
+                view.container.heightAnchor.constraint(equalTo: stack.heightAnchor, multiplier: 0.48)
+            ]
+            NSLayoutConstraint.activate(outlineConstraints)
+        }
+        documentOutline?.refresh(host().active)
+    }
     /// Do not keep documents alive behind a hidden sidebar.
     func sidebarDidHide() {
+        documentOutline?.reset()
         favoriteRead?.cancel()
         quickLook.dismiss()
         documents = []
@@ -434,6 +490,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         }
         let stack = NSStackView(views: [scroll, status, monitorStatus])
+        sidebarStack = stack
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -456,8 +513,9 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         ])
         scroll.setContentHuggingPriority(.init(1), for: .vertical)
         scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
-        outline.onTab = { [weak self] in
+        outline.onTab = { [weak self] backwards in
             guard let self, let window = outline.window else { return false }
+            if !backwards, outlineEnabled, let list = documentOutline?.list { return window.makeFirstResponder(list) }
             if let text = host().active?.keyboardFocusView, text.window === window {
                 return window.makeFirstResponder(text)
             }

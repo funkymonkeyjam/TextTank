@@ -37,6 +37,7 @@ import AppKit
         rows = { [] }
         filteredRows = nil
         choose = { _ in false }
+        selectionChanged = nil
         canChoose = { false }
         callback?()
         controllerOwner = nil
@@ -48,6 +49,7 @@ import AppKit
     private var activating = false
     private var chooseButton: NSButton!
     private var cancelButton: NSButton!
+    private var selectionChanged: ((String?) -> Void)?
     init(title: String, identifier: String, action: String, filterLabel: String, cycleKeyboardFocus: Bool = false) {
         form = FormPanel(title: title, identifier: identifier, size: NSSize(width: 620, height: 420))
         super.init()
@@ -89,6 +91,29 @@ import AppKit
     func cycleKeyboardFocus(including additional: [NSView] = []) {
         form.cycleTab(through: [filter, table] + additional + [chooseButton, cancelButton])
     }
+    /// A secondary action is independent of whether the selected command can run.
+    /// Return still takes the default action in the filter and list (DS-73).
+    func addSecondaryAction(
+        _ title: String, identifier: String, label: String, offered: @escaping (String) -> Bool,
+        perform: @escaping (String) -> Void
+    ) {
+        let button = form.button(title, identifier: identifier) { [weak self] in
+            guard let id = self?.selectedID, offered(id) else { return }
+            perform(id)
+        }
+        ControlPresentation.label(label, control: button)
+        selectionChanged = { [weak button] id in button?.isHidden = id.map(offered) != true }
+        form.cycleTab(through: [filter, table, chooseButton, cancelButton, button])
+        form.window.localKeyEquivalent = { [weak self, weak button] event in
+            guard let self, let button, event.keyCode == 36 || event.keyCode == 76,
+                event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                let focused = self.form.window.firstResponder as? NSButton,
+                focused === button || focused === self.cancelButton
+            else { return false }
+            focused.performClick(nil)
+            return true
+        }
+    }
     func setActionTitle(_ title: String) {
         chooseButton.title = title
         let label = Strings.formAction(title, scope: form.window.title)
@@ -128,6 +153,7 @@ import AppKit
     private func updateChoice() {
         chooseButton?.isEnabled =
             canChoose() && displayed.indices.contains(table.selectedRow) && displayed[table.selectedRow].enabled
+        selectionChanged?(selectedID)
     }
     @objc private func activate() {
         guard !activating, form.acceptsActions else { return }

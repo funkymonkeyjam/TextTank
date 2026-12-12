@@ -665,6 +665,119 @@ import NativeSearch
         /// The command of the selected row, or nil.
         var selectedTitle: String? { table.selectedRow >= 0 ? text(table.selectedRow, 0) : nil }
     }
+    private static func inspectReveal(_ window: NSWindow, _ control: NSView, name: String) throws {
+        let content = try requireValue(window.contentView, "107 native content")
+        let prior = window.appearance
+        defer { window.appearance = prior }
+        window.setContentSize(window.contentMinSize)
+        for (appearance, suffix) in [
+            (NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.accessibilityHighContrastAqua, "contrast")
+        ] {
+            window.appearance = NSAppearance(named: appearance)
+            content.layoutSubtreeIfNeeded()
+            let label = control.accessibilityLabel() ?? ""
+            let bounds = control.convert(control is NSButton ? control.bounds : control.visibleRect, to: content)
+            print("107_CONTROL", name, suffix, "label", label, "bounds", bounds, "in", content.bounds)
+            check(
+                !control.isHiddenOrHasHiddenAncestor && !label.isEmpty && !bounds.isEmpty
+                    && content.bounds.contains(bounds),
+                "107 DS-67/70 named action fits at minimum size in " + suffix)
+            if let directory = ProcessInfo.processInfo.environment["TEXTTANK_REVIEW_CAPTURE_DIR"] {
+                let url = URL(fileURLWithPath: directory, isDirectory: true)
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                content.displayIfNeeded()
+                let image = try requireValue(content.bitmapImageRepForCachingDisplay(in: content.bounds), "107 bitmap")
+                content.cacheDisplay(in: content.bounds, to: image)
+                let png = try requireValue(image.representation(using: .png, properties: [:]), "107 PNG")
+                try png.write(to: url.appendingPathComponent(name + "-" + suffix + ".png"), options: .atomic)
+            }
+        }
+    }
+
+    private static func revealChecks(_ composition: AppDelegate) throws {
+        let settings = composition.settings, palette = composition.commandDiscovery
+        let saved = settings.value, recent = palette.recentCommands
+        let before = NSDocumentController.shared.documents.count
+        let menu = try requireValue(NSApp.mainMenu, "107 menu bar")
+        let destinations = ShortcutDestination.available(in: menu)
+        let destination = try requireValue(destinations.values.first { $0.id == "newDocument:" }, "107 New")
+        let duplicate = NSMenu()
+        duplicate.addItem(title: "One", action: destination.item.action)
+        duplicate.addItem(title: "Two", action: destination.item.action)
+        check(ShortcutDestination.available(in: duplicate).isEmpty, "107 duplicate shortcut mappings are unavailable")
+        palette.show(editor: { nil })
+        let chooser = try requireValue(palette.panel, "107 Command Palette")
+        defer { chooser.form.close() }
+        let panel = chooser.form.window
+        let reveal = try button("command.palette.reveal", panel)
+        for query in ["zz-no-such-command-qq", "Quit TextTank", "Start Recording"] {
+            chooser.filter.stringValue = query
+            chooser.refresh()
+            check(reveal.isHidden, "107 no reveal for an empty list, a system key or a fixed command")
+        }
+        chooser.filter.stringValue = "New"
+        chooser.refresh()
+        try require(
+            chooser.displayedRows.first?.title == "New" && !reveal.isHidden && reveal.isEnabled,
+            "107 New has an enabled Reveal in Settings action")
+        try inspectReveal(panel, reveal, name: "107-palette")
+        chooser.filter.selectText(nil)
+        let backTab = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "\u{19}", charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48), "107 Shift-Tab")
+        panel.sendEvent(backTab)
+        try require(panel.firstResponder === reveal, "107 Shift-Tab reaches Reveal in Settings")
+        let enter = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36),
+            "107 Return")
+        NativeFixtureEnvironment.announcements = []
+        check(
+            panel.performKeyEquivalent(with: enter) && palette.panel == nil,
+            "107 Return on Reveal opens Settings and closes the chooser")
+        let form = try requireValue(
+            FormPanel.visible.last { $0.window.identifier?.rawValue == "TextTank.Settings" }, "107 Settings")
+        defer { form.close() }
+        let window = form.window
+        let pane = try ShortcutPaneDriver(window)
+        check(
+            pane.selectedTitle == "File › New" && window.firstResponder === pane.table
+                && NativeFixtureEnvironment.announcements.contains("File › New"),
+            "107 the palette highlights, focuses and announces the exact shortcut")
+        try inspectReveal(window, pane.table, name: "107-shortcuts")
+        let split = try requireValue(EditorToolbarCommand.save.makeItem() as? NSMenuToolbarItem, "107 Save arrow")
+        let item = try requireValue(split.menu.items.first, "107 Save shortcut")
+        let action = try requireValue(item.action, "107 toolbar action")
+        pane.recorder.performClick(nil)
+        check(
+            pane.recorder.isRecording && !settings.validateMenuItem(item)
+                && NSApp.sendAction(action, to: item.target, from: item) && pane.recorder.isRecording
+                && pane.selectedTitle == "File › New",
+            "107 an active shortcut recording cannot be interrupted by a reveal")
+        pane.recorder.endRecording()
+        try pane.find("no-such-command")
+        try search("no-such-setting", in: window)
+        try button("settings.filter.changed", window).performClick(nil)
+        check(
+            settings.validateMenuItem(item) && NSApp.sendAction(action, to: item.target, from: item)
+                && window.firstResponder === pane.table && pane.selectedTitle == "File › Save"
+                && pane.search.stringValue.isEmpty && !pane.table.isHiddenOrHasHiddenAncestor,
+            "107 the Save arrow reuses Settings and clears the filters hiding its row")
+        let originalTag = destination.item.tag
+        destination.item.tag = originalTag + 1
+        check(
+            !settings.revealShortcut(destination) && pane.selectedTitle == "File › Save",
+            "107 a stale palette destination leaves the selection intact")
+        destination.item.tag = originalTag
+        check(
+            settings.value == saved && !FileManager.default.fileExists(atPath: settings.url.path)
+                && palette.recentCommands == recent && NSDocumentController.shared.documents.count == before,
+            "107 navigation never runs New or Save, updates recents or writes settings")
+    }
+
     /// V8, in the real menu bar: the list of every command, the recorder, a key in use, a
     /// reserved key, Replace, Use Default, Reset All Shortcuts and the live menu.
     static func shortcutPaneChecks(composition: AppDelegate) throws {
@@ -968,6 +1081,7 @@ import NativeSearch
                 && message.stringValue.hasPrefix("Control-Option-K is already used by “File › New”.")
                 && open.keyEquivalent == "o",
             "V8 recording a key in use names the command that has it and changes nothing yet: \(message.stringValue)")
+        check(!settings.canRevealShortcut, "107 pending Replace or Cancel blocks shortcut navigation")
         cancel.performClick(nil)
         check(
             settings.value.shortcuts == ["newDocument:": "ctrl+opt+k"] && replace.isHidden && cancel.isHidden
@@ -1762,6 +1876,7 @@ extension DesignSettingsChecks {
         // The Shortcuts pane and the Files row are driven last, after every other window of this
         // process has been checked, so they find no window of another check open.
         document.close()
+        try revealChecks(composition)
         try shortcutPaneChecks(composition: composition)
         try SettingsShortcutValidationChecks.paneScenarios(root: isolated.url)
         try clearLocalHistoryRowChecks(root: isolated.url, composition: composition)

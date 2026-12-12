@@ -2,6 +2,49 @@
 import AppKit
 import TextTankCore
 
+/// A palette row and its shortcut have different identities. Join them by the actual
+/// menu item and keep the assignment identity for revalidation after the chooser closes.
+@MainActor struct ShortcutDestination {
+    let item: NSMenuItem
+    let id: String
+    private let action: Selector
+    private let target: ObjectIdentifier?
+
+    static let title = Strings.text("settings.shortcuts.reveal", "Reveal in Settings")
+    static let unavailable = Strings.text(
+        "settings.shortcuts.reveal.unavailable",
+        "The shortcut is unavailable. Finish any edits in Settings, then try again.")
+
+    static func available(in menu: NSMenu) -> [ObjectIdentifier: Self] {
+        let entries = ShortcutCatalog.catalog(in: menu).entries
+        // The second listing of a repeated command has a display-only ID. Count by the
+        // underlying command instead so neither listing can silently open the wrong row.
+        var seen: Set<String> = [], repeated: Set<String> = []
+        for entry in entries {
+            if let key = ShortcutCatalog.identifier(for: entry.item), !seen.insert(key).inserted {
+                repeated.insert(key)
+            }
+        }
+        var result: [ObjectIdentifier: Self] = [:]
+        for entry in entries {
+            let item = entry.item
+            guard case .assignable = entry.kind, let action = item.action, !item.isHidden, !item.isAlternate,
+                !repeated.contains(entry.id), !ShortcutCatalog.transientPrefixes.contains(where: entry.id.hasPrefix)
+            else { continue }
+            result[ObjectIdentifier(item)] = Self(
+                item: item, id: entry.id, action: action, target: item.target.map(ObjectIdentifier.init))
+        }
+        return result
+    }
+
+    var isCurrent: Bool {
+        guard let menu = NSApp.mainMenu, let current = Self.available(in: menu)[ObjectIdentifier(item)] else {
+            return false
+        }
+        return current.id == id && current.action == action && current.target == target
+    }
+}
+
 /// A button that records the next key press as a shortcut. Click it, or press Return on a
 /// command in the list, then press the keys. Escape keeps the current shortcut.
 ///
@@ -162,6 +205,7 @@ final class ShortcutRecorder: NSButton {
     private(set) var rows: [Row] = []
     /// A recorded key that another command holds, waiting for Replace or Cancel.
     private var pending: (id: String, shortcut: MenuShortcut?, holders: [String])?
+    var canReveal: Bool { pending == nil && !recorder.isRecording }
     /// True while the list is being read again; the selection it restores is not a new choice.
     private var reloading = false
 

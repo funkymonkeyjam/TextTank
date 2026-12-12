@@ -440,6 +440,9 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         if hadKeyboard { window?.makeFirstResponder(target) }
         sidebarReturnResponder = nil
     }
+    func refreshDocumentOutline() {
+        if isSidebarShown { sidebarBrowser?.refreshDocumentOutline() }
+    }
     /// The sidebar's list, which takes the keyboard when the sidebar is entered.
     var sidebarFocusView: NSView? { isSidebarShown ? sidebarBrowser?.outline : nil }
     /// Window > Move Focus is about to put the keyboard in the sidebar. Escape there then returns
@@ -924,6 +927,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
     }
     func metadataChanged() {
         guard !isMutatingGroups else { return }
+        refreshDocumentOutline()
         if let doc = active?.document as? TextDocument {
             window?.title = doc.displayName
             window?.representedURL = doc.fileURL

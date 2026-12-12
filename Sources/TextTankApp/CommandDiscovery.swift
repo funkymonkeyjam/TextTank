@@ -215,6 +215,23 @@ struct CommandRecents: Equatable {
         chooser.filteredRows = { Self.rows(entries, matching: $0, recent: recent) }
         chooser.emptyMessage = Self.emptyMessage
         chooser.onClose = { [weak self] in self?.panel = nil }
+        if let settings = EditorServices.current?.settings, settings.canRevealShortcut {
+            let shortcuts = ShortcutDestination.available(in: menu)
+            var destinations: [String: ShortcutDestination] = [:]
+            for entry in entries { destinations[entry.row.id] = shortcuts[ObjectIdentifier(entry.item)] }
+            chooser.addSecondaryAction(
+                ShortcutDestination.title, identifier: "command.palette.reveal",
+                label: Strings.text(
+                    "settings.shortcuts.reveal.label", "Show the selected command’s keyboard shortcut in Settings"),
+                offered: { destinations[$0] != nil }
+            ) { [weak chooser, weak settings] id in
+                guard let chooser, let settings, let destination = destinations[id] else { return }
+                // Never enter the execution path, even when the assignment has gone away.
+                chooser.form.close()
+                guard EditorServices.current?.settings === settings else { return }
+                settings.revealShortcut(destination)
+            }
+        }
         let hadWindow = window != nil
         chooser.choose = { [weak self, weak chooser, weak menu, weak window, weak expectedEditor] id in
             guard let self, let chooser, let menu, let original = entries.first(where: { $0.row.id == id })
@@ -380,6 +397,9 @@ struct CommandRecents: Equatable {
             }
         }
         switch selector {
+        case "showReadingStatistics:":
+            return ("Counts words and estimates reading time locally for source documents up to 2 MiB", nil)
+        case "toggleDocumentOutline:": return ("Shows headings and symbols in the sidebar", nil)
         case "checkSelectionSpelling:": return ("Reviews selected text with the Mac spelling checker, up to 1 MB", nil)
         case "checkDocumentSpelling:", "nextSpellingIssue:":
             return ("Reviews this document with the Mac spelling checker, up to 1 MB", nil)

@@ -187,6 +187,7 @@ private func seconds(_ work: () -> Void) -> Double {
                 try checkViewRegroupSettings()
             }
             Checks.section("Markdown constructs") { checkMarkdownConstructs() }
+            Checks.section("Reading statistics") { try checkReadingStatistics() }
             Checks.section("Unchecked Markdown tasks") { try checkReminderTasks() }
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
             Checks.section("Markdown bounds") { checkMarkdownBounds() }
@@ -893,6 +894,89 @@ private func seconds(_ work: () -> Void) -> Double {
             "control: a shortcut for a command that never existed is still reported as ignored")
     }
 
+    static func checkReadingStatistics() throws {
+        func count(
+            _ source: String, _ selection: Range<Int>? = nil, markdown: Bool = true,
+            code: Bool = true, markup: Bool = true, metadata: Bool = true
+        ) throws -> ReadingStatistics {
+            try ReadingStatistics.count(
+                source: Data(source.utf8), selection: selection, markdown: markdown, excludeCode: code,
+                excludeMarkup: markup, excludeFrontMatter: metadata)
+        }
+
+        let source =
+            "---\r\ntitle: Draft\r---\n# First\n\nA [short note](private \"long title\").\r\n"
+            + "~~~swift\n# Hidden\r~~~\r\nNext\n====\n\n    code here\n"
+        let bytes = Data(source.utf8)
+        func span(_ text: String) -> Range<Int> { bytes.range(of: Data(text.utf8))! }
+        let result = try count(source)
+        check(
+            result.words == 5 && result.sections == 2,
+            "One ATX and one Setext heading, mixed line endings, no metadata, code or link target")
+        check(try count(source, code: false).words == 8, "Include code without counting the fence language")
+        check(try count(source, markup: false).words == 8, "Include the link target and title independently of code")
+        let metadata = try count(source, metadata: false)
+        check(metadata.words == 7 && metadata.sections == 2, "An included metadata closing rule is not a heading")
+        check(try count(source, span("Hidden")).words == 0, "A selection can start and end inside a fence")
+        check(try count(source, span("note](private")).words == 1, "Partial link retains just the selected label")
+        check(try count(source, span("rivat")).words == 0, "A selected fragment of a link address is still markup")
+        check(try count(source, span("First")).sections == 1, "A heading selected without its marker is in scope")
+        check(try count(source, span("title: Draft")).words == 0, "Selection retains leading front matter context")
+        check(try count("+++\nname = 'draft'\n+++\nOne").words == 1, "Closed TOML header")
+        check(try count("---\nAn unclosed header").words == 3, "Unclosed metadata does not lose the document")
+        check(try count("One\n\n---\n\nTwo\n\n---").words == 2, "A thematic break after prose is not metadata")
+        check(
+            try count("1. [x] Read [the book][id]\n\n[id]: hidden").words == 3,
+            "Ignore ordered markers, checked task markers, reference labels and definitions")
+        check(
+            try count("a**bc**d &amp; `inline text`").words == 3,
+            "Remove emphasis without splitting an emphasized word, keep inline code and omit entity syntax")
+        check(
+            try count("> ~~~\n> hidden\n> ~~~\n\nVisible").words == 1,
+            "Code inside a container keeps its source line offsets")
+        check(try count("~~~\n# Hidden\n").words == 0, "An unclosed fence runs to the end")
+        check(try count("fish&nbsp;chips a&#32;b").words == 4, "Entity separators keep neighboring words apart")
+        check(
+            try count("-     [x] example", code: false).words == 2,
+            "An indented code example retains its literal x when excluding Markdown syntax")
+        check(
+            try count("|[one](two|three)|\n|---|---|").words == 3,
+            "Link-like syntax crossing a table cell boundary stays literal")
+        check(
+            try count("|[one](two)|[three](four)|\n|---|---|").words == 2,
+            "Independent table links keep both labels and omit both destinations")
+        let heading = "First\r\nSecond\r\n===\r\n"
+        check(
+            try count(heading, 7..<13).sections == 1 && count(heading, 15..<18).sections == 0,
+            "A selection on the second Setext title line counts the heading, the rule alone does not")
+        check(try count("fish&nbsp;chips", 1..<14).words == 2, "Partial selection preserves an entity boundary")
+        check(
+            try count("|[one](two\\|three)|\n|---|", 7..<10).words == 0,
+            "An escaped pipe stays inside one link destination")
+        let dense = String(repeating: "a*", count: 65_537)
+        check(
+            (try? count(dense)) == nil && (try? count(dense, markup: false)) != nil,
+            "Refuse excess inline expansion and permit counting the raw source")
+        check(
+            try count(String(repeating: "a", count: ReadingStatistics.maximumBytes)).words == 1,
+            "A 2 MiB word without markup stays within the source budget")
+        let plain = try count("# One\n~~~\nTwo\n~~~", markdown: false)
+        check(plain.words == 2 && plain.sections == 0, "Plain text keeps literal code-like content")
+        check(
+            try count("cafe\u{301} naïve עברית", markdown: false).words == 3,
+            "Combining marks and mixed writing directions retain word boundaries")
+        check(try count("日本語の文章です", markdown: false).words > 1, "A language without spaces uses word boundaries")
+        check(try count("🧪 hello", 5..<10).words == 1, "Selection offsets are UTF-8 bytes")
+        check(try count("").words == 0 && count("word", 2..<2).words == 0, "Empty document and empty range")
+        check((try? count("🧪", 1..<4)) == nil && (try? count("a", 0..<2)) == nil, "Reject split or stale ranges")
+        check(
+            (try? count(String(repeating: "a", count: ReadingStatistics.maximumBytes + 1), 0..<1)) == nil,
+            "A short selection does not bypass the document limit")
+        check(
+            (try? count(String(repeating: "\n", count: ReadingStatistics.maximumLines + 1))) == nil,
+            "Bound line storage before parsing Markdown")
+    }
+
     static func checkReminderTasks() throws {
         let many = String(repeating: "- [ ] café 🧪\r\n- [x] done\n", count: 1000)
         let start = ProcessInfo.processInfo.systemUptime
@@ -1553,6 +1637,18 @@ private func seconds(_ work: () -> Void) -> Double {
         }
         let detachedResult = await detached.value
         check(detachedResult == .cancelled, "the default cancellation check works inside Task.detached")
+        let cancelledCount = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try ReadingStatistics.count(
+                    source: Data("word".utf8), selection: nil, markdown: true, excludeCode: true,
+                    excludeMarkup: true, excludeFrontMatter: true)
+                return false
+            } catch {
+                return error is CancellationError
+            }
+        }.value
+        check(cancelledCount, "A cancelled reading count never publishes partial totals")
         let running = Task.detached { MarkdownRenderer.render("still *runs*") }
         let runningResult = await running.value
         check(
