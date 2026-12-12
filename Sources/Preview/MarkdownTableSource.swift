@@ -249,3 +249,180 @@ extension MarkdownTableSource {
         return SourceEdit(range: (base + start)..<(base + end), text: "")
     }
 }
+
+extension MarkdownTableSource {
+    package struct BlockPaste: Sendable {
+        package static let byteLimit = 256 * 1024
+        package let edits: [SourceEdit]
+        package let rows: Int
+        package let width: Int
+        package let addedRows: Int
+        package let replacements: Int
+        package let differences: String
+    }
+
+    package enum PasteIssue: Error, Equatable {
+        case invalid, tooLarge, multiLine, ragged, noChange, structure
+        case tooWide(copied: Int, available: Int)
+    }
+
+    /// Preserve literal spreadsheet text. Protect spaces the Markdown parser would trim.
+    /// A newline in a quoted field cannot be represented as a pipe cell.
+    private static func literalCell(_ value: String) throws -> String {
+        guard !value.unicodeScalars.contains(where: { CharacterSet.newlines.contains($0) }) else {
+            throw PasteIssue.multiLine
+        }
+        let bytes = value.utf8
+        var result: [UInt8] = []
+        for i in bytes.indices {
+            let byte = bytes[i]
+            switch byte {
+            case 10, 13: throw PasteIssue.multiLine
+            case 9: result.append(contentsOf: "&#9;".utf8)
+            case 32 where i == bytes.startIndex || bytes.index(after: i) == bytes.endIndex:
+                result.append(contentsOf: "&#32;".utf8)
+            default:
+                if byte == 96 || "\\|*_~[]!<>&".utf8.contains(byte) { result.append(92) }
+                result.append(byte)
+            }
+        }
+        return String(decoding: result, as: UTF8.self)
+    }
+
+    /// Visit each touched row once. Keep all bytes outside the rectangle, including any
+    /// surplus cells the renderer hides. Pad short rows only up to the new rectangle.
+    private func pasteRow(
+        in source: Data, span: Range<Int>, column: Int, values: [String], previous: inout [String]
+    ) throws -> SourceEdit? {
+        guard span.count <= BlockPaste.byteLimit else { throw PasteIssue.tooLarge }
+        let line = Array(source[span])[...]
+        let content = MarkdownText.trimmingBlanks(line)
+        var start: Int?, end = content.startIndex, upper = content.endIndex, count = 0
+        MarkdownBlockParser.visitTableCells(line) { raw in
+            if count == column { start = raw.startIndex }
+            if (column..<(column + values.count)).contains(count) {
+                previous.append(String(decoding: MarkdownText.trimmingBlanks(raw), as: UTF8.self))
+                upper = raw.endIndex
+            }
+            end = raw.endIndex
+            count += 1
+        }
+        previous.append(contentsOf: repeatElement("", count: values.count - previous.count))
+        guard !zip(previous, values).allSatisfy({ $0.utf8.elementsEqual($1.utf8) }) else { return nil }
+        let lower = start ?? content.endIndex
+        var prefix = ""
+        if start == nil {
+            prefix = (end == content.endIndex ? " |" : "") + String(repeating: "  |", count: column - count)
+        } else if column == 0, content.first != PreviewByte.pipe {
+            prefix = "|"
+        }
+        let text = prefix + " " + values.joined(separator: " | ") + (upper == content.endIndex ? " |" : " ")
+        return SourceEdit(range: (span.lowerBound + lower)..<(span.lowerBound + upper), text: text)
+    }
+
+    /// A value must not be able to reorder the review labels or introduce another review row.
+    private static func reviewText(_ value: String) -> String {
+        var result = ""
+        for scalar in value.debugDescription.unicodeScalars {
+            if scalar.properties.isBidiControl || scalar.properties.generalCategory == .control
+                || CharacterSet.newlines.contains(scalar) || scalar.value == 0xFEFF
+            {
+                result += "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    package func planPaste(
+        _ clipboard: String, in source: Data, header isHeader: Bool, row: Int, column: Int, documentCells: Int
+    ) throws -> BlockPaste {
+        guard contains(header: isHeader, row: row, column: column), !isHeader || showsHeader,
+            source.startIndex == 0, (body.last ?? delimiter).upperBound <= source.endIndex,
+            !clipboard.isEmpty, clipboard.utf8.count <= BlockPaste.byteLimit, !clipboard.utf8.contains(0)
+        else { throw PasteIssue.invalid }
+        // The clipboard contains text. A leading U+FEFF belongs to the first value.
+        let input = clipboard.utf8.starts(with: [239, 187, 191]) ? "\u{FEFF}" + clipboard : clipboard
+        var pasteLimits = PreviewLimits.standard
+        pasteLimits.delimitedMaxColumns = pasteLimits.markdownMaxTableColumns
+        guard case .parsed(let copied) = DelimitedTable.parse(input, delimiter: "\t", limits: pasteLimits),
+            copied.diagnosticCount == 0, copied.columnCount > 0, copied.rowCount > 0
+        else { throw PasteIssue.invalid }
+        let width = copied.columnCount
+        guard !copied.isTruncated, copied.rowCount <= 4096 / width else { throw PasteIssue.tooLarge }
+        guard width <= columns - column else {
+            throw PasteIssue.tooWide(copied: width, available: columns - column)
+        }
+        let first = isHeader ? -1 : row
+        let growth = max(0, first + copied.rowCount - body.count)
+        let limits = PreviewLimits.standard
+        guard documentCells <= limits.markdownMaxTableCells - growth * columns else { throw PasteIssue.tooLarge }
+        var edits: [SourceEdit] = []
+        var changes = "", replacements = 0, appended = ""
+        var continuation = ""
+        if growth > 0 {
+            // Use the same indentation and line ending as Add Row Below.
+            guard
+                let blank = self.edits(
+                    for: .rowBelow, in: source, header: body.isEmpty, row: max(0, body.count - 1),
+                    column: column, documentCells: documentCells)?.first
+            else { throw PasteIssue.tooLarge }
+            continuation = String(blank.text.dropLast(columns * 3))
+            guard continuation.utf8.count <= BlockPaste.byteLimit / growth else { throw PasteIssue.tooLarge }
+        }
+        var changedBytes = 0
+        for i in 0..<copied.rowCount {
+            try Task.checkCancellation()
+            guard copied.cellCount(inRow: i) == width else { throw PasteIssue.ragged }
+            let target = first + i
+            let values = try copied.row(i).map(Self.literalCell)
+            var previous: [String] = []
+            if target < body.count {
+                if let edit = try pasteRow(
+                    in: source, span: target < 0 ? header : body[target], column: column, values: values,
+                    previous: &previous)
+                {
+                    edits.append(edit)
+                    changedBytes += edit.text.utf8.count
+                }
+            } else {
+                appended += continuation + String(repeating: "  |", count: column)
+                appended += " " + values.joined(separator: " | ") + " |"
+                appended += String(repeating: "  |", count: columns - column - width)
+            }
+            guard changedBytes + appended.utf8.count <= BlockPaste.byteLimit * 2 else { throw PasteIssue.tooLarge }
+            for j in values.indices {
+                let old = previous.isEmpty ? "" : previous[j]
+                if !old.isEmpty, !old.utf8.elementsEqual(values[j].utf8) { replacements += 1 }
+                let number = target + (showsHeader ? 2 : 1)
+                changes += "\(number), \(column + j + 1)    \(Self.reviewText(old))  →  \(Self.reviewText(values[j]))\n"
+                guard changes.utf8.count <= BlockPaste.byteLimit * 2 else { throw PasteIssue.tooLarge }
+            }
+        }
+        if !appended.isEmpty {
+            let at = (body.last ?? delimiter).upperBound
+            edits.append(SourceEdit(range: at..<at, text: appended))
+        }
+        guard !edits.isEmpty else { throw PasteIssue.noChange }
+        // Reparse once on the worker. Reject an edit that would hide the header or
+        // change the shape of the table, including through enclosing list syntax.
+        var candidate = Data()
+        var cursor = 0
+        for edit in edits {
+            candidate.append(source[cursor..<edit.range.lowerBound])
+            candidate.append(contentsOf: edit.text.utf8)
+            cursor = edit.range.upperBound
+        }
+        candidate.append(source[cursor...])
+        guard candidate.count <= limits.maxSourceBytes else { throw PasteIssue.tooLarge }
+        guard let map = MarkdownRenderer.renderWithScrollMap(candidate).map,
+            map.tableCellCount == documentCells + growth * columns,
+            let updated = map.editableTables.first(where: { $0.header.lowerBound == header.lowerBound }),
+            updated.columns == columns, updated.showsHeader == showsHeader, updated.body.count == body.count + growth
+        else { throw PasteIssue.structure }
+        return BlockPaste(
+            edits: edits, rows: copied.rowCount, width: width, addedRows: growth, replacements: replacements,
+            differences: changes)
+    }
+}

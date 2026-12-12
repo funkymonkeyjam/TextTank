@@ -135,6 +135,7 @@ import TextTankCore
             fallback: toggleShortcut)
         menu.addItem(.separator())
         menu.addItem(title: syncTitle, action: #selector(EditorWindowController.toggleSyncPreviewScrolling(_:)))
+        menu.addItem(title: TableReviewSheet.title, action: #selector(EditorWindowController.reviewTable(_:)))
         return menu
     }
 }

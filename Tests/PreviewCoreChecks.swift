@@ -196,6 +196,7 @@ private func seconds(_ work: () -> Void) -> Double {
             Checks.section("resource resolver") { try checkResourceResolver() }
             Checks.section("summary") { checkSummary() }
             Checks.section("delimited text") { try checkDelimited() }
+            Checks.section("table review") { try TableReviewChecks.run { _ = check($0, $1) } }
             Checks.section("delimited bounds") { checkDelimitedBounds() }
             Checks.section("JSON tree") { try checkJSON() }
             Checks.section("JSON errors") { try checkJSONErrors() }

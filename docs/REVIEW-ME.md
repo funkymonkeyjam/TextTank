@@ -183,3 +183,7 @@ In Markdown Preview and Both, use Find → Find in Preview… to find a phrase a
 ### Copy as Formatted Prose (115, DS-107)
 
 Select a full Markdown passage and a backward partial emphasis run. Use Copy as Formatted Prose from Edit → Copy Options, the contextual menu and command search. Inspect the single private pasteboard item. Check selected headings, nested numbering, table cells, leading zeroes and the accessible plain fallback. Try a local link, a collapsed section and a clipboard replacement during capture. Check the original Source bytes and Undo, Preview focus and the ordinary Command-C and context Copy routes. Paste into a blank Pages document and, when available, a disconnected Mail composer. Record receiver conversions separately from the outgoing payload.
+
+## Table tools (DS-20, DS-43, DS-70–73, DS-90, DS-97, DS-107)
+
+In Both, review a CSV with a header, leading zeros, dates, multiline fields and equal numbers. Filter, check counts, preview two sort keys and export to a new TSV. Compare raw and prefixed cells. Cancel without edits. Clear the filter, apply a sort, then undo. In Markdown Preview, focus a cell and use Control-Return → Paste Table Range…. Check row growth and overwritten values. Change the clipboard before applying and verify refusal. Repeat with a fresh block and undo once.

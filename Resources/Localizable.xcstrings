@@ -7365,6 +7365,677 @@
           }
         }
       }
+    },
+    "table.review.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Table…"
+          }
+        }
+      }
+    },
+    "table.review.header": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep First Row as Header"
+          }
+        }
+      }
+    },
+    "table.review.literal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prefix Flagged Values with an Apostrophe"
+          }
+        }
+      }
+    },
+    "table.review.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Table in %@"
+          }
+        }
+      }
+    },
+    "table.review.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter rows by cell text"
+          }
+        }
+      }
+    },
+    "table.review.az": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text A to Z"
+          }
+        }
+      }
+    },
+    "table.review.za": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text Z to A"
+          }
+        }
+      }
+    },
+    "table.review.small": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number, lowest first"
+          }
+        }
+      }
+    },
+    "table.review.large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number, highest first"
+          }
+        }
+      }
+    },
+    "table.review.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source order"
+          }
+        }
+      }
+    },
+    "table.review.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        }
+      }
+    },
+    "table.review.by": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort by"
+          }
+        }
+      }
+    },
+    "table.review.then": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Then by"
+          }
+        }
+      }
+    },
+    "table.review.first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First sort order"
+          }
+        }
+      }
+    },
+    "table.review.second": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Second sort order"
+          }
+        }
+      }
+    },
+    "table.review.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies only to Copy and Export. Other apps may show the apostrophe."
+          }
+        }
+      }
+    },
+    "table.review.grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visible rows in preview order"
+          }
+        }
+      }
+    },
+    "table.review.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "table.review.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Visible Rows"
+          }
+        }
+      }
+    },
+    "table.review.export": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Visible Rows…"
+          }
+        }
+      }
+    },
+    "table.review.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply Sort to Source"
+          }
+        }
+      }
+    },
+    "table.review.applyHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the filter to reorder the whole document. Undo restores the original order."
+          }
+        }
+      }
+    },
+    "table.review.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numbers may convert dates, remove leading zeros or evaluate formulas. For Copy or Export, an added apostrophe may appear in the destination."
+          }
+        }
+      }
+    },
+    "table.review.example": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@  %2$@"
+          }
+        }
+      }
+    },
+    "table.review.examples": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check   %@"
+          }
+        }
+      }
+    },
+    "table.review.working": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reviewing rows…"
+          }
+        }
+      }
+    },
+    "table.review.repeat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose different columns for the two sorts."
+          }
+        }
+      }
+    },
+    "table.review.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use up to 256 characters in the filter and 64 KiB per cell. Check the table for null characters."
+          }
+        }
+      }
+    },
+    "table.review.column": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "table.review.counts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows shown %1$@ of %2$@  ·  Hidden %3$@  ·  Cells to check %4$@"
+          }
+        }
+      }
+    },
+    "table.review.risks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leading zeros %1$@  ·  Possible dates %2$@  ·  Formula-like %3$@  ·  Multiline %4$@"
+          }
+        }
+      }
+    },
+    "table.review.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document changed. Close this review and open it again."
+          }
+        }
+      }
+    },
+    "table.review.clipChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard changed. Copy again to replace it."
+          }
+        }
+      }
+    },
+    "table.review.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied the visible rows as tab-separated text."
+          }
+        }
+      }
+    },
+    "table.review.copyError": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t copy the rows. Try Export Visible Rows."
+          }
+        }
+      }
+    },
+    "table.review.saveTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Visible Rows"
+          }
+        }
+      }
+    },
+    "table.review.filename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visible Rows.tsv"
+          }
+        }
+      }
+    },
+    "table.review.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a new filename. Existing files are kept."
+          }
+        }
+      }
+    },
+    "table.review.exists": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That file already exists. Choose a different name."
+          }
+        }
+      }
+    },
+    "table.review.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved the visible rows in %@."
+          }
+        }
+      }
+    },
+    "table.review.destination": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t create that file. Choose a new filename in a writable folder."
+          }
+        }
+      }
+    },
+    "table.review.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorting a table is not recorded in macros."
+          }
+        }
+      }
+    },
+    "table.review.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort Table"
+          }
+        }
+      }
+    },
+    "table.review.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing rows…"
+          }
+        }
+      }
+    },
+    "table.review.error": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish safely. Check the table size, row endings and destination."
+          }
+        }
+      }
+    },
+    "preview.block.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Table Range…"
+          }
+        }
+      }
+    },
+    "preview.block.clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy one table range of up to 256 KiB, then try again."
+          }
+        }
+      }
+    },
+    "preview.block.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Table Range"
+          }
+        }
+      }
+    },
+    "preview.block.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the copied cells…"
+          }
+        }
+      }
+    },
+    "preview.block.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current and proposed Markdown cells"
+          }
+        }
+      }
+    },
+    "preview.block.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Cells"
+          }
+        }
+      }
+    },
+    "preview.block.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rows: %1$@   Columns: %2$@   Values replaced: %3$@   Rows added: %4$@\nRow, column    Current Markdown → New Markdown\nYou can undo this paste in one step."
+          }
+        }
+      }
+    },
+    "preview.block.wide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Columns copied: %1$@. Columns available: %2$@. Add columns or copy a narrower range."
+          }
+        }
+      }
+    },
+    "preview.block.ragged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy a rectangle with equally wide rows."
+          }
+        }
+      }
+    },
+    "preview.block.newlines": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove line breaks inside copied cells and try again."
+          }
+        }
+      }
+    },
+    "preview.block.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This change exceeds table limits. Copy up to 4,096 cells in a smaller range."
+          }
+        }
+      }
+    },
+    "preview.block.shape": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This would hide the header or break the table. Choose a different range."
+          }
+        }
+      }
+    },
+    "preview.block.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy a tab-separated range with matching quotation marks."
+          }
+        }
+      }
+    },
+    "preview.block.identical": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copied values already match these cells."
+          }
+        }
+      }
+    },
+    "preview.block.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The table or clipboard changed. Select the first cell and try again."
+          }
+        }
+      }
+    },
+    "table.review.address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %1$@, column %2$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

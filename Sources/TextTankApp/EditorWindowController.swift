@@ -2383,6 +2383,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(closeSplit(_:)): return secondary != nil
         case #selector(setDocumentViewMode(_:)): return validateDocumentViewMode(item)
         case #selector(toggleDocumentPreview(_:)): return validateToggleDocumentPreview(item)
+        case #selector(reviewTable(_:)): return matchesReviewTable(item) && canReviewTable
         case #selector(toggleSyncPreviewScrolling(_:)): return validateSyncPreviewScrolling(item)
         case #selector(changeStructureSelection(_:)):
             guard !((NSApp.modalWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView),

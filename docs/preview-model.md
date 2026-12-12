@@ -754,3 +754,13 @@ The native command stages one pasteboard item with HTML, native plain text and e
 Print Options uses a detached WebKit view for Preview. A rendered print starts with a revision and saved location captured from the active document. It uses the existing offline resource rules and the local asset resolver. The native Print panel owns the choice of printer, pages and paper.
 
 Publish PDF uses the same offline print view and the document’s Page Setup. It writes a private temporary print job, builds a heading outline from PDF page destinations and includes safe external links. Tables with headings repeat them on later pages. The native Save panel reports unavailable assets. TextTank verifies the PDF before offering a destination and stages it in the chosen directory. A file that already exists or appears before the final commit keeps its bytes.
+
+## Table tools
+
+For CSV or TSV, switch to Preview or Both. Choose View → Preview → Review Table… or use the table’s contextual menu. The table must be complete and correctly quoted. The review starts with all rows. Filter by text anywhere in a cell and choose Keep First Row as Header if needed. The header stays visible and is included in the counts and output.
+
+Choose a sort column and an optional second column to break ties. Text sorting ignores case. Number sorting recognizes signed decimals with a period. Other text follows numbers, and empty values come last. Clear the filter and choose Apply Sort to Source to reorder the document in one undoable edit. Otherwise your source stays as it was.
+
+Copy Visible Rows and Export Visible Rows… use tab-separated text in the displayed order. Export requires a new filename. Check identifiers like 007, dates, formulas and multiline fields before opening them in Numbers. The apostrophe option changes the transferred values flagged in the review. The receiving app may display the apostrophe or interpret other values. Review untrusted formulas before opening a spreadsheet.
+
+In Markdown Preview, use a table cell’s contextual menu or press Control-Return on the focused cell. Choose Paste Table Range… to review a rectangular block of tab-separated text. Paste Cells replaces the shown values and adds rows if needed. Add extra columns first. Use Undo once to restore the original. Ragged ranges and line breaks inside a cell are unsupported. Copy up to 4,096 cells and 256 KiB at a time.

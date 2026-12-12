@@ -123,6 +123,11 @@ import WebKit
         copy.target = self
         copy.representedObject = hit
         guard !editor.readOnly else { return }
+        let paste = menu.addItem(
+            withTitle: Strings.text("preview.block.menu", "Paste Table Range…"),
+            action: #selector(pasteTableRange(_:)), keyEquivalent: "")
+        paste.target = self
+        paste.representedObject = hit
         menu.addItem(.separator())
         for action in MarkdownTableSource.Action.allCases {
             if action == .deleteRow { menu.addItem(.separator()) }
@@ -136,6 +141,7 @@ import WebKit
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let hit = item.representedObject as? TableHit {
+            if item.action == #selector(pasteTableRange(_:)) { return pasteTarget(hit) != nil }
             return tableContext(hit, requiresWrite: false) != nil
         }
         guard let command = item.representedObject as? TableCommand,
@@ -573,4 +579,171 @@ import WebKit
           });
         };
         """
+}
+
+// DS-20–24, DS-41–45, DS-70–73, DS-90, DS-107. Both pointer and keyboard table
+// menus lead here. Read one clipboard publication only after explicit invocation.
+extension PreviewMarkdownEditor {
+    private func pasteTarget(_ hit: TableHit) -> TextDocument? {
+        guard let (editor, page, _, _) = tableContext(hit), page.selectionSource != nil,
+            let document = EditorLifetime.document(for: editor), !document.isHeldForQuit,
+            !document.hasPendingRelocation
+        else { return nil }
+        return document
+    }
+
+    @objc private func pasteTableRange(_ sender: NSMenuItem) {
+        guard let hit = sender.representedObject as? TableHit, let document = pasteTarget(hit),
+            let (_, page, table, total) = tableContext(hit), let source = page.selectionSource,
+            let parent = presenter?.view.window, parent.attachedSheet == nil,
+            let board = RuntimeEnvironment.current.generalPasteboard()
+        else { return }
+        let generation = board.changeCount, epoch = document.loadEpoch, format = document.format
+        guard let items = board.pasteboardItems, items.count == 1, let item = items.first,
+            let text = item.string(forType: .tabularText) ?? item.string(forType: .string),
+            !text.isEmpty, text.utf8.count <= MarkdownTableSource.BlockPaste.byteLimit
+        else {
+            EditorServices.current?.activePresentation?.showTransientStatus(
+                Strings.text("preview.block.clipboard", "Copy one table range of up to 256 KiB, then try again."))
+            return
+        }
+        let isCurrent = { [weak self, weak document, weak parent] in
+            guard let self, let document, let parent else { return false }
+            return board.changeCount == generation && self.pasteTarget(hit) === document
+                && document.loadEpoch == epoch && document.format == format && self.presenter?.view.window === parent
+        }
+        guard parent.attachedSheet == nil, isCurrent() else { return }
+        let header = hit.header, row = hit.row, column = hit.column
+        let worker = Task.detached(priority: .userInitiated) {
+            let plan = try table.planPaste(
+                text, in: source, header: header, row: row, column: column, documentCells: total)
+            for edit in plan.edits {
+                try Task.checkCancellation()
+                _ = try FileCodec.encode(edit.text, format: format)
+            }
+            return plan
+        }
+        let title = Strings.text("preview.block.title", "Paste Table Range")
+        let form = FormPanel(title: title, identifier: "preview.block")
+        form.window.isRestorable = false
+        let summary = NSTextField(
+            wrappingLabelWithString: Strings.text("preview.block.preparing", "Checking the copied cells…"))
+        form.add(summary)
+        let scroll = NSTextView.scrollableTextView()
+        let review = scroll.documentView as! NSTextView
+        review.identifier = .init("preview.block.review")
+        review.isEditable = false
+        review.isRichText = false
+        review.isAutomaticLinkDetectionEnabled = false
+        review.isAutomaticDataDetectionEnabled = false
+        review.writingToolsBehavior = .none
+        review.isVerticallyResizable = true
+        review.autoresizingMask = [.width]
+        review.textContainer?.widthTracksTextView = true
+        review.textContainerInset = NSSize(width: 6, height: 6)
+        review.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        review.setAccessibilityLabel(Strings.text("preview.block.review", "Current and proposed Markdown cells"))
+        form.add(scroll)
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
+        let cancel = form.button(
+            Strings.text("form.cancel", "Cancel"), identifier: "preview.block.cancel", cancel: true
+        ) {
+            [weak form] in form?.close()
+        }
+        var prepared: MarkdownTableSource.BlockPaste?
+        let apply = form.button(Strings.text("preview.block.apply", "Paste Cells"), identifier: "preview.block.apply") {
+            [weak form] in
+            guard let form, form.acceptsActions, let plan = prepared else { return }
+            prepared = nil
+            form.setActionEnabled("preview.block.apply", false)
+            guard isCurrent(), let editor = hit.editor, (try? editor.requireWritable()) != nil else {
+                review.string = ""
+                form.showValidation(BlockMessage.changed)
+                return
+            }
+            let edits = plan.edits.map {
+                TTTextEdit(range: TTByteRange(location: $0.range.lowerBound, length: $0.range.count), text: $0.text)
+            }
+            let finish = EditorServices.current?.macros?.prepareUnrecordedChange(
+                in: editor, reason: Strings.text("paste.review.macro", "This paste command is not recorded in macros."))
+            let prior = editor.exchangeNextUndoName(title)
+            let changed = editor.applyEdits(edits, expectedRevision: hit.revision, expectedLength: source.count)
+            _ = editor.exchangeNextUndoName(prior)
+            finish?(changed)
+            if changed { form.close() } else { form.showValidation(BlockMessage.changed) }
+        }
+        apply.isEnabled = false
+        form.onClose = { [weak parent, weak web = presenter?.webView] in
+            worker.cancel()
+            if let parent, let web, web.window === parent, !web.isHiddenOrHasHiddenAncestor {
+                parent.makeFirstResponder(web)
+            }
+        }
+        form.cycleTab(through: [review, cancel, apply])
+        form.window.initialFirstResponder = review
+        form.show(parent: parent)
+        Task { [weak form] in
+            let result = await worker.result
+            guard let form, form.acceptsActions else { return }
+            guard isCurrent() else {
+                summary.stringValue = title
+                form.showValidation(BlockMessage.changed)
+                return
+            }
+            switch result {
+            case .success(let plan):
+                prepared = plan
+                summary.stringValue = String(
+                    format: Strings.text(
+                        "preview.block.summary",
+                        "Rows: %1$@   Columns: %2$@   Values replaced: %3$@   Rows added: %4$@\nRow, column    Current Markdown → New Markdown\nYou can undo this paste in one step."
+                    ),
+                    Strings.number(plan.rows), Strings.number(plan.width), Strings.number(plan.replacements),
+                    Strings.number(plan.addedRows))
+                review.string = plan.differences
+                apply.isEnabled = true
+                Announce.say(summary.stringValue, from: form.window)
+            case .failure(let error):
+                summary.stringValue = title
+                if let issue = error as? MarkdownTableSource.PasteIssue {
+                    form.showValidation(BlockMessage(issue: issue))
+                } else {
+                    form.showValidation(error)
+                }
+            }
+        }
+    }
+
+    private struct BlockMessage: LocalizedError {
+        let issue: MarkdownTableSource.PasteIssue?
+        static let changed = BlockMessage(issue: nil)
+        var errorDescription: String? {
+            switch issue {
+            case .tooWide(let copied, let available):
+                return String(
+                    format: Strings.text(
+                        "preview.block.wide",
+                        "Columns copied: %1$@. Columns available: %2$@. Add columns or copy a narrower range."),
+                    Strings.number(copied), Strings.number(available))
+            case .ragged: return Strings.text("preview.block.ragged", "Copy a rectangle with equally wide rows.")
+            case .multiLine:
+                return Strings.text("preview.block.newlines", "Remove line breaks inside copied cells and try again.")
+            case .tooLarge:
+                return Strings.text(
+                    "preview.block.limit",
+                    "This change exceeds table limits. Copy up to 4,096 cells in a smaller range.")
+            case .structure:
+                return Strings.text(
+                    "preview.block.shape", "This would hide the header or break the table. Choose a different range.")
+            case .invalid:
+                return Strings.text(
+                    "preview.block.invalid", "Copy a tab-separated range with matching quotation marks.")
+            case .noChange:
+                return Strings.text("preview.block.identical", "The copied values already match these cells.")
+            case nil:
+                return Strings.text(
+                    "preview.block.changed", "The table or clipboard changed. Select the first cell and try again.")
+            }
+        }
+    }
 }
