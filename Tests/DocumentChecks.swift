@@ -4,6 +4,7 @@ import AppKit
 @testable import TextTankRuntime
 import EditorBridge
 import NativeSearch
+import PDFKit
 
 @MainActor private final class DocumentNoticeState { var count = 0 }
 
@@ -1806,6 +1807,41 @@ import NativeSearch
                         NSMaxRange(characters) == (doc.editor.text as NSString).length
                             && lastRect.maxY <= printed.frame.height + 1 && lastRect.maxY > printed.frame.height - 40,
                         "the last line of the document is on the last printed page")
+                }
+                let unicode = "日本語 e\u{301} 🐈"
+                let longLine = String(repeating: unicode + " ", count: 48) + "last glyph"
+                let printText = longLine + "\r\nsecond"
+                let wrapped = doc.sourcePrintOperation(text: printText)
+                if let view = wrapped.view as? SourcePrintView {
+                    let originalHeight = view.frame.height
+                    let narrower = wrapped.printInfo
+                    narrower.paperSize = NSSize(
+                        width: narrower.paperSize.width * 0.6, height: narrower.paperSize.height)
+                    view.layOut(for: narrower)
+                    check(
+                        view.frame.height > originalHeight && view.string == printText,
+                        "changing paper width wraps exact Unicode Source again")
+                } else {
+                    check(false, "Source uses the native text print view")
+                }
+                let unwrapped = doc.sourcePrintOperation(text: printText, wraps: false)
+                check(
+                    unwrapped.printInfo.horizontalPagination == .automatic
+                        && (unwrapped.view?.frame.width ?? 0) > wrapped.printInfo.paperSize.width
+                        && (unwrapped.view as? NSTextView)?.string == printText,
+                    "turning off wrapping tiles long lines without discarding their text")
+                check(
+                    DocumentPrintSession.numbered("α\r\nβ\rγ\n\n", startingAt: 4) == "4  α\r\n5  β\r6  γ\n7  \n",
+                    "line numbering starts at the selected Source line and keeps mixed line endings")
+                let selectionOperation = doc.sourcePrintOperation(text: "15  | Entry 001 | café 東京 |")
+                if let view = selectionOperation.view {
+                    let pdf = PDFDocument(data: view.dataWithPDF(inside: view.bounds))
+                    let printedText = pdf?.string?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    check(
+                        printedText == "15 | Entry 001 | café 東京 |",
+                        "the detached Source view draws selectable Unicode and the numbered selection")
+                } else {
+                    check(false, "a numbered Source selection has a printable view")
                 }
                 let threshold = TextDocument.largePrintBytes
                 defer { TextDocument.largePrintBytes = threshold }

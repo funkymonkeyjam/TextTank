@@ -196,7 +196,7 @@ final class PreviewTableView: NSTableView {
     }
 
     /// Spreadsheet-style column letters: A to Z, then AA, AB and so on.
-    static func columnTitle(_ index: Int) -> String {
+    nonisolated static func columnTitle(_ index: Int) -> String {
         var remaining = index
         var letters: [Character] = []
         repeat {

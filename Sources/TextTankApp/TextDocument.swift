@@ -870,6 +870,9 @@ import UniformTypeIdentifiers
         if item.action == #selector(checkExternalChanges(_:)) {
             return !checkingFileLocation && presentation?.canRelocateDocument == true
         }
+        if item.action == #selector(publishPDF(_:)) {
+            return !isClosed && printSession == nil && presentation?.previewKind != nil
+        }
         if item.action == #selector(toggleReadOnly(_:)) {
             (item as? NSMenuItem)?.state = editor.readOnly ? .on : .off
             return true
@@ -1879,13 +1882,13 @@ import UniformTypeIdentifiers
     }
     /// The warning shown before printing a large document, or nil when none is needed. Reads only
     /// the document's size.
-    func largePrintWarning() -> (message: String, detail: String)? {
-        let bytes = editor.byteLength
+    func largePrintWarning(bytes: Int? = nil) -> (message: String, detail: String)? {
+        let bytes = bytes ?? editor.byteLength
         guard bytes >= Self.largePrintBytes else { return nil }
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
         return (
             "This document is large (\(size)). Preparing it for printing can take a while.",
-            "TextTank will not respond until the pages are laid out, and the print panel appears only after that. The document itself is not changed. To print part of it, copy that part into a new document."
+            "TextTank will not respond until the pages are laid out, and the print panel appears only after that. The document itself is not changed. Use Selection in Print Options to print only the selected text."
         )
     }
     /// False when the person cancelled a large print. Nothing has been laid out by then.
@@ -1893,37 +1896,37 @@ import UniformTypeIdentifiers
         guard let warning = largePrintWarning() else { return true }
         return confirmLargePrint(warning.message, warning.detail)
     }
+    var printSession: DocumentPrintSession?
     override func printDocument(_ sender: Any?) {
-        revealForNativeAction()
-        guard shouldBeginPrinting() else { return }
-        super.printDocument(sender)
+        startPrintSession(publishing: false)
     }
+    @objc func publishPDF(_ sender: Any?) { startPrintSession(publishing: true) }
+
+    private func startPrintSession(publishing: Bool) {
+        guard printSession == nil, !CompareCommandScope.blocksWorkspace else { return }
+        if presentation?.isActiveTab != true { revealForNativeAction() }
+        guard let tab = presentation, let window = tab.hostWindow else { return }
+        guard !publishing || tab.previewKind != nil else { return }
+        let session = DocumentPrintSession(document: self, tab: tab, window: window)
+        printSession = session
+        if publishing { session.beginPublishing() } else { session.begin() }
+    }
+    func capturedPrintSource() throws -> String { try Self.capturedText(from: editor.checkedUTF8Data) }
+
     override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation
     {
-        let text = try Self.capturedText(from: editor.checkedUTF8Data)
+        sourcePrintOperation(text: try capturedPrintSource(), settings: printSettings)
+    }
+    func sourcePrintOperation(
+        text: String, wraps: Bool = true, settings printSettings: [NSPrintInfo.AttributeKey: Any] = [:]
+    ) -> NSPrintOperation {
         let settings = printInfo.copy() as! NSPrintInfo
         settings.dictionary().addEntries(from: printSettings)
-        settings.horizontalPagination = .fit
+        settings.horizontalPagination = wraps ? .fit : .automatic
         settings.verticalPagination = .automatic
         settings.isHorizontallyCentered = false
         settings.isVerticallyCentered = false
-        let width = max(72, settings.paperSize.width - settings.leftMargin - settings.rightMargin)
-        // A static print representation, never a second editable document model.
-        let printable = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
-        printable.isRichText = false
-        printable.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
-        printable.textColor = .black
-        printable.backgroundColor = .white
-        printable.textContainerInset = .zero
-        printable.isHorizontallyResizable = false
-        printable.isVerticallyResizable = true
-        printable.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-        printable.textContainer?.widthTracksTextView = true
-        printable.string = text
-        if let container = printable.textContainer, let layout = printable.layoutManager {
-            layout.ensureLayout(for: container)
-            printable.setFrameSize(NSSize(width: width, height: max(1, ceil(layout.usedRect(for: container).height))))
-        }
+        let printable = SourcePrintView(text: text, wraps: wraps, settings: settings)
         let operation = NSPrintOperation(view: printable, printInfo: settings)
         operation.jobTitle = displayName
         return operation

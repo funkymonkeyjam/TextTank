@@ -131,3 +131,7 @@ Find → Find in Preview… searches Markdown and delimited text in Preview and 
 ### Copy as Formatted Prose (115)
 
 Select text in the focused Markdown preview, then choose Edit → Copy Options → Copy as Formatted Prose or the command beside Copy in the contextual menu. The output includes HTML and Unicode plain text. HTML retains selected headings, emphasis, lists, table cells and valid absolute web links. Relative and local link labels are copied as text. The export excludes Preview controls, image resources and render locations. The command verifies the active render, selection and clipboard generation before writing. DS-20–25, DS-70–74, DS-83–85, DS-90, DS-97, DS-100–101 and DS-107 apply.
+
+### Print and publish the rendered page (116, 117)
+
+File → Print… opens Print Options. Choose Source, Preview, or a single contiguous selection in the focused Source pane. Source and Selection offer line numbers and control over wrapping. The system print panel handles paper, page ranges, and the printer. File → Document → Publish PDF… creates a rendered copy at a new destination. It uses the document's paper setup, adds heading bookmarks and portable links, and keeps table headings with their rows across pages. The Save panel discloses omitted assets. Both workflows capture the current document without changing it. DS-20–24, DS-42, DS-67, DS-70–74, DS-83–85, DS-90, DS-97, DS-100–101 and DS-107 apply.

@@ -280,7 +280,7 @@ package enum HTMLText {
         }
     }
 
-    static func escaped(_ text: String) -> String {
+    package static func escaped(_ text: String) -> String {
         var output: [UInt8] = []
         appendEscaped(Array(text.utf8), to: &output)
         return String(decoding: output, as: UTF8.self)

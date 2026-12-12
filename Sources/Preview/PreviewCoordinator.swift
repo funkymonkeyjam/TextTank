@@ -143,7 +143,7 @@ import TextTankCore
     static var stylesheetURL =
         Bundle.main.url(
             forResource: PreviewStylesheet.resourceName, withExtension: PreviewStylesheet.resourceExtension)
-    private static var stylesheet: String {
+    static var stylesheet: String {
         if let cachedStylesheet { return cachedStylesheet }
         let text = stylesheetURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         cachedStylesheet = text

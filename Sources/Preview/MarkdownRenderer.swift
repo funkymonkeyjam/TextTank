@@ -40,13 +40,16 @@ package enum MarkdownRenderer {
     ///
     /// Lines are counted as the editor counts them: a line ends at LF, CRLF or CR.
     package static func renderWithScrollMap(
-        _ source: Data, limits: PreviewLimits = .standard, isCancelled: @escaping () -> Bool = { Task.isCancelled }
+        _ source: Data, limits: PreviewLimits = .standard, headingFragmentsByByte: [Int: String] = [:],
+        isCancelled: @escaping () -> Bool = { Task.isCancelled }
     ) -> (rendering: MarkdownRendering, map: PreviewScrollMap?) {
         guard source.count <= limits.maxSourceBytes else {
             return (.limited(.sourceTooLarge(maxBytes: limits.maxSourceBytes)), nil)
         }
         var map: PreviewScrollMap?
-        let rendering = render(bytes: Array(source), limits: limits, isCancelled: isCancelled, map: &map)
+        let rendering = render(
+            bytes: Array(source), limits: limits, isCancelled: isCancelled, map: &map,
+            headingFragmentsByByte: headingFragmentsByByte)
         return (rendering, map)
     }
 
@@ -67,7 +70,8 @@ package enum MarkdownRenderer {
 
     private static func render(
         bytes: [UInt8], limits: PreviewLimits, isCancelled: @escaping () -> Bool, map: inout PreviewScrollMap?,
-        wantsMap: Bool = true, references: [String: MarkdownReference]? = nil
+        wantsMap: Bool = true, references: [String: MarkdownReference]? = nil,
+        headingFragmentsByByte: [Int: String] = [:]
     ) -> MarkdownRendering {
         guard bytes.count <= limits.maxSourceBytes else {
             return .limited(.sourceTooLarge(maxBytes: limits.maxSourceBytes))
@@ -80,7 +84,13 @@ package enum MarkdownRenderer {
             let parsed = try parser.parse(lines, depth: 0)
             var writer = MarkdownHTMLWriter(
                 inline: MarkdownInlineRenderer(references: references ?? parser.references, poll: poll),
-                maxOutputBytes: limits.maxOutputBytes, poll: poll)
+                maxOutputBytes: limits.maxOutputBytes, poll: poll,
+                headingFragments: headingFragmentsByByte.isEmpty
+                    ? [:]
+                    : Dictionary(
+                        uniqueKeysWithValues: lines.enumerated().compactMap { index, line in
+                            headingFragmentsByByte[line.startIndex].map { (index, $0) }
+                        }))
             try writer.write(parsed.blocks, isTight: false)
             if wantsMap {
                 var blocks: [PreviewScrollMap.Block] = []
@@ -115,13 +125,15 @@ private struct MarkdownHTMLWriter {
     let inline: MarkdownInlineRenderer
     let maxOutputBytes: Int
     let poll: CancellationPoll
+    let headingFragments: [Int: String]
     private(set) var tasks: [MarkdownTaskSource] = []
     private(set) var output: [UInt8] = []
 
-    init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll) {
+    init(inline: MarkdownInlineRenderer, maxOutputBytes: Int, poll: CancellationPoll, headingFragments: [Int: String]) {
         self.inline = inline
         self.maxOutputBytes = maxOutputBytes
         self.poll = poll
+        self.headingFragments = headingFragments
     }
 
     /// - Parameter isTight: true inside an item of a tight list, where a paragraph is written
@@ -145,9 +157,13 @@ private struct MarkdownHTMLWriter {
                 try inline.render(text, into: &output)
                 append("</p>\n")
             }
-        case .heading(let level, let text):
+        case .heading(let level, let text, let sourceLine):
             startLine()
-            append("<h\(level)>")
+            append("<h\(level)")
+            if let fragment = headingFragments[sourceLine] {
+                append(" id=\"" + HTMLText.escaped(fragment) + "\"")
+            }
+            append(">")
             try inline.render(text, into: &output)
             append("</h\(level)>\n")
         case .code(let language, let content):
