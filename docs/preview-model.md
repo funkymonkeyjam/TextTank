@@ -742,3 +742,10 @@ Find → Find in Preview… is available for Markdown and comma- or tab-delimite
 The Preview scope accepts up to 256 UTF-16 units of query text and retains up to 1,000 navigable matches. Scans stop at 2 Mi UTF-16 units or 250,000 visited text nodes or cells. The Markdown scanner also bounds fragmented text runs. The bar reports partial results when a scan reaches a limit, or when the delimited renderer omitted cells. An edit, scope change or new query invalidates earlier results.
 
 Markdown search runs in WebKit's isolated client world and reveals the active match through a detached CSS highlight. The delimited worker reads the immutable table off the main thread. Its native outline identifies the current cell independently of AppKit selection. Both preserve ordinary Copy and Source selection, caret, scroll and Undo.
+
+
+## Rendered output
+
+Print Options uses a detached WebKit view for Preview. A rendered print starts with a revision and saved location captured from the active document. It uses the existing offline resource rules and the local asset resolver. The native Print panel owns the choice of printer, pages and paper.
+
+Publish PDF uses the same offline print view and the document’s Page Setup. It writes a private temporary print job, builds a heading outline from PDF page destinations and includes safe external links. Tables with headings repeat them on later pages. The native Save panel reports unavailable assets. TextTank verifies the PDF before offering a destination and stages it in the chosen directory. A file that already exists or appears before the final commit keeps its bytes.

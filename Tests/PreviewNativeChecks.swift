@@ -393,6 +393,27 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("unsaved Markdown") { try unsavedMarkdown(root: root, listener: listener) }
         Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
         Checks.section("Find in rendered Preview") { try renderedFind(root: root, app: app) }
+        Checks.section("print captures a separate rendered representation") {
+            let input = PreviewRequest(
+                kind: .delimited(","), source: Data("first,<literal>\nnext,東京".utf8),
+                revision: 1, title: "Print fixture", stylesheet: "")
+            guard case .page(let printed)? = PreviewPrintResult.make(input) else {
+                return check(false, "delimited Preview makes a printable page")
+            }
+            let html = String(decoding: printed.html, as: UTF8.self)
+            check(
+                html.contains("<th>Line</th><th>A</th><th>B</th>"),
+                "printed data keeps the native Preview column headings")
+            check(
+                html.contains("<th>1</th><td>first</td><td>&lt;literal&gt;</td>")
+                    && html.contains("<th>2</th><td>next</td><td>東京</td>"),
+                "printing preserves both data rows and escapes literal markup")
+            let invalid = PreviewRequest(
+                kind: .markdown, source: Data([0xFF]), revision: 3, title: "Damaged fixture", stylesheet: "")
+            guard case .message? = PreviewPrintResult.make(invalid) else {
+                return check(false, "rendered print refuses damaged UTF-8")
+            }
+        }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
         Checks.section("policy header") { try policyHeader(root: root, listener: listener) }

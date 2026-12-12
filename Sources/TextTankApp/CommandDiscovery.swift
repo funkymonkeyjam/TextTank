@@ -436,6 +436,7 @@ struct CommandRecents: Equatable {
         case "exportUDL", "exportStyled:": return ("Reads language or styled text • Writes chosen file", nil)
         case "importUDL": return ("Reads a chosen language file • Changes local language profiles", nil)
         case "printDocument:": return ("Reads active document • Opens print options", nil)
+        case "publishPDF:": return ("Reads active Preview • Writes a PDF to a chosen folder", nil)
         case "useSelectionForFind:": return ("Reads editor selection • Changes the search query", nil)
         case "findNextShared:", "findPreviousShared:", "goToLine:", "selectAll:":
             return ("Reads active content • Changes selection or position", nil)

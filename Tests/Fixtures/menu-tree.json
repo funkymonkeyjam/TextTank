@@ -621,6 +621,15 @@
     "title" : "Print…"
   },
   {
+    "action" : "publishPDF:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.25",
+    "target" : "responder",
+    "title" : "Publish PDF…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

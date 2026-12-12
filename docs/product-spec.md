@@ -127,3 +127,8 @@ TextTank → Settings → Previews includes Markdown type size, line spacing and
 ### Find in rendered text (106)
 
 Find → Find in Preview… searches Markdown and delimited text in Preview and Both. It shares the query and recent searches with Source Find and uses exact case-sensitive text. Results are tied to the current render. Revealing a Markdown match opens its collapsed ancestors, and revealing a delimited-text match scrolls to its row and column. The result uses a separate highlight and preserves the document, Undo history and ordinary selection. Escape and Done close the scope. Command-F remains Source Find. DS-35, DS-67, DS-70–73, DS-100–101 and DS-107 apply.
+
+
+### Print and publish the rendered page (116, 117)
+
+File → Print… opens Print Options. Choose Source, Preview, or a single contiguous selection in the focused Source pane. Source and Selection offer line numbers and control over wrapping. The system print panel handles paper, page ranges, and the printer. File → Publish PDF… creates a rendered copy at a new destination. It uses the document's paper setup, adds heading bookmarks and portable links, and keeps table headings with their rows across pages. The Save panel discloses omitted assets. Both workflows capture the current document without changing it. DS-20–24, DS-42, DS-67, DS-70–74, DS-83–85, DS-90, DS-97, DS-100–101 and DS-107 apply.

@@ -115,6 +115,8 @@ extension AppDelegate {
         file.addItem(.separator())
         file.addItem(title: "Page Setup…", action: #selector(NSDocument.runPageLayout(_:)))
         file.addItem(title: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")
+        file.addItem(
+            title: Strings.text("pdf.publish.command", "Publish PDF…"), action: #selector(TextDocument.publishPDF(_:)))
         return file
     }
 
