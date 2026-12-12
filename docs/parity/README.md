@@ -104,3 +104,11 @@ The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70�
 - 108 · Local task guidance and current assignments. `Sources/TextTankApp/TaskHelp.swift`, `Sources/UI/ChoicePanel.swift`, `Sources/TextTankApp/MainMenu.swift` and the document menu checks. DS-20–25, 67, 70–73, 84, 97, 107.
 - 104 · Source paragraph focus. `Sources/EditorBridge/TTEditor.mm`, `Sources/TextTankApp/EditorSettingsApplication.swift`, `Tests/BridgeChecks.mm` and `Tests/ViewMenuChecks.swift`. DS-D13, 20–25, 60–63, 70–73, 90, 100–101, 107.
 - 102 · Reviewed section moves. `Sources/Preview/MarkdownSectionMove.swift`, `Sources/Workspace/DocumentOutline.swift`, `Sources/Workspace/SectionMoveReview.swift`, `Tests/PreviewCoreChecks.swift` and `Tests/WorkspaceSidebarChecks.swift`. DS-21–24, 43, 67, 70–73, 90–92, 97, 100–101, 107.
+
+## Sharing and portable output (12 December 2026)
+
+- 003 · Review a Markdown PDF or selected formatted prose before choosing a service. `Sources/TextTankApp/RenderedShare.swift`, `Sources/TextTankApp/DocumentPrinting.swift`, `Sources/TextTankApp/Sharing.swift`, `Sources/Preview/PreviewFormattedProse.swift` and `Tests/PreviewNativeChecks.swift`. DS-20–25, 42–45, 52, 67, 70–74, 97, 100–101, 106–107.
+- 075 · Drag or save a new UTF-8 file from a Source selection. `Sources/TextTankApp/SelectionFile.swift`, `Sources/TextTankApp/DragExcerpt.swift` and `Tests/WindowLayoutChecks.swift`. DS-20–25, 42–45, 52, 67, 70–74, 90, 97, 107.
+- 118 · Review and save an offline Markdown page. `Sources/TextTankApp/StandaloneExport.swift`, `Sources/Preview/StandaloneHTML.swift`, `Sources/Preview/MarkdownRenderer.swift`, `Sources/Preview/MarkdownInline.swift`, `Tests/PreviewCoreChecks.swift` and `Tests/PreviewNativeChecks.swift`. DS-20–25, 42–45, 52, 67, 70–74, 84, 97, 100–101, 107.
+- Shared command coverage · `Sources/TextTankApp/MainMenu.swift`, `Sources/TextTankApp/CommandDiscovery.swift` and `Tests/DocumentPinningChecks.swift`.
+- JSON preview maintenance · `Sources/Preview/PreviewCoordinator.swift`, `Sources/Preview/PreviewPane.swift`, `Sources/Preview/PreviewOutlinePresenter.swift` and the wide tree fixture in `Tests/PreviewNativeChecks.swift`. DS-70–74, 100–101, 107.

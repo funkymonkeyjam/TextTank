@@ -51,7 +51,8 @@ import TextTankCore
     /// What the pane shows: the revision, kind and location of the last applied render.
     private var shown: (revision: UInt, kind: PreviewKind, documentURL: URL?)?
     private var debounce: Task<Void, Never>?
-    private var render: (work: Task<PreviewContent?, Never>, delivery: Task<Void, Never>)?
+    private typealias RenderResult = (content: PreviewContent, rows: PreparedJSONRows?)
+    private var render: (work: Task<RenderResult?, Never>, delivery: Task<Void, Never>)?
     /// Raised for every request, so a result can tell whether it is still the newest.
     private var generation = 0
     /// The revision the scheduled or running render is for.
@@ -293,33 +294,49 @@ import TextTankCore
         let renderer = self.renderer
         let requested = generation
         renderCount += 1
-        let work = Task.detached(priority: .userInitiated) { renderer(request) }
+        let previousWidth: Int?
+        if let outline = pane.outlinePresenter {
+            previousWidth = outline.expandedRootWidth
+        } else {
+            previousWidth = 0
+        }
+        let work = Task.detached(priority: .userInitiated) { () -> RenderResult? in
+            guard let content = renderer(request), !Task.isCancelled else { return nil }
+            guard case .tree(let tree, _, _) = content, let previousWidth else { return (content, nil) }
+            let rows = PreparedJSONRows(tree, previousWidth: previousWidth)
+            guard !Task.isCancelled else { return nil }
+            return (content, rows)
+        }
         let delivery = Task { [weak self] in
-            let content = await work.value
+            let result = await work.value
             guard let self, self.generation == requested else { return }
             self.render = nil
             // Drop a result for text, a kind, a location or a tab state that is no longer the
             // current one. The location decides which local files a page may load, so a page
             // rendered before Save As must not be shown with the folder it had then.
-            guard let content, self.tab.isLive(), let editor = self.tab.editor(), EditorLifetime.isOpen(editor),
+            guard let result, self.tab.isLive(), let editor = self.tab.editor(), EditorLifetime.isOpen(editor),
                 editor.revision == revision, self.tab.kind() == kind, self.tab.documentURL() == documentURL
             else {
                 if self.tab.isLive(), !self.isCurrent { self.refresh(after: 0) }
                 return
             }
-            self.apply(content, revision, kind, documentURL)
+            self.apply(result.content, revision, kind, documentURL, preparedRows: result.rows)
         }
         render = (work, delivery)
     }
 
-    private func apply(_ content: PreviewContent, _ revision: UInt, _ kind: PreviewKind, _ documentURL: URL?) {
+    private func apply(
+        _ content: PreviewContent, _ revision: UInt, _ kind: PreviewKind, _ documentURL: URL?,
+        preparedRows: PreparedJSONRows? = nil
+    ) {
         let started = ProcessInfo.processInfo.systemUptime
         // Recorded first: showing content can move the keyboard focus, which comes back here
         // through the tab's visibility check, and must find the preview already current.
         shown = (revision, kind, documentURL)
         pane.setDocumentName(tab.documentName())
         scrollSync.contentWillChange()
-        pane.show(content, documentURL: documentURL, readerPreferences: tab.readerPreferences())
+        pane.show(
+            content, documentURL: documentURL, readerPreferences: tab.readerPreferences(), preparedRows: preparedRows)
         if let headingToReveal {
             pane.webPresenter?.requestedHeadingLine = headingToReveal.revision == revision ? headingToReveal.line : nil
             self.headingToReveal = nil

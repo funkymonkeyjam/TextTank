@@ -252,6 +252,15 @@
     "title" : "Publish PDF…"
   },
   {
+    "action" : "exportStandaloneHTML:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.6",
+    "target" : "responder",
+    "title" : "Export Standalone HTML…"
+  },
+  {
     "action" : "saveCopy:",
     "key" : "",
     "modifiers" : "1048576",
@@ -520,6 +529,33 @@
     "position" : "1.19.3",
     "target" : "responder",
     "title" : "Share Document…"
+  },
+  {
+    "action" : "sharePreviewPDF:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.4",
+    "target" : "responder",
+    "title" : "Share Preview as PDF…"
+  },
+  {
+    "action" : "shareFormattedSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.5",
+    "target" : "responder",
+    "title" : "Share Formatted Selection…"
+  },
+  {
+    "action" : "dragSelectionFile:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.19.6",
+    "target" : "responder",
+    "title" : "Drag Selection as File…"
   },
   {
     "action" : "",

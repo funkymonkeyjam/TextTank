@@ -1385,7 +1385,10 @@ extension DocumentChecks {
             accounted += identities(
                 [
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
-                    "shareDocumentCopy:", "reviewSelectionForSharing:", "dragExcerpt:", "showFileInformation:",
+                    "exportStandaloneHTML:", "dragSelectionFile:", "shareDocumentCopy:", "sharePreviewPDF:",
+                    "shareFormattedSelection:",
+                    "reviewSelectionForSharing:",
+                    "dragExcerpt:", "showFileInformation:",
                     "copyForThisMacOnly:",
                     "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
                     "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:"

@@ -161,7 +161,8 @@ import TextTankCore
     /// Shows one render's content. `documentURL` is where the document is saved, or nil; a page
     /// may load stylesheets and images from that folder only.
     func show(
-        _ content: PreviewContent, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init()
+        _ content: PreviewContent, documentURL: URL?, readerPreferences: MarkdownReaderPreferences = .init(),
+        preparedRows: PreparedJSONRows? = nil
     ) {
         syntaxError = nil
         switch content {
@@ -184,7 +185,7 @@ import TextTankCore
         case .tree(let tree, let error, let limit):
             let presenter = outlinePresenter ?? makeOutlinePresenter()
             present(presenter.scrollView)
-            presenter.show(tree)
+            presenter.show(tree, preparedRows: preparedRows)
             syntaxError = error
             setMessage(PreviewOutlinePresenter.summary(error: error, limit: limit))
         }

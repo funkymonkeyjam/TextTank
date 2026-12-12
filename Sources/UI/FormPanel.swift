@@ -95,7 +95,7 @@ import AppKit
         Self.cycleTab(in: window, through: controls)
     }
 
-    static func cycleTab(in window: ToolPanel, through controls: [NSView]) {
+    static func cycleTab(in window: ToolPanel, through controls: [NSView], includeDescendants: Bool = false) {
         window.localKeyDown = { [weak window] event in
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
             guard event.keyCode == 48, flags.isEmpty || flags == .shift, let window else { return false }
@@ -103,6 +103,7 @@ import AppKit
             guard let responder = window.firstResponder,
                 let index = visible.firstIndex(where: {
                     $0 === responder || ($0 as? NSTextField)?.currentEditor() === responder
+                        || (includeDescendants && (responder as? NSView)?.isDescendant(of: $0) == true)
                 })
             else { return false }
             let step = flags.isEmpty ? 1 : visible.count - 1
@@ -113,6 +114,7 @@ import AppKit
                 field.selectText(nil)
                 return field.currentEditor().map { $0 === window.firstResponder } ?? false
             }
+            if includeDescendants, destination is NSButton { destination.scrollToVisible(destination.bounds) }
             return window.makeFirstResponder(destination)
         }
     }

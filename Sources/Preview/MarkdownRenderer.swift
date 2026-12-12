@@ -61,6 +61,15 @@ package enum MarkdownRenderer {
             wantsMap: false, references: map.markdownReferences)
     }
 
+    /// Generate an inert fragment for export. Image paths remain out of band and
+    /// links use just their visible label, including links from reference definitions.
+    static func portableFragment(_ source: Data, links: StandaloneHTML.Links) -> MarkdownRendering {
+        var unused: PreviewScrollMap?
+        return render(
+            bytes: Array(source), limits: .standard, isCancelled: { Task.isCancelled }, map: &unused,
+            wantsMap: false, portableLinks: links)
+    }
+
     private static func render(bytes: [UInt8], limits: PreviewLimits, isCancelled: @escaping () -> Bool)
         -> MarkdownRendering
     {
@@ -71,7 +80,7 @@ package enum MarkdownRenderer {
     private static func render(
         bytes: [UInt8], limits: PreviewLimits, isCancelled: @escaping () -> Bool, map: inout PreviewScrollMap?,
         wantsMap: Bool = true, references: [String: MarkdownReference]? = nil,
-        headingFragmentsByByte: [Int: String] = [:]
+        headingFragmentsByByte: [Int: String] = [:], portableLinks: StandaloneHTML.Links? = nil
     ) -> MarkdownRendering {
         guard bytes.count <= limits.maxSourceBytes else {
             return .limited(.sourceTooLarge(maxBytes: limits.maxSourceBytes))
@@ -83,7 +92,8 @@ package enum MarkdownRenderer {
             if wantsMap { parser.sourceLines = lines }
             let parsed = try parser.parse(lines, depth: 0)
             var writer = MarkdownHTMLWriter(
-                inline: MarkdownInlineRenderer(references: references ?? parser.references, poll: poll),
+                inline: MarkdownInlineRenderer(
+                    references: references ?? parser.references, poll: poll, portableLinks: portableLinks),
                 maxOutputBytes: limits.maxOutputBytes, poll: poll,
                 headingFragments: headingFragmentsByByte.isEmpty
                     ? [:]

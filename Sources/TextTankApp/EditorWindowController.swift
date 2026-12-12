@@ -26,6 +26,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     var spellingTask: Task<Void, Never>?
     var spellingInProgress: Bool { spellingTask != nil }
     var preparingShare = false
+    var standaloneExport: StandaloneExport?
     var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
     let findField = NSSearchField()
@@ -2362,9 +2363,13 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return matchesSourceContext(item) && canCheckSpelling(selection: true)
         case #selector(checkDocumentSpelling(_:)), #selector(nextSpellingIssue(_:)):
             return matchesSourceContext(item) && canCheckSpelling(selection: false)
+        case #selector(dragSelectionFile(_:)): return matchesSourceContext(item) && canDragSelectionFile
         case #selector(dragExcerpt(_:)): return matchesSourceContext(item) && canDragExcerpt
         case #selector(reviewSelectionForSharing(_:)): return matchesSourceContext(item) && canReviewSelectionForSharing
         case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
+        case #selector(exportStandaloneHTML(_:)): return canExportStandaloneHTML
+        case #selector(sharePreviewPDF(_:)): return canSharePreviewPDF
+        case #selector(shareFormattedSelection(_:)): return canShareFormatted
         case #selector(shareDocumentCopy(_:)): return canShareDocument
         case #selector(copyForThisMacOnly(_:)): return matchesSourceContext(item) && canCopyForThisMacOnly
         case #selector(copyAsFormattedProse(_:)): return canCopyAsFormattedProse(item)

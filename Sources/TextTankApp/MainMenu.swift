@@ -71,6 +71,9 @@ extension AppDelegate {
         ).toolTip = Strings.text("reading.help", "Count words in a selection or document up to 2 MiB.")
         document.addItem(
             title: Strings.text("pdf.publish.command", "Publish PDF…"), action: #selector(TextDocument.publishPDF(_:)))
+        document.addItem(
+            title: Strings.text("portable.command", "Export Standalone HTML…"),
+            action: #selector(EditorWindowController.exportStandaloneHTML(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))
@@ -106,6 +109,15 @@ extension AppDelegate {
         review.toolTip = "Review and redact a local copy of up to 256 KiB before sharing."
         share.addItem(SourceAction.dragExcerpt.item())
         share.addItem(title: EditorToolbarCommand.share.title, action: EditorToolbarCommand.share.action)
+        share.addItem(
+            title: Strings.text("output.share.pdf", "Share Preview as PDF…"),
+            action: #selector(EditorWindowController.sharePreviewPDF(_:)))
+        share.addItem(
+            title: Strings.text("output.share.rich", "Share Formatted Selection…"),
+            action: #selector(EditorWindowController.shareFormattedSelection(_:)))
+        share.addItem(
+            title: Strings.text("promise.command", "Drag Selection as File…"),
+            action: #selector(EditorWindowController.dragSelectionFile(_:)))
         file.addItem(.separator())
         let workspaceFiles = file.addSubmenu(titled: "Workspace")
         workspaceFiles.addItem(workspaceBrowser.menuItem(.quickLook))

@@ -418,10 +418,13 @@ struct CommandRecents: Equatable {
             return ("Filter open views by project, edited or pinned state and move them between groups", nil)
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
+        case "dragSelectionFile:": return ("Drag or save selected text as a new text or Markdown file", nil)
         case "dragExcerpt:": return ("Prepares the selection as styled and plain text for dragging", nil)
         case "reviewSelectionForSharing:":
             return ("Review and redact a local copy before choosing a sharing destination", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)
+        case "sharePreviewPDF:": return ("Review a PDF of the Markdown Preview before sharing", nil)
+        case "shareFormattedSelection:": return ("Review selected Markdown Preview text before sharing", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
         case "showFileInformation:": return ("Shows the saved file and current editor details", nil)
         case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)
@@ -458,6 +461,8 @@ struct CommandRecents: Equatable {
         case "exportUDL", "exportStyled:": return ("Reads language or styled text • Writes chosen file", nil)
         case "importUDL": return ("Reads a chosen language file • Changes local language profiles", nil)
         case "printDocument:": return ("Reads active document • Opens print options", nil)
+        case "exportStandaloneHTML:":
+            return ("Review an offline Markdown page and save it with selected local images", nil)
         case "publishPDF:": return ("Reads active Preview • Writes a PDF to a chosen folder", nil)
         case "useSelectionForFind:": return ("Reads editor selection • Changes the search query", nil)
         case "findNextShared:", "findPreviousShared:", "goToLine:", "selectAll:":
