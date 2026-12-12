@@ -221,6 +221,7 @@ extension DocumentChecks {
                     && legacy.braceHighlightEnabled,
                 "missing version-1 Return and brace preferences default to on")
             global.autoIndent = false
+            check(legacy.paragraphFocus == nil && !legacy.paragraphFocusEnabled, "104 is off for older settings")
             check(
                 legacy.currentLineHighlight == nil && legacy.currentLineHighlightEnabled
                     && legacy.indentGuides == nil && legacy.indentGuidesEnabled,
@@ -370,6 +371,19 @@ extension DocumentChecks {
                         }
                         && delegate.settings.validateMenuItem(item) && item.state == .on,
                     "independent line and guide settings persist and update each open pane")
+            }
+            let focusAction = #selector(SettingsController.toggleParagraphFocus(_:))
+            let focus = NSMenuItem(title: "Paragraph Focus", action: focusAction, keyEquivalent: "")
+            for enabled in [true, false] {
+                try require(NSApp.sendAction(focusAction, to: delegate.settings, from: focus), "104 toggle dispatch")
+                let fresh = TTEditor(frame: NSRect(x: 0, y: 0, width: 400, height: 240))
+                delegate.settings.apply(to: fresh)
+                check(
+                    SettingsStore(url: delegate.settings.url).value.paragraphFocusEnabled == enabled
+                        && delegate.settings.validateMenuItem(focus) && focus.state == (enabled ? .on : .off)
+                        && [document.editor, clone, fresh].allSatisfy { $0.paragraphFocusEnabled == enabled }
+                        && clone.wrap && document.editor.wrap && document.editor.statusInfo.tabWidth == 2,
+                    "104 preference reaches split and new Source views without changing wrap or indentation")
             }
             check(palette(clone) == palette(document.editor), "a new clone shows the source view's syntax colours")
             check(

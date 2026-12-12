@@ -603,6 +603,193 @@ static void braceHighlightChecks() {
     }
 }
 
+@interface TTEditor (ParagraphPaletteFixture)
+- (void)applyParagraphFocusWithHighContrast:(BOOL)high;
+@end
+static void paragraphFocusChecks() {
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,480,280)];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:editor.bounds styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.contentView = editor;
+    ScintillaView *engine = (ScintillaView *)editor.subviews.firstObject;
+    NSView *overlay = [editor valueForKey:@"emptyLineNumbers"];
+    auto bracket = [](TTEditor *view) {
+        return [[view valueForKeyPath:@"emptyLineNumbers.paragraphBracket"] rectValue];
+    };
+    auto paint = [](TTEditor *view) {
+        [view layoutSubtreeIfNeeded];
+        NSBitmapImageRep *image = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:image];
+        return image;
+    };
+    auto height = [&] { return [engine message:SCI_TEXTHEIGHT wParam:0]; };
+    auto spans = [&](int start, int end) {
+        paint(editor);
+        const NSRect rect = bracket(editor);
+        return NSWidth(rect) > 0 && NSMinY(rect) == start * height() + 1 && NSMaxY(rect) == end * height() - 1;
+    };
+    NSString *source = @"Introduction\r\n\r\nMorning notes: café and tea 🎵\n"
+        @"Walking through the park, light filtered through the trees and fell across the path.\r"
+        @"שלום עולם 42\n \t\nLast e\u0301";
+    [editor loadDocumentText:source];
+    [editor moveCaretToLine:3];
+    const NSInteger start = editor.selectionCaret;
+    [editor setSelectionAnchor:start caret:start + 7];
+    [editor setSearchHighlights:@[R(NSMakeRange(start,7))]];
+    [editor setLanguageDiagnostics:@[R(NSMakeRange(start + 8,5))]];
+    [editor setBookmarks:@[@2]];
+    [editor resetUndoHistory];
+    [editor setSavePoint];
+    NSUInteger revision = editor.revision;
+    NSArray *selection = editor.selectionRanges;
+    NSData *bytes = editor.checkedUTF8Data;
+    paint(editor);
+    check(!editor.paragraphFocusEnabled && NSIsEmptyRect(bracket(editor)), "104 paragraph focus starts off");
+    editor.paragraphFocusEnabled = YES;
+    paint(editor);
+    check(spans(2,5) && [engine message:SCI_GETMARGINWIDTHN wParam:5] == 12 &&
+          [engine.scrollView.verticalRulerView.accessibilityHelp containsString:@"paragraph"],
+          "104 a separate, explained bracket joins three nonblank lines across mixed line endings");
+    editor.wrap = YES;
+    paint(editor); paint(editor);
+    const sptr_t wrappedEnd = [engine message:SCI_VISIBLEFROMDOCLINE wParam:5];
+    check(wrappedEnd > 5 && spans(2,(int)wrappedEnd), "104 bracket includes soft wraps and mixed-direction text");
+    for (NSString *appearance in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAppearanceNameAccessibilityHighContrastAqua]) {
+        editor.appearance = [NSAppearance appearanceNamed:appearance];
+        [editor viewDidChangeEffectiveAppearance];
+        paint(editor);
+        // Drive the same contrast input as the system preference notification.
+        // An appearance override alone does not change NSWorkspace preferences.
+        const BOOL high = [appearance isEqual:NSAppearanceNameAccessibilityHighContrastAqua];
+        [editor applyParagraphFocusWithHighContrast:high];
+        NSBitmapImageRep *image = paint(editor);
+        NSColor *color = [[overlay valueForKey:@"paragraphColor"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        sptr_t ink = lround(color.redComponent * 255) | (lround(color.greenComponent * 255) << 8)
+                    | (lround(color.blueComponent * 255) << 16);
+        check(color && colourContrast(ink, [engine message:SCI_GETMARGINBACKN wParam:5]) >= 3 &&
+              !NSIsEmptyRect(bracket(editor)) && NSContainsRect(overlay.bounds, bracket(editor)),
+              "104 DS-61 visible bracket meets 3:1 and stays inside the gutter in each appearance");
+        // Sample the stem between the two end caps, measured in points at either scale.
+        const NSRect bar = [overlay convertRect:bracket(editor) toView:editor];
+        const double scale = image.pixelsWide / NSWidth(editor.bounds);
+        const double y = editor.flipped ? NSMidY(bar) : NSHeight(editor.bounds) - NSMidY(bar);
+        int stroke = 0;
+        const auto gutter = [engine message:SCI_GETMARGINBACKN wParam:5];
+        for (int x = 0; x < 6; ++x) {
+            NSColor *pixel = [[image colorAtX:(NSInteger)((NSMinX(bar) + x + .5) * scale) y:(NSInteger)(y * scale)]
+                colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            sptr_t sample = lround(pixel.redComponent * 255) | (lround(pixel.greenComponent * 255) << 8)
+                          | (lround(pixel.blueComponent * 255) << 16);
+            if (pixel && colourContrast(sample, gutter) >= 3) stroke |= 1 << x;
+        }
+        printf("104 rendered stem %s pixels=%x at %.1f,%.1f scale %.1f\n",
+               appearance.UTF8String, stroke, NSMinX(bar), y, scale);
+        check(stroke == (high ? 0b111 : 0b11), "104 DS-63 the rendered stem widens for Increase Contrast");
+        NSString *directory = NSProcessInfo.processInfo.environment[@"TEXTTANK_REVIEW_CAPTURE_DIR"];
+        if (directory.length) {
+            NSString *file = [appearance isEqual:NSAppearanceNameAqua] ? @"paragraph-light.png" :
+                [appearance isEqual:NSAppearanceNameDarkAqua] ? @"paragraph-dark.png" : @"paragraph-contrast.png";
+            NSData *png = [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            check([NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil]
+                  && [png writeToFile:[directory stringByAppendingPathComponent:file] atomically:YES], "104 capture saved");
+        }
+    }
+    [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    check([[overlay valueForKey:@"paragraphStroke"] integerValue] ==
+          (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? 3 : 2),
+          "104 a system display update restores the workspace contrast setting");
+    check(editor.revision == revision && !editor.modified && ![engine message:SCI_CANUNDO] &&
+          [editor.checkedUTF8Data isEqual:bytes] && [selection isEqual:editor.selectionRanges] &&
+          [engine message:SCI_INDICATORVALUEAT wParam:20 lParam:start] &&
+          [engine message:SCI_INDICATORVALUEAT wParam:27 lParam:start + 8] && [editor.bookmarkLines isEqual:@[@2]],
+          "104 presentation leaves selection, Undo, diagnostics, search, bookmarks and exact bytes intact");
+    editor.wrap = NO;
+    editor.focusLineInGutter = YES;
+    editor.lineNumbersVisible = NO;
+    [editor moveCaretToLine:6];
+    paint(editor);
+    check(spans(5,6) && !NSIntersectsRect(bracket(editor), [[overlay valueForKey:@"focusTick"] rectValue]),
+          "104 a whitespace separator stands alone with line numbers off, clear of the Focus Mode tick");
+    [editor moveCaretToLine:7];
+    [editor executeCommand:@"zoomIn"];
+    check(spans(6,7), "104 zoom keeps the bracket on the final unterminated line");
+    TTEditor *clone = [[TTEditor alloc] initWithFrame:editor.bounds];
+    NSWindow *second = [[NSWindow alloc] initWithContentRect:clone.bounds styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    second.contentView = clone;
+    [clone shareDocumentWith:editor];
+    [clone adoptViewStateFrom:editor];
+    [clone moveCaretToLine:1];
+    paint(clone); paint(clone);
+    check(clone.paragraphFocusEnabled && NSMinY(bracket(clone)) == 1 && spans(6,7),
+          "104 two carets in a shared document have independent brackets");
+    [clone setComparisonPresentation:YES];
+    check(NSIsEmptyRect(bracket(clone)) && spans(6,7), "104 comparison suppresses the bracket only in its pane");
+    [editor moveCaretToLine:6];
+    [editor replaceSelection:@"x"];
+    check(spans(2,7), "104 typing into the separator immediately joins the paragraphs");
+    [editor executeCommand:@"undo"];
+    [editor moveCaretToLine:3];
+    check(spans(2,5) && [editor.checkedUTF8Data isEqual:bytes] && ![engine message:SCI_CANUNDO],
+          "104 Undo restores original paragraph boundaries and mixed endings");
+    editor.focusLineInGutter = NO;
+    editor.paragraphFocusEnabled = NO;
+    check(NSIsEmptyRect(bracket(editor)) && ![engine message:SCI_GETMARGINWIDTHN wParam:5],
+          "104 disabling paragraph focus gives back its full width");
+    [editor loadDocumentText:@"abcdefghij\nabcdefghij\nabcdefghij"];
+    [editor setSelectionAnchor:4 caret:4];
+    paint(editor);
+    [engine message:SCI_CHOOSECARETX];
+    editor.paragraphFocusEnabled = YES;
+    [engine message:SCI_LINEDOWN];
+    check(editor.selectionCaret == 15, "104 Down Arrow keeps the chosen column after enabling the bracket");
+    [engine message:SCI_CHOOSECARETX];
+    const NSInteger column = editor.selectionCaret - 11;
+    editor.paragraphFocusEnabled = NO;
+    [engine message:SCI_LINEUP];
+    check(editor.selectionCaret == column, "104 Up Arrow keeps the chosen column after disabling the bracket");
+    editor.paragraphFocusEnabled = YES;
+    [editor moveCaretToLine:1];
+    paint(editor); paint(editor);
+    [engine message:SCI_HIDELINES wParam:1 lParam:1];
+    check(spans(0,1), "104 folded lines end the visible paragraph");
+    [engine message:SCI_SHOWLINES wParam:1 lParam:1];
+    paint(editor);
+    const NSInteger caret = editor.selectionCaret;
+    for (BOOL visible : {YES, NO}) {
+        editor.changeBarsVisible = visible;
+        editor.gitMarginVisible = visible;
+        paint(editor); paint(editor);
+        check(spans(0,3) && NSMaxX(overlay.bounds) - NSMaxX(bracket(editor)) == 5 && editor.selectionCaret == caret,
+              "104 changing Git and change bar widths keeps the bracket beside the text without moving the caret");
+    }
+    [editor loadDocumentText:[@"alpha beta gamma\n" stringByPaddingToLength:1024*1024
+                                                      withString:@"alpha beta gamma\n" startingAtIndex:0]];
+    for (BOOL enabled : {NO, YES}) {
+        editor.paragraphFocusEnabled = enabled;
+        [editor moveCaretToLine:1];
+        paint(editor); paint(editor);
+        const double began = CFAbsoluteTimeGetCurrent();
+        for (int i = 0; i < 24; ++i) {
+            @autoreleasepool {
+                [editor moveCaretToLine:1 + i % 6];
+                [editor replaceSelection:@"x"];
+                paint(editor);
+                [editor executeCommand:@"undo"];
+            }
+        }
+        printf("104 paragraph enabled=%d 1MiB 24 caret/edit/paint/Undo cycles %.6f seconds\n", enabled, CFAbsoluteTimeGetCurrent() - began);
+    }
+    [editor moveCaretToLine:1];
+    [engine message:SCI_SETFIRSTVISIBLELINE wParam:50];
+    paint(editor);
+    check(NSIsEmptyRect(bracket(editor)), "104 scrolling away hides the offscreen caret paragraph");
+    [editor loadDocumentText:[@"" stringByPaddingToLength:1024*1024 withString:@" " startingAtIndex:0]];
+    [editor moveCaretToLine:1];
+    paint(editor);
+    check(spans(0,1), "104 an exceptionally long indented line is bounded and still marked");
+}
+
 @interface TTEditor (CurrentLinePaletteFixture)
 - (void)applyCurrentLineFrameWithHighContrast:(BOOL)high;
 @end
@@ -993,6 +1180,7 @@ int main(int argc, char **argv) {
         ttchecks::section("direct character pairing", autoPairChecks);
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
+        ttchecks::section("Paragraph focus in Source", paragraphFocusChecks);
         ttchecks::section("Base font metrics", baseFontMetricsChecks);
         ttchecks::section("Long-line byte limits", longLineByteLimitChecks);
         ttchecks::section("Long-line layout", longLineCellChecks);

@@ -147,3 +147,11 @@ File → Print… opens Print Options. Choose Source, Preview, or a single conti
 - Reveal in Settings takes a command selected in the palette or an eligible File toolbar item to its shortcut assignment. Highlight and announce the row without running the command, recording a recent command, saving preferences or interrupting a pending shortcut change.
 
 DS-D1, DS-D11, DS-D13, DS-20–25, DS-30, DS-42–45, DS-52, DS-60–67, DS-70–74, DS-80–85, DS-90, DS-97, DS-100–101 and DS-107 apply.
+
+## Writing and Help
+
+**108 Task-based Help.** Help → Find a Task… and native Help topic search expose local instructions for common goals. “Recover a file” distinguishes saved versions, launch recovery and missing files. Where available, a topic shows the matching menu path and current shortcut. Reveal in Settings follows the assignment safeguards of 107. Selecting a topic never runs its command or changes recent commands.
+
+**104 Paragraph focus.** View → Show → Paragraph Focus adds a local, optional bracket beside the current paragraph in Source. The setting starts off. Each view follows its own insertion point without changing the selection, spelling or error indicators, source bytes, Undo or comparison display.
+
+**102 Reorder Markdown sections.** In Source or Both, Document Outline offers keyboard and local drag routes to move a Markdown heading and its descendants among same-level siblings. A sheet previews the source lines, destination line and resulting hierarchy. Only Move Section edits the document. A single Undo restores the previous bytes. Unclear boundaries, read-only or changed targets, multiple selections and affected bookmarks prevent a move. No file is saved implicitly.

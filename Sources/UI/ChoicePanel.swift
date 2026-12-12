@@ -38,6 +38,7 @@ import AppKit
         filteredRows = nil
         choose = { _ in false }
         selectionChanged = nil
+        onBrowse = nil
         canChoose = { false }
         callback?()
         controllerOwner = nil
@@ -114,6 +115,20 @@ import AppKit
             return true
         }
     }
+    /// An informational list displays the selection immediately. Return moves to
+    /// the list and never takes the secondary action (DS-70, DS-73).
+    private var onBrowse: ((String?) -> Void)?
+    func browse(closeTitle: String, selection: @escaping (String?) -> Void) {
+        onBrowse = selection
+        chooseButton.keyEquivalent = ""
+        chooseButton.isHidden = true
+        cancelButton.title = closeTitle
+        ControlPresentation.label(Strings.formAction(closeTitle, scope: form.window.title), control: cancelButton)
+        choose = { [weak self] _ in
+            if let self { self.form.window.makeFirstResponder(self.table) }
+            return false
+        }
+    }
     func setActionTitle(_ title: String) {
         chooseButton.title = title
         let label = Strings.formAction(title, scope: form.window.title)
@@ -153,6 +168,7 @@ import AppKit
     private func updateChoice() {
         chooseButton?.isEnabled =
             canChoose() && displayed.indices.contains(table.selectedRow) && displayed[table.selectedRow].enabled
+        onBrowse?(selectedID)
         selectionChanged?(selectedID)
     }
     @objc private func activate() {

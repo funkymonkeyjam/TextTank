@@ -3,6 +3,9 @@ TextTank User Guide
 Getting started
 The menu bar has nine menus. File opens, saves and re-encodes documents. Edit changes the text. Find searches and moves through it. View changes how it is shown. Compare, Tools, Window and Help hold comparisons, macros and automations, tabs, and these guides.
 
+Finding a command by task
+Choose Help → Find a Task… and type “recover a file”. Select a result to see how to find an earlier save, review recovery copies at launch or reconnect a missing file. When a task has a command, check its menu location and current shortcut. Reveal in Settings takes you to a supported shortcut assignment. Reading a task leaves your document alone.
+
 Drop a file from Finder onto the workspace, choose File → Open…, or create a blank tab with File → New. When no files are open, you can also choose a recent file from the start screen. Use File → Save to choose a destination for a new document. A document with unsaved edits remains open when you cancel a close review. Help → Welcome to TextTank opens an editable tutorial.
 
 When a large text file takes time to open, the editor’s status row shows progress and offers Cancel. If you open a file from Finder before an editor window is visible, progress appears in a temporary window. Cancel leaves your other documents open.
@@ -246,3 +249,15 @@ For Markdown, the count includes top-level headings that touch the chosen text. 
 Choose View → Show → Document Outline to see headings or symbols below the Workspace Browser. The current section follows the insertion point. Press Tab from the file list to reach the outline. Double-click a row or press Return to select its name in Source. From Preview this opens Both. Escape returns to editing. A previous outline can remain visible during an update, but you cannot jump from it until the new index is ready. The outline stays open as you switch tabs in this window. It uses supported language indexes for files up to 2 MiB. Use Find → Function List… for custom patterns and CSV columns.
 
 Choose Help → Command Palette… and select a command. For a command with an available shortcut assignment, choose Reveal in Settings to focus its row in Shortcuts. From the search field, press Shift-Tab to reach Reveal in Settings, then Return. Pressing Return in the search field runs the selected command. If you add New, Open, Save or Share Document to the toolbar, its arrow also offers Reveal in Settings. Finish editing a setting or recording a shortcut before changing panes.
+
+Following a paragraph
+Choose View → Show → Paragraph Focus to mark the current paragraph with a bracket beside the text. Adjacent nonblank lines belong together. A blank line separates paragraphs. Each Source view follows its own insertion point. Choose the command again to turn it off. Folded text and lines with 256 or more leading spaces or tabs end the bracket.
+
+Moving a Markdown section
+In Source or Both, choose View → Show → Document Outline. Select a heading and press Control-Return or open its shortcut menu. Choose Move Section Up… or Move Section Down…. You can also drag a heading between headings at the same level under the same parent. The section includes its subheadings, even when collapsed.
+
+Review the line numbers and new heading order, then choose Move Section or press Escape to cancel. Command-Z undoes the whole move. The file changes on disk when you save.
+
+Use one selection in editable Markdown, up to 2 MiB, 100,000 lines and 10,000 headings. The outline and Markdown parser must agree on section boundaries. Empty headings, headings in lists or quotations, complex tables and unfinished markup can prevent a move. Bookmarks in the affected sections or on the following line also prevent a move.
+
+Check links and collapsed sections after moving repeated or similarly named headings. TextTank keeps link text intact. A link to the first occurrence of a heading still goes to the first occurrence, which may have changed. Review complex embedded HTML separately. TextTank checks simple code examples and comments and does not parse a full HTML document.

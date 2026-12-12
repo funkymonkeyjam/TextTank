@@ -354,6 +354,8 @@ __attribute__((objc_subclassing_restricted))
 @property(class, nonatomic, readonly) NSColor *editorMarginColor;
 @property(nonatomic) BOOL currentLineHighlightEnabled;
 @property(nonatomic) BOOL focusLineInGutter;
+/// Mark the paragraph at this view's primary caret in its own gutter. Defaults off.
+@property(nonatomic) BOOL paragraphFocusEnabled;
 /// Show Scintilla's indentation guides, including continuation across a blank line.
 @property(nonatomic) BOOL indentGuidesEnabled;
 @property(nonatomic) BOOL wrap;

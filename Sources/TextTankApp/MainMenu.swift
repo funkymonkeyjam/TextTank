@@ -352,6 +352,10 @@ extension AppDelegate {
             title: "Current Line Highlight", action: #selector(SettingsController.toggleCurrentLineHighlight(_:)),
             target: settings)
         show.addItem(
+            title: Strings.text("paragraph.focus.menu", "Paragraph Focus"),
+            action: #selector(SettingsController.toggleParagraphFocus(_:)), target: settings
+        ).toolTip = Strings.text("paragraph.focus.help", "A bracket marks the paragraph at the insertion point.")
+        show.addItem(
             title: "Matching Braces", action: #selector(SettingsController.toggleBraceHighlight(_:)),
             target: settings)
         show.addItem(.separator())
@@ -490,7 +494,9 @@ extension AppDelegate {
     private func helpMenu() -> NSMenu {
         let help = NSMenu(title: "Help")
         NSApp.helpMenu = help
+        NSApp.registerUserInterfaceItemSearchHandler(TaskHelp.shared)
         help.addItem(title: "TextTank User Guide", action: #selector(openUserGuide(_:)), keyEquivalent: "?")
+        help.addItem(title: TaskHelp.command, action: #selector(showTaskHelp(_:)), target: self)
         help.addItem(title: "Welcome to TextTank", action: #selector(openWelcome(_:)))
         help.addItem(title: "TextTank Help (Online)", action: #selector(openOnlineHelp(_:)))
         help.addItem(.separator())

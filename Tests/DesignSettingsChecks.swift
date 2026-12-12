@@ -292,7 +292,8 @@ import NativeSearch
                 [
                     "settings.appearance", "settings.editorTheme", "settings.font.choose", "settings.font.size",
                     "settings.font.zoom",
-                    "settings.indentGuides", "settings.currentLineHighlight", "settings.braceHighlight",
+                    "settings.indentGuides", "settings.currentLineHighlight", "settings.paragraphFocus",
+                    "settings.braceHighlight",
                     "settings.lineNumbers", "settings.showWhitespace", "settings.showLineEndings",
                     "settings.changeBars", "settings.centeredColumn", "settings.centeredColumn.width"
                 ]
@@ -487,6 +488,7 @@ import NativeSearch
         // The rows the other slices' stored keys got through the extension point: each is found
         // by the search, saves when clicked, and is listed by Changed from default while it differs.
         let added: [(id: String, word: String, read: (EditorSettings) -> Bool, standard: Bool)] = [
+            ("settings.paragraphFocus", "paragraph focus", { $0.paragraphFocusEnabled }, false),
             ("settings.lineNumbers", "gutter", { $0.lineNumbersEnabled }, true),
             ("settings.showWhitespace", "whitespace", { $0.showWhitespaceEnabled }, false),
             ("settings.showLineEndings", "crlf", { $0.showLineEndingsEnabled }, false),

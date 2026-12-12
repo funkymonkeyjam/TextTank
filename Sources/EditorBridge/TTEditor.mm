@@ -102,6 +102,7 @@ static const int TTBookmarkMask = 1 << TTBookmarkMarker;
 /// The change-bar margin, beside the text, and its width: a saved bar is Scintilla's 4 px left
 /// rectangle and an unsaved one fills the margin, so the two differ by width as well as colour (DS-62).
 static const int TTGitMargin = 4;
+static constexpr int TTParagraphMargin = TTGitMargin + 1, TTParagraphWidth = 12;
 static const int TTGitFirstMarker = 5;
 static const int TTChangeMargin = 3;
 static const int TTChangeMarginWidth = 8;
@@ -630,11 +631,29 @@ static thread_local bool TTWatchMacroMessages = false;
 }
 @end
 
+// A source paragraph joins adjacent nonblank lines. Treat very deep indentation as a
+// boundary rather than doing unbounded work on a single line. Never move the gap.
+static bool TTParagraphText(ScintillaView *engine, sptr_t line) {
+    if (![engine message:SCI_GETLINEVISIBLE wParam:line]) return false;
+    const sptr_t start = [engine message:SCI_POSITIONFROMLINE wParam:line];
+    const sptr_t end = [engine message:SCI_GETLINEENDPOSITION wParam:line];
+    if (end <= start) return false;
+    const sptr_t size = std::min<sptr_t>(end - start, 256);
+    char prefix[257];
+    Sci_TextRangeFull range = {{start, start + size}, prefix};
+    if ([engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != size) return false;
+    return std::any_of(prefix, prefix + size, [](char byte) { return byte != ' ' && byte != '\t'; });
+}
+
 // Extend the number gutter through the unused viewport without editing the document.
 @interface TTEmptyLineNumbersView : NSView
 @property(nonatomic,weak) ScintillaView *engine;
 @property(nonatomic,strong) NSColor *focusTickColor;
 @property(nonatomic) NSRect focusTick;
+@property(nonatomic,strong) NSColor *paragraphColor;
+@property(nonatomic) NSRect paragraphBracket;
+@property(nonatomic) CGFloat paragraphStroke;
+- (void)updateParagraph;
 - (void)updateFocusTick;
 /// Font and colour of the last draw, rebuilt only when the face, size or colour changes.
 @property(nonatomic,copy) NSString *attributesKey;
@@ -644,6 +663,41 @@ static thread_local bool TTWatchMacroMessages = false;
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isAccessibilityElement { return NO; }
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    // Neighboring ruler lanes can change width without moving the caret.
+    if (self.paragraphColor) [self updateParagraph];
+}
+// Bracket the visible part of the paragraph at this pane's primary caret. Display
+// rows already account for wrapping and folding, including the final source line.
+- (NSRect)visibleParagraph {
+    ScintillaView *engine = self.engine;
+    if (!self.paragraphColor || !engine || NSWidth(self.bounds) < TTParagraphWidth) return NSZeroRect;
+    const sptr_t caret = [engine message:SCI_GETCURRENTPOS];
+    const sptr_t line = [engine message:SCI_LINEFROMPOSITION wParam:caret];
+    const sptr_t height = [engine message:SCI_TEXTHEIGHT wParam:0];
+    if (height <= 0 || ![engine message:SCI_GETLINEVISIBLE wParam:line]) return NSZeroRect;
+    const sptr_t first = [engine message:SCI_GETFIRSTVISIBLELINE];
+    const sptr_t limit = first + (sptr_t)ceil(NSHeight(self.bounds) / height);
+    auto row = [&](sptr_t index) { return [engine message:SCI_VISIBLEFROMDOCLINE wParam:index]; };
+    if (row(line) >= limit || row(line + 1) <= first) return NSZeroRect;
+    sptr_t start = line, end = line + 1;
+    if (TTParagraphText(engine, line)) {
+        const sptr_t count = [engine message:SCI_GETLINECOUNT];
+        while (start > 0 && line - start < 512 && row(start) > first && TTParagraphText(engine, start - 1)) --start;
+        while (end < count && end - line <= 512 && row(end) < limit && TTParagraphText(engine, end)) ++end;
+    }
+    const CGFloat top = (row(start) - first) * height + 1;
+    const CGFloat bottom = (row(end) - first) * height - 1;
+    return NSIntersectionRect(self.bounds, NSMakeRect(NSMaxX(self.bounds) - TTParagraphWidth + 1, top, 6, bottom - top));
+}
+- (void)updateParagraph {
+    NSRect next = [self visibleParagraph];
+    if (NSEqualRects(next, _paragraphBracket)) return;
+    [self setNeedsDisplayInRect:_paragraphBracket];
+    _paragraphBracket = next;
+    [self setNeedsDisplayInRect:next];
+}
 - (void)updateFocusTick {
     NSRect next = NSZeroRect;
     if (self.focusTickColor && self.engine) {
@@ -660,6 +714,15 @@ static thread_local bool TTWatchMacroMessages = false;
     }
 }
 - (void)drawRect:(NSRect)dirtyRect {
+    if (self.paragraphColor && NSIntersectsRect(dirtyRect, _paragraphBracket)) {
+        const CGFloat stroke = self.paragraphStroke;
+        NSRect bar = _paragraphBracket;
+        [self.paragraphColor setFill];
+        NSRectFill(NSMakeRect(NSMinX(bar), NSMinY(bar), stroke, NSHeight(bar)));
+        const CGFloat cap = MIN(stroke, NSHeight(bar));
+        NSRectFill(NSMakeRect(NSMinX(bar), NSMinY(bar), NSWidth(bar), cap));
+        NSRectFill(NSMakeRect(NSMinX(bar), NSMaxY(bar) - cap, NSWidth(bar), cap));
+    }
     if (self.focusTickColor && NSIntersectsRect(dirtyRect, _focusTick)) {
         [self.focusTickColor setFill]; NSRectFill(_focusTick);
     }
@@ -882,6 +945,7 @@ static NSHashTable *TTDeferredEditors() {
 struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
 @interface TTEditor () <ScintillaNotificationProtocol> {
     TTLineNumberState _lineNumberState;
+    BOOL _chooseColumnAfterPaint;
     NSMutableArray<NSString *> *_historyNames;
     NSString *_pendingUndoName, *_nextUndoName, *_cachedRedoName;
     NSUInteger _namedStartRevision, _cachedRedoRevision;
@@ -1132,6 +1196,7 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
     }
     _engine.frame = textRect;
     _emptyLineNumbers.frame = _engine.scrollView.verticalRulerView.bounds;
+    if (_paragraphFocusEnabled) [_emptyLineNumbers updateParagraph];
     _emptyLineNumbers.needsDisplay = YES;
     // A taller view draws more filler numbers past the end of the document.
     if ([self lineNumberDigits] != _marginDigits) [self updateLineNumberMargin:NO];
@@ -1237,6 +1302,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [_engine message:SCI_INDICSETFORE wParam:TTLanguageDiagnosticIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEBADLIGHTINDICATOR wParam:1 lParam:TTUnmatchedBraceIndicator];
     [self applyCurrentLineFrameWithHighContrast:highContrast];
+    if (_paragraphFocusEnabled) [self applyParagraphFocusWithHighContrast:highContrast];
     [self applyIndentGuides];
     if (_comparisonPresentation) [self applyComparisonStyle];
     // The bookmark dot: brand green on the light margin, citrus on the dark one, each at least 3:1.
@@ -1334,6 +1400,11 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
         NSString *gitHelp = @"Compared with the last Git commit, a plus marks added lines, a solid bar marks changed lines, and a minus marks deleted lines.";
         ruler.accessibilityHelp = shown ? [NSString stringWithFormat:@"%@ %@", ruler.accessibilityHelp, gitHelp] : gitHelp;
     }
+    if (_paragraphFocusEnabled && !_comparisonPresentation) {
+        NSString *help = [NSBundle.mainBundle localizedStringForKey:@"paragraph.focus.help"
+            value:@"A bracket marks the paragraph at the insertion point." table:nil];
+        ruler.accessibilityHelp = ruler.accessibilityHelp ? [NSString stringWithFormat:@"%@ %@", ruler.accessibilityHelp, help] : help;
+    }
 }
 - (BOOL)gitMarginVisible { [self assertThread]; return [_engine message:SCI_GETMARGINWIDTHN wParam:TTGitMargin] > 0; }
 - (void)setGitMarginVisible:(BOOL)visible {
@@ -1352,7 +1423,7 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     NSRulerView *ruler = _engine.scrollView.verticalRulerView;
     [_engine.scrollView layoutSubtreeIfNeeded];
     NSInteger width = 0;
-    for (int margin = 0; margin <= TTGitMargin; ++margin)
+    for (int margin = 0; margin < [_engine message:SCI_GETMARGINS]; ++margin)
         width += [_engine message:SCI_GETMARGINWIDTHN wParam:margin];
     if (NSWidth(ruler.bounds) < width) return;
     _pendingGitRulerPaint = NO;
@@ -1623,6 +1694,7 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
         (sptr_t)[_engine message:SCI_TEXTHEIGHT wParam:0], (sptr_t)[_engine message:SCI_GETMARGINWIDTHN wParam:0]};
     if (memcmp(&state, &_lineNumberState, sizeof(state)) == 0) return;
     _lineNumberState = state;
+    if (_paragraphFocusEnabled) [_emptyLineNumbers updateParagraph];
     _emptyLineNumbers.needsDisplay = YES;
 }
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -2777,6 +2849,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     self.braceHighlightEnabled = other.braceHighlightEnabled;
     self.focusLineInGutter = other.focusLineInGutter;
     self.currentLineHighlightEnabled = other.currentLineHighlightEnabled;
+    self.paragraphFocusEnabled = other.paragraphFocusEnabled;
     self.indentGuidesEnabled = other.indentGuidesEnabled;
     _defaultZoomLevel = other->_defaultZoomLevel;
     [_engine message:SCI_SETZOOM wParam:(uptr_t)[other.engine message:SCI_GETZOOM]];
@@ -2938,6 +3011,40 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [_engine message:SCI_SETCARETLINEFRAME wParam:high ? 2 : 0];
     [_engine message:SCI_SETELEMENTCOLOUR wParam:SC_ELEMENT_CARET_LINE_BACK
                      lParam:(high ? 0xFF000000 : 0x10000000) | colour];
+}
+// A dedicated, marker-free lane keeps the bracket clear of Git, change bars, the
+// current-line tick and document-shared decorations. Comparison panes retain their width.
+- (void)applyParagraphFocusWithHighContrast:(BOOL)high {
+    const BOOL show = _paragraphFocusEnabled && !_comparisonPresentation;
+    if (show && [_engine message:SCI_GETMARGINS] <= TTParagraphMargin) {
+        [_engine message:SCI_SETMARGINS wParam:TTParagraphMargin + 1];
+        [_engine message:SCI_SETMARGINTYPEN wParam:TTParagraphMargin lParam:SC_MARGIN_COLOUR];
+        [_engine message:SCI_SETMARGINMASKN wParam:TTParagraphMargin lParam:0];
+    }
+    const BOOL dark = [self usesDarkPalette];
+    if (show) [_engine message:SCI_SETMARGINBACKN wParam:TTParagraphMargin lParam:TTGutter(dark)];
+    const int width = show ? TTParagraphWidth : 0;
+    if ([_engine message:SCI_GETMARGINWIDTHN wParam:TTParagraphMargin] != width) {
+        [_engine message:SCI_SETMARGINWIDTHN wParam:TTParagraphMargin lParam:width];
+        // Scintilla adds the margin delta to its vertical navigation column even
+        // though Cocoa draws the ruler outside the text. Re-anchor at the caret.
+        // For a very long line wait for normal layout instead of forcing it in
+        // every open tab while applying a preference.
+        const sptr_t line = [_engine message:SCI_LINEFROMPOSITION wParam:[_engine message:SCI_GETCURRENTPOS]];
+        _chooseColumnAfterPaint = [_engine message:SCI_LINELENGTH wParam:line] > 4096;
+        if (!_chooseColumnAfterPaint) [_engine message:SCI_CHOOSECARETX];
+    }
+    _emptyLineNumbers.paragraphStroke = high ? 3 : 2;
+    _emptyLineNumbers.paragraphColor = show ? TTColorFromScintilla(TTInk(dark)) : nil;
+    [_emptyLineNumbers updateParagraph];
+    [self updateRulerAccessibility];
+    [self redrawGutter];
+}
+- (void)setParagraphFocusEnabled:(BOOL)enabled {
+    [self assertThread];
+    if (_paragraphFocusEnabled == enabled) return;
+    _paragraphFocusEnabled = enabled;
+    [self applyParagraphFocusWithHighContrast:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast];
 }
 - (void)setFocusLineInGutter:(BOOL)enabled {
     [self assertThread]; if (_focusLineInGutter == enabled) return;
@@ -3492,6 +3599,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self applyCurrentLineFrameWithHighContrast:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast];
     [self applyIndentGuides];
     _emptyLineNumbers.hidden=value;
+    if (_paragraphFocusEnabled) [self applyParagraphFocusWithHighContrast:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast];
     // The two comparison panes scroll sideways together, so they keep one fixed range.
     [_engine message:SCI_SETSCROLLWIDTHTRACKING wParam:!value];
     [_engine message:SCI_SETSCROLLWIDTH wParam:value ? 2000 : 1];
@@ -4085,8 +4193,14 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     // numbers are compared, not redrawn, and for a modification only when its lines changed.
     if (code == SCN_PAINTED || code == SCN_UPDATEUI || code == SCN_ZOOM ||
         (code == SCN_MODIFIED && (notification->linesAdded != 0 || (type & SC_MOD_CHANGEFOLD)))) [self invalidateLineNumbersIfChanged];
+    if (_paragraphFocusEnabled && (code == SCN_UPDATEUI || code == SCN_ZOOM))
+        [_emptyLineNumbers updateParagraph];
     if (_focusLineInGutter && (code == SCN_UPDATEUI || code == SCN_PAINTED || code == SCN_ZOOM))
         [_emptyLineNumbers updateFocusTick];
+    if (code == SCN_PAINTED && _chooseColumnAfterPaint) {
+        _chooseColumnAfterPaint = NO;
+        [_engine message:SCI_CHOOSECARETX];
+    }
     if (code == SCN_PAINTED && _paddedScrollWidth) [self updateScrollRangePad];
     // Native responder Undo/Redo bypasses the application command dispatcher and
     // Scintilla does not emit MacroRecord for these operations. Never save a macro

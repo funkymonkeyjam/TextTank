@@ -188,6 +188,7 @@ private func seconds(_ work: () -> Void) -> Double {
             }
             Checks.section("Markdown constructs") { checkMarkdownConstructs() }
             Checks.section("Reading statistics") { try checkReadingStatistics() }
+            Checks.section("Markdown section moves") { try checkSectionMoves() }
             Checks.section("Unchecked Markdown tasks") { try checkReminderTasks() }
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
             Checks.section("Markdown bounds") { checkMarkdownBounds() }
@@ -977,6 +978,122 @@ private func seconds(_ work: () -> Void) -> Double {
             "Bound line storage before parsing Markdown")
     }
 
+    static func checkSectionMoves() throws {
+        typealias Move = MarkdownSectionMove
+        typealias Part = (Int, String)
+        // Each part marks one expected heading and its own body, independent of either parser.
+        // Level zero is a preamble that stays in place.
+        func fixture(_ parts: [Part]) -> (Data, [Move.Heading]) {
+            var bytes = Data(), headings: [Move.Heading] = []
+            for (level, text) in parts {
+                if level > 0 { headings.append(.init(start: bytes.count, level: level)) }
+                bytes.append(contentsOf: text.utf8)
+            }
+            return (bytes, headings)
+        }
+        func plan(_ parts: [Part], _ moving: Int, _ target: Int, after: Bool) throws -> Move {
+            let (bytes, headings) = fixture(parts)
+            return try Move.plan(source: bytes, outline: headings, moving: moving, relativeTo: target, after: after)
+        }
+        func matches(_ move: Move, _ before: [Part], _ after: [Part]) -> Bool {
+            var bytes = fixture(before).0
+            let (expected, headings) = fixture(after)
+            bytes.replaceSubrange(move.range, with: move.replacement)
+            return bytes == expected && move.projectedOutline == headings && move.range.count == move.replacement.count
+        }
+        let header: Part = (0, "---\r\n# metadata\ntitle: Local\r...\nPreamble\n\n")
+        let a: Part = (1, "# Same\r\nאבג e\u{301} 📝\n")
+        let child: Part = (2, "## Child\r\n~~~swift\n# Literal\r~~~\r\n")
+        let deep: Part = (4, "#### Nested\r\n\n")
+        let b: Part = (1, "# Same\nSecond\r")
+        let c: Part = (1, "# Empty body\n")
+        let input = [header, a, child, deep, b, c]
+        let output = [header, b, c, a, child, deep]
+        let down = try plan(input, 0, 4, after: true)
+        check(
+            matches(down, input, output) && down.sourceLines == 7...14 && down.descendants == 2
+                && down.newLine == 10 && down.newStart == fixture([header, b, c]).0.count
+                && down.range.lowerBound == header.1.utf8.count,
+            "102 nonadjacent duplicate titles move by byte position with descendants and mixed endings")
+        let up = try plan(output, 2, 0, after: false)
+        check(matches(up, output, input) && up.newLine == 7, "102 inverse move restores every byte")
+        let siblings: [Part] = [a, child, deep, (2, "## Other\n"), b]
+        let nested = try plan(siblings, 1, 3, after: true)
+        check(
+            matches(nested, siblings, [a, siblings[3], child, deep, b])
+                && nested.range == a.1.utf8.count..<(fixture(siblings).0.count - b.1.utf8.count),
+            "102 child move leaves parent and adjacent parent bytes outside the edit")
+        check(
+            try matches(plan([a, b, c], 0, 2, after: false), [a, b, c], [b, a, c])
+                && matches(plan([a, b, c], 2, 0, after: true), [a, b, c], [a, c, b]),
+            "102 insertion immediately before or after the chosen sibling")
+        let toml: Part = (0, "+++\nname = 'Test'\n+++\n")
+        let setext: Part = (1, "Two\nlines\n===\n\n")
+        let other: Part = (1, "# Single\n\n")
+        let literal: Part = (1, "# Examples\nUse `<pre>` here.\n\n~~~\n<!--\n~~~\n\n")
+        let metadata: Part = (0, "---\nexample: '<code>'\n---\n")
+        check(
+            try matches(
+                plan([metadata, literal, other], 1, 0, after: false),
+                [metadata, literal, other], [metadata, other, literal]),
+            "102 HTML examples in backticks, fenced code or metadata cannot hide real headings")
+        for (opening, closing) in [("<code>", "</code>"), ("<!--", "-->"), ("<PRE class='data'>", "</PRE>")] {
+            let start: Part = (1, "# A\n" + opening + "\n\n")
+            let inside: Part = (1, "# Literal\n\n" + closing + "\n\n")
+            check(
+                (try? plan([start, inside, other], 1, 2, after: true)) == nil,
+                "102 refuse apparent headings inside \(opening) even if present in the index")
+            check(
+                (try? plan([other, start], 1, 0, after: false)) == nil,
+                "102 projected order cannot put a heading inside an unfinished \(opening)")
+        }
+        check(
+            try matches(plan([toml, setext, other], 1, 0, after: false), [toml, setext, other], [toml, other, setext]),
+            "102 multi-line Setext headings stay intact after a closed TOML preamble")
+        for separator in ["\n", "\r", "\r\n", "\r\n\n"] {
+            let before: [Part] = [(1, "# Start\nbody" + separator), (1, "# End")]
+            let after: [Part] = [(1, "# End" + separator), (1, "# Start\nbody")]
+            check(
+                try matches(plan(before, 0, 1, after: true), before, after)
+                    && matches(plan(after, 1, 0, after: false), after, before),
+                "102 preserve missing final terminator and separator bytes \(Array(separator.utf8))")
+        }
+        for (parts, moving, target, after) in [
+            ([a, b], 0, 0, true), ([a, b], 0, 1, false), ([a, b], 1, 0, true), ([a, a], 0, 1, true),
+            ([a, child, b, child], 1, 3, true), ([a, child], 0, 1, true), ([a, b], -1, 1, true),
+            ([a, b], 0, Int.max, true), ([a, (1, "#\n"), b], 0, 2, true),
+            ([a, (0, "#\n"), b], 0, 1, true), ([a, (1, "> # Quote\n"), b], 0, 2, true),
+            ([a, (1, "- # List\n"), b], 0, 2, true), ([(0, "---\ntitle: Incomplete\n"), a, b], 0, 1, true),
+            ([a, (1, "# Open fence\n~~~\ncode")], 1, 0, false),
+            ([setext, (1, "# Other\nBody\n")], 0, 1, true),
+            ([(1, "# A\n[id]: first\n"), (1, "# B\n[id]: second\n")], 0, 1, true)
+        ] as [([Part], Int, Int, Bool)] {
+            check(
+                (try? plan(parts, moving, target, after: after)) == nil,
+                "102 reject unsafe or unchanged move \(moving) to \(target) in \(parts.map { $0.1.debugDescription })")
+        }
+
+        let (source, headings) = fixture([a, b])
+        for (bytes, rows) in [
+            (source, Array(headings.reversed())), (source, [.init(start: 0, level: 2), headings[1]]),
+            (source, [headings[0], .init(start: Int.max, level: 1)]), (source + Data([0xff]), headings),
+            (source, Array(repeating: headings[0], count: 10_001)),
+            (source + Data(repeating: 10, count: 100_001), headings),
+            (source + Data(repeating: 65, count: ReadingStatistics.maximumBytes), headings)
+        ] {
+            check(
+                (try? Move.plan(source: bytes, outline: rows, moving: 0, relativeTo: 1, after: true)) == nil,
+                "102 reject invalid UTF-8, stale outline or over-budget input (\(bytes.count) bytes, \(rows.count) rows)"
+            )
+        }
+        let many = (0..<10_000).map { (1, "# Heading \($0)\n") }
+        let (large, all) = fixture(many)
+        let start = ProcessInfo.processInfo.systemUptime
+        let last = try Move.plan(source: large, outline: all, moving: 0, relativeTo: 9999, after: true)
+        print("102 moving a section across 10,000 headings in seconds: \(ProcessInfo.processInfo.systemUptime - start)")
+        check(last.newLine == 10_000 && last.projectedOutline.count == 10_000, "102 full heading budget")
+    }
+
     static func checkReminderTasks() throws {
         let many = String(repeating: "- [ ] café 🧪\r\n- [x] done\n", count: 1000)
         let start = ProcessInfo.processInfo.systemUptime
@@ -1649,6 +1766,18 @@ private func seconds(_ work: () -> Void) -> Double {
             }
         }.value
         check(cancelledCount, "A cancelled reading count never publishes partial totals")
+        let cancelledMove = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try MarkdownSectionMove.plan(
+                    source: Data("# A\n# B".utf8), outline: [.init(start: 0, level: 1), .init(start: 4, level: 1)],
+                    moving: 0, relativeTo: 1, after: true)
+                return false
+            } catch {
+                return error is CancellationError
+            }
+        }.value
+        check(cancelledMove, "102 a cancelled move cannot produce an edit")
         let running = Task.detached { MarkdownRenderer.render("still *runs*") }
         let runningResult = await running.value
         check(

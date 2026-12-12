@@ -5,7 +5,7 @@ import TextTankCore
 
 /// Names are in source order. Both the jump and the containing declaration use Scintilla bytes.
 /// Function List has more names than the path bar, e.g. a class has a name but no callable scope.
-private struct OutlineEntry: Sendable {
+struct OutlineEntry: Sendable {
     struct Key: Hashable, Sendable {
         let title: String
         let occurrence: Int
@@ -143,6 +143,10 @@ private struct OutlineEntry: Sendable {
         list.target = self
         list.doubleAction = #selector(openClicked)
         list.onReturn = { [weak self] in self?.openSelected() }
+        list.menuForRow = { [weak self] in self?.sectionMenu($0) }
+        list.registerForDraggedTypes([Self.moveType])
+        list.setDraggingSourceOperationMask(.move, forLocal: true)
+        list.setDraggingSourceOperationMask([], forLocal: false)
         let scroll = NSScrollView()
         scroll.documentView = list
         scroll.hasVerticalScroller = true
@@ -270,6 +274,7 @@ private struct OutlineEntry: Sendable {
     }
     /// Keep the last visible rows during incremental indexing. A stale snapshot can never navigate.
     private func invalidate() {
+        drag = nil
         progress?.cancel()
         progress = nil
         snapshot = nil
@@ -289,6 +294,15 @@ private struct OutlineEntry: Sendable {
     }
 
     private func present(_ entries: [OutlineEntry], in doc: TextDocument) {
+        list.setAccessibilityHelp(
+            doc.structureGrammar == "markdown"
+                ? Strings.text(
+                    "section.move.help",
+                    "Press Return to go to a heading or Escape to return to the editor. With editable Source visible, press Control-Return to review a section move."
+                )
+                : Strings.text(
+                    "outline.help",
+                    "Press Return to go to the selected heading or symbol. Press Escape to return to the editor."))
         let state = disclosure.object(forKey: doc) ?? Disclosure()
         disclosure.setObject(state, forKey: doc)
         restoring = true
@@ -426,6 +440,125 @@ private struct OutlineEntry: Sendable {
         if moved {
             if origin != VisitedPlace(pane) { pane.host.visitHistory.depart(origin) }
             EditorLifetime.activate(editor)
+        }
+    }
+
+    // Control-Return and the contextual menu use the same capture as a local drag.
+    // Retained row objects can acquire new positions when an index is republished.
+    private struct Origin {
+        let row: Row
+        let tree: TTStructureSnapshot
+        let editor: ObjectIdentifier
+        let revision: UInt
+        let epoch: UInt
+    }
+
+    private static let moveType = NSPasteboard.PasteboardType("app.texttank.outline-section")
+    private var drag: (origin: Origin, token: String)?
+
+    private func origin(for row: Row) -> Origin? {
+        guard let pane, let document, let snapshot, hasCurrentRows, document.structureGrammar == "markdown",
+            pane.isActiveTab, pane.isPresented, pane.viewMode != .preview, !pane.isRetired,
+            !pane.host.isMutatingGroups, !pane.host.hasAttachedSheet, !CompareCommandScope.blocksWorkspace,
+            pane.document === document, document.isOpen, !document.isHeldForQuit, !document.hasPendingRelocation,
+            !pane.activeEditor.readOnly, pane.activeEditor.selectionCount == 1,
+            list.window === pane.hostWindow, rows.contains(where: { $0 === row })
+        else { return nil }
+        return Origin(
+            row: row, tree: snapshot, editor: ObjectIdentifier(pane.activeEditor),
+            revision: pane.activeEditor.revision, epoch: document.loadEpoch)
+    }
+
+    private func sectionMenu(_ index: Int) -> NSMenu? {
+        guard index >= 0, let row = list.item(atRow: index) as? Row, let start = origin(for: row) else { return nil }
+        let siblings = row.parent?.children ?? roots
+        guard let i = siblings.firstIndex(where: { $0 === row }) else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for up in [true, false] {
+            let j = i + (up ? -1 : 1)
+            let title =
+                up
+                ? Strings.text("section.move.up", "Move Section Up…")
+                : Strings.text("section.move.down", "Move Section Down…")
+            let item = NSMenuItem(title: title, action: #selector(moveSection(_:)), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = siblings.indices.contains(j) && siblings[j].entry.level == row.entry.level
+            if item.isEnabled { item.representedObject = (start, siblings[j], !up) }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func moveSection(_ item: NSMenuItem) {
+        guard let (start, target, after) = item.representedObject as? (Origin, Row, Bool) else { return }
+        review(start, relativeTo: target, after: after)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+        guard let row = item as? Row, let start = origin(for: row) else { return nil }
+        let token = UUID().uuidString
+        let writer = NSPasteboardItem()
+        writer.setString(token, forType: Self.moveType)
+        drag = (start, token)
+        return writer
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+        endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) { drag = nil }
+
+    private func destination(_ info: NSDraggingInfo, _ parent: Any?, _ index: Int) -> (Origin, Row, Bool)? {
+        guard info.draggingSource as? NSOutlineView === list, let drag,
+            info.draggingSourceOperationMask.contains(.move),
+            info.draggingPasteboard.string(forType: Self.moveType) == drag.token,
+            drag.origin.tree === snapshot, hasCurrentRows, index >= 0,
+            parent == nil || parent is Row, (parent as? Row) === drag.origin.row.parent
+        else { return nil }
+        let siblings = drag.origin.row.parent?.children ?? roots
+        guard index <= siblings.count, let old = siblings.firstIndex(where: { $0 === drag.origin.row }),
+            index != old, index != old + 1
+        else { return nil }
+        let after = index > old
+        let target = siblings[after ? index - 1 : index]
+        guard target.entry.level == drag.origin.row.entry.level else { return nil }
+        return (drag.origin, target, after)
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
+        proposedChildIndex index: Int
+    ) -> NSDragOperation {
+        destination(info, item, index) == nil ? [] : .move
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?,
+        childIndex index: Int
+    ) -> Bool {
+        guard let (start, target, after) = destination(info, item, index) else { return false }
+        drag = nil
+        // End AppKit's drag tracking before presenting a sheet.
+        DispatchQueue.main.async { [weak self] in self?.review(start, relativeTo: target, after: after) }
+        return true
+    }
+
+    private func review(_ start: Origin, relativeTo target: Row, after: Bool) {
+        guard let live = origin(for: start.row), live.tree === start.tree, live.editor == start.editor,
+            live.epoch == start.epoch, live.revision == start.revision, let pane, let document,
+            let moving = rows.firstIndex(where: { $0 === start.row }),
+            let other = rows.firstIndex(where: { $0 === target })
+        else {
+            message(SectionMoveReview.stale)
+            return
+        }
+        let outline = rows.map { MarkdownSectionMove.Heading(start: $0.entry.start, level: $0.entry.level) }
+        SectionMoveReview.present(
+            pane, document: document, list: list, outline: outline, moving: moving,
+            target: other, after: after
+        ) { [weak self] in
+            self?.snapshot === start.tree && self?.hasCurrentRows == true && self?.pane === pane
         }
     }
 }

@@ -977,6 +977,7 @@ import EditorBridge
         try WorkspaceRoom.resize(window, to: window.contentMinSize)
         try inspectOutline(window, browser: browser, panel: panel)
         check(pane.setViewMode(.preview), "101 fixture: Preview only")
+        check(list.menuForRow?(1) == nil, "102 Preview alone offers no source move")
         window.makeFirstResponder(list)
         list.keyDown(with: try key(53, "\u{1B}", in: window))
         check(pane.viewMode == .preview && pane.previewHasFocus, "101 Escape in Preview leaves the source hidden")
@@ -1025,6 +1026,7 @@ import EditorBridge
                 && panel.heading.stringValue.contains(code.displayName),
             "101 the other group shows nested symbols from its own source")
         let secondEditor = try requireValue(host.active?.activeEditor, "101 active Python editor")
+        check(list.menuForRow?(1) == nil, "102 Python symbols remain navigation only")
         let inner = try requireValue(code.declarationLocations.first { $0.title == "nested" }, "101 nested function")
         let end = NSMaxRange(inner.scope)
         _ = secondEditor.setSelectionAnchor(end, caret: end)
@@ -1038,6 +1040,9 @@ import EditorBridge
         check(
             secondEditor.selectedText == "nested" && keyboard(in: secondEditor, of: host)
                 && editor.text == source, "101 a symbol jump targets only the active group")
+        host.activate(pane)
+        try waitForRows(4)
+        try moveSections(in: folder, panel: panel, host: host, window: window)
         host.activate(pane)
         try waitForRows(4)
         let largeText =
@@ -1507,6 +1512,206 @@ import EditorBridge
         // Leave the shared sidebar fixture ready for its following navigation checks.
         try browser.store.setLanguageTool(nil, for: folder)
         try? FileManager.default.removeItem(at: log)
+    }
+
+    private static func moveSections(
+        in folder: URL, panel: DocumentOutline, host: WorkspaceWindowController, window: NSWindow
+    ) throws {
+        let intro = "# Trip 🦊\r\n\r\n"
+        let first = "## Train\r\n\r\n### Tickets\r\nÉté\r\n\r\n"
+        let second = "## Hotel\r\n東京\r\n\r\n"
+        let trailer = "# Return\r\nLeave\r\n"
+        let original = intro + first + second + trailer
+        let (doc, pane) = try open("Trip.md", original, in: folder)
+        host.activate(pane)
+        func sheet() -> FormPanel? {
+            FormPanel.visible.first {
+                $0.window === window.attachedSheet && $0.window.identifier?.rawValue == "section.move"
+            }
+        }
+        defer {
+            sheet()?.close()
+            doc.close()
+        }
+        let list = panel.list, editor = pane.activeEditor
+        let revision = editor.revision, selection = editor.selectionSnapshot
+        func ready() throws {
+            pane.refreshStatusDetails()
+            try require(
+                spinUntil("102 current headings") {
+                    panel.hasCurrentRows && list.numberOfRows == 5
+                        && panel.heading.stringValue.contains(doc.displayName)
+                }, "102 current Markdown tree")
+        }
+        try ready()
+        let row = try requireValue(list.item(atRow: 1), "102 Train")
+        editor.readOnly = true
+        check(
+            list.menuForRow?(1) == nil && panel.outlineView(list, pasteboardWriterForItem: row) == nil,
+            "102 read-only documents offer neither route")
+        editor.readOnly = false
+
+        // Capture the real keyboard menu without entering AppKit's blocking popup tracking loop.
+        window.makeFirstResponder(list)
+        list.selectRowIndexes([1], byExtendingSelection: false)
+        let provider = try requireValue(list.menuForRow, "102 context provider")
+        var menu: NSMenu?
+        list.menuForRow = {
+            menu = provider($0)
+            return nil
+        }
+        list.keyDown(with: try key(36, "\r", in: window, flags: .control))
+        list.menuForRow = provider
+        let down = try requireValue(menu?.item(withTitle: "Move Section Down…"), "102 Control-Return")
+        check(
+            menu?.item(withTitle: "Move Section Up…")?.isEnabled == false && down.isEnabled
+                && list.accessibilityHelp()?.contains("Control-Return") == true,
+            "102 first sibling can move down only and has keyboard help")
+        func chooseMove(_ item: NSMenuItem) throws {
+            let action = try requireValue(item.action, "102 action")
+            try require(item.isEnabled && NSApp.sendAction(action, to: item.target, from: item), "102 review action")
+        }
+        func review(
+            blockedByBookmark: Bool = false, _ action: (FormPanel, NSButton, NSButton, NSTableView) throws -> Void
+        ) throws {
+            try require(spinUntil("102 attached review") { sheet() != nil }, "102 attached sheet")
+            let form = try requireValue(sheet(), "102 native review")
+            let views = descendants(try requireValue(form.window.contentView, "102 content"))
+            func control<T>(_ id: String) throws -> T {
+                try requireValue(views.first { $0.identifier?.rawValue == "section.move." + id } as? T, "102 " + id)
+            }
+            let move: NSButton = try control("apply"), cancel: NSButton = try control("cancel")
+            let preview: NSTableView = try control("preview")
+            let summary: NSTextField = try control("summary")
+            try require(
+                spinUntil("102 validated move") {
+                    move.isEnabled || summary.stringValue.hasPrefix("Nothing moved")
+                }
+                    && (blockedByBookmark
+                        ? !move.isEnabled && summary.stringValue.contains("bookmarks") : move.isEnabled),
+                "102 unexpected review state: \(summary.stringValue)")
+            try action(form, move, cancel, preview)
+            try require(spinUntil("102 sheet dismissed") { window.attachedSheet == nil }, "102 closed review")
+        }
+        try chooseMove(down)
+        try review { form, move, cancel, preview in
+            check(
+                move.keyEquivalent.isEmpty && cancel.keyEquivalent == "\u{1b}" && preview.numberOfRows == 5
+                    && preview.selectedRow == 2 && preview.accessibilityLabel() == "Headings after the move"
+                    && editor.revision == revision && editor.selectionSnapshot == selection,
+                "102 explicit move, Escape and projected heading order with no source changes")
+            @MainActor func projected(_ index: Int) -> String? {
+                preview.dataSource?.tableView?(preview, objectValueFor: preview.tableColumns.first, row: index)
+                    as? String
+            }
+            check(
+                projected(1) == "Line 3   Level 2   “Hotel”"
+                    && projected(2) == "Line 6   Level 2   Moved   “Train”"
+                    && projected(3) == "Line 8   Level 3   Moved   “Tickets”",
+                "102 the new order names each heading level independently of indentation and move status")
+            try recordReviewAppearances(form.window, as: "102-section")
+            cancel.performClick(nil)
+        }
+        check(
+            window.firstResponder === list && editor.revision == revision && editor.selectionSnapshot == selection
+                && !doc.isDocumentEdited, "102 Cancel returns to the outline without changing the selection or document"
+        )
+        try chooseMove(down)
+        try review { form, move, cancel, _ in
+            try require(editor.setBookmarks([2, 4]), "102 bookmarks on the section and its child")
+            move.performClick(nil)
+            check(
+                window.attachedSheet === form.window && !move.isEnabled && editor.bookmarkLines == [2, 4]
+                    && editor.revision == revision && editor.checkedUTF8Data == Data(original.utf8),
+                "102 bookmarks added during review block the move and preserve both markers and source")
+            cancel.performClick(nil)
+            try require(editor.setBookmarks([]), "102 remove fixture bookmarks")
+        }
+        // Zero-based line 10 is the first line outside the replacement. Scintilla
+        // can collapse its marker with the preceding deleted line. Line 11 is safe.
+        try require(editor.setBookmarks([10]), "102 mark the following heading")
+        try chooseMove(down)
+        try review(blockedByBookmark: true) { _, move, cancel, preview in
+            check(
+                !move.isEnabled && preview.numberOfRows == 0 && editor.bookmarkLines == [10]
+                    && editor.revision == revision && editor.checkedUTF8Data == Data(original.utf8),
+                "102 a bookmark on the following line prevents preview before Move becomes available")
+            cancel.performClick(nil)
+        }
+        try require(editor.setBookmarks([11]), "102 mark the line beyond the seam")
+        try dropSection(panel)
+        try review { _, move, _, preview in
+            check(preview.selectedRow == 2 && editor.revision == revision, "102 dropping only previews a move")
+            move.performClick(nil)
+        }
+        let moved = Data((intro + second + first + trailer).utf8)
+        check(editor.bookmarkLines == [11], "102 moving sections preserves a bookmark beyond the following line")
+        check(
+            editor.checkedUTF8Data == moved && editor.selectionCaret == (intro + second).utf8.count
+                && doc.isDocumentEdited
+                && (try? Data(contentsOf: folder.appendingPathComponent("Trip.md"))) == Data(original.utf8),
+            "102 moves a subtree and caret with CRLF and Unicode intact, without writing to disk")
+        check(
+            editor.executeCommand(EditorCommand.undo.nativeIdentifier) && editor.checkedUTF8Data == Data(original.utf8)
+                && editor.executeCommand(EditorCommand.redo.nativeIdentifier) && editor.checkedUTF8Data == moved
+                && editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+                && editor.checkedUTF8Data == Data(original.utf8),
+            "102 one Undo restores every byte, Redo repeats the move and Undo reverses it")
+        check(editor.bookmarkLines == [11], "102 Undo and Redo leave the unrelated bookmark intact")
+        try require(editor.setBookmarks([]), "102 clear the trailing bookmark")
+        try ready()
+        let up = try requireValue(provider(3)?.item(withTitle: "Move Section Up…"), "102 Hotel before Train")
+        try chooseMove(up)
+        let clone = TTEditor(frame: editor.bounds)
+        clone.shareDocument(with: editor)
+        try review { _, move, cancel, preview in
+            check(preview.selectedRow == 1, "102 Up projects the sibling before the subtree")
+            _ = clone.setSelectionAnchor(clone.byteLength, caret: clone.byteLength)
+            try require(clone.replaceSelection("!"), "102 edit in a second view")
+            move.performClick(nil)
+            check(
+                !move.isEnabled && preview.numberOfRows == 0 && editor.checkedUTF8Data == Data((original + "!").utf8),
+                "102 a clone edit invalidates an open review without losing the edit")
+            cancel.performClick(nil)
+        }
+        try ready()
+        try chooseMove(up)
+        check(
+            window.attachedSheet == nil && editor.checkedUTF8Data == Data((original + "!").utf8),
+            "102 a retained action cannot target rows from a replacement index")
+        check(
+            editor.executeCommand(EditorCommand.undo.nativeIdentifier) && editor.checkedUTF8Data == Data(original.utf8),
+            "102 rejected moves leave the clone's edit as the next Undo")
+    }
+
+    private static func dropSection(_ panel: DocumentOutline) throws {
+        @MainActor final class SectionDrag: NSObject {
+            @objc let draggingPasteboard = NSPasteboard.withUniqueName()
+            @objc var draggingSourceOperationMask = NSDragOperation.move
+            @objc var draggingSource: AnyObject?
+            var info: NSDraggingInfo { unsafeBitCast(self, to: NSDraggingInfo.self) }
+        }
+        let list = panel.list, drag = SectionDrag()
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let parent = try requireValue(list.item(atRow: 0), "102 parent")
+        let section = try requireValue(list.item(atRow: 1), "102 first sibling")
+        let writer = try requireValue(panel.outlineView(list, pasteboardWriterForItem: section), "102 local token")
+        let written = drag.draggingPasteboard.writeObjects([writer])
+        try require(written, "102 named pasteboard")
+        func destination(_ item: Any?, _ index: Int) -> NSDragOperation {
+            panel.outlineView(list, validateDrop: drag.info, proposedItem: item, proposedChildIndex: index)
+        }
+        check(
+            destination(parent, 2).isEmpty && drag.draggingPasteboard.string(forType: .string) == nil,
+            "102 foreign drags are rejected and no heading or source text is exported")
+        drag.draggingSource = list
+        check(
+            destination(nil, 0).isEmpty && destination(section, 0).isEmpty && destination(parent, 0).isEmpty
+                && destination(parent, 1).isEmpty && destination(parent, 2) == .move,
+            "102 only a different sibling position is a valid drop")
+        let accepted = panel.outlineView(list, acceptDrop: drag.info, item: parent, childIndex: 2)
+        try require(accepted, "102 accepts local move")
+        check(destination(parent, 2).isEmpty, "102 drag tokens cannot be replayed")
     }
 
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }

@@ -102,9 +102,9 @@ import EditorBridge
         check(
             show.items.map { $0.isSeparatorItem ? "|" : $0.title } == [
                 "Line Numbers", "Whitespace", "Line Endings", "|", "Indentation Guides", "Current Line Highlight",
-                "Matching Braces", "|", "Change Bars", "|", "Document Outline"
+                "Paragraph Focus", "Matching Braces", "|", "Change Bars", "|", "Document Outline"
             ] && !view.items.contains { $0.title == "Guides and Highlights" || $0.title == "Close Split View" },
-            "DS-D13 Show holds the eight toggles in four sections; Guides and Highlights and Close Split View have no row"
+            "DS-D13 Show holds the nine toggles in four sections; Guides and Highlights and Close Split View have no row"
         )
 
         // Every command the View menu had keeps its action, target role and represented object.
@@ -135,12 +135,12 @@ import EditorBridge
         ]
         let added = [
             "reviewTable://responder/", "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
-            "toggleCenteredColumn://explicit/", "toggleDocumentOutline://explicit/"
+            "toggleCenteredColumn://explicit/", "toggleDocumentOutline://explicit/", "toggleParagraphFocus://explicit/"
         ]
         let now = commands(view)
         check(
             now.sorted() == (before + added).sorted(),
-            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the five additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
+            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the six additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
         )
 
         // The same rows as the golden menu fixture, which the document suite compares whole.
@@ -213,6 +213,7 @@ import EditorBridge
                 && listed["showWhitespace"] == "View › Show › Whitespace"
                 && listed["toggleLineNumbers"] == "View › Show › Line Numbers"
                 && listed["SettingsController.toggleIndentGuides:"] == "View › Show › Indentation Guides"
+                && listed["SettingsController.toggleParagraphFocus:"] == "View › Show › Paragraph Focus"
                 && listed["SettingsController.toggleBraceHighlight:"] == "View › Show › Matching Braces"
                 && listed["clone:"] == "View › Split Tab View" && listed["closeSplit:"] == nil
                 && listed["toggleSyncPreviewScrolling:"] == "View › Preview › Sync Scrolling in Both"
@@ -272,7 +273,8 @@ import EditorBridge
         check(
             shown.map(\.row.title) == [
                 "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
-                "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars", "Show Document Outline"
+                "Show Current Line Highlight", "Show Paragraph Focus", "Show Matching Braces", "Show Change Bars",
+                "Show Document Outline"
             ] && shown.allSatisfy { $0.name == $0.row.title && $0.path == "View › Show › " + $0.item.title },
             "DS-24 a Show item is titled by what it shows in the menu, and the palette names the command in full: \(shown.map(\.row.title))"
         )
