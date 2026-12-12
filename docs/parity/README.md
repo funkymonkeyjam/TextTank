@@ -81,3 +81,6 @@ Apple catalog items 093, 094, 096, 100, 109 and 110 concern native Mac workflows
 103 maps to the Previews section in SettingsController, MarkdownReaderPreferences in SettingsCore, PreviewCoordinator, PreviewWebPresenter and the bundled Preview stylesheet. DesignSettingsChecks covers controls, persisted choices and resets. PreviewCoreChecks covers legacy and unknown defaults. PreviewNativeChecks drives in-place reflow, scroll, focus, collapsed sections, keyboard code scrolling and the Source and non-Markdown boundaries. These Mac additions retain the reference dispositions.
 
 106 maps to the Preview scope of EditorFindBar, PreviewCoordinator, the isolated Markdown find script and PreviewTableFind. PreviewNativeChecks covers the shared menu and Source Find route, view and keyboard restoration, revision and query changes, and selected-row and Source-scroll preservation when a table match is revealed.
+
+
+116 and 117 map to DocumentPrinting, PrintWebPage, PDFPublicationPage, NavigablePDF and the File menu. DocumentChecks covers the Source layout, paper width, line numbers and compatibility path. PreviewNativeChecks covers the detached print snapshot and table presentation. The exact-candidate record covers the system panels, paginated output and PDF destinations.

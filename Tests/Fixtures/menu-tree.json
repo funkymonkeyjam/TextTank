@@ -234,6 +234,15 @@
     "title" : "File Information"
   },
   {
+    "action" : "publishPDF:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.4",
+    "target" : "responder",
+    "title" : "Publish PDF…"
+  },
+  {
     "action" : "saveCopy:",
     "key" : "",
     "modifiers" : "1048576",

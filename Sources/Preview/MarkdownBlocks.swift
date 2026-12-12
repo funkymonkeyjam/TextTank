@@ -9,7 +9,7 @@ typealias MarkdownLine = ArraySlice<UInt8>
 /// only after every block is known, because a link may use a definition that comes later.
 indirect enum MarkdownBlock {
     case paragraph([UInt8], task: MarkdownTaskSource? = nil)
-    case heading(level: Int, text: [UInt8])
+    case heading(level: Int, text: [UInt8], sourceLine: Int)
     case code(language: [UInt8], content: [UInt8])
     case quote([MarkdownBlock])
     case list(MarkdownList)
@@ -350,7 +350,8 @@ struct MarkdownBlockParser {
             return try parseFencedCode(fence, at: index, in: lines, into: &blocks)
         }
         if let heading = Self.headingContent(line) {
-            blocks.append(.heading(level: heading.level, text: Array(heading.text)))
+            blocks.append(
+                .heading(level: heading.level, text: Array(heading.text), sourceLine: sourceLineOffset + index))
             return index + 1
         }
         if Self.isThematicBreak(line) {
@@ -508,7 +509,8 @@ struct MarkdownBlockParser {
         }
         while let last = text.last, PreviewByte.isBlank(last) { text.removeLast() }
         if let headingLevel {
-            blocks.append(.heading(level: headingLevel, text: text))
+            blocks.append(
+                .heading(level: headingLevel, text: text, sourceLine: sourceLineOffset + start + firstTextLine))
         } else {
             var task: MarkdownTaskSource?
             if !sourceLines.isEmpty, Self.checkedState(text) != nil {
@@ -957,7 +959,7 @@ package enum ReminderTasks {
             // Include child sections. Before the first heading, limit review to the preamble.
             var level = Int.max
             for index in parsed.blocks.indices {
-                guard case .heading(let depth, _) = parsed.blocks[index] else { continue }
+                guard case .heading(let depth, _, _) = parsed.blocks[index] else { continue }
                 let start = parsed.lineRanges[index].lowerBound
                 guard !examples.insideAtStart.contains(start) else { continue }
                 if lines[start].startIndex <= sectionAt {

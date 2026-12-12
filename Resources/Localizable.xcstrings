@@ -7002,6 +7002,369 @@
           }
         }
       }
+    },
+    "print.scope.source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        }
+      }
+    },
+    "print.scope.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
+          }
+        }
+      }
+    },
+    "print.scope.selection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection"
+          }
+        }
+      }
+    },
+    "print.wrap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wrap Long Lines"
+          }
+        }
+      }
+    },
+    "print.lineNumbers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Line Numbers"
+          }
+        }
+      }
+    },
+    "print.options": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Print Options"
+          }
+        }
+      }
+    },
+    "print.scope.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content"
+          }
+        }
+      }
+    },
+    "print.continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "print.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Preview for Printing"
+          }
+        }
+      }
+    },
+    "print.prepareFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Preview could not be prepared for printing."
+          }
+        }
+      }
+    },
+    "print.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document or selection changed. Choose Print again."
+          }
+        }
+      }
+    },
+    "print.previewTooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Preview is too large to print. Try Source or Selection."
+          }
+        }
+      }
+    },
+    "print.unwrappedTooWide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This line is too wide to print without wrapping. Turn on Wrap Long Lines and try again."
+          }
+        }
+      }
+    },
+    "pdf.publish.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing PDF"
+          }
+        }
+      }
+    },
+    "pdf.publish.invalidPrint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The printed pages could not be read as a PDF."
+          }
+        }
+      }
+    },
+    "pdf.publish.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publish PDF"
+          }
+        }
+      }
+    },
+    "pdf.publish.omissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some images or stylesheets could not be loaded. The PDF omits those assets."
+          }
+        }
+      }
+    },
+    "pdf.publish.writing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving PDF"
+          }
+        }
+      }
+    },
+    "pdf.publish.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF published."
+          }
+        }
+      }
+    },
+    "pdf.publish.destinationChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a new PDF filename. Existing files are kept."
+          }
+        }
+      }
+    },
+    "pdf.publish.paper": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a paper size with a larger printable area in Page Setup."
+          }
+        }
+      }
+    },
+    "pdf.publish.table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A table cannot fit on the selected paper without cutting off content. Try a larger paper size in Page Setup."
+          }
+        }
+      }
+    },
+    "pdf.publish.assetsPending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some images are still loading. Try publishing again."
+          }
+        }
+      }
+    },
+    "pdf.publish.layout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Preview could not be paginated for PDF publishing."
+          }
+        }
+      }
+    },
+    "pdf.publish.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Preview exceeds the PDF publishing limit."
+          }
+        }
+      }
+    },
+    "pdf.publish.heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A heading could not be located in the printed pages."
+          }
+        }
+      }
+    },
+    "pdf.publish.internalLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An internal link has no destination in the printed pages."
+          }
+        }
+      }
+    },
+    "pdf.publish.verify": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The PDF could not be verified after adding its navigation."
+          }
+        }
+      }
+    },
+    "pdf.publish.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publish PDF…"
+          }
+        }
+      }
+    },
+    "print.omissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some Local Assets Could Not Be Loaded"
+          }
+        }
+      }
+    },
+    "print.omissionsDetail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The printed pages omit the unavailable images or stylesheets."
+          }
+        }
+      }
+    },
+    "pdf.publish.newFilename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a new filename for this PDF."
+          }
+        }
+      }
+    },
+    "pdf.publish.chooseAgain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Another Name"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

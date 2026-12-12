@@ -394,6 +394,60 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Markdown reader preferences") { try markdownReaderPreferences(root: root, app: app) }
         Checks.section("Find in rendered Preview") { try renderedFind(root: root, app: app) }
         Checks.section("Copy as Formatted Prose") { try formattedProseCopy(root: root, listener: listener) }
+        Checks.section("print captures a separate rendered representation") {
+            let input = PreviewRequest(
+                kind: .delimited(","), source: Data("first,<literal>\nnext,東京".utf8),
+                revision: 1, title: "Print fixture", stylesheet: "")
+            guard case .page(let printed)? = PreviewPrintResult.make(input) else {
+                check(false, "delimited Preview makes a printable page")
+                return
+            }
+            let html = String(decoding: printed.html, as: UTF8.self)
+            check(
+                html.contains("<th>Line</th><th>A</th><th>B</th>"),
+                "printed data keeps the native Preview column headings")
+            check(
+                html.contains("<th>1</th><td>first</td><td>&lt;literal&gt;</td>")
+                    && html.contains("<th>2</th><td>next</td><td>東京</td>"),
+                "printing preserves both data rows and escapes literal markup")
+            let invalid = PreviewRequest(
+                kind: .markdown, source: Data([0xFF]), revision: 3, title: "Damaged fixture", stylesheet: "")
+            let refused = if case .message? = PreviewPrintResult.make(invalid) { true } else { false }
+            check(refused, "rendered print refuses damaged UTF-8")
+
+            let referenceHeading = "See [Guide][guide]"
+            let overLimit = String(repeating: "!", count: 514)
+            let markdown = """
+                # \(overLimit)Title
+
+                # Title ###
+
+                # Title
+
+                > Intro
+                > Part B
+                > ====
+
+                # \(referenceHeading)
+
+                # \(referenceHeading)
+
+                [guide]: https://example.invalid/
+                """
+            let markdownInput = PreviewRequest(
+                kind: .markdown, source: Data(markdown.utf8), revision: 4, title: "Heading links", stylesheet: "")
+            guard case .page(let headingPage)? = PreviewPrintResult.make(markdownInput) else {
+                check(false, "Markdown with reference-linked headings makes a printable page")
+                return
+            }
+            let headingHTML = String(decoding: headingPage.html, as: UTF8.self)
+            check(
+                headingHTML.contains("<h1 id=\"title-\">Title</h1>\n<h1 id=\"title\">Title</h1>")
+                    && headingHTML.contains("<h1 id=\"intro--part-b\">")
+                    && headingHTML.contains("<h1 id=\"see-guideguide\">See <a")
+                    && headingHTML.contains("<h1 id=\"see-guideguide-1\">See <a"),
+                "printed headings use the editor's link fragments even when the visible title resolves a reference")
+        }
         Checks.section("static HTML") { try staticHTML(root: root, listener: listener, opened: opened) }
         Checks.section("scheme handler responses") { try schemeHandlerResponses(root: root) }
         Checks.section("policy header") { try policyHeader(root: root, listener: listener) }

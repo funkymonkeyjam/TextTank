@@ -748,3 +748,9 @@ Markdown search runs in WebKit's isolated client world and reveals the active ma
 The Markdown Preview selection and its client-world generation determine whether this command can run. The client walks the exact DOM range into a detached, allowlisted document. Keep only selected text and structural markup with approved absolute web destinations. Bounds limit the traversal to 16,384 visits and 64 levels, and each output to 256 KiB. Plain text uses the same fragment as HTML, with readable list markers and table tabs.
 
 The native command stages one pasteboard item with HTML, native plain text and external UTF-16. It rechecks the selection, page, tab, responder, document load epoch, revision and clipboard change count before publishing. No copy of document metadata or Preview control state goes on the pasteboard.
+
+## Rendered output
+
+Print Options uses a detached WebKit view for Preview. A rendered print starts with a revision and saved location captured from the active document. It uses the existing offline resource rules and the local asset resolver. The native Print panel owns the choice of printer, pages and paper.
+
+Publish PDF uses the same offline print view and the document’s Page Setup. It writes a private temporary print job, builds a heading outline from PDF page destinations and includes safe external links. Tables with headings repeat them on later pages. The native Save panel reports unavailable assets. TextTank verifies the PDF before offering a destination and stages it in the chosen directory. A file that already exists or appears before the final commit keeps its bytes.

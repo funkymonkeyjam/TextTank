@@ -123,7 +123,7 @@ enum PreviewMessages {
 enum PreviewRenderer {
     /// Returns nil when the calling task was cancelled. Call from `Task.detached`: the core polls
     /// `Task.isCancelled` of the task it runs in.
-    static func render(_ request: PreviewRequest) -> PreviewContent? {
+    static func render(_ request: PreviewRequest, headingFragmentsByByte: [Int: String] = [:]) -> PreviewContent? {
         if isBlank(request.source) { return .message(PreviewMessages.emptyDocument) }
         switch request.kind {
         case .untitledText:
@@ -141,8 +141,8 @@ enum PreviewRenderer {
                     }
                 }
             }
-            return markdown(request)
-        case .markdown: return markdown(request)
+            return markdown(request, headingFragmentsByByte: headingFragmentsByByte)
+        case .markdown: return markdown(request, headingFragmentsByByte: headingFragmentsByByte)
         case .html: return html(request)
         case .svg: return svg(request)
         case .delimited(let delimiter): return delimited(request, delimiter: delimiter)
@@ -164,8 +164,9 @@ enum PreviewRenderer {
 
     private static func pagePath() -> String { "/" + UUID().uuidString.lowercased() + "/" }
 
-    private static func markdown(_ request: PreviewRequest) -> PreviewContent? {
-        let (rendering, scrollMap) = MarkdownRenderer.renderWithScrollMap(request.source)
+    private static func markdown(_ request: PreviewRequest, headingFragmentsByByte: [Int: String]) -> PreviewContent? {
+        let (rendering, scrollMap) = MarkdownRenderer.renderWithScrollMap(
+            request.source, headingFragmentsByByte: headingFragmentsByByte)
         switch rendering {
         case .cancelled: return nil
         case .limited(let limit): return .message(limit.message)
