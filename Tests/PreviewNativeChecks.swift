@@ -1380,7 +1380,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
     }
 
     private static func press(
-        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in web: WKWebView
+        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], duration: TimeInterval = 0,
+        in web: WKWebView
     ) throws {
         let window = try requireValue(web.window, "owned preview window")
         for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -1390,7 +1391,12 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                     characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code),
                 "owned preview keystroke")
-            if type == .keyDown { web.keyDown(with: event) } else { web.keyUp(with: event) }
+            if type == .keyDown {
+                web.keyDown(with: event)
+                if duration > 0 { settle(duration) }
+            } else {
+                web.keyUp(with: event)
+            }
         }
     }
 
@@ -2358,9 +2364,46 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             "Tab reaches the wide code block")
         // Give WebKit's native key handler time to adopt the new DOM focus.
         settle(0.18)
-        try press("\u{f703}", code: 124, in: web)
+        // One ordinary tap. Delivering key-up in the same run-loop turn as
+        // key-down intermittently failed to demonstrate scrolling on hosted Macs.
+        // Observe the actual target and event pair without scrolling it ourselves.
+        try require(
+            script(
+                web,
+                """
+                (() => {
+                    const block = document.querySelector('pre');
+                    if (block !== document.activeElement || block.scrollLeft !== 0 ||
+                        block.scrollWidth <= block.clientWidth) return false;
+                    const events = [];
+                    for (const name of ['keydown', 'keyup']) {
+                        document.addEventListener(name, e => {
+                            events.push([e.type, e.key, e.repeat, e.target === block, block.scrollLeft]);
+                        }, {capture: true, passive: true, once: true});
+                    }
+                    globalThis.readerTap = {block, events};
+                    return true;
+                })()
+                """) as? Bool == true, "Reader starts on the overflowing code block at the left edge")
+        try press("\u{f703}", code: 124, duration: 0.04, in: web)
+        let scrolled = wait("keyboard scrolls code") {
+            script(
+                web,
+                """
+                readerTap.block === document.activeElement && readerTap.block.scrollLeft > 0 &&
+                readerTap.events.length === 2
+                """) as? Bool == true
+        }
+        let trace = script(web, "JSON.stringify([readerTap.events, readerTap.block.scrollLeft])") as? String
+        print("Reader Right Arrow events \(trace ?? "missing"), preview focus \(tab.previewHasFocus)")
         check(
-            wait("keyboard scrolls code") { script(web, "document.activeElement.scrollLeft > 0") as? Bool == true },
+            scrolled
+                && script(
+                    web,
+                    """
+                    readerTap.events.every(([type, key, repeat, target], i) =>
+                        type === ['keydown', 'keyup'][i] && key === 'ArrowRight' && !repeat && target)
+                    """) as? Bool == true,
             "the Right Arrow key scrolls the focused code block")
         try press("\t", code: 48, in: web)
         check(

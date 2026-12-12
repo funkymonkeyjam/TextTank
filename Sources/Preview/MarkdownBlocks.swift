@@ -971,7 +971,7 @@ package enum ReminderTasks {
                 "This document has too many table cells to review tasks. Use a smaller document.")
         }
 
-        let examples = try rawExamples(in: lines, codeLines: parser.codeLines ?? [])
+        let examples = try MarkdownText.rawExamples(in: lines, codeLines: parser.codeLines ?? [])
         var blocks = parsed.blocks.indices
         if let sectionAt {
             // Include child sections. Before the first heading, limit review to the preamble.
@@ -1023,9 +1023,12 @@ package enum ReminderTasks {
         return items
     }
 
-    /// Preview escapes raw HTML. For export, omit every line touched by a comment or
-    /// code example, including a comment in a task title or an opening tag after a bullet.
-    private static func rawExamples(
+}
+
+extension MarkdownText {
+    /// Preview escapes raw HTML. Exclude comments and code examples from task export
+    /// and prevent section moves from splitting them at an apparent heading.
+    static func rawExamples(
         in lines: [MarkdownLine], codeLines: IndexSet
     ) throws -> (touched: IndexSet, insideAtStart: IndexSet) {
         let tags = ["pre", "code", "script", "style", "textarea"].map { (Array("<\($0)".utf8), Array("</\($0)>".utf8)) }

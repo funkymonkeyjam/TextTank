@@ -98,3 +98,9 @@ Apple 111, 114 and 113 map to TableReview, TableReviewSheet, TableReviewChecks a
 | 107 | CommandDiscovery, ChoicePanel, EditorToolbar, SettingsController and SettingsShortcutsPane reveal a shortcut by stable identifier. | DesignSettingsChecks and ToolbarChecks cover filters, keyboard navigation, overflow, pending changes and preference integrity. |
 
 The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70–73, DS-90, DS-97, DS-100–101 and DS-107. The reference matrix keeps its original scope.
+
+## Writing and Help (12 December 2026)
+
+- 108 · Local task guidance and current assignments. `Sources/TextTankApp/TaskHelp.swift`, `Sources/UI/ChoicePanel.swift`, `Sources/TextTankApp/MainMenu.swift` and the document menu checks. DS-20–25, 67, 70–73, 84, 97, 107.
+- 104 · Source paragraph focus. `Sources/EditorBridge/TTEditor.mm`, `Sources/TextTankApp/EditorSettingsApplication.swift`, `Tests/BridgeChecks.mm` and `Tests/ViewMenuChecks.swift`. DS-D13, 20–25, 60–63, 70–73, 90, 100–101, 107.
+- 102 · Reviewed section moves. `Sources/Preview/MarkdownSectionMove.swift`, `Sources/Workspace/DocumentOutline.swift`, `Sources/Workspace/SectionMoveReview.swift`, `Tests/PreviewCoreChecks.swift` and `Tests/WorkspaceSidebarChecks.swift`. DS-21–24, 43, 67, 70–73, 90–92, 97, 100–101, 107.

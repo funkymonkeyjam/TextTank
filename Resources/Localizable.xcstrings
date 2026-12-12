@@ -8498,6 +8498,611 @@
           }
         }
       }
+    },
+    "task.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recover an earlier version of a file"
+          }
+        }
+      }
+    },
+    "task.saved.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the saved file and select a retained version. Use Save Copy to keep it separately."
+          }
+        }
+      }
+    },
+    "task.crash": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recover unsaved work after a crash"
+          }
+        }
+      }
+    },
+    "task.crash.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At launch, choose Review… if TextTank offers recovery copies. Use Recover Selected to open a copy as an unsaved document."
+          }
+        }
+      }
+    },
+    "task.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locate a missing file"
+          }
+        }
+      }
+    },
+    "task.missing.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the open tab, check for external changes. Choose Locate and select the file with the same saved contents."
+          }
+        }
+      }
+    },
+    "task.find": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find text in a document"
+          }
+        }
+      }
+    },
+    "task.find.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click in the source editor, open Find and enter the words to search for."
+          }
+        }
+      }
+    },
+    "task.words": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Count words and estimate reading time"
+          }
+        }
+      }
+    },
+    "task.words.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a passage in Source or use Document to count the whole file."
+          }
+        }
+      }
+    },
+    "task.outline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to a heading or symbol"
+          }
+        }
+      }
+    },
+    "task.outline.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the outline, select a heading or symbol and press Return."
+          }
+        }
+      }
+    },
+    "task.paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review text before pasting"
+          }
+        }
+      }
+    },
+    "task.paste.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place the caret in Source. Choose a clipboard format and review it before inserting."
+          }
+        }
+      }
+    },
+    "task.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy a link to a line"
+          }
+        }
+      }
+    },
+    "task.link.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place the caret in a saved file. The link includes the full path on this Mac."
+          }
+        }
+      }
+    },
+    "task.duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a copy with unsaved edits"
+          }
+        }
+      }
+    },
+    "task.duplicate.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicate the document to create an independent untitled copy. Save the copy separately."
+          }
+        }
+      }
+    },
+    "task.pdf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Markdown as a PDF"
+          }
+        }
+      }
+    },
+    "task.pdf.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the Markdown preview, review the page settings and choose where to save the PDF."
+          }
+        }
+      }
+    },
+    "task.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a Task…"
+          }
+        }
+      }
+    },
+    "task.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "task.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a Task"
+          }
+        }
+      }
+    },
+    "task.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search tasks, such as “recover a file”"
+          }
+        }
+      }
+    },
+    "task.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching tasks. Try another word."
+          }
+        }
+      }
+    },
+    "task.reveal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal the task’s keyboard shortcut in Settings"
+          }
+        }
+      }
+    },
+    "task.launch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When TextTank opens"
+          }
+        }
+      }
+    },
+    "task.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command unavailable"
+          }
+        }
+      }
+    },
+    "task.unassigned": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No shortcut"
+          }
+        }
+      }
+    },
+    "paragraph.focus.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph Focus"
+          }
+        }
+      }
+    },
+    "paragraph.focus.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bracket marks the paragraph at the insertion point."
+          }
+        }
+      }
+    },
+    "paragraph.focus.setting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show paragraph focus"
+          }
+        }
+      }
+    },
+    "section.move.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Return to go to a heading or Escape to return to the editor. With editable Source visible, press Control-Return to review a section move."
+          }
+        }
+      }
+    },
+    "section.move.up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Section Up…"
+          }
+        }
+      }
+    },
+    "section.move.down": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Section Down…"
+          }
+        }
+      }
+    },
+    "section.move.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a Markdown document up to 2 MiB with at most 100,000 lines and 10,000 headings."
+          }
+        }
+      }
+    },
+    "section.move.cells": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document has too many table cells to move sections. Try a smaller document."
+          }
+        }
+      }
+    },
+    "section.move.unclear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The section boundaries are unclear. Check for empty headings, headings inside lists or quotes, or unfinished front matter."
+          }
+        }
+      }
+    },
+    "section.move.siblings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose another heading at the same level under the same parent."
+          }
+        }
+      }
+    },
+    "section.move.unchanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This move would leave the text unchanged. Choose another position."
+          }
+        }
+      }
+    },
+    "section.move.structure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This move would change Markdown headings or link definitions. Check section breaks and code fences."
+          }
+        }
+      }
+    },
+    "section.move.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing moved. Select the section again in the current outline."
+          }
+        }
+      }
+    },
+    "section.move.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Markdown Section"
+          }
+        }
+      }
+    },
+    "section.move.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "section.move.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Section"
+          }
+        }
+      }
+    },
+    "section.move.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving a section is not recorded in macros."
+          }
+        }
+      }
+    },
+    "section.move.encoding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing moved. Check the document encoding and try again."
+          }
+        }
+      }
+    },
+    "section.move.outline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing moved. Check the heading levels and section breaks."
+          }
+        }
+      }
+    },
+    "section.move.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking section boundaries…"
+          }
+        }
+      }
+    },
+    "section.move.order": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Headings after the move"
+          }
+        }
+      }
+    },
+    "section.move.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move lines %ld–%ld and their subheadings to start at line %ld. You can undo this move. For repeated headings, check links and collapsed sections."
+          }
+        }
+      }
+    },
+    "section.move.moved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %ld   Level %ld   Moved   “%@”"
+          }
+        }
+      }
+    },
+    "section.move.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %ld   Level %ld   “%@”"
+          }
+        }
+      }
+    },
+    "section.move.bookmarks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing moved. Remove bookmarks in the affected sections and on the following line, then try again."
+          }
+        }
+      }
+    },
+    "section.move.raw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The move would split an HTML comment or code example. Check the section boundaries."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

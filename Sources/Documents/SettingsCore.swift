@@ -67,6 +67,8 @@ package struct EditorSettings: Codable, Equatable {
     package var initialZoom: Int { defaultZoom ?? 0 }
     /// Missing in older settings. A CSV file uses its first record as column names by default.
     package var csvFirstRowAsHeadings: Bool?
+    package var paragraphFocus: Bool?
+    package var paragraphFocusEnabled: Bool { paragraphFocus ?? false }
     package var currentLineHighlight: Bool?
     package var currentLineHighlightEnabled: Bool { currentLineHighlight ?? true }
     package var indentGuides: Bool?
@@ -320,7 +322,7 @@ package struct ShortcutValidationFailure: LocalizedError {
 }
 
 package enum EditorViewPreference: String {
-    case autoIndent, autoPair, braceHighlight, currentLineHighlight, indentGuides
+    case autoIndent, autoPair, braceHighlight, currentLineHighlight, paragraphFocus, indentGuides
     /// View > Preview > Sync Scrolling in Both, and the Settings row of the same name
     /// (docs/preview-model.md).
     case syncPreviewScrolling
@@ -333,6 +335,7 @@ package enum EditorViewPreference: String {
         case .autoPair: return settings.autoPairEnabled
         case .braceHighlight: return settings.braceHighlightEnabled
         case .currentLineHighlight: return settings.currentLineHighlightEnabled
+        case .paragraphFocus: return settings.paragraphFocusEnabled
         case .indentGuides: return settings.indentGuidesEnabled
         case .syncPreviewScrolling: return settings.syncsPreviewScrolling
         case .lineNumbers: return settings.lineNumbersEnabled

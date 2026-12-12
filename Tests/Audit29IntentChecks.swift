@@ -62,14 +62,15 @@ import NativeSearch
                     "installCommandLine:", "findNextShared:", "findPreviousShared:", "actualSize:",
                     "performCompareCommand:", "nextDocumentTab:", "previousDocumentTab:", "performTabCommand:",
                     "clearLocalHistory:", "showWorkspaceSymbols:", "manageNamedWorkspaces:", "manageNamedBookmarkSets:",
-                    "showTabOverview:", "findInRenderedPreview:"
+                    "showTabOverview:", "findInRenderedPreview:", "showTaskHelp:"
                 ]
             ),
             (
                 composition.settings,
                 [
                     "showSettings:", "toggleAutoIndent:", "toggleAutoPair:", "toggleBraceHighlight:",
-                    "toggleCurrentLineHighlight:", "toggleIndentGuides:", "toggleChangeBars:", "toggleCenteredColumn:"
+                    "toggleCurrentLineHighlight:", "toggleParagraphFocus:", "toggleIndentGuides:", "toggleChangeBars:",
+                    "toggleCenteredColumn:"
                 ]
             ),
             (composition.workspace, ["saveSession:", "openSession:"]),

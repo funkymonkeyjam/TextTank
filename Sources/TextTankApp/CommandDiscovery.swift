@@ -435,6 +435,7 @@ struct CommandRecents: Equatable {
         case "undo:", "redo:": return ("Reads edit history • Changes active text", nil)
         case "saveDocument:", "saveDocumentAs:", "saveAllDocuments:", "saveCopy:":
             return ("Reads document text • Writes files to disk", nil)
+        case "showTaskHelp:": return ("Shows local help and keyboard shortcuts without running a command", nil)
         case "openUserGuide:", "openWelcome:": return ("Reads bundled help • Opens an editable untitled tab", nil)
         case "openOnlineHelp:":
             return (

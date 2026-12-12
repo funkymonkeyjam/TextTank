@@ -101,6 +101,7 @@ extension EditorSettings {
         editor.automaticWordSuggestions = value.wordSuggestions == true
         editor.braceHighlightEnabled = value.braceHighlightEnabled
         editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
+        editor.paragraphFocusEnabled = value.paragraphFocusEnabled
         editor.indentGuidesEnabled = value.indentGuidesEnabled
         editor.lineNumbersVisible = value.lineNumbersEnabled
         editor.whitespaceVisible = value.showWhitespaceEnabled
@@ -122,6 +123,8 @@ extension EditorSettings {
             item.state = value.braceHighlightEnabled ? .on : .off
         } else if item.action == #selector(toggleCurrentLineHighlight(_:)) {
             item.state = value.currentLineHighlightEnabled ? .on : .off
+        } else if item.action == #selector(toggleParagraphFocus(_:)) {
+            item.state = value.paragraphFocusEnabled ? .on : .off
         } else if item.action == #selector(toggleIndentGuides(_:)) {
             item.state = value.indentGuidesEnabled ? .on : .off
         } else if item.action == #selector(toggleChangeBars(_:)) {
@@ -137,6 +140,7 @@ extension EditorSettings {
     @objc func toggleCurrentLineHighlight(_ sender: Any?) {
         updateViewPreference(.currentLineHighlight, sender: sender)
     }
+    @objc func toggleParagraphFocus(_ sender: Any?) { updateViewPreference(.paragraphFocus, sender: sender) }
     @objc func toggleIndentGuides(_ sender: Any?) { updateViewPreference(.indentGuides, sender: sender) }
     /// View > Show > Change Bars and View > Centered Text Column (DS-D13): one stored choice each,
     /// for every editor view, shown with a checkmark (DS-22).
@@ -684,6 +688,15 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             "settings.currentLineHighlight", .appearance, "Highlight current line",
             keywords: ["caret", "cursor", "row"],
             \.currentLineHighlight, default: standard.currentLineHighlightEnabled)
+        let paragraphRow = toggleRow(
+            "settings.paragraphFocus", .appearance, Strings.text("paragraph.focus.setting", "Show paragraph focus"),
+            keywords: ["paragraph", "focus", "bracket", "writing"], \.paragraphFocus,
+            default: standard.paragraphFocusEnabled)
+        if let box = paragraphRow.view.arrangedSubviews.first as? NSButton {
+            let help = Strings.text("paragraph.focus.help", "A bracket marks the paragraph at the insertion point.")
+            box.toolTip = help
+            box.setAccessibilityHelp(help)
+        }
         toggleRow(
             "settings.braceHighlight", .appearance, "Highlight matching braces",
             keywords: ["brackets", "parentheses", "pair"], \.braceHighlight, default: standard.braceHighlightEnabled)

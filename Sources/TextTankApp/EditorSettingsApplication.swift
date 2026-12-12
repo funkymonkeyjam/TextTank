@@ -41,6 +41,7 @@ import AppKit
                 editor.braceHighlightEnabled = value.braceHighlightEnabled
                 editor.focusLineInGutter = focusMode
                 editor.currentLineHighlightEnabled = value.currentLineHighlightEnabled
+                editor.paragraphFocusEnabled = value.paragraphFocusEnabled
                 editor.indentGuidesEnabled = value.indentGuidesEnabled
                 editor.lineNumbersVisible = value.lineNumbersEnabled
                 editor.whitespaceVisible = value.showWhitespaceEnabled
@@ -129,5 +130,8 @@ import AppKit
     /// whenever the person looks, whatever happened to the status message.
     static let changeBarsHelp =
         "Marks the lines changed since each document was opened: a wide bar for a change that is not saved, a narrow bar for a saved one. A document you had already edited when this was turned on shows no bars until you revert or reopen it."
-    static func applyShortcuts(_ value: EditorSettings, to menu: NSMenu) { ShortcutCatalog.apply(value, to: menu) }
+    static func applyShortcuts(_ value: EditorSettings, to menu: NSMenu) {
+        ShortcutCatalog.apply(value, to: menu)
+        if menu === NSApp.mainMenu { TaskHelp.shared.refresh() }
+    }
 }

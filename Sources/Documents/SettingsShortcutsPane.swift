@@ -16,7 +16,10 @@ import TextTankCore
         "The shortcut is unavailable. Finish any edits in Settings, then try again.")
 
     static func available(in menu: NSMenu) -> [ObjectIdentifier: Self] {
-        let entries = ShortcutCatalog.catalog(in: menu).entries
+        available(entries: ShortcutCatalog.catalog(in: menu).entries)
+    }
+
+    static func available(entries: [ShortcutCatalog.Entry]) -> [ObjectIdentifier: Self] {
         // The second listing of a repeated command has a display-only ID. Count by the
         // underlying command instead so neither listing can silently open the wrong row.
         var seen: Set<String> = [], repeated: Set<String> = []

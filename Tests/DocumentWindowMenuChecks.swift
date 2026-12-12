@@ -337,7 +337,8 @@ extension DocumentChecks {
                     }
                     && entries.filter { $0.row.detail == "View › Show" }.map(\.row.title) == [
                         "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
-                        "Show Current Line Highlight", "Show Matching Braces", "Show Change Bars",
+                        "Show Current Line Highlight", "Show Paragraph Focus", "Show Matching Braces",
+                        "Show Change Bars",
                         "Show Document Outline"
                     ],
                 "a palette row shows the command's name and the menu that holds it, never the internal description")
@@ -663,6 +664,7 @@ extension DocumentChecks {
                     && editing?.selectedRange == NSRange(location: 0, length: chooser.filter.stringValue.utf16.count),
                 "opening the palette again selects the retained query, so typing replaces it")
         }
+        section("108 Task Help", #line) { try taskHelpChecks(sessionDelegate) }
         section("DG explicit filtered choice activation", #line) { try DesignSettingsChecks.choicePanelChecks() }
         section("DG Open Documents Cancel never switches documents", #line) {
             let (first, _, firstWindow) = try tab("docs-cancel-first")
@@ -2550,5 +2552,159 @@ extension DocumentChecks {
             check(editor.checkedUTF8Data == bytes, "one Undo still reverses the edit made before inspection")
         }
 
+    }
+}
+
+extension DocumentChecks {
+    @MainActor private static func taskHelpChecks(_ owner: AppDelegate) throws {
+        let help = TaskHelp.shared
+        let bar = try requireValue(NSApp.mainMenu, "108 main menu")
+        let before = owner.commandDiscovery.recentCommands, saved = owner.settings.value
+        let documents = NSDocumentController.shared.documents.count
+        let expected = ["compareWithEarlierVersion:", "crash", "checkExternalChanges:"]
+        check(
+            HelpTask.matching("FILE, récover a").map(\.id) == expected
+                && HelpTask.matching(String(repeating: "a", count: 513)).isEmpty
+                && HelpTask.matching("🙀").isEmpty && help.localizedTitles(forItem: "unknown").isEmpty,
+            "108 local search tolerates case, accents and reordered words, and bounds unsupported input")
+        let found = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            help.searchForItems(withSearch: "recover a file", resultLimit: 2) { items in
+                if items as? [String] == Array(expected.prefix(2)), !Thread.isMainThread,
+                    help.localizedTitles(forItem: expected[0]) == [HelpTask.topics[0].title]
+                {
+                    found.signal()
+                }
+            }
+        }
+        check(found.wait(timeout: .now() + 5) == .success, "108 AppKit search respects the limit off the main thread")
+        var empty = false
+        help.searchForItems(withSearch: "recover", resultLimit: 0) { empty = $0.isEmpty }
+        check(empty, "108 zero limit")
+        let action = #selector(AppDelegate.showTaskHelp(_:))
+        let menuItem = try requireValue(NSApp.helpMenu?.items.first { $0.action == action }, "108 Help menu")
+        try require(NSApp.sendAction(action, to: menuItem.target, from: menuItem), "108 Find a Task opens from Help")
+        defer { help.panel?.form.close() }
+        let chooser = try requireValue(help.panel, "108 task chooser")
+        let window = chooser.form.window
+        let reveal = try DesignSettingsChecks.button("task.help.reveal", window)
+        let route = try DesignSettingsChecks.field("task.help.route", window)
+        let steps = try DesignSettingsChecks.field("task.help.steps", window)
+        func filter(_ text: String) {
+            chooser.filter.stringValue = text
+            chooser.refresh()
+        }
+        check(chooser.displayedRows.count == HelpTask.topics.count, "108 all tasks are discoverable")
+        // Paste Through belongs to the automation menu delegate. Its reviewed-paste
+        // command is listed with a fixed assignment even though it targets the responder.
+        let paste = try requireValue(
+            ShortcutCatalog.catalog(in: bar).entries.first {
+                $0.item.action == #selector(EditorWindowController.pasteWithPreview(_:))
+            }, "108 reviewed paste command")
+        if case .fixed = paste.kind {} else { check(false, "108 Paste Through is fixed in the shortcut catalog") }
+        let informational = ["crash", "showFind:", "pasteWithPreview:"]
+        for topic in HelpTask.topics {
+            filter(topic.title)
+            check(
+                chooser.selectedID == topic.id && steps.stringValue == topic.steps
+                    && route.stringValue != "Command unavailable"
+                    && reveal.isHidden == informational.contains(topic.id),
+                "108 current command and reveal eligibility for " + topic.title + " — " + route.stringValue)
+        }
+        filter("find text")
+        check(route.stringValue.contains("⌘F") && reveal.isHidden, "108 fixed Find key is visible without Reveal")
+        filter("unmatchedtest")
+        check(
+            chooser.showsEmptyMessage && route.stringValue.isEmpty && steps.stringValue.isEmpty && reveal.isHidden,
+            "108 no stale instructions or navigation on an empty list")
+        filter("recover a file")
+        try require(chooser.displayedRows.map(\.id) == expected && !reveal.isHidden, "108 three recovery paths")
+        try require(
+            route.stringValue.contains("Compare with Earlier Version") && route.stringValue.contains("No shortcut"),
+            "108 earlier versions name their menu and lack of assignment")
+        window.setContentSize(window.contentMinSize)
+        let content = try requireValue(window.contentView, "108 native content")
+        window.makeFirstResponder(chooser.table)
+        chooser.table.scrollRowToVisible(0)
+        for (appearance, suffix) in [
+            (NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.accessibilityHighContrastAqua, "contrast")
+        ] {
+            window.appearance = NSAppearance(named: appearance)
+            content.layoutSubtreeIfNeeded()
+            check(
+                [route, steps, reveal].allSatisfy { view in
+                    !view.bounds.isEmpty && content.bounds.contains(view.convert(view.bounds, to: content))
+                } && !(reveal.accessibilityLabel() ?? "").isEmpty && !(chooser.table.accessibilityHelp() ?? "").isEmpty,
+                "108 named controls and instructions fit at minimum size in " + suffix)
+            check(
+                chooser.table.selectedRow == 0 && chooser.table.visibleRect.intersects(chooser.table.rect(ofRow: 0)),
+                "108 selected recovery topic stays visible in " + suffix)
+        }
+        try recordReviewAppearances(window, as: "108-help")
+        window.appearance = nil
+        let command = try requireValue(
+            ShortcutCatalog.catalog(in: bar).entries.first { $0.id == expected[0] }, "108 command"
+        ).item
+        let original = command.title, key = command.keyEquivalent, enabled = command.isEnabled
+        defer {
+            command.title = original
+            command.keyEquivalent = key
+            command.isEnabled = enabled
+            command.isHidden = false
+        }
+        command.title = "Renamed"
+        command.keyEquivalent = "j"
+        command.isEnabled = false
+        help.refresh()
+        check(
+            route.stringValue.contains("Renamed") && route.stringValue.contains("⌘J"),
+            "108 help remains informational for a disabled command and reflects renamed and reassigned items")
+        command.isHidden = true
+        help.refresh()
+        check(route.stringValue == "Command unavailable" && reveal.isHidden, "108 missing command has no destination")
+        command.isHidden = false
+        command.title = original
+        command.keyEquivalent = key
+        command.isEnabled = enabled
+        help.refresh()
+        chooser.filter.selectText(nil)
+        let enter = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36), "108 Return")
+        window.sendEvent(enter)
+        check(
+            window.firstResponder === chooser.table && help.panel === chooser,
+            "108 Return moves to the task list without dispatch")
+        let backTab = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{19}",
+                charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48), "108 Shift-Tab")
+        chooser.filter.selectText(nil)
+        window.sendEvent(backTab)
+        try require(
+            window.firstResponder === reveal && window.performKeyEquivalent(with: enter) && help.panel == nil,
+            "108 Shift-Tab and Return reveal the selected shortcut")
+        let form = try requireValue(
+            FormPanel.visible.last { $0.window.identifier?.rawValue == "TextTank.Settings" }, "108 Settings")
+        defer { form.close() }
+        let pane = try DesignSettingsChecks.ShortcutPaneDriver(form.window)
+        check(
+            pane.selectedTitle == "Compare › " + original && form.window.firstResponder === pane.table,
+            "108 reveal focuses the exact assignment")
+        pane.recorder.performClick(nil)
+        defer { pane.recorder.endRecording() }
+        help.show(query: "word count")
+        let reader = try requireValue(help.panel, "108 reopened")
+        let blocked = try DesignSettingsChecks.button("task.help.reveal", reader.form.window)
+        check(blocked.isHidden && pane.recorder.isRecording, "108 Help cannot interrupt shortcut recording")
+        reader.form.window.cancelOperation(nil)
+        check(
+            help.panel == nil && saved == owner.settings.value && before == owner.commandDiscovery.recentCommands
+                && NSDocumentController.shared.documents.count == documents,
+            "108 Escape closes without writing preferences, dispatching commands or changing documents or recents")
     }
 }

@@ -76,7 +76,7 @@ package struct ReadingStatistics: Sendable {
     }
 
     /// Only a closed, unindented YAML or TOML header at the very start of the document.
-    private static func bodyStart(in lines: [MarkdownLine]) -> Int {
+    static func bodyStart(in lines: [MarkdownLine]) -> Int {
         guard let first = lines.first else { return 0 }
         let yaml = first.elementsEqual("---".utf8)
         guard yaml || first.elementsEqual("+++".utf8) else { return 0 }
