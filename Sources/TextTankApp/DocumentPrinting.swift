@@ -7,7 +7,7 @@ import WebKit
 
 /// One File → Print request owns its preparation sheet and detached preview. The system print
 /// panel still owns paper size, page ranges, printer selection and Save as PDF.
-@MainActor final class DocumentPrintSession: NSObject {
+@MainActor final class DocumentPrintSession: NSObject, NSOpenSavePanelDelegate {
     enum Scope: Int, CaseIterable {
         case source, preview, selection
 
@@ -333,24 +333,37 @@ import WebKit
     private func choosePDFDestination(_ job: NativePDF, data: Data) {
         guard let window, isCurrent else { return stale() }
         let panel = NSSavePanel()
+        panel.delegate = self
         panel.title = Strings.text("pdf.publish.title", "Publish PDF")
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = (job.title as NSString).deletingPathExtension + ".pdf"
         if let documentURL { panel.directoryURL = documentURL.deletingLastPathComponent() }
-        let newFilename = Strings.text("pdf.publish.newFilename", "Choose a new filename for this PDF.")
-        panel.message =
-            job.omittedAssets > 0
-            ? newFilename + " "
-                + Strings.text(
-                    "pdf.publish.omissions",
-                    "Some images or stylesheets could not be loaded. The PDF omits those assets.")
-            : newFilename
+        panel.message = pdfDestinationMessage(
+            Strings.text("pdf.publish.newFilename", "Choose a new filename for this PDF."))
         panel.beginSheetModal(for: window) { [weak self, weak panel] response in
             guard let self else { return }
             guard response == .OK, let url = panel?.url else { return finish() }
             writePDF(job, data: data, to: url)
         }
+    }
+
+    func panel(_ sender: Any, userEnteredFilename filename: String, confirmed: Bool) -> String? {
+        guard confirmed, let panel = sender as? NSSavePanel, let directory = panel.directoryURL else { return filename }
+        let pdfName = (filename as NSString).pathExtension.lowercased() == "pdf" ? filename : filename + ".pdf"
+        var entry = stat()
+        guard lstat(directory.appendingPathComponent(pdfName).path, &entry) == 0 else { return filename }
+        // This callback runs before AppKit can offer Replace. The final write still checks for races.
+        panel.message = pdfDestinationMessage(
+            Strings.text("pdf.publish.destinationChanged", "Choose a new PDF filename. Existing files are kept."))
+        return nil
+    }
+
+    private func pdfDestinationMessage(_ instruction: String) -> String {
+        guard nativePDF?.omittedAssets ?? 0 > 0 else { return instruction }
+        return instruction + " "
+            + Strings.text(
+                "pdf.publish.omissions", "Some images or stylesheets could not be loaded. The PDF omits those assets.")
     }
 
     private func writePDF(_ job: NativePDF, data: Data, to url: URL) {
@@ -403,6 +416,7 @@ import WebKit
         guard success, var nativePDF, let window else { return finish() }
         guard isCurrent else { return stale() }
         nativePDF.omittedAssets = max(nativePDF.omittedAssets, preview?.omittedLocalAssets ?? 0)
+        self.nativePDF = nativePDF
         finishPDF(nativePDF, window: window)
     }
 
@@ -458,11 +472,19 @@ import WebKit
 /// paper width instead of scaling a line layout made for the previous paper.
 @MainActor final class SourcePrintView: NSTextView {
     private let wraps: Bool
+    private let printTextStorage: NSTextStorage
     private var layoutWidth: CGFloat = 0
 
     init(text: String, wraps: Bool, settings: NSPrintInfo) {
         self.wraps = wraps
-        super.init(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        // The designated initializer needs a complete TextKit stack for a detached subclass.
+        // Retain the storage for the life of the print view.
+        printTextStorage = NSTextStorage()
+        let layout = NSLayoutManager()
+        let container = NSTextContainer()
+        layout.addTextContainer(container)
+        printTextStorage.addLayoutManager(layout)
+        super.init(frame: NSRect(x: 0, y: 0, width: 100, height: 100), textContainer: container)
         isRichText = false
         isEditable = false
         font = .monospacedSystemFont(ofSize: 10, weight: .regular)

@@ -4,6 +4,7 @@ import AppKit
 @testable import TextTankRuntime
 import EditorBridge
 import NativeSearch
+import PDFKit
 
 @MainActor private final class DocumentNoticeState { var count = 0 }
 
@@ -1832,6 +1833,16 @@ import NativeSearch
                 check(
                     DocumentPrintSession.numbered("α\r\nβ\rγ\n\n", startingAt: 4) == "4  α\r\n5  β\r6  γ\n7  \n",
                     "line numbering starts at the selected Source line and keeps mixed line endings")
+                let selectionOperation = doc.sourcePrintOperation(text: "15  | Entry 001 | café 東京 |")
+                if let view = selectionOperation.view {
+                    let pdf = PDFDocument(data: view.dataWithPDF(inside: view.bounds))
+                    let printedText = pdf?.string?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    check(
+                        printedText == "15 | Entry 001 | café 東京 |",
+                        "the detached Source view draws selectable Unicode and the numbered selection")
+                } else {
+                    check(false, "a numbered Source selection has a printable view")
+                }
                 let threshold = TextDocument.largePrintBytes
                 defer { TextDocument.largePrintBytes = threshold }
                 check(threshold == 4 * 1024 * 1024, "the print warning starts at 4 MiB")
