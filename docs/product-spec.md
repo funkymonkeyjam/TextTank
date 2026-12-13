@@ -215,3 +215,11 @@ Settings → Files explains which operations use Reminders and file access. Chec
 TextTank → Settings → Files → Private Folders… lets a person exclude a workspace folder and its subfolders from recent files. Review the path and choose Make Private. Removing a workspace folder does not remove its privacy setting. Choose the saved entry and Remove Private Setting to end that exclusion.
 
 The setting withholds matching registrations from macOS and filters earlier suggestions inside TextTank. It does not erase macOS or provider records. TextTank publishes no project search index or project activity suggestions. Explicit workspace choices, open tabs, local searches, session restoration, recovery and earlier versions stay available. DS-D1, DS-D9–11, DS-41–45, DS-67, DS-70–74, DS-80–85, DS-90–92, DS-95–97, DS-100–101 and DS-105–107 apply.
+
+## Reading and accessible navigation (099, 085, 097)
+
+DS-D1, DS-D4, DS-20–25, DS-61–63, DS-70–73, DS-84, DS-90, DS-97, DS-100–101 and DS-106–107 apply. Edit → Selection exposes Speech and Look Up within the existing menu limit. Start only on one deliberate focused Source selection. Pause, resume and stop without editing, scrolling or changing focus. A change of passage, language, document, view or application invalidates speech. Highlighting is optional and view-local. Keep system shortcuts available.
+
+Offer dictionary lookup for a visible word or a single-line selection via keyboard, context menu and configured AppKit gesture. Submit only the explicit term. The system controls available sources and results. Preserve keyboard focus, selection direction and Undo. A blank point never implicitly requests the current selection.
+
+The focused Source text area provides native VoiceOver rotors for Markdown headings, supported symbols, confirmed language diagnostics, current editor bookmarks and local Change Bars. Searching returns the target element and exact UTF-16 range. No edit, implicit language tool, scroll, open or file read. See the user guide for bounds and the walkthrough for manual limits.

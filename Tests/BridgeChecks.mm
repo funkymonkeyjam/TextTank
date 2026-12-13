@@ -603,6 +603,234 @@ static void braceHighlightChecks() {
     }
 }
 
+@interface SCIContentView (LookupFixture)
+- (NSMenu *)sourceMenuForEvent:(NSEvent *)event atCaret:(BOOL)atCaret;
+@end
+// Intercept before AppKit can contact any dictionary provider.
+@interface TTLookupFixture : TTEditor
+@property(nonatomic, copy) NSString *payload;
+@property(nonatomic) NSPoint origin;
+@property(nonatomic) NSInteger dispatched;
+@end
+@implementation TTLookupFixture
+- (void)presentDefinition:(NSAttributedString *)term atPoint:(NSPoint)point {
+    self.payload = term.string;
+    self.origin = point;
+}
+- (void)lookupFixture:(NSMenuItem *)item { self.dispatched = [item.representedObject integerValue]; }
+@end
+static void lookupChecks() {
+    TTLookupFixture *editor = [[TTLookupFixture alloc] initWithFrame:NSMakeRect(0, 0, 340, 140)];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:editor.bounds styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentView = editor;
+    ScintillaView *engine = (ScintillaView *)editor.subviews.firstObject;
+    SCIContentView *view = engine.content;
+    auto paint = [&] {
+        [editor layoutSubtreeIfNeeded];
+        [editor cacheDisplayInRect:editor.bounds toBitmapImageRep:[editor bitmapImageRepForCachingDisplayInRect:editor.bounds]];
+    };
+    auto clickAt = [&](NSPoint point) {
+        return [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:point modifierFlags:0 timestamp:0
+                             windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0];
+    };
+    NSString *prefix = @"cafe\u0301";
+    NSString *text = [prefix stringByAppendingString:@",  orchid\r\nשלום עולם\n👩🏽‍💻\n"];
+    const NSInteger end = [prefix lengthOfBytesUsingEncoding:NSUTF8StringEncoding], word = end + 3;
+    [editor loadDocumentText:text];
+    [editor setSelectionAnchor:end caret:0];
+    [window makeFirstResponder:editor];
+    paint(); paint();
+    const auto revision = editor.revision;
+    NSArray *selection = editor.selectionSnapshot;
+    editor.readOnly = YES;
+    check([[editor lookupTextAtByte:-1] isEqual:prefix] && [[editor lookupTextAtByte:2] isEqual:prefix] &&
+          [[editor lookupTextAtByte:word] isEqual:@"orchid"] && ![editor lookupTextAtByte:end] &&
+          ![editor lookupTextAtByte:end+1] && ![editor lookupTextAtByte:NSNotFound] && ![editor lookupTextAtByte:end-1],
+          "085 exact reversed selection, unrelated pointer word and no adjacent fallback on punctuation or space");
+    __weak TTLookupFixture *weakEditor = editor;
+    __block NSInteger requested = NSNotFound;
+    editor.lookupAction = ^NSMenuItem *(NSInteger byte) {
+        requested = byte;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Lookup fixture" action:@selector(lookupFixture:) keyEquivalent:@""];
+        item.target = weakEditor;
+        item.representedObject = @(byte);
+        return item;
+    };
+    auto eventFor = [&](NSString *source, NSString *needle) {
+        const NSRect screen = [(id)view accessibilityFrameForRange:NSMakeRange([source rangeOfString:needle].location, 1)];
+        const NSRect box = [window convertRectFromScreen:screen];
+        return clickAt(NSMakePoint(NSMidX(box), NSMidY(box)));
+    };
+    NSEvent *event = eventFor(text, @"orchid");
+    check([[view menuForEvent:event] itemWithTitle:@"Lookup fixture"] && requested == word,
+          "085 Source context records the pointer byte outside a selection");
+    check([[view sourceMenuForEvent:event atCaret:YES] itemWithTitle:@"Lookup fixture"] && requested == -1,
+          "085 keyboard context ignores the synthetic event point");
+    [view quickLookWithEvent:event];
+    check(editor.dispatched == word && [editor showLookup:@"orchid" atByte:word] &&
+          [editor.payload isEqual:@"orchid"] && NSPointInRect(editor.origin, view.visibleRect) &&
+          ![editor showLookup:@"other" atByte:word], "085 gesture dispatch and isolated visible term presentation");
+    requested = NSNotFound;
+    check(![[view menuForEvent:clickAt(NSMakePoint(300, 10))] itemWithTitle:@"Lookup fixture"] && requested == NSNotFound,
+          "085 blank area has no pointer action");
+    check(editor.revision == revision && [selection isEqual:editor.selectionSnapshot] && [editor.text isEqual:text] &&
+          [engine message:SCI_CANUNDO] == 0 && !editor.modified && window.firstResponder == view,
+          "085 context and gesture preserve bytes, selection, focus, revision, Undo and read-only state");
+    editor.readOnly = NO;
+    [editor setSelectionAnchor:0 caret:end-2];
+    check(![editor lookupTextAtByte:-1], "085 cannot look up a selection ending inside a combining sequence");
+    [editor setSelectionAnchor:word+6 caret:word+6];
+    check([[editor lookupTextAtByte:-1] isEqual:@"orchid"] && ![editor lookupTextAtByte:word+6] &&
+          [[editor lookupTextAtByte:word+8] isEqual:@"שלום"], "085 keyboard end of line, pointer CR and Hebrew");
+    [editor setSelectionAnchor:0 caret:0];
+    check([[editor lookupTextAtByte:4] isEqual:prefix], "085 byte under the combining mark resolves its whole word");
+    NSString *wrapped = [@"start " stringByPaddingToLength:512 withString:@"letters " startingAtIndex:0];
+    wrapped = [wrapped stringByAppendingString:@" jasmine"];
+    [editor loadDocumentText:wrapped];
+    editor.wrap = YES;
+    paint(); paint();
+    const NSInteger last = wrapped.length - 7;
+    check(![editor showLookup:@"jasmine" atByte:last], "085 no presentation for a hidden anchor");
+    [editor setSelectionAnchor:last caret:last];
+    [editor scrollCaretIntoView];
+    paint(); paint();
+    const NSInteger top = editor.firstVisibleLine;
+    check(top > 0 && [[view menuForEvent:eventFor(wrapped, @"jasmine")] itemWithTitle:@"Lookup fixture"] &&
+          requested == last && [editor showLookup:@"jasmine" atByte:last] && editor.firstVisibleLine == top,
+          "085 scrolled and wrapped hit presents without moving the viewport");
+    BOOL (^noHit)(NSEvent *) = ^BOOL(NSEvent *blank) {
+        requested = editor.dispatched = NSNotFound;
+        [view quickLookWithEvent:blank];
+        return ![[view menuForEvent:blank] itemWithTitle:@"Lookup fixture"] &&
+            requested == NSNotFound && editor.dispatched == NSNotFound;
+    };
+    [editor loadDocumentText:@"שלום"];
+    [editor setSelectionAnchor:0 caret:editor.byteLength];
+    paint(); paint();
+    const NSRect hebrew = [window convertRectFromScreen:[(id)view accessibilityFrameForRange:NSMakeRange(0, 4)]];
+    check(noHit(clickAt(NSMakePoint(NSMaxX(hebrew) + 25, NSMidY(hebrew)))),
+          "085 no lookup in blank space beyond the outer Hebrew glyph despite a selection");
+    [view quickLookWithEvent:eventFor(@"שלום", @"שלום")];
+    check(editor.dispatched == 0, "085 visible RTL glyph remains a positive hit");
+    [editor setSelectionAnchor:0 caret:0];
+    [view setMarkedText:@"仮" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+    const NSUInteger markedRevision = editor.revision;
+    check(view.hasMarkedText && ![editor lookupTextAtByte:-1] && noHit(eventFor(editor.text, @"仮")) &&
+          editor.revision == markedRevision && view.hasMarkedText,
+          "085 marked input blocks pointer, gesture and keyboard lookup without committing composition");
+    [view unmarkText];
+    [engine message:SCI_SETWRAPSTARTINDENT wParam:5];
+    [editor loadDocumentText:wrapped];
+    [editor setSelectionAnchor:0 caret:0];
+    paint(); paint();
+    const NSRange second = [(id)view accessibilityRangeForLine:1];
+    const NSRect firstGlyph = [window convertRectFromScreen:[(id)view accessibilityFrameForRange:NSMakeRange(second.location, 1)]];
+    NSPoint indent = NSMakePoint(NSMinX(firstGlyph) - 15, NSMidY(firstGlyph));
+    check(second.length && [editor textAreaContainsWindowPoint:indent] && noHit(clickAt(indent)),
+          "085 the left indent of a wrapped display row cannot disclose its first word");
+    [view quickLookWithEvent:clickAt(NSMakePoint(NSMidX(firstGlyph), NSMidY(firstGlyph)))];
+    check(editor.dispatched == (NSInteger)second.location, "085 visible glyph beside wrap indent remains a hit");
+    [engine message:SCI_SETWRAPSTARTINDENT wParam:0];
+    [editor loadDocumentText:[@"a" stringByPaddingToLength:1025 withString:@"a" startingAtIndex:0]];
+    [editor setSelectionAnchor:0 caret:1025];
+    check(![editor lookupTextAtByte:-1], "085 oversized selection does not shrink to a fragment");
+    editor.wrap = NO;
+    [editor loadDocumentText:[@"word " stringByPaddingToLength:16385 withString:@"x" startingAtIndex:0]];
+    check(![editor lookupTextAtByte:0], "085 excessive line is refused before segmentation");
+    [window close];
+}
+
+static void spokenRangeChecks() {
+    TTEditor *editor = [[TTEditor alloc] initWithFrame:NSMakeRect(0, 0, 370, 180)];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:editor.bounds styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentView = editor;
+    ScintillaView *native = (ScintillaView *)editor.subviews.firstObject;
+    NSString *prefix = @"雪 😀\r\n";
+    NSString *sentence = @"Read e\u0301 and שלום, then follow the words across a soft wrap.";
+    NSString *text = [NSString stringWithFormat:@"%@%@ Next sentence.\nEnd", prefix, sentence];
+    NSRange bytes = NSMakeRange([prefix lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
+                                [sentence lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+    auto spoken = [](ScintillaView *engine) {
+        return [[engine.content valueForKey:@"spokenBytes"] rangeValue];
+    };
+    auto paint = [&] {
+        [editor layoutSubtreeIfNeeded];
+        NSBitmapImageRep *image = [editor bitmapImageRepForCachingDisplayInRect:editor.bounds];
+        [editor cacheDisplayInRect:editor.bounds toBitmapImageRep:image];
+        return image;
+    };
+    [editor loadDocumentText:text];
+    editor.wrap = YES;
+    [editor setSelectionAnchor:editor.byteLength caret:0];
+    [editor setSearchHighlights:@[R(NSMakeRange(bytes.location, 4))]];
+    [editor setProofreadingHighlights:@[R(NSMakeRange(bytes.location, 4))]];
+    editor.paragraphFocusEnabled = YES;
+    [editor resetUndoHistory];
+    [editor setSavePoint];
+    TTEditor *clone = [[TTEditor alloc] initWithFrame:editor.bounds];
+    [clone shareDocumentWith:editor];
+    ScintillaView *other = (ScintillaView *)clone.subviews.firstObject;
+    paint(); paint();
+    const auto marks = [native message:SCI_INDICATORALLONFOR wParam:bytes.location];
+    const auto before = editor.revision;
+    const auto top = editor.firstVisibleLine;
+    NSArray *selections = editor.selectionRanges;
+    editor.readOnly = YES;
+    check([editor setSpokenRange:bytes] && NSEqualRanges(spoken(native), bytes) && !spoken(other).length,
+          "099 a read-only sentence cue belongs to the speaking pane alone");
+    for (NSString *name in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) {
+        editor.appearance = [NSAppearance appearanceNamed:name];
+        [editor viewDidChangeEffectiveAppearance];
+        paint();
+        NSBitmapImageRep *image = paint();
+        auto underlined = [&](NSString *word) {
+            NSRect screen = [(id)native.content accessibilityFrameForRange:[text rangeOfString:word]];
+            NSRect frame = [editor convertRect:[window convertRectFromScreen:screen] fromView:nil];
+            const double scale = image.pixelsWide / NSWidth(editor.bounds);
+            double y = editor.flipped ? NSMaxY(frame) : NSHeight(editor.bounds) - NSMinY(frame);
+            auto sample = [&](double offset) {
+                return [[image colorAtX:(NSInteger)(NSMidX(frame) * scale) y:(NSInteger)((y - offset) * scale)]
+                         colorUsingColorSpace:NSColorSpace.genericGrayColorSpace].whiteComponent;
+            };
+            double stroke = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast ? 2 : 1;
+            return sample(.5) < .1 && sample(stroke + .5) > .9;
+        };
+        check([native message:SCI_WRAPCOUNT wParam:1] > 1 && underlined(@"Read") && underlined(@"wrap.")
+              && !underlined(@"Next"), "099 DS-61 contrasting cue spans wrapped rows and stops before the next sentence");
+        NSString *directory = NSProcessInfo.processInfo.environment[@"TEXTTANK_REVIEW_CAPTURE_DIR"];
+        if (directory.length) {
+            NSString *file = [name isEqual:NSAppearanceNameAqua] ? @"speech-light.png" : @"speech-dark.png";
+            [[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:[directory stringByAppendingPathComponent:file] atomically:YES];
+        }
+    }
+    check([editor setSpokenRange:NSMakeRange(0, 0)] && !spoken(native).length &&
+          [editor setSpokenRange:bytes] && ![editor setSpokenRange:NSMakeRange(1, 2)] && !spoken(native).length &&
+          ![editor setSpokenRange:NSMakeRange(0, 1)] && ![editor setSpokenRange:NSMakeRange(NSNotFound, 2)] &&
+          ![editor setSpokenRange:NSMakeRange(2, NSUIntegerMax)],
+          "099 stopping, split UTF-8 scalars and malformed spans leave no stale cue");
+    check(marks && [native message:SCI_INDICATORALLONFOR wParam:bytes.location] == marks &&
+          editor.paragraphFocusEnabled && top == editor.firstVisibleLine && [selections isEqual:editor.selectionRanges] &&
+          [editor.checkedUTF8Data isEqual:[text dataUsingEncoding:NSUTF8StringEncoding]] && before == editor.revision &&
+          !editor.modified && ![native message:SCI_CANUNDO],
+          "099 tracking preserves indicator state, viewport, selection, bytes, revision, save point and Undo");
+    editor.readOnly = NO;
+    [editor setSpokenRange:bytes];
+    [clone setSelectionAnchor:0 caret:0];
+    [clone replaceSelection:@"x"];
+    check(!spoken(native).length && [editor.text hasPrefix:@"x"], "099 clone edits invalidate the cue synchronously");
+    [clone executeCommand:@"undo"];
+    check(!spoken(native).length && [editor.text isEqual:text], "099 Undo restores text without stale tracking");
+    editor.wrap = NO;
+    [editor loadDocumentText:[@"a" stringByPaddingToLength:16385 withString:@"x" startingAtIndex:0]];
+    check(![editor setSpokenRange:NSMakeRange(0, 1)], "099 refuse expensive tracking on a long logical line");
+    [window close];
+}
+
 @interface TTEditor (ParagraphPaletteFixture)
 - (void)applyParagraphFocusWithHighContrast:(BOOL)high;
 @end
@@ -1181,6 +1409,8 @@ int main(int argc, char **argv) {
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
         ttchecks::section("Paragraph focus in Source", paragraphFocusChecks);
+        ttchecks::section("Spoken sentence in Source", spokenRangeChecks);
+        ttchecks::section("Source Look Up", lookupChecks);
         ttchecks::section("Base font metrics", baseFontMetricsChecks);
         ttchecks::section("Long-line byte limits", longLineByteLimitChecks);
         ttchecks::section("Long-line layout", longLineCellChecks);

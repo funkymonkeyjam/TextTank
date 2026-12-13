@@ -275,6 +275,7 @@ struct TTFrameMousePhase {
 }
 - (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
 @property(nonatomic, weak) TTEditor *editor;
+@property(nonatomic) NSRange spokenBytes;
 @property(nonatomic) NSUInteger completionInputGeneration;
 @property(nonatomic, copy) NSString *directPairKey;
 @end
@@ -283,6 +284,59 @@ struct TTFrameMousePhase {
 static constexpr NSInteger TTAutomaticBidiDirection = 3;
 
 @implementation TTContentView
+- (void)setSpokenBytes:(NSRange)bytes {
+    if (NSEqualRanges(_spokenBytes, bytes)) return;
+    _spokenBytes = bytes;
+    [self setNeedsDisplayInRect:self.visibleRect];
+}
+// Indicators belong to the shared document. Paint this view's cue over its own
+// native rows instead. The pinned Cocoa AX implementation already accounts for
+// wrapped row ends and directional runs, where subtracting caret positions fails.
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if (!_spokenBytes.length || !self.window) return;
+    ScintillaView *engine = self.owner;
+    const sptr_t height = [engine message:SCI_TEXTHEIGHT wParam:0];
+    if (height <= 0) return;
+    const NSRect clip = NSIntersectionRect(dirty, self.visibleRect);
+    if (NSIsEmptyRect(clip)) return;
+    const sptr_t first = floor(NSMinY(clip) / height);
+    const sptr_t limit = MIN(first + 512, ceil(NSMaxY(clip) / height));
+    const sptr_t start = _spokenBytes.location, end = NSMaxRange(_spokenBytes);
+    const sptr_t lines = [engine message:SCI_GETLINECOUNT];
+    const BOOL high = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    sptr_t previous = -1;
+    NSRange sentence = NSMakeRange(0, 0);
+    for (sptr_t row = first; row < limit; ++row) {
+        const sptr_t line = [engine message:SCI_DOCLINEFROMVISIBLE wParam:row];
+        if (line < 0 || line >= lines) break;
+        if (line != previous) {
+            previous = line;
+            sentence = NSMakeRange(0, 0);
+            const sptr_t base = [engine message:SCI_POSITIONFROMLINE wParam:line];
+            if (base >= end) break;
+            const sptr_t lower = MAX(start, base);
+            const sptr_t upper = MIN(end, [engine message:SCI_GETLINEENDPOSITION wParam:line]);
+            if (lower >= upper) continue;
+            const sptr_t head = [engine message:SCI_VISIBLEFROMDOCLINE wParam:line];
+            const NSRange leading = [self accessibilityRangeForLine:head];
+            sentence = NSMakeRange(leading.location + [engine message:SCI_COUNTCODEUNITS wParam:base lParam:lower],
+                                   [engine message:SCI_COUNTCODEUNITS wParam:lower lParam:upper]);
+        }
+        if (!sentence.length) continue;
+        const NSRange part = NSIntersectionRange(sentence, [self accessibilityRangeForLine:row]);
+        if (!part.length) continue;
+        NSRect frame = [self convertRect:[self.window convertRectFromScreen:[self accessibilityFrameForRange:part]]
+                                fromView:nil];
+        if (NSIsEmptyRect(frame) || NSHeight(frame) > height + 1) continue;
+        // Contrasting edges keep the line visible over any system selection accent.
+        const CGFloat stroke = high ? 2 : 1;
+        [NSColor.whiteColor setFill];
+        NSRectFill(NSMakeRect(NSMinX(frame), NSMaxY(frame) - stroke - 1, NSWidth(frame), 1));
+        [NSColor.blackColor setFill];
+        NSRectFill(NSMakeRect(NSMinX(frame), NSMaxY(frame) - stroke, NSWidth(frame), stroke));
+    }
+}
 - (id)validRequestorForSendType:(NSPasteboardType)sendType returnType:(NSPasteboardType)returnType {
     if ([sendType isEqual:NSPasteboardTypeString] && (!returnType || [returnType isEqual:NSPasteboardTypeString])) {
         TTEditor *editor = self.editor;
@@ -398,7 +452,47 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     parent.submenu = menu;
     return parent;
 }
+- (NSMenuItem *)lookupItemAtPoint:(NSPoint)point {
+    TTEditor *editor = self.editor;
+    if (!editor.lookupAction || self.hasMarkedText || ![editor textAreaContainsWindowPoint:point]) return nil;
+    // Avoid laying out a very long logical line just to populate a contextual menu.
+    const sptr_t height = [self.owner message:SCI_TEXTHEIGHT wParam:0];
+    if (height <= 0) return nil;
+    const sptr_t row = floor([self convertPoint:point fromView:nil].y / height);
+    const sptr_t line = [self.owner message:SCI_DOCLINEFROMVISIBLE wParam:row];
+    if (line < 0 || line >= [self.owner message:SCI_GETLINECOUNT] ||
+        [self.owner message:SCI_LINELENGTH wParam:line] > 16384) return nil;
+    const NSInteger byte = [editor characterByteAtWindowPoint:point inTextView:self];
+    if (byte == NSNotFound || [self.owner message:SCI_LINEFROMPOSITION wParam:byte] != line) return nil;
+    // The pinned bidi close-hit patch already requires a matching visual glyph.
+    // Plain wrapped rows can clamp a hit in their added indent to the first byte.
+    // Check those rows against positive text bounds, capping the first AX index walk.
+    if (row > [self.owner message:SCI_VISIBLEFROMDOCLINE wParam:line] &&
+        ([self.owner message:SCI_GETWRAPSTARTINDENT] || [self.owner message:SCI_GETWRAPINDENTMODE] != SC_WRAPINDENT_FIXED ||
+         ([self.owner message:SCI_GETWRAPVISUALFLAGS] & SC_WRAPVISUALFLAG_START))) {
+        if (byte > 2 * 1024 * 1024) return nil;
+        const NSPoint screen = [self.window convertPointToScreen:point];
+        const NSRange glyph = [self accessibilityRangeForPosition:screen];
+        if (glyph.location == NSNotFound || !glyph.length ||
+            !NSPointInRect(screen, [self accessibilityFrameForRange:glyph])) return nil;
+    }
+    return editor.lookupAction(byte);
+}
+- (void)quickLookWithEvent:(NSEvent *)event {
+    // AppKit supplies a location outside ordinary mouse dispatch. Don't manufacture a click.
+    if (!self.editor.lookupAction) {
+        if ([SCIContentView instancesRespondToSelector:_cmd]) [super quickLookWithEvent:event];
+        return;
+    }
+    // This pane owns text lookup. A refused target (e.g. marked text) must not
+    // turn into a different lookup up the responder chain.
+    NSMenuItem *item = [self lookupItemAtPoint:event.locationInWindow];
+    if (item.enabled && item.target && item.action) [NSApp sendAction:item.action to:item.target from:item];
+}
 - (NSMenu *)menuForEvent:(NSEvent *)event {
+    return [self sourceMenuForEvent:event atCaret:NO];
+}
+- (NSMenu *)sourceMenuForEvent:(NSEvent *)event atCaret:(BOOL)atCaret {
     if (self.window.firstResponder != self) [self.window makeFirstResponder:self];
     NSMenu *menu = [super menuForEvent:event];
     if (!menu) return nil;
@@ -410,9 +504,12 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
         NSInteger paste = [menu indexOfItemWithTitle:@"Paste"];
         [menu insertItem:item atIndex:paste < 0 ? menu.numberOfItems : paste + 1];
     }
+    NSMenuItem *lookup = atCaret ? (editor.lookupAction && !self.hasMarkedText ? editor.lookupAction(-1) : nil)
+                                 : [self lookupItemAtPoint:event.locationInWindow];
     NSArray<NSMenuItem *> *actions = editor.sourceActions ? editor.sourceActions() : nil;
-    if (actions.count) {
+    if (lookup || actions.count) {
         [menu addItem:NSMenuItem.separatorItem];
+        if (lookup) [menu addItem:lookup];
         for (NSMenuItem *action in actions) [menu addItem:action];
     }
     [menu addItem:[self sourceDisplayDirectionMenu]];
@@ -443,7 +540,7 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     NSPoint point = NSMakePoint([engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:caret],
                                 [engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:caret] + [engine message:SCI_TEXTHEIGHT wParam:0 lParam:0]);
     NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:[self.superview.superview convertPoint:point toView:nil] modifierFlags:0 timestamp:0 windowNumber:self.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0];
-    NSMenu *menu = [self menuForEvent:event];
+    NSMenu *menu = [self sourceMenuForEvent:event atCaret:YES];
     if (!menu) return NO;
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
     return YES;
@@ -2363,6 +2460,31 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     NSView *content = _engine.content;
     return self.window && content && NSPointInRect([content convertPoint:point fromView:nil], content.visibleRect);
 }
+- (BOOL)setSpokenRange:(NSRange)range {
+    [self assertThread];
+    TTContentView *view = (TTContentView *)_engine.content;
+    const NSUInteger length = self.byteLength;
+    BOOL valid = YES;
+    if (range.length) {
+        // Cap the first AX UTF-16 checkpoint walk, the span, and native line
+        // layout. Sample each 16 KiB and the last byte to catch every long line.
+        valid = range.location <= length && range.length <= length - range.location &&
+            range.length <= 32768 && NSMaxRange(range) <= 2 * 1024 * 1024;
+        if (valid) {
+            for (NSUInteger p : {range.location, NSMaxRange(range)}) {
+                if (p < length && ([_engine message:SCI_GETCHARAT wParam:p] & 0xc0) == 0x80) valid = NO;
+            }
+            const NSUInteger last = NSMaxRange(range) - 1;
+            for (NSUInteger p = range.location; ; p = MIN(p + 16384, last)) {
+                const sptr_t line = [_engine message:SCI_LINEFROMPOSITION wParam:p];
+                if ([_engine message:SCI_LINELENGTH wParam:line] > 16384) valid = NO;
+                if (p == last) break;
+            }
+        }
+    }
+    view.spokenBytes = valid && range.length ? range : NSMakeRange(0, 0);
+    return valid;
+}
 - (void)scrollCaretIntoView { [self assertThread]; [_engine message:SCI_SCROLLCARET]; }
 - (NSInteger)firstVisibleLine { [self assertThread]; return [_engine message:SCI_GETFIRSTVISIBLELINE]; }
 - (NSInteger)firstVisibleDocumentByte {
@@ -2461,6 +2583,80 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
             return YES;
         };
     }
+}
+// Never expand a selected phrase. Without one, look for the word containing
+// the actual glyph, not the nearest word a navigation command would jump to.
+- (NSString *)lookupTextAtByte:(NSInteger)byte origin:(NSInteger *)origin {
+    [self assertThread];
+    if (self.selectionCount != 1 || self.selectionIsRectangular || _engine.content.hasMarkedText) return nil;
+    const BOOL keyboard = byte == -1;
+    const sptr_t length = self.byteLength;
+    if (!keyboard && (byte < 0 || byte >= length || ([_engine message:SCI_GETCHARAT wParam:byte] & 0xc0) == 0x80))
+        return nil;
+    const sptr_t start = self.selectionStart, end = self.selectionEnd;
+    const BOOL selected = end > start && (keyboard || (byte >= start && byte < end));
+    const sptr_t position = selected ? start : (keyboard ? self.selectionCaret : byte);
+    const sptr_t line = [_engine message:SCI_LINEFROMPOSITION wParam:position];
+    if ([_engine message:SCI_LINELENGTH wParam:line] > 16384) return nil;
+    const sptr_t base = [_engine message:SCI_POSITIONFROMLINE wParam:line];
+    const sptr_t limit = [_engine message:SCI_GETLINEENDPOSITION wParam:line];
+    if (base >= limit || position > limit || (!keyboard && position == limit) ||
+        (selected && (end > limit || end - start > 1024))) return nil;
+    std::vector<char> bytes(limit - base + 1);
+    Sci_TextRangeFull span = {{base, limit}, bytes.data()};
+    if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&span] != limit - base) return nil;
+    NSString *text = TTStringFromUTF8(bytes.data(), limit - base);
+    const NSUInteger index = [_engine message:SCI_COUNTCODEUNITS wParam:base lParam:position];
+    __block NSRange term = NSMakeRange(0, 0);
+    if (selected) {
+        term = NSMakeRange(index, [_engine message:SCI_COUNTCODEUNITS wParam:start lParam:end]);
+    } else {
+        if (!text.length || index > text.length) return nil;
+        const NSRange hit = [text rangeOfComposedCharacterSequenceAtIndex:MIN(index, text.length - 1)];
+        if ([text rangeOfCharacterFromSet:NSCharacterSet.alphanumericCharacterSet options:0 range:hit].location == NSNotFound)
+            return nil;
+        [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                                options:NSStringEnumerationByWords | NSStringEnumerationLocalized | NSStringEnumerationSubstringNotRequired
+                             usingBlock:^(NSString *word, NSRange range, NSRange enclosing, BOOL *stop) {
+            if (NSLocationInRange(hit.location, range)) term = range;
+            *stop = NSMaxRange(range) > hit.location;
+        }];
+    }
+    if (!term.length || term.length > 1024 || NSMaxRange(term) > text.length ||
+        !NSEqualRanges(term, [text rangeOfComposedCharacterSequencesForRange:term])) return nil;
+    NSString *result = [text substringWithRange:term];
+    if ([result lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 1024 ||
+        [result rangeOfString:@"\0"].location != NSNotFound ||
+        [result rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet.invertedSet].location == NSNotFound)
+        return nil;
+    if (origin) *origin = [_engine message:SCI_POSITIONRELATIVECODEUNITS wParam:base lParam:term.location];
+    return result;
+}
+- (NSString *)lookupTextAtByte:(NSInteger)byte {
+    return [self lookupTextAtByte:byte origin:nullptr];
+}
+- (void)presentDefinition:(NSAttributedString *)term atPoint:(NSPoint)point {
+    [_engine.content showDefinitionForAttributedString:term atPoint:point];
+}
+- (BOOL)showLookup:(NSString *)term atByte:(NSInteger)byte {
+    NSInteger origin = -1;
+    NSString *current = [self lookupTextAtByte:byte origin:&origin];
+    NSView *view = _engine.content;
+    if (!current || origin < 0 || ![TTUTF8(current) isEqual:TTUTF8(term)] ||
+        !view.window || view.isHiddenOrHasHiddenAncestor) return NO;
+    const sptr_t line = [_engine message:SCI_LINEFROMPOSITION wParam:origin];
+    if (![_engine message:SCI_GETLINEVISIBLE wParam:line]) return NO;
+    const CGFloat height = [_engine message:SCI_TEXTHEIGHT wParam:0];
+    NSFont *font = [NSFont fontWithName:_baseFontName size:MAX(1, _basePointSize + self.zoomLevel)]
+        ?: [NSFont systemFontOfSize:NSFont.systemFontSize];
+    const CGFloat baseline = (height + font.ascender + font.descender) / 2;
+    NSPoint point = NSMakePoint([_engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:origin],
+                                [_engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:origin] + baseline);
+    point = [view convertPoint:point fromView:_engine.scrollView];
+    if (!NSPointInRect(point, view.visibleRect)) return NO;
+    NSAttributedString *payload = [[NSAttributedString alloc] initWithString:current attributes:@{NSFontAttributeName:font}];
+    [self presentDefinition:payload atPoint:point];
+    return YES;
 }
 - (NSInteger)characterByteAtWindowPoint:(NSPoint)point inTextView:(NSView *)view {
     [self assertThread];
@@ -2749,6 +2945,36 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [self noteStateChange];
     return YES;
 }
+- (NSView *)rotorTextView {
+    [self assertThread];
+    return _engine.content;
+}
+- (NSRange)rotorTextRange:(NSRange)bytes {
+    [self assertThread];
+    const NSUInteger limit = MIN((NSUInteger)self.byteLength, 2u * 1024 * 1024);
+    if (bytes.location > limit || bytes.length > limit - bytes.location) return NSMakeRange(NSNotFound, 0);
+    for (NSUInteger p : {bytes.location, NSMaxRange(bytes)}) {
+        if (p < (NSUInteger)self.byteLength && ([_engine message:SCI_GETCHARAT wParam:p] & 0xc0) == 0x80)
+            return NSMakeRange(NSNotFound, 0);
+    }
+    return NSMakeRange([_engine message:SCI_COUNTCODEUNITS wParam:0 lParam:bytes.location],
+                       [_engine message:SCI_COUNTCODEUNITS wParam:bytes.location lParam:NSMaxRange(bytes)]);
+}
+- (NSArray<NSNumber *> *)rotorChangeLines {
+    [self assertThread];
+    if (!self.changeBarsVisible || !self.changeTrackingActive || _comparisonPresentation ||
+        self.byteLength > 2 * 1024 * 1024 || self.lineCount > 20000) return nil;
+    NSMutableArray<NSNumber *> *lines = [NSMutableArray array];
+    const NSInteger count = self.lineCount;
+    // History flags are computed by Scintilla. MARKERNEXT only sees ordinary markers.
+    for (NSInteger line = 0; line < count; ++line) {
+        if ([_engine message:SCI_MARKERGET wParam:line] & SC_MASK_HISTORY) {
+            if (lines.count == 2048) return nil;
+            [lines addObject:@(line)];
+        }
+    }
+    return lines;
+}
 - (NSArray<NSNumber *> *)bookmarkLines { return [self firstBookmarkLines:NSIntegerMax]; }
 - (NSArray<NSNumber *> *)firstBookmarkLines:(NSInteger)maximum {
     [self assertThread];
@@ -2810,6 +3036,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     // SCI_SETDOCPOINTER acquires the new document before releasing the old one.
     // Each attached Scintilla view owns a reference, so either view may close first.
     [self clearCurrentFindResult];
+    ((TTContentView *)_engine.content).spokenBytes = NSMakeRange(0, 0);
     _hasSharedDocument = YES;
     other->_hasSharedDocument = YES;
     [_engine message:SCI_SETDOCPOINTER wParam:0 lParam:[other.engine message:SCI_GETDOCPOINTER]];
@@ -4263,6 +4490,7 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         // Every stale-result guard compares `revision`, so it advances with each step. The
         // callback is delivered once per outermost undo group and once per multi-step Undo or Redo.
         [self clearCurrentFindResult];
+        ((TTContentView *)_engine.content).spokenBytes = NSMakeRange(0, 0);
         _revision++;
         _expansionHistory = nil;
         _expandedSelection = nil;

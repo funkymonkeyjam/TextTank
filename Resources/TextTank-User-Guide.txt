@@ -212,6 +212,26 @@ Choose Edit > Typing > Manage Snippets to save a reusable piece of text. In the 
 Workspace builds
 To run a tool in your project folder, choose Tools > Run Commands > Configure Command and give it a workspace build time limit in seconds. Save it, then choose the command from Run Commands. You can save your edited project files or build the last saved versions. Watch the output as it arrives, use Stop Build to cancel, or choose Show Problems after the build to jump to a file and line.
 
+Listen to a passage
+
+Select text in Source. Choose Edit → Selection → Speech → Speak Selection. The same submenu has Pause Speaking, Resume Speaking and Stop Speaking. You can also search for these commands in the Command Palette. Highlight Spoken Sentence adds an underline in this tab. It leaves the caret and scroll position alone.
+
+Speech reads one ordinary selection up to 32 KiB, including unsaved or read-only text. With no selection, nothing plays. Changing the text, selection, proofreading language or source pane ends playback. Switching apps also stops speech. Use headphones for sensitive passages.
+
+TextTank uses installed Mac voices. Set a language for a document or passage in Edit → Spelling → Proofreading Language. An unavailable language can prevent playback. Sentence tracking can skip complex text or passages beyond the first 2 MiB or on lines longer than 16 KiB. The Mac’s own Read & Speak shortcut remains available.
+
+Look up a word
+
+Control-click a word or selected phrase in Source and choose Look Up. With the keyboard, place the caret in a word or select a phrase and choose Edit → Selection → Look Up. You can also use the Look Up gesture configured in Trackpad settings.
+
+Clicking outside a selection looks up the word you clicked. Your Mac’s sources can include online results. Invoke Look Up only for text you want to pass to those sources. Use a single line, up to 1 KiB of text on a line up to 16 KiB long. Keep the beginning of the term visible. On an indented continuation of a wrapped line beyond the first 2 MiB, use keyboard Look Up.
+
+Navigate Source with VoiceOver
+
+Focus the text area and open the VoiceOver rotor. Choose Headings for Markdown or Symbols for supported source languages. Diagnostics uses confirmed locations from a language server already in use. Bookmarks follows the editor’s current bookmarks. Changes follows local Change Bars when tracking is active. Filter bookmarks or changes by line number. Searching the rotor leaves the selection in place.
+
+If an item changes while you navigate, reopen the rotor. Headings and Symbols require a current index and a file up to 64 KiB. Bookmarks and Changes support up to 20,000 lines and 2 MiB. Each of those four lists supports up to 2,048 items. Diagnostics supports up to 256 published entries within 2 MiB. You can still use the Document Outline and the editor’s navigation commands independently.
+
 Check spelling
 
 Choose Edit > Spelling > Proofreading Language to change the writing language without changing syntax highlighting. Mac Setting follows your spelling preferences. Automatic estimates the language of each passage and can have trouble with short text. For a specific dictionary, choose its name.

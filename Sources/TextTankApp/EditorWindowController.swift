@@ -16,12 +16,16 @@ private final class PresentationRoot: NSView {
 final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToolbarItemValidation,
     NSMenuItemValidation, NSSearchFieldDelegate, NSSplitViewDelegate
 {
+    var presentDefinition: @MainActor (TTEditor, String, Int) -> Bool = { $0.showLookup($1, at: $2) }
+    var speech: SelectionSpeech?
+    var highlightSpeech = false
+    var makeSelectionVoice: @MainActor () -> SelectionVoice = { MacSelectionVoice() }
     let split = NSSplitView()
     /// Holds `split` and, for Preview and Both, the preview pane beside it. The mode logic is in
     /// EditorWindowController+Preview.swift, which is the only writer of the three properties below.
     private(set) lazy var viewContainer = DocumentViewContainer(source: split)
     /// What this tab shows of its document. Every tab starts with Source.
-    var viewMode = DocumentViewMode.source
+    var viewMode = DocumentViewMode.source { didSet { speech?.revalidate() } }
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
     var grammarTask: Task<Void, Never>?
     var spellingTask: Task<Void, Never>?
@@ -301,11 +305,17 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             if self.host.active !== self { self.host.tabCommands.cancelReopen() }
             self.host.activate(self, focus: false, explicit: false, preserveSelection: true)
             self.lastEditor = editor
+            self.speech?.revalidate()
             self.resumeVisibleFindPreview()
             self.updateInlineFindValidation()
             let app = EditorServices.current
             app?.noteActiveController(self)
             app?.macros?.editorDidFocus(editor)
+        }
+        editor.sourceRotorDelegate = SourceRotors(self, editor)
+        editor.lookupAction = { [weak self, weak editor] byte in
+            guard let self, let editor else { return nil }
+            return self.lookupItem(in: editor, byte: byte)
         }
         editor.sourceActions = { [weak self, weak editor] in
             guard let self, let editor, self.activeEditor === editor else { return [] }
@@ -387,6 +397,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
                 guard let self, !self.isRetired, !self.host.isMutatingGroups, self.isPresented,
                     let responder = hostWindow.firstResponder
                 else { return }
+                self.speech?.revalidate()
                 let view = responder as? NSView
                 let pane = view.flatMap { value in self.views.last(where: { value.isDescendant(of: $0) }) }
                 let belongs =
@@ -545,6 +556,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             MainActor.assumeIsolated {
                 guard let self, !self.statusClosed, let editor = changed else { return }
                 if editor === self.primaryEditor || editor === self.secondary {
+                    self.speech?.revalidate()
                     self.updateInlineFindValidation()
                     if let jump = self.lineJump, jump.editor === editor, jump.revision != editor.revision {
                         self.lineJumpDocumentChanged()
@@ -602,6 +614,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// Starts the recurring status refresh when the hostWindow comes on screen and stops it when the
     /// hostWindow leaves, so a hidden tab has no timer at all.
     func visibilityChanged() {
+        speech?.revalidate()
         previewVisibilityChanged()
         EditorSettingsApplication.tabWasShown(self)
         if !isActiveTab && renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
@@ -1228,6 +1241,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         presentationRoot.subviews.forEach { $0.removeFromSuperview() }
     }
     func prepareForClose() {
+        speech?.stop()
         if renderedFindSession != nil { closeFindBar(returningKeyboard: false) }
         tearDownPreview()
         closeGoToLineBar(restoring: false, returningKeyboard: false)
@@ -2338,6 +2352,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         guard !CompareCommandScope.blocksWorkspace else { return }
         guard let clone = secondary else { return }
         lastEditor = primaryEditor
+        speech?.stop()
         hostWindow?.makeFirstResponder(primaryEditor)
         // Recording across views is not supported; say so even if no focus event was sent.
         EditorServices.current?.macros?.editorDidFocus(primaryEditor)
@@ -2361,6 +2376,14 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
         case #selector(showReadingStatistics(_:)): return canShowReadingStatistics
+        case #selector(lookUpSource(_:)): return lookupTarget(item) != nil
+        case #selector(speakSelection(_:)): return canSpeakSelection && matchesSourceContext(item)
+        case #selector(pauseSelectionSpeech(_:)): return speech?.state == .speaking
+        case #selector(resumeSelectionSpeech(_:)): return speech?.state == .paused
+        case #selector(stopSelectionSpeech(_:)): return speech != nil
+        case #selector(toggleSpeechHighlight(_:)):
+            item.state = highlightSpeech ? .on : .off
+            return isActiveTab && (speech != nil || spellingSourceAvailable)
         case #selector(checkGrammar(_:)): return canCheckGrammar
         case #selector(stopGrammar(_:)): return grammarTask != nil && isActiveTab && workspaceOwnsCommandFocus
         case #selector(toggleLiveSpelling(_:)):

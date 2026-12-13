@@ -1440,6 +1440,87 @@
     "title" : "Column Insert \/ Number…"
   },
   {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.10",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11",
+    "target" : "explicit",
+    "title" : "Speech"
+  },
+  {
+    "action" : "speakSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.0",
+    "target" : "responder",
+    "title" : "Speak Selection"
+  },
+  {
+    "action" : "pauseSelectionSpeech:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.1",
+    "target" : "responder",
+    "title" : "Pause Speaking"
+  },
+  {
+    "action" : "resumeSelectionSpeech:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.2",
+    "target" : "responder",
+    "title" : "Resume Speaking"
+  },
+  {
+    "action" : "stopSelectionSpeech:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.3",
+    "target" : "responder",
+    "title" : "Stop Speaking"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.4",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "toggleSpeechHighlight:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.11.5",
+    "target" : "responder",
+    "title" : "Highlight Spoken Sentence"
+  },
+  {
+    "action" : "lookUpSource:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.12",
+    "target" : "responder",
+    "title" : "Look Up"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

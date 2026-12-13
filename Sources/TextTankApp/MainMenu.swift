@@ -234,6 +234,27 @@ extension AppDelegate {
         }
         selection.addItem(.separator())
         selection.addItem(title: "Column Insert / Number…", action: #selector(EditorWindowController.columnInsert(_:)))
+        selection.addItem(.separator())
+        let speech = selection.addSubmenu(titled: Strings.text("speech.title", "Speech"))
+        speech.addItem(
+            title: Strings.text("speech.start", "Speak Selection"),
+            action: #selector(EditorWindowController.speakSelection(_:)))
+        speech.addItem(
+            title: Strings.text("speech.pause", "Pause Speaking"),
+            action: #selector(EditorWindowController.pauseSelectionSpeech(_:)))
+        speech.addItem(
+            title: Strings.text("speech.resume", "Resume Speaking"),
+            action: #selector(EditorWindowController.resumeSelectionSpeech(_:)))
+        speech.addItem(
+            title: Strings.text("speech.stop", "Stop Speaking"),
+            action: #selector(EditorWindowController.stopSelectionSpeech(_:)))
+        speech.addItem(.separator())
+        speech.addItem(
+            title: Strings.text("speech.follow", "Highlight Spoken Sentence"),
+            action: #selector(EditorWindowController.toggleSpeechHighlight(_:)))
+        selection.addItem(
+            title: EditorWindowController.lookupTitle, action: #selector(EditorWindowController.lookUpSource(_:))
+        ).toolTip = EditorWindowController.lookupHelp
         let deletion = edit.addSubmenu(titled: "Delete")
         for value: EditorCommand in [.deleteWordLeft, .deleteWordRight, .deleteLineLeft, .deleteLineRight] {
             deletion.addCommand(value)

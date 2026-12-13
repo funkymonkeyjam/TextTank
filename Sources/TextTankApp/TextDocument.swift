@@ -18,13 +18,20 @@ import UniformTypeIdentifiers
     }
     var bulkReceipt: BulkChangeReceipt?
     weak var languageDocument: LanguageServerDocument?
+    weak var activeSpeech: SelectionSpeech?
     var liveSpelling: LiveSpelling?
     var proofreading = Proofreading() {
-        didSet { if oldValue.generation != proofreading.generation { liveSpelling?.schedule(self) } }
+        didSet {
+            if oldValue.generation != proofreading.generation {
+                activeSpeech?.stop()
+                liveSpelling?.schedule(self)
+            }
+        }
     }
     lazy var spellingService: SpellingService = NativeSpellingService()
     private(set) var loadEpoch: UInt = 0 {
         didSet {
+            activeSpeech?.stop()
             proofreading.clearPassages()
             liveSpelling?.schedule(self)
             EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
@@ -955,6 +962,7 @@ import UniformTypeIdentifiers
     private func installChangeObserver() {
         editor.onTextEdit = { [weak self] start, removed, inserted in
             guard let self, !self.loading else { return }
+            self.activeSpeech?.stop()
             for anchor in self.historyPositions.allObjects {
                 anchor.edited(at: start, removed: removed, inserted: inserted)
             }
