@@ -831,6 +831,8 @@ static void spokenRangeChecks() {
     [window close];
 }
 
+#import "InvisibleCharacterChecks.inc"
+
 @interface TTEditor (ParagraphPaletteFixture)
 - (void)applyParagraphFocusWithHighContrast:(BOOL)high;
 @end
@@ -1410,6 +1412,7 @@ int main(int argc, char **argv) {
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
         ttchecks::section("Paragraph focus in Source", paragraphFocusChecks);
         ttchecks::section("Spoken sentence in Source", spokenRangeChecks);
+        ttchecks::section("Invisible characters in Source", invisibleCharacterChecks);
         ttchecks::section("Source Look Up", lookupChecks);
         ttchecks::section("Base font metrics", baseFontMetricsChecks);
         ttchecks::section("Long-line byte limits", longLineByteLimitChecks);

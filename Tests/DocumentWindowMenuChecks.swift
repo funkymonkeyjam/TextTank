@@ -317,6 +317,8 @@ extension DocumentChecks {
                         == "Reads typing settings • Changes them for every editor"
                     && detail("Tools › Run Commands › Configure Command…")
                         == "Reads or manages saved commands and process output"
+                    && detail("Tools › Inspect Invisible Characters…")
+                        == "Lists invisible characters in visible Source rows"
                     && detail("Tools › Validate JSON") == "Active text, utility results or export"
                     && detail("Compare › Compare Text…") == "Reads open documents or chosen text • Opens a comparison"
                     && detail("Find › Matching Brace") == "Search, bookmarks or editor selection"
@@ -336,7 +338,8 @@ extension DocumentChecks {
                                 || ($0.row.detail == "View › Show" && $0.name == "Show " + $0.item.title))
                     }
                     && entries.filter { $0.row.detail == "View › Show" }.map(\.row.title) == [
-                        "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
+                        "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Invisible Characters",
+                        "Show Indentation Guides",
                         "Show Current Line Highlight", "Show Paragraph Focus", "Show Matching Braces",
                         "Show Change Bars",
                         "Show Document Outline"

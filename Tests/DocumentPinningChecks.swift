@@ -1083,6 +1083,7 @@ extension DocumentChecks {
         section("selection speech", #line) { try selectionSpeechChecks() }
         section("source accessibility rotors", #line) { try sourceRotorChecks() }
         section("source dictionary lookup", #line) { try sourceLookupChecks() }
+        section("invisible character display and inspection", #line) { try invisibleCharacterChecks() }
         section("explicit source spelling and correction", #line) {
             try spellingChecks()
             try proofreadingChecks()
@@ -1397,6 +1398,7 @@ extension DocumentChecks {
                     "shareFormattedSelection:",
                     "reviewSelectionForSharing:",
                     "dragExcerpt:", "showFileInformation:", "editFinderTags:",
+                    "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
                     "lookUpSource:", "speakSelection:", "pauseSelectionSpeech:", "resumeSelectionSpeech:",
                     "stopSelectionSpeech:",
                     "toggleSpeechHighlight:",

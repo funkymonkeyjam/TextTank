@@ -162,3 +162,7 @@ The embedded syntax color queries can be checked against their pinned inputs wit
 ## Reading and navigation checks
 
 The document suite uses a silent injected voice, synthetic language runs, an intercepted definition presenter and native AppKit rotor delegates. Bridge checks intercept dictionary presentation and inspect speech cues. Workspace sidebar checks use an isolated language fixture. No system shortcut changes, real account activity or physical VoiceOver session is needed for these suites. Treat actual playback, provider results and assistive navigation as separate manual observations.
+
+## Invisible character checks (137)
+
+The native bridge suite includes InvisibleCharacterChecks.inc. Set TEXTTANK_REVIEW_CAPTURE_DIR to a fresh directory for light and dark captures. Compare the logged first paint and repeated painting, typing with Undo and scrolling timings with marks off and on. The document suite exercises keyboard inspection with synthetic text. Use TEXTTANK_DS107_EVIDENCE for its sheet captures. These checks do not exercise live assistive technology.

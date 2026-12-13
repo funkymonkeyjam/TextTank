@@ -342,7 +342,9 @@ struct CommandRecents: Equatable {
                 guard seen.insert(id).inserted else { continue }
                 let (description, destination) = Self.scope(item, menu: route.first ?? "", selector: selector)
                 var scope = description
-                if enabled, ["speakSelection:", "lookUpSource:"].contains(selector),
+                if enabled,
+                    ["speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:"]
+                        .contains(selector),
                     let tab = target as? EditorWindowController,
                     let doc = tab.document as? TextDocument
                 {
@@ -407,6 +409,8 @@ struct CommandRecents: Equatable {
             }
         }
         switch selector {
+        case "inspectInvisibleCharacters:":
+            return (Strings.text("invisible.discovery", "Lists invisible characters in visible Source rows"), nil)
         case "showReadingStatistics:":
             return ("Counts words and estimates reading time locally for source documents up to 2 MiB", nil)
         case "toggleDocumentOutline:": return ("Shows headings and symbols in the sidebar", nil)
