@@ -136,6 +136,7 @@ static sptr_t TTGutter(bool dark) {
 static __weak TTEditor *TTCurrentFindOwner;
 // The native brace overlays are per view. They never fill a shared document indicator range.
 static const int TTLanguageDiagnosticIndicator = 27;
+static const int TTProofreadingIndicator = 28;
 static const int TTMatchedBraceIndicator = 23, TTUnmatchedBraceIndicator = 24;
 struct TTBracePair { sptr_t position, match; };
 static NSColor *TTColorFromScintilla(sptr_t color) {
@@ -1298,6 +1299,9 @@ static NSColor *TTAppearanceColour(sptr_t (*colour)(bool)) {
     [_engine message:SCI_INDICSETSTYLE wParam:TTUnmatchedBraceIndicator lParam:INDIC_SQUIGGLE];
     [_engine message:SCI_INDICSETFORE wParam:TTUnmatchedBraceIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEHIGHLIGHTINDICATOR wParam:1 lParam:TTMatchedBraceIndicator];
+    // DS-60–62. A low dotted underline, separate from diagnostics, Find and IME indicators.
+    [_engine message:SCI_INDICSETSTYLE wParam:TTProofreadingIndicator lParam:INDIC_DASH];
+    [_engine message:SCI_INDICSETFORE wParam:TTProofreadingIndicator lParam:dark ? (highContrast ? 0xCBCFFF : 0x98A3FF) : (highContrast ? 0x101D70 : 0x272F97)];
     [_engine message:SCI_INDICSETSTYLE wParam:TTLanguageDiagnosticIndicator lParam:INDIC_SQUIGGLE];
     [_engine message:SCI_INDICSETFORE wParam:TTLanguageDiagnosticIndicator lParam:dark ? 0x98A3FF : 0x272F97];
     [_engine message:SCI_BRACEBADLIGHTINDICATOR wParam:1 lParam:TTUnmatchedBraceIndicator];
@@ -3795,6 +3799,9 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
         if (units > character) break;
     }
     return NSNotFound;
+}
+- (BOOL)setProofreadingHighlights:(NSArray<TTByteRange *> *)ranges {
+    return [self setHighlightRanges:ranges indicator:TTProofreadingIndicator];
 }
 - (BOOL)setLanguageDiagnostics:(NSArray<TTByteRange *> *)ranges {
     return [self setHighlightRanges:ranges indicator:TTLanguageDiagnosticIndicator];

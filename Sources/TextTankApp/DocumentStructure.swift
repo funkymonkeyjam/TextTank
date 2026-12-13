@@ -35,6 +35,7 @@ struct DeclarationLocation: Sendable {
 @MainActor final class DocumentStructure {
     /// The visible outline subscribes only for the active document. Share the parser's existing
     /// bytes so publishing an index never requires another Scintilla capture.
+    var onProseIndex: (() -> Void)?
     var onPublish: ((TTStructureSnapshot, Data) -> Void)?
     private(set) var grammar: String?
     private var base: TTStructureSnapshot?
@@ -163,7 +164,10 @@ struct DeclarationLocation: Sendable {
             self.observedLength = editor.byteLength
             self.prefix = nil
             self.suffix = nil
-            if let result { self.onPublish?(result, bytes) }
+            if let result {
+                self.onPublish?(result, bytes)
+                self.onProseIndex?()
+            }
         }
     }
 

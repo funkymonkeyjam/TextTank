@@ -1863,6 +1863,51 @@
     "title" : "Stop Checking Spelling"
   },
   {
+    "action" : "chooseProofreadingLanguage:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.4",
+    "target" : "responder",
+    "title" : "Proofreading Language…"
+  },
+  {
+    "action" : "toggleLiveSpelling:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.5",
+    "target" : "responder",
+    "title" : "Check Prose While Typing"
+  },
+  {
+    "action" : "nextLiveSpellingIssue:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.6",
+    "target" : "responder",
+    "title" : "Next Underlined Word"
+  },
+  {
+    "action" : "checkGrammar:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.7",
+    "target" : "responder",
+    "title" : "Review Grammar…"
+  },
+  {
+    "action" : "stopGrammar:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.22.8",
+    "target" : "responder",
+    "title" : "Stop Checking Grammar"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

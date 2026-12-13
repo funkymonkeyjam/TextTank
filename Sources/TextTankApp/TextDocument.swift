@@ -18,9 +18,17 @@ import UniformTypeIdentifiers
     }
     var bulkReceipt: BulkChangeReceipt?
     weak var languageDocument: LanguageServerDocument?
+    var liveSpelling: LiveSpelling?
+    var proofreading = Proofreading() {
+        didSet { if oldValue.generation != proofreading.generation { liveSpelling?.schedule(self) } }
+    }
     lazy var spellingService: SpellingService = NativeSpellingService()
     private(set) var loadEpoch: UInt = 0 {
-        didSet { EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID) }
+        didSet {
+            proofreading.clearPassages()
+            liveSpelling?.schedule(self)
+            EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
+        }
     }
     private(set) var isClosed = false
     private var projectStyleRead: Task<Void, Never>?
@@ -619,6 +627,7 @@ import UniformTypeIdentifiers
     var structureGrammar: String? { structure.grammar }
     var declarationLocations: [DeclarationLocation] { structureMap == nil ? [] : structure.locations }
     var structureMap: TTStructureSnapshot? { structure.map(for: editor) }
+    func observeProseIndex(_ update: (() -> Void)?) { structure.onProseIndex = update }
     func observeOutlineIndex(_ update: ((TTStructureSnapshot, Data) -> Void)?) {
         structure.onPublish = update
     }
@@ -626,6 +635,7 @@ import UniformTypeIdentifiers
         guard !isClosed, deferredLargeFileLanguage == nil else {
             editor.applyStructureFolds(nil)
             structure.stop()
+            liveSpelling?.schedule(self)
             return
         }
         let filename = fileURL?.lastPathComponent ?? restoredStructureFilename
@@ -648,6 +658,7 @@ import UniformTypeIdentifiers
             _ = languages?.applyToDocument(identifier: LanguageProfile.plainTextID, through: editor)
         }
         structure.configure(grammar, editor: editor, reset: reset)
+        liveSpelling?.schedule(self)
     }
     private(set) var languageIdentifier = LanguageProfile.plainTextID { didSet { languageResolved = true } }
     /// State notification after LanguageController already installed the lexer and view styles.
@@ -945,6 +956,8 @@ import UniformTypeIdentifiers
             for anchor in self.historyPositions.allObjects {
                 anchor.edited(at: start, removed: removed, inserted: inserted)
             }
+            self.proofreading.clearPassages()
+            self.liveSpelling?.schedule(self)
             self.structure.edited(in: self.editor, at: start, removed: removed, inserted: inserted)
         }
         editor.onChange = { [weak self] in
@@ -1189,6 +1202,8 @@ import UniformTypeIdentifiers
         presentation?.host.tabCommands.willClose(self)
         languageDocument?.close()
         gitChanges.invalidate()
+        liveSpelling?.stop(self)
+        liveSpelling = nil
         isClosed = true
         EditorServices.current?.compare?.cancelEarlierVersions(for: runtimeID)
         editor.onTextEdit = nil

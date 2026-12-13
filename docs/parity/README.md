@@ -40,7 +40,11 @@ Apple catalog 061 maps to MarkdownBlocks, ReminderReview, AutomationController a
 
 ## Native writing tools (9 December 2026)
 
-Apple 081 maps to TextTankApp/SpellingService.swift, SpellingReview.swift, SpellingPanel.swift, MainMenu.swift and CommandDiscovery.swift. DocumentPinningChecks covers ranges, actions, sheet review, cancellation, Undo, macros and menu identities. WorkspaceSidebarChecks covers source context. The approved scope is explicit spelling checks only.
+Apple 081 maps to TextTankApp/SpellingService.swift, SpellingReview.swift, SpellingPanel.swift, MainMenu.swift and CommandDiscovery.swift. DocumentPinningChecks covers ranges, actions, sheet review, cancellation, Undo, macros and menu identities. WorkspaceSidebarChecks covers source context. 081 covers explicit checks.
+
+Apple 083 and 082 (12 December 2026, DS-107) extend these paths through Proofreading.swift, LiveSpelling.swift, TextDocument.swift, DocumentStructure.swift, ReadingStatistics.swift, MarkdownBlocks.swift, MarkdownInline.swift, TTStructureSnapshot.mm and TTEditor.h/mm. ProofreadingChecks, ProseRangeChecks, LiveSpellingChecks and DocumentPinningChecks cover ephemeral language choices, safe spans, keyboard commands, composition, delayed responses, independent highlights and menu identities. Reference dispositions are unchanged.
+
+Apple 084 (12 December 2026) uses GrammarService.swift, GrammarReview.swift and the shared spelling and prose paths above. GrammarChecks covers sentence offsets, invalid and overlapping results, read-only, cancellation, Undo and Redo. DS-107 includes both appearances and keyboard review.
 
 Apple 041 maps to NamedWorkspace, NamedWorkspaceOpen, NamedWorkspacePanel, NamedWorkspaceCommands, WorkspaceBrowserCore, WorkspaceBrowserController, FolderSearchController and PreviewWebSecurity. See AutomaticSessionChecks, DocumentPinningChecks, TabIntegrationNativeChecks, FolderSearchControllerChecks, PreviewNativeChecks and WorkspaceBrowserChecks for the reference-only storage, native interaction, safe merge, inert search and residency checks.
 

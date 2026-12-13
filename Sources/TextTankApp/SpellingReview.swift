@@ -4,14 +4,15 @@ import EditorBridge
 import TextTankCore
 
 extension EditorWindowController {
-    private var spellingSourceAvailable: Bool {
+    var spellingSourceAvailable: Bool {
         !isRetired && !statusClosed && isActiveTab && sourceOwnsCommandFocus && !previewHasFocus
             && viewMode != .preview && !CompareCommandScope.blocksWorkspace && EditorLifetime.isOpen(activeEditor)
+            && (hostWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true
             && activeEditor.selectionCount == 1 && !activeEditor.selectionIsRectangular
     }
 
     func canCheckSpelling(selection: Bool) -> Bool {
-        guard !spellingInProgress, spellingSourceAvailable,
+        guard grammarTask == nil, !spellingInProgress, spellingSourceAvailable,
             (hostWindow?.firstResponder as? NSView)?.isDescendant(of: activeEditor) == true
         else { return false }
         let editor = activeEditor
@@ -48,6 +49,7 @@ extension EditorWindowController {
             showTransientStatus("Couldn’t read this text. Select the passage again.")
             return
         }
+        let policy = doc.proofreading
         let epoch = doc.loadEpoch, revision = editor.revision
         let anchor = editor.selectionAnchor, caret = editor.selectionCaret
         showTransientStatus("Checking spelling…")
@@ -59,7 +61,8 @@ extension EditorWindowController {
             @MainActor func current() -> Bool {
                 !Task.isCancelled && self.spellingSourceAvailable && self.document === doc
                     && self.activeEditor === editor
-                    && doc.loadEpoch == epoch && editor.revision == expectedRevision
+                    && doc.proofreading.generation == policy.generation && doc.loadEpoch == epoch
+                    && editor.revision == expectedRevision
                     && editor.selectionAnchor == expectedAnchor && editor.selectionCaret == expectedCaret
             }
             // Each accepted edit lies before the remaining scope. Keep the original snapshot and
@@ -67,7 +70,8 @@ extension EditorWindowController {
             var offset = start, cursor = next ? max(anchor, caret) : 0
             do {
                 while current() {
-                    let result = try await doc.spellingService.check(text, from: cursor)
+                    let result = try await policy.check(
+                        text, start: start, cursor: cursor, service: doc.spellingService, current: current)
                     guard current(), let window = self.hostWindow,
                         (window.firstResponder as? NSView)?.isDescendant(of: editor) == true
                     else { break }
@@ -101,8 +105,13 @@ extension EditorWindowController {
                     case .next: break
                     case .learn:
                         doc.spellingService.learn(issue.word)
+                        for case let open as TextDocument in NSDocumentController.shared.documents {
+                            open.liveSpelling?.schedule(open)
+                        }
                         self.showTransientStatus("Asked macOS to learn this spelling for all documents.")
-                    case .ignore: doc.spellingService.ignore(issue.word)
+                    case .ignore:
+                        doc.spellingService.ignore(issue.word)
+                        doc.liveSpelling?.schedule(doc)
                     case .replace(let replacement):
                         guard !editor.readOnly,
                             issue.suggestions.contains(where: { $0.utf8.elementsEqual(replacement.utf8) }),
@@ -119,6 +128,14 @@ extension EditorWindowController {
                         editor.endUndoGroup()
                         finish?(changed)
                         guard changed else { throw DocumentActionError.changeRejected }
+                        if !policy.passages.isEmpty {
+                            self.showTransientStatus(
+                                Strings.text(
+                                    "proof.expired",
+                                    "Spelling corrected. Passage languages cleared after editing. Check again to continue."
+                                ))
+                            return
+                        }
                         offset += replacement.utf8.count - range.count
                         expectedRevision = editor.revision
                         expectedAnchor = offset + range.upperBound
@@ -128,6 +145,13 @@ extension EditorWindowController {
                 }
                 if !Task.isCancelled && self.isActiveTab && !self.statusClosed {
                     self.showTransientStatus("Spelling stopped because the source changed. Check again.")
+                }
+            } catch ProofreadingWorker.Failure.unavailable {
+                if current() {
+                    self.showTransientStatus(
+                        Strings.text(
+                            "proof.select",
+                            "Couldn’t determine an available proofreading language. Choose a language and try again."))
                 }
             } catch {
                 if !Task.isCancelled && self.isActiveTab && !self.statusClosed {

@@ -111,6 +111,7 @@ final class MarkdownProse {
     private enum Projection { case source, omitted, separator }
     private var projection: [Projection]
     private var paragraphs: [Range<Int>] = []
+    var proofreading = false
 
     init(lines: [MarkdownLine], bytes: [UInt8], scope: Range<Int>) {
         self.lines = lines
@@ -173,7 +174,7 @@ final class MarkdownProse {
                     if markers > 65_536 { throw ReadingStatistics.Failure.syntax }
                 }
             }
-            try renderer.markSyntax(text) { range in
+            try renderer.markSyntax(text, proofreading: proofreading) { range in
                 let start = span.lowerBound + range.lowerBound
                 self.omit(start..<(span.lowerBound + range.upperBound))
                 // Entity spellings are syntax, but dropping the separator in fish&nbsp;chips
@@ -203,5 +204,216 @@ final class MarkdownProse {
             }
         }
         return output[...]
+    }
+}
+
+/// DS-97, DS-100, DS-107. Proofread original bytes only. Never join words across
+/// omitted syntax or submit a filtered copy with offsets that differ from Source.
+package enum ProseRanges {
+    enum Failure: Error { case uncertain, limit }
+
+    package static func collect(
+        _ source: Data, markdown: Bool, comments: [Range<Int>]? = nil
+    ) throws -> [Range<Int>] {
+        try Task.checkCancellation()
+        guard source.count <= 128 * 1024 else { throw Failure.limit }
+        let bytes = Array(source)
+        guard let text = String(validating: bytes, as: UTF8.self), !bytes.contains(0) else { throw Failure.uncertain }
+
+        // Preserve physical offsets while parsing fences across consecutive line comments.
+        // A single line may also contain several block comments separated by code.
+        var projected = bytes
+        var bodies: [Range<Int>] = []
+        if let comments {
+            guard !markdown, comments.count <= 4096 else { throw Failure.uncertain }
+            if comments.isEmpty { return [] }
+            projected = bytes.map { $0 == 10 || $0 == 13 ? $0 : PreviewByte.space }
+            var last = 0
+            for range in comments {
+                try Task.checkCancellation()
+                guard range.lowerBound >= last, range.upperBound <= bytes.count, !range.isEmpty,
+                    range.upperBound == bytes.count || bytes[range.upperBound] & 0xC0 != 0x80
+                else { throw Failure.uncertain }
+                last = range.upperBound
+                var body = bytes[range]
+                if body.starts(with: "/*".utf8) {
+                    guard body.count >= 4, body.suffix(2).elementsEqual("*/".utf8) else { throw Failure.uncertain }
+                    body = body.dropFirst(2).dropLast(2)
+                    let slash = UInt8(ascii: "/"), star = PreviewByte.star
+                    if zip(body, body.dropFirst()).contains(where: { a, b in
+                        (a == slash && b == star) || (a == star && b == slash)
+                    }) {
+                        throw Failure.uncertain
+                    }
+                } else {
+                    if body.starts(with: "//".utf8) {
+                        body = body.drop(while: { $0 == UInt8(ascii: "/") })
+                    } else if body.first == PreviewByte.hash {
+                        body = body.dropFirst()
+                    } else {
+                        throw Failure.uncertain
+                    }
+                    // Several bundled grammars end a line comment at LF, including the
+                    // preceding CR in its node. Never admit an interior line break.
+                    if body.last == PreviewByte.lineFeed { body = body.dropLast() }
+                    if body.last == PreviewByte.carriageReturn, body.endIndex < bytes.count,
+                        bytes[body.endIndex] == PreviewByte.lineFeed
+                    {
+                        body = body.dropLast()
+                    }
+                    guard !body.contains(PreviewByte.lineFeed), !body.contains(PreviewByte.carriageReturn)
+                    else { throw Failure.uncertain }
+                }
+                if body.first == PreviewByte.space { body = body.dropFirst() }
+                guard !body.isEmpty else { continue }
+                bodies.append(body.indices)
+                for i in body.indices { projected[i] = bytes[i] }
+            }
+        }
+        var lines = MarkdownText.lines(of: projected, stoppingAfter: 32_768)
+        guard lines.count <= 32_768 else { throw Failure.limit }
+        let prose = MarkdownProse(lines: lines, bytes: projected, scope: bytes.indices)
+        prose.proofreading = true
+        if comments != nil {
+            var cursor = 0
+            for body in bodies {
+                prose.omit(cursor..<body.lowerBound)
+                cursor = body.upperBound
+            }
+            prose.omit(cursor..<bytes.count)
+            var index = 0
+            for i in lines.indices {
+                let row = lines[i]
+                while index < bodies.count && bodies[index].upperBound <= row.startIndex { index += 1 }
+                guard index < bodies.count, bodies[index].overlaps(row.indices) else { continue }
+                if bodies[index].lowerBound >= row.startIndex {
+                    lines[i] = row[bodies[index].lowerBound...]
+                } else {
+                    // A decorated multiline comment can contain a fenced example.
+                    let content = MarkdownText.trimmingLeadingBlanks(row)
+                    if content.first == PreviewByte.star {
+                        let rest = content.dropFirst()
+                        lines[i] = rest.first == PreviewByte.space ? rest.dropFirst() : rest
+                        prose.omit(row.startIndex..<lines[i].startIndex)
+                    }
+                }
+            }
+        }
+
+        // Plain text and comments may contain Markdown examples too. Use the same
+        // bounded parser rather than guessing context from the visible lines.
+        let first = ReadingStatistics.bodyStart(in: lines)
+        if first == 0, let start = lines.first {
+            let row = MarkdownText.trimmingBlanks(start.starts(with: [0xEF, 0xBB, 0xBF]) ? start.dropFirst(3) : start)
+            if row.elementsEqual("---".utf8) || row.elementsEqual("+++".utf8) { return [] }
+        }
+        let poll = CancellationPoll { Task.isCancelled }
+        var parser = MarkdownBlockParser(limits: .standard, poll: poll)
+        parser.prose = prose
+        parser.codeLines = IndexSet(integersIn: 0..<first)
+        do {
+            _ = try parser.parse(Array(lines.dropFirst(first)), depth: 0, firstLine: first)
+            let code = parser.codeLines ?? []
+            let examples = try MarkdownText.rawExamples(in: lines, codeLines: code).touched
+            for index in code.union(examples) { prose.omitLine(index) }
+            try prose.removeInlineMarkup(references: parser.references, poll: poll)
+            try prose.excludeAddressTokens()
+            try Task.checkCancellation()
+            return try prose.sourceRanges(in: text)
+        } catch PreviewStop.cancelled { throw CancellationError() }
+    }
+}
+
+extension MarkdownProse {
+    /// Inspect entire original tokens before splitting at markup. For example, a URL
+    /// can contain emphasis or an entity that would expose part of its path as prose.
+    /// Delimiters in an already omitted link destination do not hide its visible label.
+    fileprivate func excludeAddressTokens() throws {
+        var index = 0
+        while index < bytes.count {
+            try Task.checkCancellation()
+            if bytes[index] <= 32 {
+                index += 1
+                continue
+            }
+            let start = index
+            var skip = false
+            while index < bytes.count, bytes[index] > 32 {
+                if projection[index] == .source {
+                    switch bytes[index] {
+                    case UInt8(ascii: "/"), UInt8(ascii: "@"), PreviewByte.backslash: skip = true
+                    case UInt8(ascii: "."), UInt8(ascii: ":"):
+                        if index > start && index + 1 < bytes.count && bytes[index + 1] > 32
+                            && projection[index - 1] == .source && projection[index + 1] == .source
+                        {
+                            skip = true
+                        }
+                    default: break
+                    }
+                }
+                index += 1
+            }
+            if skip { omit(start..<index) }
+        }
+    }
+
+    fileprivate func sourceRanges(in original: String) throws -> [Range<Int>] {
+        var result: [Range<Int>] = []
+        var pending: Range<Int>?
+        func flush() throws {
+            guard let span = pending else { return }
+            guard result.count < 4096 else { throw ProseRanges.Failure.limit }
+            let utf8 = original.utf8
+            for offset in [span.lowerBound, span.upperBound] {
+                guard String.Index(utf8.index(utf8.startIndex, offsetBy: offset), within: original) != nil
+                else { throw ProseRanges.Failure.uncertain }
+            }
+            result.append(span)
+            pending = nil
+        }
+        var index = 0
+        while index < bytes.count {
+            try Task.checkCancellation()
+            if projection[index] != .source || bytes[index] == 10 || bytes[index] == 13 {
+                try flush()
+                index += 1
+                continue
+            }
+            if PreviewByte.isBlank(bytes[index]) {
+                index += 1
+                continue
+            }
+            let start = index
+            while index < bytes.count, projection[index] == .source, bytes[index] > 32 { index += 1 }
+            if start == index { throw ProseRanges.Failure.uncertain }
+            guard index - start <= 65_536 else { throw ProseRanges.Failure.limit }
+            let token = String(decoding: bytes[start..<index], as: UTF8.self)
+            guard Self.ordinaryWord(token) else {
+                try flush()
+                continue
+            }
+            if let span = pending, index - span.lowerBound > 65_536 { try flush() }
+            pending = (pending?.lowerBound ?? start)..<index
+        }
+        try flush()
+        return result
+    }
+
+    /// Prefer skipping an ambiguous token to checking a fragment of an identifier,
+    /// address, path, call or qualified name. Keep normal sentence punctuation.
+    private static func ordinaryWord(_ token: String) -> Bool {
+        var letters = 0, internalStop = false
+        for character in token {
+            if character.isLetter {
+                guard !internalStop else { return false }
+                if character.isUppercase && letters > 0 { return false }
+                letters += 1
+            } else if character.isNumber || "_/@\\`$#<>{}[]()=|+%*&~".contains(character) {
+                return false
+            } else if ".:".contains(character) && letters > 0 {
+                internalStop = true
+            }
+        }
+        return letters > 0
     }
 }

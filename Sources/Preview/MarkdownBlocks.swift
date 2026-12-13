@@ -292,7 +292,7 @@ struct MarkdownBlockParser {
     /// Table cells in the document so far, counting every row as wide as its header.
     private(set) var tableCellCount = 0
     var sourceLines: [MarkdownLine] = []
-    /// Only the reading statistics command needs per-block syntax ranges.
+    /// Reading statistics and proofreading request per-block syntax ranges.
     var prose: MarkdownProse?
     /// Source spans for explicit link discovery. Keep positions out of reference equality.
     var links: MarkdownLinkSource?
@@ -381,8 +381,10 @@ struct MarkdownBlockParser {
             if let marker = MarkdownListMarker(line) {
                 return try parseList(marker, at: index, in: lines, depth: depth, into: &blocks)
             }
-        } else if links != nil, Self.quoteContent(line) != nil || MarkdownListMarker(line) != nil {
-            // Rendering can leave deeper markers literal. A link scan cannot
+        } else if links != nil || prose?.proofreading == true,
+            Self.quoteContent(line) != nil || MarkdownListMarker(line) != nil
+        {
+            // Rendering can leave deeper markers literal. Link and prose scans cannot
             // tell where a nested example ends or which definitions it hides.
             throw MarkdownLinkSource.Failure.nesting
         }
