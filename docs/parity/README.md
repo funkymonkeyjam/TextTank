@@ -128,3 +128,11 @@ The dated additions use DS-D11, DS-D13, DS-20â€“25, DS-30, DS-42, DS-67, DS-70â€
 047 maps to FileFilters, FileFilterSheet, FolderSearch, FolderSearchFilters, FolderSearchController and FolderReplacement. FolderSearchChecks, FolderSearchControllerChecks and SearchReplacementChecks exercise filter intersections, saved definitions, keyboard use, result invalidation and changed metadata.
 
 043 maps to SmartCollection, CollectionMonitor, SmartCollectionsPanel, CollectionEditor and WorkspaceBrowserController. CollectionInventoryChecks, CollectionMonitorChecks and CollectionPanelChecks cover scoped inventory, external changes, event coalescing, inactivity, stale identity, live selection and saved definitions.
+
+## Local storage and privacy (13 December 2026)
+
+134 maps to Documents/PrivateFileStore.swift (StorageUsage) and Documents/SettingsController.swift. LocalHistoryChecks covers metadata boundaries, logical size, cancellation and preservation. DesignSettingsChecks covers discovery, partial results, announcements, keyboard dismissal and focus. This Files pane action adds no editor command or shortcut.
+
+135 maps to Connectors/RemindersConnector.swift and Documents/SettingsController.swift. ReminderChecks covers status mapping and explicit first consent. DesignSettingsChecks covers discovery, refresh, alternative routes, keyboard use and isolated failures. No new editor command, grant or entitlement.
+
+133 maps to WorkspaceBrowserCore, WorkspaceBrowserController, SettingsController, DocumentOpening, TextDocument, EditorServices, EditorGroupSurface and RecentDocumentsMenu. WorkspaceBrowserChecks covers saved exclusions, stale choices, local recents and Quick Open. DesignSettingsChecks covers the searchable Files action. WindowLayoutChecks exercises the menu and empty-group generations. DocumentOpenSaveChecks verifies Move, recovery and Undo across a private boundary. These controls add no editor command, shortcut, indexing service or entitlement.

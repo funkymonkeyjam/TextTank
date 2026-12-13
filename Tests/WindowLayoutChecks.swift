@@ -1931,6 +1931,71 @@ import EditorBridge
         let end = Date().addingTimeInterval(seconds)
         while Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
     }
+
+    private static func privateRecentFiles(surface: EditorGroupSurface, folder: URL, other: URL) throws {
+        let browser = WorkspaceBrowserController(
+            storeURL: folder.appendingPathComponent("PrivateBrowser.json"), recordsSystemRecent: false)
+        let previous = try requireValue(EditorServices.current, "133 isolated app services")
+        let provider = EditorGroupSurface.recentFilesProvider, open = EditorGroupSurface.openRecentFile
+        defer {
+            EditorServices.current = previous
+            EditorGroupSurface.recentFilesProvider = provider
+            EditorGroupSurface.openRecentFile = open
+            surface.refreshRecentFiles(force: true)
+        }
+        var services = previous
+        services.workspaceBrowserProvider = { browser }
+        EditorServices.current = services
+        let project = folder.appendingPathComponent("Private", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try browser.store.addFolder(project)
+        let root = try NavigationFavorite(at: project)
+        let hidden = project.appendingPathComponent(other.lastPathComponent)
+        try Data("private".utf8).write(to: hidden)
+        let urls = [hidden, other]
+        EditorGroupSurface.recentFilesProvider = { urls }
+        var opened: [URL] = []
+        EditorGroupSurface.openRecentFile = { opened.append($0) }
+        let menu = NSMenu(title: "Open Recent")
+        let delegate = RecentDocumentsMenu(recentFiles: { urls })
+        delegate.menuNeedsUpdate(menu)
+        surface.refreshRecentFiles(force: true)
+        spinUntil("133 empty group sees both injected recent items") { surface.recentFiles == urls }
+        let oldButton = try requireValue(surface.recentButtons.first, "133 previous empty-group button")
+        let oldItem = try requireValue(menu.items.first, "133 previous Open Recent item")
+        check(
+            delegate.validateMenuItem(oldItem) && oldItem.toolTip == hidden.path && oldButton.toolTip == hidden.path,
+            "133 both routes offer the original file before exclusion")
+        // Queue a second existence check. The policy change must retire it before its reply reaches the main queue.
+        surface.refreshRecentFiles(force: true)
+        try browser.setPrivate(true, folder: root, expected: browser.store.state)
+        check(
+            surface.recentButtons.isEmpty && surface.recentFiles.isEmpty && oldItem.menu == nil,
+            "133 policy change immediately retires cached suggestions")
+        delegate.menuNeedsUpdate(menu)
+        spinUntil("133 only the public recent remains") { surface.recentFiles == [other] }
+        let button = try requireValue(surface.recentButtons.first, "133 public button")
+        check(
+            button.title == other.lastPathComponent && button.toolTip == other.path
+                && menu.items.compactMap { $0.representedObject as? URL } == [other]
+                && menu.items.first?.title == other.lastPathComponent && menu.items.last?.title == "Clear Menu"
+                && menu.items.last?.action == nil && menu.items.last?.isEnabled == false,
+            "133 hidden duplicate names do not leak into button labels, paths or Open Recent")
+        let count = NSDocumentController.shared.documents.count
+        delegate.open(oldItem)
+        oldButton.performClick(nil)
+        check(
+            !delegate.validateMenuItem(oldItem) && NSDocumentController.shared.documents.count == count
+                && opened.isEmpty,
+            "133 retired actions cannot open a private file or a different file reusing its row")
+        try browser.setPrivate(false, folder: root, expected: browser.store.state)
+        delegate.menuNeedsUpdate(menu)
+        spinUntil("133 lifting protection refreshes empty groups") { surface.recentFiles == urls }
+        check(
+            menu.items.compactMap { $0.representedObject as? URL } == urls && !delegate.validateMenuItem(oldItem),
+            "133 removing protection restores current results without reviving an old action")
+    }
+
     static func emptyGroupHint(root: URL, app: AppDelegate, host: WorkspaceWindowController) throws {
         let window = try requireValue(host.window, "fixture: workspace window")
         let bar = try requireValue(NSApp.mainMenu, "fixture: menu bar")
@@ -2119,6 +2184,7 @@ import EditorBridge
         }
         let gone = folder.appendingPathComponent("gone.txt"), directory = folder.appendingPathComponent("a-folder")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try privateRecentFiles(surface: surface, folder: folder, other: existing[0])
         // More candidates than are ever checked: the files that exist are all past the limit.
         let unchecked = (0..<EditorGroupSurface.recentCandidateLimit).map {
             folder.appendingPathComponent("missing-\($0).txt")

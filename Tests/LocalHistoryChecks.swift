@@ -20,7 +20,86 @@ import EditorBridge
     }
     /// The store names a file by its resolved path, as the document does.
     private static func key(_ url: URL) -> String { TextDocument.canonicalDiskURL(url).path }
+
+    private static func storageUsage(in folder: URL) async throws {
+        let manager = FileManager.default
+        let root = folder.appendingPathComponent("storage-sample", isDirectory: true)
+        let missing = StorageUsage.measure(.recovery, under: root)
+        check(
+            !missing.partial && missing.bytes == 0 && missing.files == 0 && !manager.fileExists(atPath: root.path),
+            "134 inspecting an absent support directory creates nothing")
+        let history = AppStorage.url(.localHistory, under: root).appendingPathComponent(
+            String(repeating: "a", count: 64))
+        let recovery = AppStorage.url(.recovery, under: root)
+        let exports = AppStorage.url(.reminders, under: root)
+        for directory in [history, recovery, exports] {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let empty = StorageUsage.measure(.reminders, under: root)
+        check(!empty.partial && empty.files == 0 && empty.bytes == 0, "134 empty store is known")
+        let id = UUID().uuidString
+        let drafts = [
+            recovery.appendingPathComponent(id + ".json"): Data([0, 255]),
+            recovery.appendingPathComponent(id + "." + UUID().uuidString + ".utf8"): Data("only draft\r\n🏔".utf8),
+            recovery.appendingPathComponent(UUID().uuidString + ".pending"): Data([1])
+        ]
+        let receipt = exports.appendingPathComponent(UUID().uuidString + ".json")
+        let uncertain = Data(#"{"status":"uncertain"}"#.utf8)
+        for (url, data) in drafts { try data.write(to: url) }
+        try uncertain.write(to: receipt)
+        try Data([1, 2, 3]).write(to: history.appendingPathComponent("manifest.json"))
+        let sparse = history.appendingPathComponent(id + ".bytes")
+        try Data().write(to: sparse)
+        let handle = try FileHandle(forWritingTo: sparse)
+        try handle.truncate(atOffset: 64 * 1024 * 1024)
+        try handle.close()
+        let (versions, copies, receipts) = await Task.detached {
+            (
+                StorageUsage.measure(.localHistory, under: root), StorageUsage.measure(.recovery, under: root),
+                StorageUsage.measure(.reminders, under: root)
+            )
+        }.value
+        check(
+            versions.files == 2 && versions.bytes == 64 * 1024 * 1024 + 3 && !versions.partial,
+            "134 logical size includes manifests and sparse bodies without decoding the payload")
+        check(
+            copies.files == 3 && copies.bytes == drafts.values.reduce(0) { $0 + Int64($1.count) } && !copies.partial
+                && receipts.files == 1 && receipts.bytes == Int64(uncertain.count) && !receipts.partial,
+            "134 recovery files and export receipts have separate sizes")
+        let limited = StorageUsage.measure(.recovery, under: root, limit: 2)
+        let cancelled = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return StorageUsage.measure(.recovery, under: root)
+        }.value
+        check(
+            limited.partial && limited.files == 2 && cancelled.partial && cancelled.files == 0
+                && !StorageUsage.measure(.recovery, under: root, limit: 3).partial,
+            "134 entry limit and cancellation never imply complete results")
+        try manager.createSymbolicLink(at: exports.appendingPathComponent("linked"), withDestinationURL: recovery)
+        try require(mkfifo(exports.appendingPathComponent("pipe").path, 0o600) == 0, "134 synthetic pipe")
+        let incomplete = StorageUsage.measure(.reminders, under: root)
+        check(
+            incomplete.partial && incomplete.files == 1 && incomplete.bytes == Int64(uncertain.count),
+            "134 skips links and pipes without following or opening them")
+        let alias = folder.appendingPathComponent("storage-alias")
+        try manager.createSymbolicLink(at: alias, withDestinationURL: root)
+        let refused = StorageUsage.measure(.recovery, under: alias)
+        check(
+            refused.partial && refused.files == 0 && StorageUsage.measure(.recovery, under: receipt).partial,
+            "134 a symlink or invalid support directory is unavailable, not empty")
+        let deep = recovery.appendingPathComponent("1/2/3/4/5/6/7/8/9", isDirectory: true)
+        try manager.createDirectory(at: deep, withIntermediateDirectories: true)
+        try uncertain.write(to: deep.appendingPathComponent("ignored"))
+        let bounded = StorageUsage.measure(.recovery, under: root)
+        check(bounded.partial && bounded.files == 3, "134 unexpected deep tree is bounded")
+        check(
+            try Data(contentsOf: receipt) == uncertain
+                && drafts.allSatisfy { try Data(contentsOf: $0.key) == $0.value },
+            "134 preserves sole draft, pending write and uncertain export bytes")
+    }
+
     static func run(in root: URL) async throws {
+        try await storageUsage(in: root)
         let previous = EditorServices.current, priorMenu = NSApp.mainMenu
         let delegate = AppDelegate()
         delegate.installEditorServices()

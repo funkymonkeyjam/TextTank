@@ -176,9 +176,18 @@ final class TextDocumentController: NSDocumentController {
         callback.forward(controller, accepted: accepted)
     }
 
-    var recordsRecentDocuments = true
+    var recordsRecentDocuments = AppStorage.permitsLegacyDefaults
+    /// AppKit can register a document automatically on open or Save As. Both entry points
+    /// must observe the same exclusions as Workspace Browser before handing a URL to macOS.
+    func permitsRecentRegistration(_ url: URL) -> Bool {
+        recordsRecentDocuments && EditorServices.current?.workspaceBrowser?.allowsRecent(url) == true
+    }
+    override func noteNewRecentDocument(_ document: NSDocument) {
+        guard let url = document.fileURL, permitsRecentRegistration(url) else { return }
+        super.noteNewRecentDocument(document)
+    }
     override func noteNewRecentDocumentURL(_ url: URL) {
-        if recordsRecentDocuments { super.noteNewRecentDocumentURL(url) }
+        if permitsRecentRegistration(url) { super.noteNewRecentDocumentURL(url) }
     }
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if CompareCommandScope.blocksWorkspace,

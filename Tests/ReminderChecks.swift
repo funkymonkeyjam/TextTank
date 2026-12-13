@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 import Darwin
+import EventKit
 
 @MainActor final class FakeReminderStore: ReminderStore {
     var permission: ReminderPermission = .authorized
@@ -73,6 +74,13 @@ import Darwin
             let cancelConnector = RemindersConnector(
                 storageURL: root.appendingPathComponent("cancelled"), store: cancelFake)
             await Checks.section("permissions and idempotent export") {
+                check(
+                    ReminderAccess.classify(.notDetermined) == .notRequested
+                        && ReminderAccess.classify(.fullAccess) == .full
+                        && ReminderAccess.classify(.restricted) == .restricted
+                        && ReminderAccess.classify(.denied) == .denied
+                        && ReminderAccess.classify(.writeOnly) == .unavailable,
+                    "135 only full Reminders access permits export and restrictions are distinct from denial")
                 check(fake.permissionRequests == 0 && fake.saves.isEmpty, "construction has no side effects")
                 let lists = try connector.destinations()
                 check(

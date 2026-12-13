@@ -303,3 +303,25 @@ Review the line numbers and new heading order, then choose Move Section or press
 Use one selection in editable Markdown, up to 2 MiB, 100,000 lines and 10,000 headings. The outline and Markdown parser must agree on section boundaries. Empty headings, headings in lists or quotations, complex tables and unfinished markup can prevent a move. Bookmarks in the affected sections or on the following line also prevent a move.
 
 Check links and collapsed sections after moving repeated or similarly named headings. TextTank keeps link text intact. A link to the first occurrence of a heading still goes to the first occurrence, which may have changed. Review complex embedded HTML separately. TextTank checks simple code examples and comments and does not parse a full HTML document.
+
+Storage and retention
+
+Open TextTank → Settings → Files → View Storage and Retention… to check earlier versions, recovery copies and Reminder export receipts. Each size includes supporting files. A partial count means some files could not be measured. Reopen the view to check again. Looking at sizes does not clear anything.
+
+History cleanup keeps up to 20 versions per file for up to 30 days, with a combined limit of 200 MB of version data. Saves larger than 32 MiB are excluded. Recovery copies can contain your only unsaved edits. Automatic recovery pauses above 256 MiB. Export receipts help prevent duplicate reminders. Only fully confirmed exports can be cleared in Review Reminder Export History.
+
+Permissions
+
+Choose TextTank → Settings → Files → View Permissions… to check Reminders access. TextTank requests access when you choose to use the export feature. You can keep tasks in Markdown without granting access. TextTank does not use Calendar events.
+
+Open System Settings, then choose Privacy & Security and select Reminders or Files & Folders. Your administrator may limit changes. If you can open a file but cannot write to its folder, try Save Copy in an accessible location.
+
+Private folders
+
+Add the project folder to the Workspace Browser. In TextTank → Settings → Files → Private Folders…, choose the folder, review its full path and click Make Private. TextTank hides recent files there and in subfolders, stops adding them to macOS recents and removes known private entries from its local recent list. Undo cannot restore those entries. Your files stay in place. You can still open a file directly, browse the workspace and find a file by name in Quick Open. TextTank does not publish project indexes or activity suggestions.
+
+The folder choice, favorites, saved workspaces, sessions, recovery and local history can still contain paths or text. Spotlight, macOS, other apps and providers may keep independent records. A file moved outside a private folder can appear in recent files. When privacy is active, a file whose location cannot be verified may be missing from suggestions.
+
+Removing the project from the Workspace Browser keeps the privacy setting. To resume recent files, select the private entry in Private Folders and click Remove Private Setting. Earlier system records may reappear. Other private folders still apply. If you move a folder, check both the original and new locations. TextTank can still recognize the original folder after a rename.
+
+If TextTank cannot read the saved workspace, it hides recent suggestions. Cancel the recovery prompt to keep them hidden while you check the saved file. Move Aside and Start Again preserves the unreadable file but resets all private folders immediately. Review your choices again before opening files.

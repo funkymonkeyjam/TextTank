@@ -232,3 +232,17 @@ Use a disposable folder containing similarly named siblings and two Markdown fil
 ### Check live collection membership
 
 Add a disposable local folder to the workspace. Save a Smart Collection for one extension, a tag and a date. Add matching and nonmatching files in a subfolder. Retag one from another process, rename and remove it. Watch the list change without pressing Refresh. Insert a row before the selection and press Return. Verify the same file opens. Replace a selected file or the root and check for stale actions. Hide and reopen, remove a workspace folder, and compare saved definitions after Edit, Cancel and Delete. Verify original bytes and Finder tags. Check partial feedback, focus and labels at minimum size in both appearances.
+
+## Storage and retention (134)
+
+With disposable data, open Settings → Files → View Storage and Retention…. Compare the three counts with the files in each store, including supporting files. Verify the empty state and that an unavailable entry makes its category incomplete. Use Escape during inspection and reopen the sheet. Check focus and labels in both appearances. Confirm the recovery copy, unconfirmed export and earlier versions remain byte-identical.
+
+## Permissions (135)
+
+Search Settings for Reminders. Check that inspecting access leaves documents and the clipboard intact and never displays a permission prompt. Read the steps for Privacy & Security and the alternatives for protected locations. With a synthetic status provider, change full access to denied while away and return. Confirm the status refreshes. A failed System Settings launch should leave manual directions visible. Press Escape to return to Settings.
+
+## Private folders (133)
+
+In an isolated profile, add two disposable folders to the workspace. Open a file from each and open Quick Open. Use Settings → Files → Private Folders… to review one path. Cancel, reopen and choose Make Private. Check Open Recent, Reopen Recent File, the recent section of Quick Open and an empty editor group. The public file stays eligible. An isolated support directory disables system recents. Use the injected lists in WorkspaceBrowserChecks and WindowLayoutChecks for mixed public and private system entries. Explicitly select the private file in the workspace or a Smart Collection. Change text without saving, move between folders and verify both selections in a cloned view, Undo and recovery.
+
+Remove the workspace folder and restart. Its private setting should remain listed. Remove Private Setting to resume suggestions. Verify nested exclusions still apply. Old macOS records may reappear. Independent system indexing, backups and provider histories are outside this control.

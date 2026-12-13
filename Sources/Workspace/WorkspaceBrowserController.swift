@@ -149,6 +149,46 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         "The Workspace Browser will appear when this window has room for it. Choose this command to cancel."
     let languageTools = WorkspaceLanguageTools()
     let store: WorkspaceBrowserStore
+    private let recentMenus = NSHashTable<NSMenu>.weakObjects()
+
+    // DS-92, DS-97, DS-105, DS-107. Suppress suggestions only. Explicit navigation,
+    // open documents and restoration use their own identities, never this eligibility test.
+    func allowsRecent(_ url: URL) -> Bool { store.allowsRecent(url) }
+
+    func setPrivate(_ enabled: Bool, folder: NavigationFavorite, expected: WorkspaceBrowserState) throws {
+        defer {
+            if store.state.privateFolders != expected.privateFolders || store.recentPolicyUnavailable {
+                invalidateRecentSuggestions()
+            }
+        }
+        try store.setPrivate(enabled, folder: folder, expected: expected)
+    }
+
+    func recordRecent(_ url: URL, replacing original: URL? = nil) throws {
+        defer {
+            if store.recentPolicyUnavailable { invalidateRecentSuggestions() }
+        }
+        try store.noteRecent(url, replacing: original)
+    }
+
+    private func invalidateRecentSuggestions() {
+        // Retire both visible recent rows and pending Quick Open probes before an older
+        // completion can restore a now-private suggestion. No workspace rescan is needed.
+        fileChooser.panel?.form.close()
+        for menu in recentMenus.allObjects {
+            menu.cancelTracking()
+            menu.removeAllItems()
+        }
+        NotificationCenter.default.post(name: .textTankPrivateFoldersDidChange, object: self)
+        if isShown {
+            status.stringValue =
+                store.recentPolicyUnavailable
+                ? Strings.text(
+                    "privacy.unavailable", "Recent files are hidden. Check the saved workspace and reopen TextTank.")
+                : Strings.text("privacy.updated", "Updated recent files.")
+        }
+    }
+
     var rootsChanged: () -> Void = {}
     private var lastRoots: [Data]?
     let monitor = DocumentMonitor()
@@ -191,10 +231,12 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         guard !CompareCommandScope.blocksWorkspace else { return }
         fileChooser.show(
             roots: store.state.folders, documents: quickOpenDocuments(), recent: recentURLs(),
+            visibleRecents: { [weak self] in self?.store.visibleRecents($0) ?? [] },
+            recentPolicyCurrent: { [weak self] in self?.store.recentPolicyUnavailable == false },
             allowsPreview: { [weak self] entry in
                 guard let self, !CompareCommandScope.blocksWorkspace else { return false }
                 if let root = entry.root { return store.contains(root) }
-                if entry.kind != .open { return true }
+                if entry.kind == .recent { return entry.url.map(allowsRecent) == true }
                 return NSDocumentController.shared.documents.contains { item in
                     guard let document = item as? TextDocument, document.isOpen else { return false }
                     return "open:" + document.runtimeID.rawValue.uuidString == entry.id && document.fileURL == entry.url
@@ -210,6 +252,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
                     throw WorkspaceError.invalid(
                         "This workspace folder was removed. Open Quick Open again to refresh the list.")
                 }
+                if root == nil && !allowsRecent(file) { return false }
                 return try openOfferingEncoding(file) != nil
             },
             addFolder: { [weak self] in self?.addFolder(nil) })
@@ -279,7 +322,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     private var refreshOmissions: (online: Int, incomplete: Bool)?
     private let recordsSystemRecent: Bool
     init(storeURL: URL? = nil, recordsSystemRecent: Bool = true) {
-        self.recordsSystemRecent = recordsSystemRecent
+        self.recordsSystemRecent = recordsSystemRecent && AppStorage.permitsLegacyDefaults
         store = WorkspaceBrowserStore(url: storeURL ?? AppStorage.url(.workspace))
         super.init()
         monitor.onStatus = { [weak self] value in self?.monitorStatus.stringValue = value.message }
@@ -369,6 +412,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     ) -> Bool { false }
     /// This controller is the delegate of its recent-files submenus only.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        recentMenus.add(menu)
         menu.removeAllItems()
         for url in recentURLs() {
             let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
@@ -380,10 +424,9 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     private func recentURLs() -> [URL] {
         var seen = Set<String>()
-        return (store.state.recent + (recordsSystemRecent ? NSDocumentController.shared.recentDocumentURLs : [])).filter
-        {
-            seen.insert($0.standardizedFileURL.path).inserted
-        }.prefix(100).map { $0 }
+        let system = recordsSystemRecent ? NSDocumentController.shared.recentDocumentURLs : []
+        let candidates = (store.state.recent + system).filter { seen.insert($0.standardizedFileURL.path).inserted }
+        return Array(store.visibleRecents(candidates).prefix(100))
     }
     @objc private func toggleMonitor(_ sender: NSMenuItem) {
         guard !CompareCommandScope.blocksWorkspace else { return }
@@ -703,7 +746,11 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     }
     @objc func addFolder(_ sender: Any?) {
         guard !CompareCommandScope.blocksWorkspace else { return }
-        do { guard try StoreRecovery.ensureWritable(store.loadState) else { return } } catch {
+        do {
+            let reset = store.loadError != nil
+            guard try StoreRecovery.ensureWritable(store.loadState, resetsPrivateFolders: true) else { return }
+            if reset { invalidateRecentSuggestions() }
+        } catch {
             TTAlert.present(error)
             return
         }
@@ -734,10 +781,16 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             refresh(nil)
         } catch { TTAlert.present(error) }
     }
-    /// File > Workspace > Reopen Recent File, and a recent file's button in an empty editor group.
+    /// Detached menu items are stale even if the private setting has since been removed.
     @objc func openRecent(_ sender: NSMenuItem) {
-        guard !CompareCommandScope.blocksWorkspace else { return }
-        guard let url = sender.representedObject as? URL else { return }
+        guard let menu = sender.menu, recentMenus.contains(menu), let url = sender.representedObject as? URL else {
+            return
+        }
+        openRecentFile(url)
+    }
+
+    func openRecentFile(_ url: URL) {
+        guard !CompareCommandScope.blocksWorkspace, allowsRecent(url) else { return }
         do { _ = try openOfferingEncoding(url) } catch { present(error) }
     }
     @objc func openSelected(_ sender: Any?) {
@@ -933,8 +986,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
 
     private func didOpenFile(_ url: URL) {
         reloadDocuments()
-        if recordsSystemRecent { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-        do { try store.noteRecent(url) } catch {
+        if recordsSystemRecent && allowsRecent(url) { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+        do { try recordRecent(url) } catch {
             status.stringValue = "Opened file; recent history could not be saved: \(error.localizedDescription)"
         }
     }

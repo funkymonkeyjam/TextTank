@@ -68,6 +68,129 @@ package enum AppStorage {
     }
 }
 
+/// On-demand logical sizes for Settings. Each regular directory entry counts once, including
+/// manifests and unfinished writes. This is a sample, not an estimate of reclaimable space.
+/// Never call a store's loader here: some repair or remove files during a normal inventory.
+package enum StorageUsage {
+    package struct Result: Sendable {
+        package let bytes: Int64
+        package let files: Int
+        package let partial: Bool
+    }
+
+    private static let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK
+
+    /// Call off the main thread. Missing stores are empty. Any other failure leaves the size incomplete.
+    package static func measure(_ location: AppStorage.Location, under root: URL, limit: Int = 20000) -> Result {
+        let unknown = Result(bytes: 0, files: 0, partial: true)
+        guard location == .localHistory || location == .recovery || location == .reminders,
+            !Task.isCancelled, (try? PrivateFileStore.validateLocalURL(root)) != nil
+        else { return unknown }
+        do {
+            return try FileResidency.withoutDownloads {
+                var scan = Scan(remaining: min(20000, max(0, limit)))
+                let path = FileResidency.noFollowPath(root.path)
+                guard FileResidency.onLocalMount(path) else { return unknown }
+                let support = open(path, flags)
+                guard support >= 0 else { return Result(bytes: 0, files: 0, partial: errno != ENOENT) }
+                defer { close(support) }
+                var base = stat(), volume = statfs()
+                guard fstat(support, &base) == 0, base.st_flags & UInt32(SF_DATALESS) == 0,
+                    fstatfs(support, &volume) == 0, volume.f_flags & UInt32(MNT_LOCAL) != 0
+                else { return unknown }
+                var store = stat()
+                if fstatat(support, location.rawValue, &store, AT_SYMLINK_NOFOLLOW) == 0 {
+                    guard store.st_dev == base.st_dev else { return unknown }
+                    scan.visit(location.rawValue, in: support, expected: store, depth: 0)
+                } else if errno != ENOENT {
+                    return unknown
+                }
+                let current = open(path, flags)
+                guard current >= 0 else { return unknown }
+                defer { close(current) }
+                var after = stat()
+                guard fstat(current, &after) == 0, base.st_dev == after.st_dev, base.st_ino == after.st_ino
+                else { return unknown }
+                return Result(bytes: scan.bytes, files: scan.files, partial: scan.partial || scan.stopped)
+            }
+        } catch { return unknown }
+    }
+
+    private struct Scan {
+        var remaining: Int
+        var bytes: Int64 = 0
+        var files = 0
+        var partial = false
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        var stopped: Bool { remaining < 0 || Task.isCancelled || ProcessInfo.processInfo.systemUptime >= deadline }
+
+        mutating func visit(_ name: String, in parent: Int32, expected: stat, depth: Int) {
+            guard !stopped, depth <= 8, expected.st_mode & S_IFMT == S_IFDIR,
+                expected.st_flags & UInt32(SF_DATALESS) == 0
+            else {
+                partial = true
+                return
+            }
+            let fd = openat(parent, name, StorageUsage.flags)
+            guard fd >= 0 else {
+                partial = true
+                return
+            }
+            var opened = stat()
+            guard fstat(fd, &opened) == 0, opened.st_dev == expected.st_dev, opened.st_ino == expected.st_ino,
+                opened.st_flags & UInt32(SF_DATALESS) == 0, let directory = fdopendir(fd)
+            else {
+                close(fd)
+                partial = true
+                return
+            }
+            defer { closedir(directory) }
+            while !stopped {
+                errno = 0
+                guard let entry = readdir(directory) else {
+                    if errno != 0 { partial = true }
+                    break
+                }
+                let child = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+                    pointer.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                        String(validatingCString: $0)
+                    }
+                }
+                if child == "." || child == ".." { continue }
+                remaining -= 1
+                if stopped { return }
+                var info = stat()
+                guard let child, fstatat(fd, child, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                    info.st_dev == expected.st_dev, info.st_flags & UInt32(SF_DATALESS) == 0
+                else {
+                    partial = true
+                    continue
+                }
+                switch info.st_mode & S_IFMT {
+                case S_IFDIR: visit(child, in: fd, expected: info, depth: depth + 1)
+                case S_IFREG:
+                    let (total, overflow) = bytes.addingReportingOverflow(info.st_size)
+                    guard !overflow, info.st_size >= 0 else {
+                        partial = true
+                        continue
+                    }
+                    bytes = total
+                    files += 1
+                default: partial = true
+                }
+            }
+            var after = stat()
+            if fstatat(parent, name, &after, AT_SYMLINK_NOFOLLOW) != 0
+                || after.st_dev != expected.st_dev || after.st_ino != expected.st_ino
+                || after.st_ctimespec.tv_sec != expected.st_ctimespec.tv_sec
+                || after.st_ctimespec.tv_nsec != expected.st_ctimespec.tv_nsec
+            {
+                partial = true
+            }
+        }
+    }
+}
+
 /// One latch for a failed store load. Save boundaries call requireWritable, not just UI callers.
 /// Moving aside is an explicit operation on the entry itself, never a copy through a symlink.
 final package class StoreLoadState {

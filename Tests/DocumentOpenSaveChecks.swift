@@ -199,6 +199,25 @@ extension DocumentChecks {
                 try attempt(destination) != nil && Data(contentsOf: renamed) == saved,
                 "unavailable folder preserves original")
             try files.createDirectory(at: folder2, withIntermediateDirectories: false)
+            // Exercise a private relocation with live clones and unsaved edits. Check the
+            // registration decision without handing any URL to the system recent list.
+            let browser = WorkspaceBrowserController(
+                storeURL: area.appendingPathComponent("private-move.json"), recordsSystemRecent: false)
+            var services = EditorServices.current ?? EditorServices()
+            services.workspaceBrowserProvider = { browser }
+            EditorServices.current = services
+            try browser.store.addFolder(folder2)
+            try browser.recordRecent(renamed)
+            let exclusion = try NavigationFavorite(at: folder2)
+            try browser.setPrivate(true, folder: exclusion, expected: browser.store.state)
+            let prior = documents.recordsRecentDocuments
+            defer { documents.recordsRecentDocuments = prior }
+            documents.recordsRecentDocuments = true
+            let allowsPublic = documents.permitsRecentRegistration(renamed)
+            documents.recordsRecentDocuments = false
+            check(
+                allowsPublic && !documents.permitsRecentRegistration(renamed),
+                "133 public registrations remain eligible only outside isolation")
             let moving = try requireValue(DocumentLocationTarget(pane), "move capture")
             moving.move(to: folder2)
             try require(
@@ -209,11 +228,22 @@ extension DocumentChecks {
                     && pane.activeEditor.selectionSnapshot == firstSelection
                     && clone.activeEditor.selectionSnapshot == secondSelection,
                 "Move transfers saved bytes while both views keep unsaved edits and selections")
+            documents.recordsRecentDocuments = true
+            let allowsPrivate = documents.permitsRecentRegistration(destination)
+            documents.recordsRecentDocuments = false
+            check(
+                !allowsPrivate && browser.store.state.recent.isEmpty
+                    && WorkspaceBrowserStore(url: browser.store.url).state.recent.isEmpty,
+                "133 Move retires the old public path without registering its private destination")
             spinUntil("recovery follows Move") {
                 let copy = try TextDocument.recovery.load(id: recovery)
                 return copy.originalURL == destination.absoluteString && copy.text.utf8.elementsEqual(text.utf8)
             }
             try require(try attempt(renamed) == nil, "move back before Undo")
+            check(
+                browser.store.state.recent == [renamed.standardizedFileURL]
+                    && WorkspaceBrowserStore(url: browser.store.url).state.recent == [renamed.standardizedFileURL],
+                "133 Move out of a private folder restores ordinary local recents")
             clone.activeEditor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
             check(doc.editor.checkedUTF8Data == saved, "the original Undo stack survives in both views")
             try saved.write(to: renamed, options: .atomic)

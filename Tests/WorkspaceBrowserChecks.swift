@@ -12,6 +12,279 @@ import os
     @MainActor static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
+    @MainActor private static func privateFolderChecks(_ root: URL) throws {
+        let fm = FileManager.default
+        func directory(_ name: String) throws -> URL {
+            let result = root.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: result, withIntermediateDirectories: true)
+            return result
+        }
+        let folder = try directory("Café"), nested = try directory("Café/Nested")
+        let sibling = try directory("Café-other")
+        let secret = nested.appendingPathComponent("Plans.txt"),
+            publicFile = sibling.appendingPathComponent("Plans.txt")
+        let missing = sibling.appendingPathComponent("offline.txt")
+        let ambiguous = root.appendingPathComponent("CAFÉ/unavailable.txt")
+        let bytes = Data("One\r\n二 🪐\n".utf8)
+        try bytes.write(to: secret)
+        try bytes.write(to: publicFile)
+        let configuration = root.appendingPathComponent("state.json")
+        let legacy = WorkspaceBrowserState(folders: [folder], recent: [secret, publicFile, missing, ambiguous])
+        try JSONEncoder().encode(legacy).write(to: configuration)
+        let browser = WorkspaceBrowserController(storeURL: configuration, recordsSystemRecent: false)
+        let store = browser.store
+        let previous = EditorServices.current
+        var services = previous ?? EditorServices()
+        services.workspaceBrowserProvider = { browser }
+        EditorServices.current = services
+        defer { EditorServices.current = previous }
+        let publicList = try (0..<100).map { number in
+            let url = sibling.appendingPathComponent("Example-\(number).txt")
+            try bytes.write(to: url)
+            return url
+        }
+        let baseline = ProcessInfo.processInfo.systemUptime
+        let all = store.visibleRecents(publicList)
+        let before = ProcessInfo.processInfo.systemUptime - baseline
+        check(
+            store.state == legacy && store.state.privateFolders == nil && store.allowsRecent(missing)
+                && all == publicList,
+            "133 legacy workspace records have no exclusions or extra file checks")
+        let menu = try requireValue(browser.recentFilesMenuItem().submenu, "133 workspace recent menu")
+        browser.menuNeedsUpdate(menu)
+        let old = try requireValue(menu.items.first { $0.representedObject as? URL == secret }, "133 prior local item")
+        let provider = RecentDocumentsMenu(recentFiles: { [secret, publicFile] })
+        let system = NSMenu()
+        provider.menuNeedsUpdate(system)
+        let oldSystem = try requireValue(
+            system.items.first { $0.representedObject as? URL == secret }, "133 prior system item")
+        let record = try NavigationFavorite(at: folder)
+        let other = try NavigationFavorite(at: sibling)
+        rejects("133 cannot protect an unrelated folder") {
+            try store.setPrivate(true, folder: other, expected: store.state)
+        }
+        let gate = DispatchSemaphore(value: 0), started = OSAllocatedUnfairLock(initialState: false)
+        let chooser = browser.fileChooser
+        chooser.pool = FileProbePool(width: 2, ceiling: 4)
+        chooser.probe = { url in
+            if url == publicFile {
+                started.withLock { $0 = true }
+                _ = gate.wait(timeout: .now() + 5)
+            }
+            return QuickOpenList.inspect(url)
+        }
+        defer {
+            gate.signal()
+            chooser.panel?.form.close()
+        }
+        browser.quickOpen(nil)
+        let pending = try requireValue(chooser.panel, "133 pending Quick Open")
+        spinUntil("133 outstanding recent probe") { started.withLock { $0 } }
+        let stale = WorkspaceBrowserStore(url: configuration)
+        try browser.setPrivate(true, folder: record, expected: legacy)
+        gate.signal()
+        spinUntil("133 closed pending chooser") { chooser.pool.busy == 0 && chooser.panel == nil }
+        check(
+            !pending.form.window.isVisible && menu.items.isEmpty && system.items.isEmpty
+                && !provider.validateMenuItem(oldSystem),
+            "133 changed policy retires Quick Open and previously displayed local and system records")
+        browser.openRecent(old)
+        provider.open(oldSystem)
+        check(
+            NSDocumentController.shared.document(for: secret) == nil,
+            "133 stale menu choices cannot open a private file")
+        browser.menuNeedsUpdate(menu)
+        provider.menuNeedsUpdate(system)
+        check(
+            menu.items.compactMap { $0.representedObject as? URL } == [publicFile]
+                && system.items.compactMap { $0.representedObject as? URL } == [publicFile]
+                && system.items.first?.title == "Plans.txt" && system.items.last?.action == nil,
+            "133 both menus filter before showing titles or paths and isolate system Clear Menu")
+        check(
+            store.state.recent == [publicFile, missing, ambiguous] && store.state.privateFolders == [record]
+                && !store.allowsRecent(secret) && store.allowsRecent(publicFile) && !store.allowsRecent(missing)
+                && WorkspaceBrowserStore(url: configuration).state == store.state,
+            "133 publish prunes private records and retains an unavailable sibling without displaying it")
+        check(
+            store.state.recent.contains(ambiguous) && !store.allowsRecent(ambiguous),
+            "133 a folded-only overlap withheld from view does not erase an uncertain prior path")
+        try browser.setPrivate(false, folder: record, expected: store.state)
+        browser.openRecent(old)
+        provider.open(oldSystem)
+        check(
+            old.menu == nil && browser.allowsRecent(secret) && NSDocumentController.shared.document(for: secret) == nil,
+            "133 detached items stay inactive even after removing protection")
+        try browser.setPrivate(true, folder: record, expected: store.state)
+        check(stale.recentPolicyUnavailable && !stale.allowsRecent(secret), "133 older writers fail closed")
+        rejects("133 stale reader cannot overwrite private settings") { try stale.noteRecent(publicFile) }
+        rejects("133 stale choice refused") { try browser.setPrivate(false, folder: record, expected: legacy) }
+        var reset = store.state
+        reset.privateFolders = nil
+        rejects("133 ordinary saves cannot remove protection") { try store.save(reset) }
+        let explicit = try browser.open(secret)
+        check(
+            explicit.editor.checkedUTF8Data == bytes && !explicit.isDocumentEdited
+                && !store.state.recent.contains(secret),
+            "133 deliberate private open preserves exact text without adding a recent file")
+        explicit.close()
+        chooser.probe = QuickOpenList.inspect
+        browser.quickOpen(nil)
+        let refreshed = try requireValue(chooser.panel, "133 refreshed chooser")
+        spinUntil("133 refreshed inventory") { chooser.isComplete }
+        check(
+            refreshed.displayedRows.filter { $0.accessory == "Recent" }.count == 1
+                && refreshed.displayedRows.contains { $0.accessory == "Workspace" && $0.title == "Plans.txt" },
+            "133 deliberate workspace search still lists a protected file separately from public recents")
+        refreshed.form.close()
+        let alias = root.appendingPathComponent("alias.txt"), hardLink = root.appendingPathComponent("hard.txt")
+        let finderAlias = root.appendingPathComponent("Plans alias")
+        try URL.writeBookmarkData(secret.bookmarkData(options: .suitableForBookmarkFile), to: finderAlias)
+        check(
+            try finderAlias.resourceValues(forKeys: [.isAliasFileKey]).isAliasFile == true
+                && !store.allowsRecent(finderAlias),
+            "133 Finder alias files outside the folder cannot become suggestions")
+        check(
+            FileResidency.onLocalMount(root.path) && !FileResidency.onLocalMount("relative/path")
+                && !FileResidency.onLocalMount(root.path + "/../unverified"),
+            "133 mount preflight accepts local absolute paths and rejects traversal")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: secret)
+        try fm.linkItem(at: secret, to: hardLink)
+        let link = root.appendingPathComponent("link", isDirectory: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: folder)
+        check(
+            !store.allowsRecent(alias) && !store.allowsRecent(hardLink)
+                && !store.allowsRecent(link.appendingPathComponent("Nested/Plans.txt"))
+                && !store.allowsRecent(root.appendingPathComponent("CAFE\u{301}/Nested/Plans.txt")),
+            "133 links, alternate case and composed paths cannot bypass a private folder")
+        try fm.removeItem(at: hardLink)
+        try store.addFolder(nested)
+        let child = try NavigationFavorite(at: nested)
+        try store.setPrivate(true, folder: child, expected: store.state)
+        try store.setPrivate(false, folder: record, expected: store.state)
+        check(!store.allowsRecent(secret), "133 removing an outer rule preserves nested exclusions")
+        try store.setPrivate(true, folder: record, expected: store.state)
+        try store.setPrivate(false, folder: child, expected: store.state)
+        try store.removeFolder(folder)
+        let renamed = root.appendingPathComponent("Moved", isDirectory: true)
+        try fm.moveItem(at: folder, to: renamed)
+        let movedFile = renamed.appendingPathComponent("Nested/Plans.txt")
+        _ = try directory("Café/Nested")
+        try bytes.write(to: secret)
+        let reloaded = WorkspaceBrowserStore(url: configuration)
+        check(
+            !reloaded.allowsRecent(movedFile) && !reloaded.allowsRecent(secret) && reloaded.allowsRecent(publicFile),
+            "133 folder removal, relocation and restart protect the original identity and replacement path")
+        let start = ProcessInfo.processInfo.systemUptime
+        let filtered = reloaded.visibleRecents(publicList)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        print(
+            "133 recent filter 100 candidates, seconds without protection \(before), with protection \(elapsed), public results \(filtered.count)"
+        )
+        check(
+            !filtered.isEmpty && filtered.elementsEqual(publicList.prefix(filtered.count)) && elapsed < 0.1,
+            "133 aggregate recent file checks bound metadata work and keep public rows")
+        let cycleStart = ProcessInfo.processInfo.systemUptime
+        var candidates = 0, results = 0
+        for group in 0..<4 {
+            let paths = Array(publicList[(group * 20)..<(group * 20 + 20)])
+            candidates += reloaded.visibleRecents(paths).count
+        }
+        let cycleMiddle = ProcessInfo.processInfo.systemUptime
+        for group in 0..<4 {
+            let paths = Array(publicList[(80 + group * 5)..<(85 + group * 5)])
+            results += reloaded.visibleRecents(paths).count
+        }
+        let cycleEnd = ProcessInfo.processInfo.systemUptime
+        print(
+            "133 four empty groups, 4x20 in \(cycleMiddle - cycleStart) s, 4x5 in \(cycleEnd - cycleMiddle) s, rows \(candidates) + \(results)"
+        )
+        check(candidates == 80 && results == 20, "133 four empty groups filter distinct local candidates and results")
+        try reloaded.setPrivate(false, folder: record, expected: reloaded.state)
+        check(
+            reloaded.allowsRecent(movedFile) && reloaded.allowsRecent(secret)
+                && !reloaded.state.recent.contains(secret),
+            "133 explicit removal accepts a stale reference and does not invent prior local records")
+        try reloaded.addFolder(folder)
+        rejects("133 old folder choice cannot protect its replacement") {
+            try reloaded.setPrivate(true, folder: record, expected: reloaded.state)
+        }
+        let newFolder = try NavigationFavorite(at: folder)
+        let linkFile = try NavigationFavorite(at: publicFile)
+        // A separate writer does not post the browser's in-process change notification.
+        // Hold the first reader's recent probe until the policy on disk has changed.
+        let concurrent = root.appendingPathComponent("writer.json")
+        let reader = WorkspaceBrowserController(storeURL: concurrent, recordsSystemRecent: false)
+        try reader.store.noteRecent(secret)
+        let expectedProbe = try requireValue(reader.store.state.recent.first, "133 saved recent probe target")
+        check(reader.store.state.recent == [secret.standardizedFileURL], "133 reader probes the exact saved URL")
+        let writer = WorkspaceBrowserStore(url: concurrent)
+        let delayed = reader.fileChooser
+        let active = OSAllocatedUnfairLock(initialState: false)
+        let resume = DispatchSemaphore(value: 0)
+        defer {
+            resume.signal()
+            delayed.panel?.form.close()
+        }
+        delayed.pool = FileProbePool(width: 2, ceiling: 4)
+        delayed.probe = { url in
+            if url == expectedProbe {
+                active.withLock { $0 = true }
+                _ = resume.wait(timeout: .now() + 5)
+            }
+            return QuickOpenList.inspect(url)
+        }
+        reader.quickOpen(nil)
+        let waiting = try requireValue(delayed.panel, "133 other writer pending chooser")
+        spinUntil("133 second writer recent probe is waiting") { active.withLock { $0 } }
+        try writer.addFolder(folder)
+        try writer.setPrivate(true, folder: newFolder, expected: writer.state)
+        resume.signal()
+        spinUntil("133 pending reply after external change") {
+            delayed.pool.busy == 0 && (delayed.panel == nil || delayed.isComplete)
+        }
+        check(
+            reader.store.recentPolicyUnavailable && !reader.allowsRecent(secret)
+                && (!waiting.form.window.isVisible || !waiting.displayedRows.contains { $0.accessory == "Recent" }),
+            "133 a second writer's new privacy setting prevents a delayed recent row from reappearing")
+        delayed.panel?.form.close()
+        let populated = root.appendingPathComponent("populated.json")
+        let existing = WorkspaceBrowserController(storeURL: populated, recordsSystemRecent: false)
+        try existing.store.noteRecent(secret)
+        existing.quickOpen(nil)
+        let shown = try requireValue(existing.fileChooser.panel, "133 populated chooser")
+        spinUntil("133 recent row before a second publication") {
+            existing.fileChooser.isComplete && shown.displayedRows.contains { $0.accessory == "Recent" }
+        }
+        let later = WorkspaceBrowserStore(url: populated)
+        try later.addFolder(folder)
+        try later.setPrivate(true, folder: newFolder, expected: later.state)
+        shown.filter.stringValue = "Plans"
+        shown.refresh()
+        check(
+            existing.fileChooser.isComplete && !shown.displayedRows.contains { $0.accessory == "Recent" }
+                && !existing.fileChooser.canPreviewSelection,
+            "133 refreshing a populated chooser discards cached recents after a second writer")
+        shown.form.close()
+        let invalidNull = Data(#"{"version":1,"folders":[],"recent":[],"privateFolders":null}"#.utf8)
+        try invalidNull.write(to: configuration, options: .atomic)
+        let nullPolicy = WorkspaceBrowserStore(url: configuration)
+        check(
+            nullPolicy.loadError != nil && !nullPolicy.allowsRecent(publicFile),
+            "133 explicit null is not a legacy policy")
+        for invalid in [[record, newFolder], [linkFile], Array(repeating: record, count: 101)] {
+            var broken = reloaded.state
+            broken.privateFolders = invalid
+            let damaged = try JSONEncoder().encode(broken)
+            try damaged.write(to: configuration, options: .atomic)
+            let blocked = WorkspaceBrowserStore(url: configuration)
+            check(
+                try blocked.loadError != nil && !blocked.allowsRecent(publicFile)
+                    && blocked.visibleRecents(publicList).isEmpty
+                    && Data(contentsOf: configuration) == damaged,
+                "133 malformed private folder list blocks disclosure and preserves unreadable bytes")
+        }
+    }
+
     @MainActor static func tagFilterChecks(
         _ browser: WorkspaceBrowserController, folder: URL, section: Any, root: WorkspaceBrowserNode
     ) throws {
@@ -731,6 +1004,7 @@ import os
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
                 return TextDocument.canonicalDiskURL(url)
             }
+            try privateFolderChecks(scratch("privacy"))
             try collectionInventoryChecks(scratch("inventory"))
             try collectionMonitorChecks(scratch("monitor"))
             try collectionPanelChecks(scratch("panel"))

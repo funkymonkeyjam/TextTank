@@ -23,6 +23,8 @@ import NativeSearch
             "settings.close", "settings.reset", "settings.font.choose", "settings.shortcuts.recorder",
             "settings.shortcuts.default", "settings.shortcuts.clear", "settings.shortcuts.resetAll",
             "settings.shortcuts.replace", "settings.shortcuts.cancel", "settings.reveal", "settings.clearLocalHistory",
+            "settings.storage.close", "settings.permissions.open", "settings.permissions.close",
+            "settings.privateFolders.cancel", "settings.privateFolders.apply",
             "automation.create",
             "automation.edit",
             "automation.rules", "automation.duplicate", "automation.delete", "automation.favorite", "automation.json"
@@ -302,7 +304,9 @@ import NativeSearch
                 "files",
                 [
                     "settings.atLaunch", "settings.externalChanges", "settings.keepUntitledOnQuit",
-                    "settings.keepLocalHistory", "settings.clearLocalHistory", "settings.toolSearchPath",
+                    "settings.keepLocalHistory", "settings.storage", "settings.permissions", "settings.privateFolders",
+                    "settings.clearLocalHistory",
+                    "settings.toolSearchPath",
                     "settings.reveal"
                 ]
             ),
@@ -560,7 +564,7 @@ import NativeSearch
         try search("local history", in: window)
         let clearHistory: NSButton = try control("settings.clearLocalHistory", window)
         check(
-            shownSettings(window) == ["settings.keepLocalHistory", "settings.clearLocalHistory"]
+            shownSettings(window) == ["settings.keepLocalHistory", "settings.storage", "settings.clearLocalHistory"]
                 && clearHistory.title == "Clear Local History…" && clearHistory.action != nil,
             "V6 Clear Local History… is a row of the Files pane, found with the setting it belongs to")
         try search("", in: window)
@@ -1277,6 +1281,386 @@ import NativeSearch
                 && text(try row("Fixture › Second"), 2) == "Default · Same key as “Fixture › First”",
             "V8 commands on the same key are marked in words: \(text(try row("Fixture › First"), 2))")
     }
+    private static func storageChecks(root: URL) throws {
+        let support = root.appendingPathComponent("storage-review", isDirectory: true)
+        let manager = FileManager.default
+        let history = AppStorage.url(.localHistory, under: support)
+        let recovery = AppStorage.url(.recovery, under: support)
+        let receipts = AppStorage.url(.reminders, under: support)
+        for folder in [history, recovery, receipts] {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let samples = [
+            history.appendingPathComponent("manifest.json"): Data(repeating: 1, count: 25),
+            history.appendingPathComponent("version"): Data(repeating: 2, count: 82),
+            recovery.appendingPathComponent("sole.pending"): Data(repeating: 3, count: 155),
+            receipts.appendingPathComponent("uncertain.json"): Data(repeating: 4, count: 97)
+        ]
+        for (url, data) in samples { try data.write(to: url) }
+        let controller = SettingsController(url: AppStorage.url(.settings, under: support))
+        let previous = RuntimeEnvironment.dependencies
+        var announcements: [String] = []
+        var environment = RuntimeEnvironment.current
+        environment.announce = { message, window in
+            if (window as? NSWindow)?.identifier?.rawValue == "settings.storage.sheet" {
+                announcements.append(message)
+            }
+        }
+        RuntimeEnvironment.dependencies = environment
+        defer { RuntimeEnvironment.dependencies = previous }
+        controller.showSettings(nil)
+        let parent = try requireValue(FormPanel.visible.last, "134 Settings")
+        defer { parent.close() }
+        let window = parent.window
+        try choosePane("files", in: window)
+        let opener = try button("settings.storage", window)
+        checkNativeButtons(window)
+        let nativeNames = NSAccessibility.unignoredChildrenForOnlyChild(from: opener).flatMap {
+            [nativeText($0, selector: "accessibilityLabel"), nativeText($0, selector: "accessibilityTitle")]
+        }
+        check(
+            opener.accessibilityLabel() == "View Storage and Retention…" && nativeNames.contains(opener.title),
+            "134 the native button names the storage and retention action")
+        try recordReviewAppearances(window, as: "134-files")
+        try search("View Storage and Retention", in: window)
+        check(shownSettings(window) == ["settings.storage"], "134 search finds the visible action title")
+        try search("recovery receipts", in: window)
+        check(shownSettings(window) == ["settings.storage"], "134 searchable separately from Clear Local History")
+        window.makeFirstResponder(opener)
+        opener.performClick(nil)
+        let sheet = try requireValue(window.attachedSheet, "134 storage sheet")
+        let close = try button("settings.storage.close", sheet)
+        check(
+            sheet.sheetParent === window && NSApp.modalWindow == nil && sheet.initialFirstResponder === close
+                && close.keyEquivalent == "\u{1b}" && !close.hasDestructiveAction,
+            "134 only Settings is blocked and Escape closes the sheet")
+        checkNativeButtons(sheet)
+        let labels = try [history, recovery, receipts].map {
+            try field("settings.storage." + $0.lastPathComponent, sheet)
+        }
+        _ = spinUntil("134 storage results") { announcements.count == 1 }
+        for (index, bytes) in [107, 155, 97].enumerated() {
+            let value = labels[index].stringValue
+            check(
+                value.contains(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                    && value.contains(index == 0 ? "2 files" : "1 file")
+                    && announcements.first?.contains(value) == true,
+                "134 separate sizes and counts announced for \(value)")
+        }
+        sheet.setContentSize(sheet.contentMinSize)
+        let content = try requireValue(sheet.contentView, "134 sheet content")
+        content.layoutSubtreeIfNeeded()
+        let fields = descendants(content).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        let copy = fields.map(\.stringValue).joined(separator: " ")
+        check(
+            [
+                "At cleanup", "20 earlier versions", "30 days", "200 MB", "32 MiB", "only copies",
+                "pauses above 256 MiB",
+                "fully confirmed", "supporting files"
+            ].allSatisfy {
+                copy.contains($0)
+            }
+                && fields.allSatisfy {
+                    !$0.isEditable
+                        && content.bounds.insetBy(dx: -1, dy: -1).contains($0.convert($0.bounds, to: content))
+                },
+            "134 read-only retention guidance fits at minimum size")
+        try recordReviewAppearances(sheet, as: "134-storage")
+        let escape = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
+            ),
+            "134 Escape")
+        sheet.sendEvent(escape)
+        _ = spinUntil("134 Escape restores focus") { window.attachedSheet == nil && window.firstResponder === opener }
+
+        try manager.createSymbolicLink(at: recovery.appendingPathComponent("link"), withDestinationURL: history)
+        opener.performClick(nil)
+        let partial = try requireValue(window.attachedSheet, "134 reopened storage sheet")
+        _ = spinUntil("134 incomplete scan announced") { announcements.count == 2 }
+        check(
+            try field("settings.storage.Recovery", partial).stringValue.contains("Partial")
+                && field("settings.storage.note", partial).stringValue.contains("supporting files")
+                && announcements.last?.contains("Partial") == true,
+            "134 skipped links trigger a visible and announced partial count")
+        try recordReviewAppearances(partial, as: "134-partial")
+        try button("settings.storage.close", partial).performClick(nil)
+        _ = spinUntil("134 Close") { window.attachedSheet == nil }
+        opener.performClick(nil)
+        let interrupted = try requireValue(window.attachedSheet, "134 pending inspection")
+        parent.close()
+        _ = spinUntil("134 inspection closes with Settings") { !interrupted.isVisible }
+        check(
+            try !manager.fileExists(atPath: controller.url.path)
+                && samples.allSatisfy { try Data(contentsOf: $0.key) == $0.value },
+            "134 closing and inspecting preserve sole recovery, receipts and earlier versions without writing Settings")
+    }
+
+    private static func permissionChecks(root: URL) throws {
+        let support = root.appendingPathComponent("permissions-review", isDirectory: true)
+        let controller = SettingsController(url: AppStorage.url(.settings, under: support))
+        try require(!AppStorage.permitsLegacyDefaults, "135 isolated support directory")
+        check(
+            controller.reminderAccess() == .unavailable && !controller.openSystemSettings(),
+            "135 isolated defaults neither inspect protected data nor open other apps")
+        var access = ReminderAccess.notRequested
+        var reads = 0, launches = 0
+        var canOpen = false
+        controller.reminderAccess = {
+            reads += 1
+            return access
+        }
+        controller.openSystemSettings = {
+            launches += 1
+            return canOpen
+        }
+        var announcements: [String] = []
+        let previous = RuntimeEnvironment.dependencies
+        var environment = RuntimeEnvironment.current
+        environment.announce = { message, window in
+            if (window as? NSWindow)?.identifier?.rawValue == "settings.permissions.sheet" {
+                announcements.append(message)
+            }
+        }
+        RuntimeEnvironment.dependencies = environment
+        defer { RuntimeEnvironment.dependencies = previous }
+        controller.showSettings(nil)
+        let parent = try requireValue(FormPanel.visible.last, "135 Settings")
+        defer { parent.close() }
+        let window = parent.window
+        try choosePane("files", in: window)
+        let opener = try button("settings.permissions", window)
+        try search("View Permissions", in: window)
+        check(shownSettings(window) == ["settings.permissions"], "135 search finds the visible action title")
+        try search("Calendar privacy", in: window)
+        let names = NSAccessibility.unignoredChildrenForOnlyChild(from: opener).flatMap {
+            [nativeText($0, selector: "accessibilityLabel"), nativeText($0, selector: "accessibilityTitle")]
+        }
+        check(
+            shownSettings(window) == ["settings.permissions"] && names.contains("View Permissions…")
+                && reads == 0 && launches == 0,
+            "135 named searchable action checks nothing until opened")
+        window.makeFirstResponder(opener)
+        opener.performClick(nil)
+        let sheet = try requireValue(window.attachedSheet, "135 permissions sheet")
+        let open = try button("settings.permissions.open", sheet)
+        let close = try button("settings.permissions.close", sheet)
+        let status = try field("settings.permissions.status", sheet)
+        checkNativeButtons(sheet)
+        check(
+            sheet.sheetParent === window && NSApp.modalWindow == nil && sheet.firstResponder === close
+                && status.stringValue.contains("Access not requested")
+                && status.stringValue.contains("Start a Reminders export")
+                && reads > 0 && launches == 0,
+            "135 inspection reads only status, with Close focused")
+        func activate() {
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        }
+        func key(_ code: UInt16, _ characters: String, flags: NSEvent.ModifierFlags = []) throws {
+            let event = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: sheet.windowNumber,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                    keyCode: code), "135 keyboard event")
+            sheet.sendEvent(event)
+        }
+        try key(48, "\t")
+        check(sheet.firstResponder === open && launches == 0, "135 Tab reaches System Settings without opening it")
+        try key(48, "\t", flags: .shift)
+        check(sheet.firstResponder === close, "135 Shift-Tab returns to Close")
+        let states: [(ReminderAccess, String)] = [
+            (.full, "Full access"), (.denied, "Access denied"),
+            (.restricted, "Access restricted"), (.unavailable, "Access status unavailable")
+        ]
+        for (state, label) in states {
+            access = state
+            activate()
+            check(
+                status.stringValue.contains(label) && announcements.last == status.stringValue && launches == 0,
+                "135 reactivation announces \(label) without an external action")
+            if state == .denied { try recordReviewAppearances(sheet, as: "135-denied") }
+        }
+        let count = announcements.count
+        activate()
+        check(announcements.count == count, "135 unchanged access is quiet")
+        access = .notRequested
+        activate()
+        open.performClick(nil)
+        let failure = try field("settings.permissions.failure", sheet)
+        check(
+            !failure.isHidden && announcements.last == failure.stringValue && launches == 1,
+            "135 failed launch explains how to open System Settings manually")
+        sheet.setContentSize(sheet.contentMinSize)
+        let content = try requireValue(sheet.contentView, "135 content")
+        content.layoutSubtreeIfNeeded()
+        let fields = descendants(content).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        let copy = fields.map(\.stringValue).joined(separator: " ")
+        check(
+            [
+                "writable list", "Markdown checklist", "Calendar events", "Save Copy", "Privacy & Security",
+                "Files & Folders", "Apple menu"
+            ].allSatisfy { copy.contains($0) }
+                && fields.allSatisfy {
+                    !$0.isEditable
+                        && content.bounds.insetBy(dx: -1, dy: -1).contains($0.convert($0.bounds, to: content))
+                },
+            "135 alternatives, scope and fallback steps fit even after launch failure")
+        try recordReviewAppearances(sheet, as: "135-launch-failed")
+        canOpen = true
+        open.performClick(nil)
+        check(launches == 2 && failure.isHidden && sheet.isVisible, "135 retry clears failure and retains directions")
+        try key(53, "\u{1b}")
+        _ = spinUntil("135 Escape restores focus") { window.attachedSheet == nil && window.firstResponder === opener }
+        let finalReads = reads
+        activate()
+        check(
+            reads == finalReads && launches == 2 && !FileManager.default.fileExists(atPath: support.path),
+            "135 closure stops status refresh and creates no storage")
+    }
+
+    private static func privateFolderChecks(root: URL) throws {
+        let manager = FileManager.default
+        let home = root.appendingPathComponent("private-review", isDirectory: true)
+        let workspace = AppStorage.url(.workspace, under: home)
+        let project = home.appendingPathComponent("First/Research 📎", isDirectory: true)
+        let other = home.appendingPathComponent("Second/Research 📎", isDirectory: true)
+        for folder in [project, other] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let member = project.appendingPathComponent("sample.txt")
+        let bytes = Data("sample\r\n".utf8)
+        try bytes.write(to: member)
+        let browser = WorkspaceBrowserController(storeURL: workspace, recordsSystemRecent: false)
+        try browser.store.addFolder(project)
+        try browser.store.addFolder(other)
+        try browser.store.noteRecent(member)
+        try manager.removeItem(at: other)
+        try manager.createSymbolicLink(at: other, withDestinationURL: project)
+        let controller = SettingsController(url: AppStorage.url(.settings, under: home))
+        controller.workspaceBrowser = { browser }
+        controller.showSettings(nil)
+        let parent = try requireValue(FormPanel.visible.last, "133 Settings")
+        defer { parent.close() }
+        let window = parent.window
+        try choosePane("files", in: window)
+        try search("Private Folders", in: window)
+        let opener = try button("settings.privateFolders", window)
+        check(
+            shownSettings(window) == ["settings.privateFolders"] && opener.accessibilityLabel() == "Private Folders…",
+            "133 named Files action is searchable")
+        window.makeFirstResponder(opener)
+        func open() throws -> (sheet: NSWindow, picker: NSPopUpButton, apply: NSButton, status: NSTextField) {
+            opener.performClick(nil)
+            let sheet = try requireValue(window.attachedSheet, "133 private folder sheet")
+            let picker: NSPopUpButton = try control("settings.privateFolders.picker", sheet)
+            let apply = try button("settings.privateFolders.apply", sheet)
+            let status = try field("settings.privateFolders.status", sheet)
+            check(
+                !apply.isEnabled && picker.indexOfSelectedItem == 0 && sheet.sheetParent === window
+                    && NSApp.modalWindow == nil && !(picker.accessibilityLabel() ?? "").isEmpty,
+                "133 no folder chosen implicitly")
+            return (sheet, picker, apply, status)
+        }
+        func select(_ index: Int, in picker: NSPopUpButton) throws {
+            try require(picker.numberOfItems > index, "133 selected folder is present")
+            picker.selectItem(at: index)
+            try require(picker.sendAction(picker.action, to: picker.target), "133 selected native folder")
+        }
+        func key(_ code: UInt16, _ character: String, in sheet: NSWindow) throws {
+            sheet.sendEvent(
+                try requireValue(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: sheet.windowNumber,
+                        context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false,
+                        keyCode: code),
+                    "133 native key"))
+        }
+        let before = try Data(contentsOf: workspace)
+        let cancelled = try open()
+        try select(1, in: cancelled.picker)
+        try select(2, in: cancelled.picker)
+        _ = spinUntil("133 refused symbolic link") { cancelled.status.stringValue.contains("couldn’t verify") }
+        check(!cancelled.apply.isEnabled, "133 older folder check cannot enable a symlink selection")
+        try key(53, "\u{1b}", in: cancelled.sheet)
+        _ = spinUntil("133 Escape returns to the action") {
+            window.attachedSheet == nil && window.firstResponder === opener
+        }
+        check(try Data(contentsOf: workspace) == before, "133 Escape leaves all workspace bytes intact")
+        let stale = try open()
+        try select(1, in: stale.picker)
+        _ = spinUntil("133 reviewed before workspace change") { stale.apply.isEnabled }
+        try browser.store.removeFolder(other)
+        let changed = try Data(contentsOf: workspace)
+        stale.apply.performClick(nil)
+        check(
+            try Data(contentsOf: workspace) == changed && !stale.apply.isEnabled
+                && stale.status.stringValue.contains("workspace changed") && stale.sheet.isVisible,
+            "133 stale choice refuses to overwrite changed workspace and stays visible")
+        try button("settings.privateFolders.cancel", stale.sheet).performClick(nil)
+        _ = spinUntil("133 cancel stale choice") { window.attachedSheet == nil }
+        let enable = try open()
+        try select(1, in: enable.picker)
+        _ = spinUntil("133 approved folder inspection") { enable.apply.isEnabled }
+        let path: NSTextView = try control("settings.privateFolders.path", enable.sheet)
+        check(
+            path.string == project.standardizedFileURL.path && !path.isEditable
+                && path.accessibilityLabel() == "Full folder path"
+                && enable.apply.title == "Make Private" && enable.apply.hasDestructiveAction
+                && enable.status.stringValue.contains("local recent entries (1)")
+                && enable.status.stringValue.contains("Undo")
+                && enable.sheet.firstResponder === enable.picker,
+            "133 exact full path and lasting effect are visible before making private")
+        checkNativeButtons(enable.sheet)
+        try key(48, "\t", in: enable.sheet)
+        check(enable.sheet.firstResponder === path, "133 Tab reaches selectable path")
+        try recordReviewAppearances(enable.sheet, as: "133-enable")
+        enable.sheet.makeFirstResponder(enable.apply)
+        try key(36, "\r", in: enable.sheet)
+        check(
+            try Data(contentsOf: workspace) == changed && enable.sheet.isVisible,
+            "133 Return never makes a folder private or removes recent entries")
+        enable.apply.performClick(nil)
+        _ = spinUntil("133 close after protection") { window.attachedSheet == nil }
+        let stored = WorkspaceBrowserStore(url: workspace).state
+        check(
+            try stored.privateFolders?.first?.path == project.standardizedFileURL.path && stored.recent.isEmpty
+                && Data(contentsOf: member) == bytes && !manager.fileExists(atPath: controller.url.path),
+            "133 protection survives reload, filters recents and leaves settings and document bytes intact")
+        try browser.store.removeFolder(project)
+        let moved = home.appendingPathComponent("Renamed", isDirectory: true)
+        try manager.moveItem(at: project, to: moved)
+        let remove = try open()
+        try select(1, in: remove.picker)
+        check(
+            remove.apply.isEnabled && remove.apply.hasDestructiveAction
+                && remove.apply.title == "Remove Private Setting"
+                && remove.status.stringValue.contains("earlier macOS records")
+                && remove.status.stringValue.contains("Undo") && remove.picker.numberOfItems == 2,
+            "133 removal discloses prior system records even when the saved path is gone")
+        checkNativeButtons(remove.sheet)
+        try recordReviewAppearances(remove.sheet, as: "133-remove")
+        let protected = try Data(contentsOf: workspace)
+        remove.sheet.makeFirstResponder(remove.apply)
+        try key(36, "\r", in: remove.sheet)
+        check(
+            try Data(contentsOf: workspace) == protected && browser.store.state.privateFolders?.count == 1
+                && remove.sheet.isVisible,
+            "133 Return never removes protection")
+        remove.apply.performClick(nil)
+        _ = spinUntil("133 close after removal") { window.attachedSheet == nil }
+        check(
+            try (WorkspaceBrowserStore(url: workspace).state.privateFolders ?? []).isEmpty
+                && Data(contentsOf: moved.appendingPathComponent("sample.txt")) == bytes,
+            "133 deliberate removal works without re-adding the folder")
+        let empty = try open()
+        check(
+            !empty.picker.isEnabled && empty.status.stringValue.contains("Workspace Browser"),
+            "133 empty state offers a way to add folders")
+        parent.close()
+        _ = spinUntil("133 closes with Settings") { !empty.sheet.isVisible }
+    }
+
     /// The Files pane's Clear Local History… button sends the Compare menu's command. The
     /// confirmation is the injected one the command's own checks use, so nothing is presented.
     static func clearLocalHistoryRowChecks(root: URL, composition: AppDelegate) throws {
@@ -1733,6 +2117,9 @@ extension DesignSettingsChecks {
         // document-checks: every window shown from a check executable keeps an AppKit animation
         // worker, and that long process has few left (see docs/BUILDING.md).
         try settingsPaneChecks(root: isolated.url)
+        try storageChecks(root: isolated.url)
+        try permissionChecks(root: isolated.url)
+        try privateFolderChecks(root: isolated.url)
         let settings = SettingsController(url: isolated.url.appendingPathComponent("Settings.json"))
         settings.showSettings(nil)
         // Each pane is checked while it is the one shown; a hidden pane is not in the tree.

@@ -41,6 +41,7 @@ import AppKit
 }
 
 extension Notification.Name {
+    static let textTankPrivateFoldersDidChange = Notification.Name("TextTankPrivateFoldersDidChange")
     static let textTankDocumentsDidChange = Notification.Name("TextTankDocumentsDidChange")
     /// One document's external-change notice appeared, changed or cleared (031).
     static let textTankExternalNoticesDidChange = Notification.Name("TextTankExternalNoticesDidChange")

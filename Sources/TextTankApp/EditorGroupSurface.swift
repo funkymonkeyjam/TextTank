@@ -101,9 +101,7 @@ final class EditorGroupSurface: NSView {
             }
             return
         }
-        let item = NSMenuItem(title: url.lastPathComponent, action: nil, keyEquivalent: "")
-        item.representedObject = url
-        browser.openRecent(item)
+        browser.openRecentFile(url)
     }
     private var recentCandidates: [URL]?
     private var recentGeneration = 0
@@ -114,6 +112,8 @@ final class EditorGroupSurface: NSView {
         self.slot = slot
         self.host = host
         super.init(frame: .zero)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(privateFoldersChanged(_:)), name: .textTankPrivateFoldersDidChange, object: nil)
         strip.host = host
         strip.groupSlot = slot
         heading.isBordered = false
@@ -365,6 +365,18 @@ final class EditorGroupSurface: NSView {
         }
         if changed { needsLayout = true }
     }
+    /// Also invalidate a mounted group's hidden placeholder and any outstanding existence checks.
+    @objc private func privateFoldersChanged(_ notification: Notification) {
+        recentGeneration += 1
+        recentCandidates = nil
+        showRecentFiles([])
+        let generation = recentGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.recentGeneration == generation else { return }
+            self.refreshRecentFiles(force: true)
+        }
+    }
+
     /// Lists the recent files that still exist. The list is read on the main thread, at most every
     /// two seconds unless `force` is set (the group became empty, or the window became key);
     /// whether each file exists is asked on a utility queue, for at most `recentCandidateLimit`
@@ -375,9 +387,10 @@ final class EditorGroupSurface: NSView {
         guard force || now - recentReadAt >= 2 else { return }
         recentReadAt = now
         var seen = Set<String>()
-        let candidates = Array(
-            Self.recentFilesProvider().filter { $0.isFileURL && seen.insert($0.standardizedFileURL.path).inserted }
-                .prefix(Self.recentCandidateLimit))
+        let supplied = Self.recentFilesProvider()
+            .filter { $0.isFileURL && seen.insert($0.standardizedFileURL.path).inserted }
+            .prefix(Self.recentCandidateLimit)
+        let candidates = EditorServices.current?.workspaceBrowser?.store.visibleRecents(Array(supplied)) ?? []
         guard force || candidates != recentCandidates else { return }
         recentCandidates = candidates
         recentGeneration += 1
@@ -388,7 +401,7 @@ final class EditorGroupSurface: NSView {
         }
         let deliver: @MainActor @Sendable ([URL]) -> Void = { [weak self] found in
             guard let self, self.recentGeneration == generation else { return }
-            self.showRecentFiles(found)
+            self.showRecentFiles(EditorServices.current?.workspaceBrowser?.store.visibleRecents(found) ?? [])
         }
         DispatchQueue.global(qos: .utility).async {
             var existing: [URL] = []
@@ -436,9 +449,13 @@ final class EditorGroupSurface: NSView {
         if hadKeyboard, let first = emptyGroupFocusView { window?.makeFirstResponder(first) }
     }
     @objc private func openRecent(_ sender: NSButton) {
-        guard !CompareCommandScope.blocksWorkspace, recentFiles.indices.contains(sender.tag) else { return }
+        guard !CompareCommandScope.blocksWorkspace, mounted == nil, recentFiles.indices.contains(sender.tag),
+            recentButtons[sender.tag] === sender,
+            EditorServices.current?.workspaceBrowser?.allowsRecent(recentFiles[sender.tag]) == true
+        else { return }
+        let url = recentFiles[sender.tag]
         host?.focusGroup(slot)
-        Self.openRecentFile(recentFiles[sender.tag])
+        Self.openRecentFile(url)
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

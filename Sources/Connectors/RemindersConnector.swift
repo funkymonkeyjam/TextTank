@@ -13,6 +13,27 @@ struct ReminderDestination: Identifiable, Equatable {
     let writable: Bool
 }
 enum ReminderPermission { case notDetermined, denied, authorized }
+/// A status read for Settings must never construct a store, enumerate lists or request access.
+/// DS-95–97, DS-107. The connector still treats every unusable grant as unavailable for export.
+enum ReminderAccess: Equatable {
+    case full, notRequested, denied, restricted, unavailable
+
+    @MainActor static func current() -> ReminderAccess {
+        guard AppStorage.permitsLegacyDefaults else { return .unavailable }
+        return classify(EKEventStore.authorizationStatus(for: .reminder))
+    }
+
+    static func classify(_ status: EKAuthorizationStatus) -> ReminderAccess {
+        switch status {
+        case .fullAccess: return .full
+        case .notDetermined: return .notRequested
+        case .denied: return .denied
+        case .restricted: return .restricted
+        default: return .unavailable
+        }
+    }
+}
+
 enum ReminderRowStatus: String, Codable { case pending, confirmed, failed, uncertain }
 /// Only reviewed fields go to EventKit. A missing hour and minute mean all day.
 /// A local return link is an explicit disclosure of the document path.
@@ -147,10 +168,10 @@ extension ReminderStore {
 @MainActor final class EventKitReminderStore: ReminderStore {
     private let store = EKEventStore()
     var permission: ReminderPermission {
-        switch EKEventStore.authorizationStatus(for: .reminder) {
-        case .fullAccess: return .authorized
-        case .notDetermined: return .notDetermined
-        default: return .denied
+        switch ReminderAccess.current() {
+        case .full: return .authorized
+        case .notRequested: return .notDetermined
+        case .denied, .restricted, .unavailable: return .denied
         }
     }
     func requestAccess() async throws {
