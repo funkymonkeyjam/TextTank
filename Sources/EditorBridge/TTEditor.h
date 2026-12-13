@@ -303,11 +303,23 @@ __attribute__((objc_subclassing_restricted))
 /// Byte position of the displayed character under a window point, or NSNotFound for blank space or another control.
 - (NSInteger)characterByteAtWindowPoint:(NSPoint)point inTextView:(NSView *)view
     NS_SWIFT_NAME(characterByte(atWindowPoint:inTextView:));
+/// The application validates a fresh Look Up action for a hit byte, or -1 for the keyboard.
+@property(nonatomic, copy, nullable) NSMenuItem * _Nullable (^lookupAction)(NSInteger byte);
+/// The exact selection or a single macOS word. No extraction from an invalid pointer hit.
+- (nullable NSString *)lookupTextAtByte:(NSInteger)byte NS_SWIFT_NAME(lookupText(at:));
+/// Recheck the term and ask AppKit to show it only at a visible location in this pane.
+- (BOOL)showLookup:(NSString *)term atByte:(NSInteger)byte NS_SWIFT_NAME(showLookup(_:at:));
 /// Complete only the phases of a verified stationary frame click that the text view still needs.
 - (void)completeFrameClickWithDown:(NSEvent *)down up:(NSEvent *)up inTextView:(NSView *)view
     NS_SWIFT_NAME(completeFrameClick(down:up:in:));
 /// Restores view metadata only, clamping offsets to UTF-8 boundaries and visible lines.
 - (void)restoreClosedTabViewWithAnchor:(NSInteger)anchor caret:(NSInteger)caret firstVisibleLine:(NSInteger)firstVisibleLine NS_SWIFT_NAME(restoreClosedTabView(anchor:caret:firstVisibleLine:));
+/// Read-only accessibility navigation. The native text element owns its rotors per view.
+@property(nonatomic, readonly) NSView *rotorTextView;
+@property(nonatomic, strong, nullable) id<NSAccessibilityCustomRotorItemSearchDelegate> sourceRotorDelegate;
+- (NSRange)rotorTextRange:(NSRange)bytes NS_SWIFT_NAME(rotorTextRange(_:));
+/// Physical lines with active local change bars, or nil when unavailable or over budget.
+- (nullable NSArray<NSNumber *> *)rotorChangeLines;
 @property(nonatomic, readonly) NSArray<NSNumber *> *bookmarkLines;
 - (NSArray<NSNumber *> *)firstBookmarkLines:(NSInteger)maximum NS_SWIFT_NAME(firstBookmarkLines(_:));
 /// bookmarkLines.count without building the array.
@@ -359,6 +371,9 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic) BOOL focusLineInGutter;
 /// Mark the paragraph at this view's primary caret in its own gutter. Defaults off.
 @property(nonatomic) BOOL paragraphFocusEnabled;
+/// Underline a sentence in this view only. Input is UTF-8 bytes. Zero length clears.
+/// Invalid or over-budget spans clear the cue and return NO. Text edits also clear it.
+- (BOOL)setSpokenRange:(NSRange)range NS_SWIFT_NAME(setSpokenRange(_:));
 /// Show Scintilla's indentation guides, including continuation across a blank line.
 @property(nonatomic) BOOL indentGuidesEnabled;
 @property(nonatomic) BOOL wrap;

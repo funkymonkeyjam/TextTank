@@ -158,3 +158,7 @@ The app and tool must run in the same macOS login session. The tool reports open
 
 The embedded syntax color queries can be checked against their pinned inputs with
 `python3 scripts/generate-highlight-queries.py --check` after bootstrapping Vendor.
+
+## Reading and navigation checks
+
+The document suite uses a silent injected voice, synthetic language runs, an intercepted definition presenter and native AppKit rotor delegates. Bridge checks intercept dictionary presentation and inspect speech cues. Workspace sidebar checks use an isolated language fixture. No system shortcut changes, real account activity or physical VoiceOver session is needed for these suites. Treat actual playback, provider results and assistive navigation as separate manual observations.

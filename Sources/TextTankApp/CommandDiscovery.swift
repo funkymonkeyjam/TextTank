@@ -340,7 +340,17 @@ struct CommandRecents: Equatable {
                 let fields = identity + [selector, object, String(item.tag)]
                 let id = fields.map { "\($0.utf8.count):\($0)" }.joined()
                 guard seen.insert(id).inserted else { continue }
-                let (scope, destination) = Self.scope(item, menu: route.first ?? "", selector: selector)
+                let (description, destination) = Self.scope(item, menu: route.first ?? "", selector: selector)
+                var scope = description
+                if enabled, ["speakSelection:", "lookUpSource:"].contains(selector),
+                    let tab = target as? EditorWindowController,
+                    let doc = tab.document as? TextDocument
+                {
+                    // Never store passage data in recents. Bind this palette invocation to its original source.
+                    let view = tab.activeEditor
+                    scope =
+                        "\(ObjectIdentifier(view)):\(doc.loadEpoch):\(view.revision):\(view.selectionAnchor):\(view.selectionCaret):\(doc.proofreading.generation)"
+                }
                 // DS-20: the key shown is the one the menu item has now, including a shortcut
                 // assigned in Settings. The menu that holds the command is the secondary text.
                 let shortcut = ControlPresentation.shortcut(of: item) ?? ""
@@ -418,6 +428,11 @@ struct CommandRecents: Equatable {
             return (
                 Strings.text("proof.help", "Choose the writing language of the open document or selected passage"), nil
             )
+        case "pauseSelectionSpeech:", "resumeSelectionSpeech:", "stopSelectionSpeech:":
+            return (Strings.text("speech.controlsHelp", "Control reading aloud in this tab"), nil)
+        case "speakSelection:": return (Strings.text("speech.help", "Read one selection aloud, up to 32 KiB"), nil)
+        case "toggleSpeechHighlight:":
+            return (Strings.text("speech.followHelp", "Underline the sentence being read in this tab"), nil)
         case "stopSpelling:": return ("Stops the current spelling check", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyAsFormattedProse:": return ("Copies the Markdown Preview selection • Uses the system clipboard", nil)

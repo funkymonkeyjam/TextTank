@@ -14,6 +14,7 @@ import TextTankCore
     weak var document: TextDocument?
     private weak var session: WorkspaceLanguageSession?
     let uri: String
+    private let sourceURL: URL?
     private let language: String
     private let epoch: UInt
     private let eligible: () -> Bool
@@ -22,6 +23,7 @@ import TextTankCore
     private var firstVersion = 0
     private(set) var version = 0
     private(set) var diagnostics: [Diagnostic] = []
+    private(set) var diagnosticPublication: UInt = 0
     private(set) var receivedDiagnostics = false
     var refreshDiagnostics: (() -> Void)?
     weak var diagnosticsPanel: ChoicePanel?
@@ -32,6 +34,7 @@ import TextTankCore
         self.session = session
         self.eligible = eligible
         uri = file.absoluteString
+        sourceURL = document.diskURL
         epoch = document.loadEpoch
         language = document.languageIdentifier
     }
@@ -44,6 +47,17 @@ import TextTankCore
             WorkspaceBuildPreparation.canonical(file).absoluteString == uri, eligible()
         else { return false }
         return captured == version && document.editor.revision == revision
+    }
+
+    /// DS-97, DS-100. Accessibility only reads accepted publications. isCurrent
+    /// resolves symlinks and checks tool eligibility for actual server operations.
+    func hasCurrentDiagnostics(for source: TextDocument) -> Bool {
+        receivedDiagnostics && document === source && source.languageDocument === self
+            && session?.phase == .running && session?.documents[uri] === self
+            && source.isOpen && source.loadEpoch == epoch && source.languageIdentifier == language
+            && sourceURL != nil && source.diskURL == sourceURL && source.editor.revision == revision
+            && source.deferredLargeFileLanguage == nil
+            && source.editor.byteLength <= SizePolicy.standard.functionNavigation
     }
 
     func synchronize() throws {
@@ -145,6 +159,8 @@ import TextTankCore
                     ? "\(severity) · Line \((point["line"] ?? 0) + 1)" : "\(severity) · Document version unavailable",
                 locationConfirmed: confirmed)
         }
+        // A server can replace a message or its span without changing the document version.
+        diagnosticPublication &+= 1
         receivedDiagnostics = true
         _ = document.editor.setLanguageDiagnostics(
             diagnostics.filter(\.locationConfirmed).map {

@@ -541,6 +541,11 @@ extension TabDiskIO {
             live.editor.text = "keep late unsaved text"
             release.signal()
             waitOpen()
+            print(
+                "V1-01 post-read Save As active", app.currentDocument === live,
+                "dirty text intact", live.editor.text == "keep late unsaved text",
+                "count", NSDocumentController.shared.documents.count, "expected", count,
+                "history", commands.history.records.count)
             check(
                 app.currentDocument === live && live.editor.text == "keep late unsaved text"
                     && NSDocumentController.shared.documents.count == count && commands.history.records.isEmpty,

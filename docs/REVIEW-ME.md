@@ -246,3 +246,11 @@ Search Settings for Reminders. Check that inspecting access leaves documents and
 In an isolated profile, add two disposable folders to the workspace. Open a file from each and open Quick Open. Use Settings → Files → Private Folders… to review one path. Cancel, reopen and choose Make Private. Check Open Recent, Reopen Recent File, the recent section of Quick Open and an empty editor group. The public file stays eligible. An isolated support directory disables system recents. Use the injected lists in WorkspaceBrowserChecks and WindowLayoutChecks for mixed public and private system entries. Explicitly select the private file in the workspace or a Smart Collection. Change text without saving, move between folders and verify both selections in a cloned view, Undo and recovery.
 
 Remove the workspace folder and restart. Its private setting should remain listed. Remove Private Setting to resume suggestions. Verify nested exclusions still apply. Old macOS records may reappear. Independent system indexing, backups and provider histories are outside this control.
+
+## Source reading and navigation (DS-107)
+
+099 · Select a reversed passage with two language runs, a combining accent, emoji and mixed endings. In Edit → Selection → Speech, toggle highlighting and speak, pause, resume and stop. Check independent Find marks, paragraph focus and a clone. Try read-only text, no selection, a reload, same-range edit, a closed tab and an unavailable language. Ensure the view never scrolls to follow speech.
+
+085 · Compare Control-click inside and outside a selection with keyboard Look Up and the configured trackpad gesture. Verify the actual word at a wrapped row, over right-to-left text, in blank space and with uncommitted input. Use only synthetic terms with system sources. Verify the insertion point and Undo before and after dismissal.
+
+097 · Use VoiceOver in a focused source view. Traverse each available category in both directions and try filtering. Change a bookmark without editing, save with Change Bars on, repeat heading names, change syntax, replace a diagnostic and move into another group. Check that the selected range matches the intended entry and the original pane retains its selection during search. Record live assistive and hardware observations separately from protocol tests.

@@ -1079,6 +1079,10 @@ extension DocumentChecks {
                 ], "every committed persistence fixture is decoded by a check")
             check(!writing, "persistence fixtures were not rewritten by this run")
         }
+        section("source speech preparation", #line) { try selectionVoiceChecks() }
+        section("selection speech", #line) { try selectionSpeechChecks() }
+        section("source accessibility rotors", #line) { try sourceRotorChecks() }
+        section("source dictionary lookup", #line) { try sourceLookupChecks() }
         section("explicit source spelling and correction", #line) {
             try spellingChecks()
             try proofreadingChecks()
@@ -1393,6 +1397,9 @@ extension DocumentChecks {
                     "shareFormattedSelection:",
                     "reviewSelectionForSharing:",
                     "dragExcerpt:", "showFileInformation:", "editFinderTags:",
+                    "lookUpSource:", "speakSelection:", "pauseSelectionSpeech:", "resumeSelectionSpeech:",
+                    "stopSelectionSpeech:",
+                    "toggleSpeechHighlight:",
                     "copyForThisMacOnly:",
                     "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
                     "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:"

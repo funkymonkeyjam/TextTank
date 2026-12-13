@@ -1078,6 +1078,19 @@ import EditorBridge
             list.selectedRow == 1_999 && list.item(atRow: 0) as? NSObject === chapter
                 && longTab.activeEditor.text == chapters && !long.isDocumentEdited,
             "101 large outline follows the last section without rebuilding its rows or editing")
+        let rotor = RotorIndex()
+        let cold = clock.systemUptime
+        let targets = rotor.structure(long, headings: true)
+        let warm = clock.systemUptime
+        var total = 0
+        for _ in 0..<100 { total += rotor.structure(long, headings: true).count }
+        let done = clock.systemUptime
+        print("ROTOR 2000 headings, first query in \(warm-cold)s, 100 repeated queries in \(done-warm)s")
+        check(
+            total == 200_000 && targets.count == 2_000 && targets.last?.label == "Topic 1000"
+                && targets.last?.range == (chapters as NSString).range(of: "Topic 1000")
+                && rotor.structure(long, headings: false).isEmpty,
+            "097 dense headings keep exact title ranges and stay separate from symbols")
         host.activate(pane)
         try waitForRows(4)
         check(
@@ -1324,6 +1337,11 @@ import EditorBridge
         check(actions.item(withTitle: "Go to Definition…") != nil, "the running tool offers definition navigation")
         check(actions.item(withTitle: "Rename Symbol…") != nil, "the running tool offers reviewed symbol rename")
         check(events() == ["initialize", "initialized"], "opening a document leaves its text private")
+        let rotor = RotorIndex()
+        check(
+            rotor.diagnostics(source).isEmpty && source.languageDocument == nil
+                && events() == ["initialize", "initialized"],
+            "097 querying diagnostics never subscribes a file")
         let editor = source.editor
         check(editor.languageByte(line: 0, character: 4) == NSNotFound, "rejects the middle of a surrogate pair")
         check(editor.languagePosition(at: 4).location == NSNotFound, "rejects the middle of a UTF-8 scalar")
@@ -1345,6 +1363,10 @@ import EditorBridge
             binding.diagnostics.first?.span == NSRange(location: 15, length: 6)
                 && binding.diagnosticsPanel?.displayedRows.first?.title == "Check number"
         }
+        let firstTarget = RotorTarget(label: "Check number · Warning · Line 1", range: NSRange(13..<19))
+        check(
+            rotor.diagnostics(source) == [firstTarget] && editor.selectionAnchor == 15 && editor.selectionCaret == 15,
+            "097 the confirmed diagnostic uses document UTF-16 after an emoji and leaves the selection alone")
         let picker = try requireValue(binding.diagnosticsPanel, "diagnostic chooser")
         let go = try requireValue(
             descendants(picker.form.window.contentView!).first {
@@ -1395,6 +1417,12 @@ import EditorBridge
             binding.diagnostics.first?.title == "Check replacement"
                 && binding.diagnostics.first?.span == NSRange(location: 15, length: 11)
         }
+        check(
+            rotor.diagnostics(source) == [
+                RotorTarget(label: "Check replacement · Warning · Line 1", range: NSRange(13..<24))
+            ],
+            "097 edited source exposes only its current diagnostic")
+        checkRotorMessages(rotor, source: source, binding: binding)
         try control("stop", NSButton.self).performClick(nil)
         expect("Stop completes shutdown and exit on the same child") {
             session.phase == .stopped && source.languageDocument == nil && binding.diagnostics.isEmpty
@@ -1404,6 +1432,7 @@ import EditorBridge
                     "textDocument/didClose", "shutdown", "exit"
                 ]
         }
+        check(rotor.diagnostics(source).isEmpty, "097 closing the session retires the last published targets")
         check(
             editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
                 && editor.text == "/* 🦊 */ int number;\r\n", "one Undo restores the exact previous source")
@@ -1512,6 +1541,30 @@ import EditorBridge
         // Leave the shared sidebar fixture ready for its following navigation checks.
         try browser.store.setLanguageTool(nil, for: folder)
         try? FileManager.default.removeItem(at: log)
+    }
+
+    private static func checkRotorMessages(_ rotor: RotorIndex, source: TextDocument, binding: LanguageServerDocument) {
+        func row(_ message: String, _ start: Int, _ end: Int) -> [String: Any] {
+            [
+                "message": message, "severity": 1,
+                "range": ["start": ["line": 0, "character": start], "end": ["line": 0, "character": end]]
+            ]
+        }
+        let rows = [row("Point", 24, 24), row("Broad", 3, 24), row("Emoji", 3, 5), row("Invalid", 4, 5)]
+        binding.receive(["diagnostics": rows])
+        check(rotor.diagnostics(source).isEmpty, "097 versionless messages after editing have no confirmed location")
+        binding.receive(["version": binding.version, "diagnostics": rows])
+        let current = rotor.diagnostics(source)
+        check(
+            current.map(\.range) == [NSRange(3..<24), NSRange(3..<5), NSRange(24..<24)]
+                && current.first?.label == "Broad · Error · Line 1",
+            "097 overlapping diagnostics preserve tied order and zero width, and reject a split surrogate")
+        binding.receive(["version": binding.version, "diagnostics": [row("New", 3, 24)]])
+        let replaced = rotor.diagnostics(source)
+        check(
+            replaced == [RotorTarget(label: "New · Error · Line 1", range: NSRange(3..<24))]
+                && current.first != replaced.first,
+            "097 a new publication changes the target even at the same source version and range")
     }
 
     private static func moveSections(
