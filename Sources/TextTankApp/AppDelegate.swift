@@ -512,6 +512,18 @@ import AppKit
     }
     private var launchInventory: Result<RecoveryInventory, Error>?
     private var launchReviewSuspended = false
+    private(set) var finishedLaunchReview = false
+
+    var canAcceptShortcut: Bool {
+        canManageWorkspaces && !launchReviewSuspended && !TextDocument.quitIsCertain
+            && (NSDocumentController.shared as? TextDocumentController)?.isReviewingOpenDocuments != true
+            && NSApp.modalWindow == nil && knownWorkspace?.tabCommands.isBusy != true
+            && knownWorkspace?.tabCommands.isReopening != true
+            && currentDocument?.isHeldForQuit != true && currentDocument?.quitCloseDeferred != true
+            && (currentEditor?.rotorTextView as? NSTextInputClient)?.hasMarkedText() != true
+            && (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true
+    }
+
     private func deliverLaunchInventory() {
         guard !launchReviewSuspended, !reviewingTermination,
             (NSDocumentController.shared as? TextDocumentController)?.isReviewingOpenDocuments != true,
@@ -528,6 +540,7 @@ import AppKit
             sessionNotices.append(contentsOf: $0)
         }
         showSessionNotices(sessionNotices)
+        finishedLaunchReview = true
     }
     /// Restore and recovery review finish before reporting skipped paths in their workspace.
     func showSessionNotices(_ notices: [String]) {

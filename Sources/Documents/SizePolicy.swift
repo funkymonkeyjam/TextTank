@@ -44,6 +44,7 @@ package struct SizePolicy: Sendable {
     package let keptUntitledCount = 256
     package let findHighlightLine = 1024 * 1024
 
+    package let shortcutDraft = 1024 * 1024
     package let automationText = 32 * 1024 * 1024
     package let automationLibrary = 32 * 1024 * 1024
     package let automationRule = 1024 * 1024

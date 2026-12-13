@@ -207,6 +207,20 @@ package struct NamedFolderSearchLibrary: VersionedLibrary {
     package var searches: [NamedFolderSearch] = []
     static package let maximumBytes = SizePolicy.standard.searchSettings
     static package let libraryContext = "Saved Searches"
+
+    /// An exact name must remain reachable even after the first fifty substring matches.
+    package func matchingNames(_ text: String) -> [NamedFolderSearch] {
+        guard text.utf8.count <= 256, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let key = text.lowercased()
+        let exact = searches.first { $0.name.lowercased() == key }
+        var matches = exact.map { [$0] } ?? []
+        for entry in searches where entry.id != exact?.id && entry.name.localizedCaseInsensitiveContains(text) {
+            matches.append(entry)
+            if matches.count == 50 { break }
+        }
+        return matches
+    }
+
     static package var librarySizeError: Error {
         FolderSearchError.invalidRequest("The saved searches exceed the storage limit.")
     }

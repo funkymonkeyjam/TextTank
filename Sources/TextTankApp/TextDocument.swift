@@ -1634,6 +1634,44 @@ import UniformTypeIdentifiers
         return copy
     }
 
+    /// DS-D9, DS-106, DS-107. Validate and prepare before registration. A display
+    /// suggestion never becomes a file URL, recovery identity or language choice.
+    @discardableResult static func openShortcutDraft(text: String, suggestedName: String?) throws -> TextDocument {
+        try Task.checkCancellation()
+        let maximum = SizePolicy.standard.shortcutDraft
+        guard text.utf8.count <= maximum else {
+            throw AutomationError.invalid(
+                "Create Draft accepts up to \(SizePolicy.describe(maximum)) of UTF-8 text. Choose a shorter passage.")
+        }
+        let name = suggestedName ?? ""
+        if !name.isEmpty {
+            let forbidden = CharacterSet(charactersIn: "/:\\").union(.newlines).union(.controlCharacters)
+            guard name.utf8.count <= 200, name.unicodeScalars.first != ".",
+                name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+                name.rangeOfCharacter(from: forbidden) == nil,
+                name.unicodeScalars.contains(where: { scalar in
+                    guard !scalar.properties.isDefaultIgnorableCodePoint, scalar.value != 0x2800 else { return false }
+                    switch scalar.properties.generalCategory {
+                    case .spaceSeparator, .nonspacingMark, .spacingMark, .enclosingMark, .unassigned: return false
+                    default: return true
+                    }
+                })
+            else {
+                throw AutomationError.invalid(
+                    "Use a short, visible name without a path, or leave Suggested Name blank.")
+            }
+        }
+        let draft = try DocumentFactory.makeUntitled(prepare: { document in
+            guard document.loadUnsavedSnapshot(text: text, format: FileFormat()),
+                document.editor.checkedUTF8Data == Data(text.utf8)
+            else { throw AutomationError.invalid("TextTank couldn’t load the entire draft. Try a shorter passage.") }
+            if !name.isEmpty { document.displayName = name }
+            try Task.checkCancellation()
+        })
+        draft.enqueueRecovery()
+        return draft
+    }
+
     /// Loads recovered or session text as a new unsaved document. Undo cannot cross this
     /// boundary (as for open and revert), and the document stays edited until a real save:
     /// the engine's save point is this text, which is not a disk state.

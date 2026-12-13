@@ -67,6 +67,34 @@ package enum TextTankApplication {
 }
 
 extension TextTankApplication {
+    /// A foreground intent can arrive before the asynchronous recovery scan has finished.
+    /// Never publish a new tab in the middle of restoring a workspace or reviewing a quit.
+    @MainActor static func shortcutDelegate() async throws -> AppDelegate {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            if let delegate = NSApp?.delegate as? AppDelegate, delegate.finishedLaunchReview {
+                guard delegate.canAcceptShortcut else { break }
+                return delegate
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        throw AutomationError.invalid("Finish opening TextTank or close its dialog, then try the shortcut again.")
+    }
+
+    @MainActor package static func createDraft(text: String, suggestedName: String?) async throws {
+        let delegate = try await shortcutDelegate()
+        guard delegate.canAcceptShortcut else { throw AutomationError.invalid("TextTank is busy. Try again.") }
+        try TextDocument.openShortcutDraft(text: text, suggestedName: suggestedName)
+    }
+
+    @MainActor package static func runSavedSearch(id: UUID, returnCount: Bool) async throws -> Int? {
+        let delegate = try await shortcutDelegate()
+        return try await delegate.folderSearch.runShortcutSearch(id: id, returnCount: returnCount) {
+            delegate.canAcceptShortcut
+        }
+    }
+
     @MainActor package static func openSuppliedLocation(_ url: URL, line: Int, column: Int) async throws {
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
             line > 0, column > 0

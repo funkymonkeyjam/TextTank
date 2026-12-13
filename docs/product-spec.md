@@ -229,3 +229,15 @@ The focused Source text area provides native VoiceOver rotors for Markdown headi
 View → Show → Invisible Characters switches on temporary marks in the focused Source pane. A triangle marks a direction control, a rectangle a nonbreaking space and a diamond a zero-width character. They can be intentional. Tools → Inspect Invisible Characters… lists matching characters in the visible rows even with marks off. It shows the Unicode name, code point, line and zero-based UTF-8 byte position in the editor. Press Escape to return to Source. Marks can coincide. The list includes horizontal overflow. Scroll vertically and inspect again for other rows.
 
 Only the first 2 MiB and lines up to 16 KiB are eligible. Dense text can stop inspection before 256 entries. Partial results cannot rule out additional characters. Tools → Inspect Unicode Selection remains available for a specific passage. Nothing changes the document, Undo, layout, clipboard or output. DS-D13, DS-20–24, DS-60–63, DS-70–73, DS-90, DS-100–101 and DS-107.
+
+## Shortcuts · Create Draft (054)
+
+Create Draft in TextTank opens supplied text in an independent unsaved tab. A suggested label grants no file access. Ordinary startup, recovery and Save behavior still apply. DS-D1, DS-D9, DS-42, DS-52, DS-70, DS-90, DS-100 and DS-105–107 apply.
+
+## Shortcuts · Run a Saved Search (056)
+
+Run a Saved Search in TextTank opens Find in Folder for an explicitly chosen saved definition. The optional count covers occurrences in a complete search. Partial results remain visible. No replacement, query, path or excerpt is passed to Shortcuts. DS-52, DS-70–73, DS-90, DS-100 and DS-105–107 apply.
+
+## Mac action discovery (058)
+
+Offer Create Draft and Compare Two Files as discoverable foreground actions with explicit inputs in macOS. Spotlight visibility depends on system indexing. Automatic shortcut installation and Siri invocation are outside this Mac scope. DS-105–107 apply.

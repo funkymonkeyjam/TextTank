@@ -167,6 +167,174 @@ import NativeSearch
         }
     }
 
+    @MainActor static func shortcutSearchChecks(in root: URL) async throws {
+        let fixed = root.appendingPathComponent("fixed"), workspace = root.appendingPathComponent("workspace")
+        for folder in [fixed, workspace] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let file = fixed.appendingPathComponent("a.txt"), bytes = Data("雪 雪\r\n雪".utf8)
+        try bytes.write(to: file)
+        try bytes.write(to: fixed.appendingPathComponent("excluded.md"))
+        let other = workspace.appendingPathComponent("b.txt")
+        try Data("雪".utf8).write(to: other)
+        let store = NamedFolderSearchStore(url: AppStorage.url(.namedFolderSearches, under: root))
+        let settings = FolderSearchSettings(folder: fixed, filters: "*.txt", options: SearchOptions(query: "雪"))
+        try store.add(name: "Fixed", settings: settings)
+        var current = settings
+        current.workspaceScope = true
+        try store.add(name: "Current", settings: current)
+        let entries = try store.read().searches
+        let saved = try requireValue(entries.first { $0.name == "Fixed" }, "056 fixed definition")
+        let live = try requireValue(entries.first { $0.name == "Current" }, "056 workspace definition")
+        var picker = NamedFolderSearchLibrary()
+        picker.searches = (1...60).map { NamedFolderSearch(id: UUID(), name: "Fixed \($0)", settings: settings) }
+        picker.searches.append(saved)
+        let names = picker.matchingNames("fixed")
+        check(
+            names.count == 50 && names.first?.id == saved.id && picker.matchingNames(" ").isEmpty,
+            "056 exact typed name precedes partial matches and blank input suggests nothing")
+        let panel = FolderSearchController(preferencesURL: root.appendingPathComponent("preferences.json"))
+        defer { panel.window?.close() }
+        panel.workspaceRoots = { [workspace] }
+        panel.replacementField.stringValue = "retain my draft"
+        var confirmations = 0
+        panel.confirmReplacement = { _ in
+            confirmations += 1
+            return false
+        }
+        let start = ContinuousClock.now
+        let count = try await panel.runShortcutSearch(id: saved.id, returnCount: true)
+        print("056 fixed search including panel presentation", start.duration(to: .now))
+        check(
+            count == 3 && panel.window?.isVisible == true && panel.numberOfRows(in: panel.table) == 3
+                && panel.folderLabel.stringValue == fixed.path,
+            "056 counts occurrences and honors intentional exclusions")
+        check(
+            !FileManager.default.fileExists(atPath: root.appendingPathComponent("preferences.json").path),
+            "056 shortcut does not persist private replacement text")
+        check(
+            panel.queryField.currentEditor() === panel.window?.firstResponder
+                && panel.queryField.currentEditor() != nil,
+            "056 query retains keyboard focus")
+        panel.window?.close()
+        check(
+            !FileManager.default.fileExists(atPath: root.appendingPathComponent("preferences.json").path),
+            "056 closing untouched results keeps preferences private")
+        panel.showSearch(nil)
+        panel.window?.close()
+        check(
+            !FileManager.default.fileExists(atPath: root.appendingPathComponent("preferences.json").path),
+            "056 reopening and closing untouched results still keeps preferences private")
+        let cancelledAtOutput = Task { @MainActor in
+            // Switch scope so the completed result can be distinguished from the previous one.
+            return try await panel.runShortcutSearch(id: live.id, returnCount: true) {
+                if panel.lastOutcome != nil && panel.numberOfRows(in: panel.table) == 1 {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+                return true
+            }
+        }
+        do {
+            _ = try await cancelledAtOutput.value
+            check(false, "056 cancellation at final validation cannot release a count")
+        } catch is CancellationError {
+            check(true, "056 cancellation at final validation cannot release a count")
+        }
+        let hidden = try await panel.runShortcutSearch(id: live.id, returnCount: false)
+        check(
+            hidden == nil && panel.numberOfRows(in: panel.table) == 1, "056 workspace results without count disclosure")
+        try Data("different".utf8).write(to: other)
+        let zero = try await panel.runShortcutSearch(id: live.id, returnCount: true)
+        check(zero == 0 && panel.numberOfRows(in: panel.table) == 0, "056 complete zero is distinct from no output")
+
+        @MainActor func rejected(_ id: UUID, count: Bool = true, _ label: String) async {
+            do {
+                _ = try await panel.runShortcutSearch(id: id, returnCount: count)
+                check(false, label)
+            } catch { check(!error.localizedDescription.isEmpty, label) }
+        }
+        panel.extensionField.stringValue = String(repeating: "x", count: 4097)
+        await rejected(saved.id, "056 invalid prior criteria cannot be overwritten")
+        check(panel.extensionField.stringValue.utf8.count == 4097, "056 invalid prior criteria stay intact")
+        panel.extensionField.stringValue = ""
+        panel.workspaceRoots = { [] }
+        await rejected(live.id, "056 an empty workspace cannot report zero")
+        panel.workspaceRoots = { [workspace] }
+        panel.requireResident = { url in
+            if url.lastPathComponent == "a.txt" { throw FileResidency.Failure.onlineOnly }
+            try FileResidency.requireLocal(url)
+        }
+        await rejected(saved.id, "056 incomplete disk coverage cannot return a count")
+        check(!panel.showSkipped.isHidden, "056 partial search keeps visible online-only feedback")
+        await rejected(saved.id, count: false, "056 partial coverage still fails with output disabled")
+
+        final class ReadGate: @unchecked Sendable {
+            private let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+            func hold(_ url: URL) throws {
+                if url.lastPathComponent == "a.txt" {
+                    entered.signal()
+                    if release.wait(timeout: .now() + 15) == .timedOut { throw FormFailure.busy }
+                }
+                try FileResidency.requireLocal(url)
+            }
+            var reached: Bool { entered.wait(timeout: .now()) == .success }
+            func open() { release.signal() }
+        }
+        @MainActor func interrupted(_ label: String, change: @MainActor (Task<Int?, Error>) async throws -> Void)
+            async throws
+        {
+            let gate = ReadGate()
+            panel.requireResident = { try gate.hold($0) }
+            let request = Task { @MainActor in try await panel.runShortcutSearch(id: saved.id, returnCount: true) }
+            defer { gate.open() }
+            await waitUntil("056 worker reading a synthetic file") { gate.reached }
+            panel.requireResident = { try FileResidency.requireLocal($0) }
+            try await change(request)
+            gate.open()
+            do {
+                _ = try await request.value
+                check(false, label)
+            } catch { check(true, label) }
+        }
+        try await interrupted("056 cancellation withholds counts") { request in
+            await rejected(live.id, "056 busy controller refuses a second shortcut")
+            check(
+                panel.isSearching && panel.folderLabel.stringValue == fixed.path,
+                "056 busy refusal keeps the original scope")
+            request.cancel()
+        }
+        await waitUntil("056 cancelled worker finishes") { !panel.isSearching }
+        try await interrupted("056 an older invocation cannot claim a successor") { request in
+            panel.queryField.stringValue = "absent"
+            let search = try requireValue(panel.queryField.action, "056 Return action")
+            try require(
+                NSApp.sendAction(search, to: panel.queryField.target, from: panel.queryField),
+                "056 Return starts successor")
+            request.cancel()
+        }
+        await waitUntil("056 successor finishes") { !panel.isSearching }
+        check(
+            panel.lastOutcome
+                == .searched(matches: 0, filesSearched: 1, skipped: 1, cancelled: false, limitReached: false),
+            "056 cancellation never stops the succeeding Return search")
+        try await interrupted("056 changed query cannot export an earlier total") { _ in
+            panel.queryField.stringValue = "different"
+        }
+        try await interrupted("056 a revised saved definition invalidates an in-flight result") { _ in
+            var changed = saved.settings
+            changed.options.query = "changed"
+            try store.update(saved, settings: changed)
+        }
+        try store.remove(saved.id)
+        try store.add(name: saved.name, settings: settings)
+        panel.workspaceSearches = [saved]
+        await rejected(saved.id, "056 neither same-name replacement nor workspace snapshot revives a deleted UUID")
+        check(
+            try Data(contentsOf: file) == bytes && Data(contentsOf: other) == Data("different".utf8)
+                && confirmations == 0 && panel.replacementField.stringValue == "retain my draft",
+            "056 preserves disk and the separate replacement draft")
+    }
+
     @MainActor private struct FilterSheet {
         let window: NSWindow
         let folder, tag: NSTextField
@@ -459,6 +627,7 @@ import NativeSearch
             _ = NSApplication.shared
             try await namedSearchRoundTrip(in: support.appendingPathComponent("named-search-checks"))
             try await fileFilterChecks(in: support.appendingPathComponent("file-filter-checks"))
+            try await shortcutSearchChecks(in: support.appendingPathComponent("shortcut-search-checks"))
             let protectedSuite = "TextTankFolderProtected-" + UUID().uuidString
             let protected = try requireValue(UserDefaults(suiteName: protectedSuite), "fixture: protected defaults")
             protected.set(Data("sentinel".utf8), forKey: "TextTank.FolderSearch.v1")

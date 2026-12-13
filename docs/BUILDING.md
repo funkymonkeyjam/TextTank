@@ -166,3 +166,15 @@ The document suite uses a silent injected voice, synthetic language runs, an int
 ## Invisible character checks (137)
 
 The native bridge suite includes InvisibleCharacterChecks.inc. Set TEXTTANK_REVIEW_CAPTURE_DIR to a fresh directory for light and dark captures. Compare the logged first paint and repeated painting, typing with Undo and scrolling timings with marks off and on. The document suite exercises keyboard inspection with synthetic text. Use TEXTTANK_DS107_EVIDENCE for its sheet captures. These checks do not exercise live assistive technology.
+
+## Shortcuts · Create Draft (054)
+
+Run scripts/test-documents.sh and scripts/test-bundle.sh after building. Verify the action in Shortcuts separately. A metadata check does not exercise macOS discovery.
+
+## Shortcuts · Run a Saved Search (056)
+
+Run scripts/test-folder-search.sh and scripts/test-bundle.sh. Distinguish controller results and extracted metadata from live Shortcuts parameter resolution and optional output delivery.
+
+## Mac action discovery (058)
+
+scripts/test-bundle.sh checks required summaries and optional fields in the extracted App Intents metadata. Verify discovery separately on the installed Mac.

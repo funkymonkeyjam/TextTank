@@ -144,3 +144,15 @@ The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70�
 ## Invisible character inspection · 13 December 2026
 
 Apple 137 maps to TTEditor.h/mm, InvisibleCharacters.swift, EditorWindowController.swift, MainMenu.swift and CommandDiscovery.swift. BridgeChecks.mm includes InvisibleCharacterChecks.inc. SourceLookupChecks.swift, DocumentPinningChecks.swift, ViewMenuChecks.swift and the menu fixture exercise command scope, keyboard access, the report and presentation. DS-D13 and DS-107 apply. This native addition leaves reference dispositions unchanged.
+
+## Shortcuts · Create Draft (054)
+
+054 · TextTankMain, ApplicationBootstrap, AppDelegate, TextDocument and SizePolicy. DocumentOpenSaveChecks exercises refusal, an unsaved neighbor, exact input and Undo. bundle_smoke.py checks the extracted foreground action. Verify Shortcuts discovery separately.
+
+## Shortcuts · Run a Saved Search (056)
+
+056 · TextTankMain, ApplicationBootstrap, FolderSearchFilters and FolderSearchController. FolderSearchControllerChecks covers typing a name, scope, optional totals, superseded work, cancellation and privacy. bundle_smoke.py checks the extracted action.
+
+## Mac action discovery (058)
+
+058 · TextTankMain and bundle_smoke.py cover Mac action metadata for Draft and Compare. Verify system discovery separately. Ready-made App Shortcuts equivalence remains open.
