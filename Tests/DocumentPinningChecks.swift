@@ -1081,6 +1081,10 @@ extension DocumentChecks {
         }
         section("explicit source spelling and correction", #line) {
             try spellingChecks()
+            try proofreadingChecks()
+            try proseRangeChecks()
+            try liveSpellingChecks()
+            try grammarChecks()
         }
         section("named workspace manager", #line) {
             try namedWorkspaceManagerChecks(in: root)
@@ -1407,7 +1411,11 @@ extension DocumentChecks {
                 ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
             ])
             accounted += identities(
-                ["checkSelectionSpelling:", "checkDocumentSpelling:", "nextSpellingIssue:", "stopSpelling:"].map {
+                [
+                    "checkSelectionSpelling:", "checkDocumentSpelling:", "nextSpellingIssue:", "stopSpelling:",
+                    "chooseProofreadingLanguage:", "toggleLiveSpelling:", "nextLiveSpellingIssue:", "checkGrammar:",
+                    "stopGrammar:"
+                ].map {
                     [
                         "action": $0, "object": "", "key": $0 == "nextSpellingIssue:" ? ";" : "",
                         "modifiers": "1048576", "target": "responder"

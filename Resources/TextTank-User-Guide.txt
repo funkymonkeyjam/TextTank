@@ -202,6 +202,20 @@ To run a tool in your project folder, choose Tools > Run Commands > Configure Co
 
 Check spelling
 
+Choose Edit > Spelling > Proofreading Language to change the writing language without changing syntax highlighting. Mac Setting follows your spelling preferences. Automatic estimates the language of each passage and can have trouble with short text. For a specific dictionary, choose its name.
+
+To set an exception, select a passage first. Choose Use Document Language to remove its exception. A new exception replaces any it overlaps. The document choice is shared by all views until you close the document. Up to 64 exceptions are available in documents up to 1 MiB. Any text edit, Undo or reload clears all exceptions. A correction that clears exceptions ends that check.
+
+Check Prose While Typing starts off. Turn it on for the open document to underline possible spelling mistakes after a pause. Next Underlined Word selects a result and wraps to the first one. Choose Check Spelling in Selection to review it. Turn checking off from any view of that document to clear the underlines.
+
+Live checking uses the Mac spelling checker on eligible plain text, Markdown and comments in Swift, C, C++, Java, JavaScript, TypeScript, Go, Rust and Python. It skips recognized code examples, addresses, identifiers and metadata. An incomplete parse can pause checking. Ambiguous words and complex markup may be skipped. Live checks cover up to 128 KiB, 128 passages and 128 issues. For larger files, select a passage and check it directly.
+
+Choose Edit > Spelling > Review Grammar to check eligible prose in the document. You can leave live checking off. Grammar review uses intact lines so that code, markup or a change of language cannot cut a sentence in half. It shares the live checking size limits and lists up to 32 suggestions. The Mac may return none for a language.
+
+Read the original sentence and explanation. Use Previous and Next to move between suggestions. Choose a replacement and click Replace to change just that occurrence. The review closes. Check again for new suggestions or choose Undo to restore the original text. Some suggestions have an explanation only. In a read-only document you can review suggestions without making changes.
+
+Use Stop Checking Grammar while the search runs, or press Escape in the review to leave the document unchanged.
+
 In the source editor, choose Edit > Spelling or Control-click to check the document or one ordinary selection. Command-semicolon finds the next issue after the selection or caret without wrapping. If you already assigned that shortcut, use the menu. Check up to 1 MiB at a time. For larger documents select a shorter passage.
 
 The Mac spelling checker selects a possible mistake. Use the arrow keys to choose a suggestion and Replace to make one change. Each replacement has its own Undo. Find Next skips this occurrence. Ignore Spelling applies to this open document, including its other views. Learn Spelling asks macOS to remember the word for all documents. Editor Undo cannot reverse dictionary choices. Escape ends the review, leaving the last issue selected. While waiting for a result, choose Stop Checking Spelling from the same menu.

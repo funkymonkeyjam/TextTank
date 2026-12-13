@@ -9,10 +9,12 @@ struct MarkdownInlineRenderer {
 
     /// Report the source syntax that does not contribute words. Link text stays visible
     /// even when the scope only intersects part of the label.
-    func markSyntax(_ text: [UInt8], omit: @escaping (Range<Int>) -> Void) throws {
+    func markSyntax(_ text: [UInt8], proofreading: Bool = false, omit: @escaping (Range<Int>) -> Void) throws {
         var pass = MarkdownInlinePass(text: text, references: references, poll: poll)
         pass.omit = omit
+        pass.proofreading = proofreading
         try pass.run()
+        if proofreading && pass.limited { throw ProseRanges.Failure.uncertain }
     }
 
     /// Resolve the same bracket pairs as Preview, without expanding reused definitions into HTML.
@@ -122,6 +124,7 @@ private struct MarkdownInlinePass {
     var omit: ((Range<Int>) -> Void)?
     var visit: ((Range<Int>, MarkdownLinkTarget, Bool) -> Void)?
     private(set) var limited = false
+    var proofreading = false
     var portableLinks: StandaloneHTML.Links?
     private var delimiterPositions: [Int] = []
     private var nodes: [Node] = []
@@ -283,11 +286,17 @@ private struct MarkdownInlinePass {
         while openerEnd < text.count, text[openerEnd] == PreviewByte.backtick { openerEnd += 1 }
         let length = openerEnd - position
         guard let closerStart = nextBacktickRun(ofLength: length, after: openerEnd) else {
+            if proofreading {
+                // Avoid checking a literal while its closing delimiter is still being typed.
+                omit?(position..<text.count)
+                position = text.count
+                return
+            }
             position = openerEnd
             return
         }
         flushText(upTo: position)
-        omit?(position..<openerEnd)
+        omit?(position..<(proofreading ? closerStart : openerEnd))
         omit?(closerStart..<(closerStart + length))
         var content = text[openerEnd..<closerStart].map { $0 == PreviewByte.lineFeed ? PreviewByte.space : $0 }
         // One space of padding on each side is removed, so that `` ` `` can show a backtick.

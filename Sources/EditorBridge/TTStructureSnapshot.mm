@@ -385,6 +385,47 @@ NSArray<NSValue *> *collectFolds(TSTree *tree, const InputBytes &input,
 - (NSArray<NSValue *> *)definitionLocationsInBytes:(NSData *)bytes progress:(NSProgress *)progress {
     return [self queryDefinitionRanges:bytes progress:progress includeScope:YES];
 }
+// DS-97, DS-100, DS-107. A highlight can classify discarded identifiers or doc
+// strings as comments. Only accept explicit syntax nodes in a complete parse.
+- (nullable NSArray<NSValue *> *)proofreadingCommentsWithProgress:(NSProgress *)progress {
+    if (progress.cancelled) return nil;
+    TSTree *tree;
+    @synchronized (self) { tree = ts_tree_copy(_tree); }
+    if (!tree) return nil;
+    const auto root = ts_tree_root_node(tree);
+    if (ts_node_has_error(root) || ts_node_descendant_count(root) > 100000) {
+        ts_tree_delete(tree);
+        return nil;
+    }
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    NSMutableArray<NSValue *> *ranges = [NSMutableArray array];
+    uint32_t depth = 0, previousEnd = 0;
+    bool complete = false;
+    for (size_t visited = 0; ; ++visited) {
+        if ((visited & 0xff) == 0 && progress.cancelled) break;
+        const auto node = ts_tree_cursor_current_node(&cursor);
+        const std::string_view kind(ts_node_type(node));
+        if (ts_node_is_named(node) && (kind == "comment" || kind == "line_comment" ||
+                                       kind == "block_comment" || kind == "multiline_comment")) {
+            const auto start = ts_node_start_byte(node), end = ts_node_end_byte(node);
+            if (start < previousEnd || end <= start || end > _byteLength || ranges.count >= 4096) break;
+            [ranges addObject:[NSValue valueWithRange:NSMakeRange(start, end - start)]];
+            previousEnd = end;
+            // An outer comment already includes its delimiters and any nested comments.
+        } else if (ts_tree_cursor_goto_first_child(&cursor)) {
+            if (++depth > 512) break;
+            continue;
+        }
+        while (depth && !ts_tree_cursor_goto_next_sibling(&cursor)) {
+            ts_tree_cursor_goto_parent(&cursor);
+            --depth;
+        }
+        if (!depth) { complete = true; break; }
+    }
+    ts_tree_cursor_delete(&cursor);
+    ts_tree_delete(tree);
+    return complete && !progress.cancelled ? [ranges copy] : nil;
+}
 - (NSArray<NSValue *> *)queryDefinitionRanges:(NSData *)bytes progress:(NSProgress *)progress includeScope:(BOOL)includeScope {
     if (bytes && bytes.length != self.byteLength) return nil;
     const char *rules = symbolQueryFor(_language);

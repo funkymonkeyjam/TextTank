@@ -258,6 +258,21 @@ extension AppDelegate {
             title: "Next Spelling Issue…", action: #selector(EditorWindowController.nextSpellingIssue(_:)),
             fallback: MenuShortcut(";", [.command]))
         spelling.addItem(title: "Stop Checking Spelling", action: #selector(EditorWindowController.stopSpelling(_:)))
+        spelling.addItem(
+            title: Strings.text("proof.command", "Proofreading Language…"),
+            action: #selector(EditorWindowController.chooseProofreadingLanguage(_:)))
+        spelling.addItem(
+            title: Strings.text("live.toggle", "Check Prose While Typing"),
+            action: #selector(EditorWindowController.toggleLiveSpelling(_:)))
+        spelling.addItem(
+            title: Strings.text("live.next", "Next Underlined Word"),
+            action: #selector(EditorWindowController.nextLiveSpellingIssue(_:)))
+        spelling.addItem(
+            title: Strings.text("grammar.command", "Review Grammar…"),
+            action: #selector(EditorWindowController.checkGrammar(_:)))
+        spelling.addItem(
+            title: Strings.text("grammar.stop", "Stop Checking Grammar"),
+            action: #selector(EditorWindowController.stopGrammar(_:)))
         let typing = edit.addSubmenu(titled: "Typing")
         typing.addItem(languages.completeWordMenuItem())
         typing.addCommand(.toggleOvertype)

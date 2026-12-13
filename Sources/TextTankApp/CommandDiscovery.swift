@@ -403,6 +403,21 @@ struct CommandRecents: Equatable {
         case "checkSelectionSpelling:": return ("Reviews selected text with the Mac spelling checker, up to 1 MB", nil)
         case "checkDocumentSpelling:", "nextSpellingIssue:":
             return ("Reviews this document with the Mac spelling checker, up to 1 MB", nil)
+        case "checkGrammar:":
+            return (Strings.text("grammar.help", "Review grammar suggestions for eligible prose in this document"), nil)
+        case "stopGrammar:": return (Strings.text("grammar.stopHelp", "Stop collecting grammar suggestions"), nil)
+        case "toggleLiveSpelling:":
+            return (
+                Strings.text(
+                    "live.help", "Underline spelling issues in prose and supported comments for this open document"),
+                nil
+            )
+        case "nextLiveSpellingIssue:":
+            return (Strings.text("live.nextHelp", "Select the next word underlined by live spelling"), nil)
+        case "chooseProofreadingLanguage:":
+            return (
+                Strings.text("proof.help", "Choose the writing language of the open document or selected passage"), nil
+            )
         case "stopSpelling:": return ("Stops the current spelling check", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyAsFormattedProse:": return ("Copies the Markdown Preview selection • Uses the system clipboard", nil)

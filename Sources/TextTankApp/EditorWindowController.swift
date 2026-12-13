@@ -23,6 +23,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     /// What this tab shows of its document. Every tab starts with Source.
     var viewMode = DocumentViewMode.source
     /// Present only while the tab shows Preview or Both; it owns the preview pane's work.
+    var grammarTask: Task<Void, Never>?
     var spellingTask: Task<Void, Never>?
     var spellingInProgress: Bool { spellingTask != nil }
     var preparingShare = false
@@ -1233,6 +1234,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         saveToolbarArrangement()
         endFindPreview(restore: false)
         cancelInlineSearch()
+        grammarTask?.cancel()
+        grammarTask = nil
         spellingTask?.cancel()
         spellingTask = nil
         statusClosed = true
@@ -2358,6 +2361,14 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
         case #selector(showReadingStatistics(_:)): return canShowReadingStatistics
+        case #selector(checkGrammar(_:)): return canCheckGrammar
+        case #selector(stopGrammar(_:)): return grammarTask != nil && isActiveTab && workspaceOwnsCommandFocus
+        case #selector(toggleLiveSpelling(_:)):
+            item.state = (document as? TextDocument)?.liveSpelling == nil ? .off : .on
+            return canToggleLiveSpelling
+        case #selector(nextLiveSpellingIssue(_:)):
+            return canChooseProofreadingLanguage && (document as? TextDocument)?.liveSpelling != nil
+        case #selector(chooseProofreadingLanguage(_:)): return canChooseProofreadingLanguage
         case #selector(stopSpelling(_:)): return spellingInProgress && isActiveTab && workspaceOwnsCommandFocus
         case #selector(checkSelectionSpelling(_:)):
             return matchesSourceContext(item) && canCheckSpelling(selection: true)

@@ -10467,6 +10467,677 @@
           }
         }
       }
+    },
+    "proof.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the writing language of the open document or selected passage"
+          }
+        }
+      }
+    },
+    "proof.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proofreading Language…"
+          }
+        }
+      }
+    },
+    "proof.expired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spelling corrected. Passage languages cleared after editing. Check again to continue."
+          }
+        }
+      }
+    },
+    "proof.select": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t determine an available proofreading language. Choose a language and try again."
+          }
+        }
+      }
+    },
+    "proof.language.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proofreading Language"
+          }
+        }
+      }
+    },
+    "proof.auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        }
+      }
+    },
+    "proof.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language Unavailable"
+          }
+        }
+      }
+    },
+    "proof.document": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document"
+          }
+        }
+      }
+    },
+    "proof.system": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac Setting"
+          }
+        }
+      }
+    },
+    "proof.selection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selection"
+          }
+        }
+      }
+    },
+    "proof.inherit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Document Language"
+          }
+        }
+      }
+    },
+    "proof.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Existing Exceptions"
+          }
+        }
+      }
+    },
+    "proof.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document choice lasts until you close it. Automatic detects the language of the text you check. Syntax highlighting stays the same."
+          }
+        }
+      }
+    },
+    "proof.expires": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecting a language replaces any overlapping exceptions. Editing or reloading the document clears all passage exceptions."
+          }
+        }
+      }
+    },
+    "proof.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "proof.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        }
+      }
+    },
+    "proof.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proofreading language updated for this open document."
+          }
+        }
+      }
+    },
+    "proof.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This language is unavailable. Choose another language."
+          }
+        }
+      }
+    },
+    "proof.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document has 64 passage exceptions. Choose Use Document Language for a passage to remove its exception."
+          }
+        }
+      }
+    },
+    "proof.large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passage exceptions are available in documents up to 1 MB."
+          }
+        }
+      }
+    },
+    "proof.boundary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection splits a character. Cancel and select whole characters to set a passage language."
+          }
+        }
+      }
+    },
+    "live.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Underline spelling issues in prose and supported comments for this open document"
+          }
+        }
+      }
+    },
+    "live.nextHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the next word underlined by live spelling"
+          }
+        }
+      }
+    },
+    "live.toggle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Prose While Typing"
+          }
+        }
+      }
+    },
+    "live.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next Underlined Word"
+          }
+        }
+      }
+    },
+    "live.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking prose. Try again after you finish typing."
+          }
+        }
+      }
+    },
+    "live.paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking paused. Check the language and syntax, or select a shorter passage and use Check Spelling in Selection."
+          }
+        }
+      }
+    },
+    "live.nonePartial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No words underlined in the checked portion."
+          }
+        }
+      }
+    },
+    "live.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No words underlined in eligible prose."
+          }
+        }
+      }
+    },
+    "live.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected a possible misspelling. Only part of the document was checked."
+          }
+        }
+      }
+    },
+    "live.selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Possible misspelling selected. Use Check Spelling in Selection to review it."
+          }
+        }
+      }
+    },
+    "live.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live spelling is off for this document."
+          }
+        }
+      }
+    },
+    "live.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking eligible prose with the Mac spelling checker. Use Next Underlined Word to review results."
+          }
+        }
+      }
+    },
+    "live.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking again. If the issue continues, check the language and syntax."
+          }
+        }
+      }
+    },
+    "grammar.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review grammar suggestions for eligible prose in this document"
+          }
+        }
+      }
+    },
+    "grammar.stopHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop collecting grammar suggestions"
+          }
+        }
+      }
+    },
+    "grammar.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Grammar…"
+          }
+        }
+      }
+    },
+    "grammar.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Checking Grammar"
+          }
+        }
+      }
+    },
+    "grammar.stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar check stopped."
+          }
+        }
+      }
+    },
+    "grammar.progress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking grammar…"
+          }
+        }
+      }
+    },
+    "grammar.partialEmpty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No suggestions returned for the checked portion. Some text was skipped."
+          }
+        }
+      }
+    },
+    "grammar.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No suggestions returned for eligible prose. Grammar support varies by language."
+          }
+        }
+      }
+    },
+    "grammar.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing changed. Check the source, write access and encoding, then review grammar again."
+          }
+        }
+      }
+    },
+    "grammar.macro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar corrections are not recorded in macros."
+          }
+        }
+      }
+    },
+    "grammar.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correct Grammar"
+          }
+        }
+      }
+    },
+    "grammar.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grammar corrected. Review again to check the updated text."
+          }
+        }
+      }
+    },
+    "grammar.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing changed. Review grammar again."
+          }
+        }
+      }
+    },
+    "grammar.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish checking grammar. Check the source and proofreading language, then try again."
+          }
+        }
+      }
+    },
+    "grammar.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Grammar"
+          }
+        }
+      }
+    },
+    "grammar.context": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original sentence and explanation"
+          }
+        }
+      }
+    },
+    "grammar.correction": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replacement"
+          }
+        }
+      }
+    },
+    "grammar.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This document is read-only. You can review the suggestions."
+          }
+        }
+      }
+    },
+    "grammar.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace changes only this occurrence and closes the review. You can undo the change."
+          }
+        }
+      }
+    },
+    "grammar.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only part of the document was checked."
+          }
+        }
+      }
+    },
+    "grammar.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "grammar.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous"
+          }
+        }
+      }
+    },
+    "grammar.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        }
+      }
+    },
+    "grammar.replace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        }
+      }
+    },
+    "grammar.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n\nCheck “%@”\n%@"
+          }
+        }
+      }
+    },
+    "grammar.noReplacement": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No replacement suggested"
+          }
+        }
+      }
+    },
+    "grammar.position": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestion %ld of %ld · Line %ld, column %ld"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

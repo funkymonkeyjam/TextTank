@@ -56,7 +56,13 @@ Reviewed external actions follow DS-20–25, DS-42–45, DS-52, DS-70–74 and D
 
 ## On-demand spelling (081)
 
-Edit → Spelling, command search and the source context menu review a single contiguous selection or the document. Command-semicolon advances without wrapping and yields to existing assignments. Only a chosen suggestion changes text, in one Undo step. Ignore belongs to the open document and Learn explicitly requests a system dictionary change. Never enable continuous checking, substitutions or autocorrection. Complete Word is under Edit → Typing.
+Edit → Spelling, command search and the source context menu review a single contiguous selection or the document. Command-semicolon advances without wrapping and yields to existing assignments. Only a chosen suggestion changes text, in one Undo step. Ignore belongs to the open document and Learn explicitly requests a system dictionary change. Continuous checking starts off. Leave substitutions and autocorrection off. Complete Word is under Edit → Typing.
+
+## Proofreading (083, 082)
+
+Choose a human language independently of the syntax profile. Keep the Mac setting until the user chooses Automatic or an installed language. Share choices across views of the open document. Clear passage exceptions on edits or reloads. Support independent opt-in spelling underlines and keyboard navigation in eligible prose and comments. Keep literal content out of live requests. No automatic replacement, document metadata, account or network fallback.
+
+084. Review grammar on demand independently of live checking. Show the original sentence, the flagged text and the explanation. Reject stale or overlapping edits. Only an explicit replacement changes text, with one Undo and no save.
 
 ## Named Workspaces
 
