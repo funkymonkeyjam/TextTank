@@ -9,6 +9,77 @@ import Foundation
 import TextTankCore
 import UniformTypeIdentifiers
 
+struct CreateTextTankDraftIntent: AppIntent {
+    static var title: LocalizedStringResource { "Create Draft in TextTank" }
+    static var description: IntentDescription {
+        "Open up to 1 MiB of UTF-8 text in a new unsaved tab. The suggested name is optional."
+    }
+    static var supportedModes: IntentModes { .foreground }
+    @Parameter(title: "Text") var text: String
+    @Parameter(title: "Suggested Name") var suggestedName: String?
+    static var parameterSummary: some ParameterSummary {
+        Summary("Create a draft with \(\.$text) in TextTank") {
+            \.$suggestedName
+        }
+    }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        try await TextTankApplication.createDraft(text: text, suggestedName: suggestedName)
+        return .result()
+    }
+}
+
+/// Resolve only deliberate name searches and previously selected IDs. Never publish
+/// a scope, query, result excerpt or list of suggested searches to the system.
+struct SavedTextTankSearch: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "TextTank Saved Search" }
+    static var defaultQuery: SavedTextTankSearchQuery { .init() }
+    let id: UUID
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct SavedTextTankSearchQuery: EntityStringQuery {
+    func suggestedEntities() async throws -> [SavedTextTankSearch] { [] }
+
+    private func library() async throws -> NamedFolderSearchLibrary {
+        try Task.checkCancellation()
+        do {
+            return try NamedFolderSearchStore(url: AppStorage.url(.namedFolderSearches)).read()
+        } catch {
+            throw AutomationError.invalid("Open Saved Searches in TextTank to check your searches, then try again.")
+        }
+    }
+
+    func entities(for identifiers: [UUID]) async throws -> [SavedTextTankSearch] {
+        let searches = try await library().searches
+        let byID = Dictionary(uniqueKeysWithValues: searches.map { ($0.id, $0.name) })
+        return identifiers.compactMap { id in byID[id].map { SavedTextTankSearch(id: id, name: $0) } }
+    }
+
+    func entities(matching string: String) async throws -> [SavedTextTankSearch] {
+        guard string.utf8.count <= 256, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        return try await library().matchingNames(string).map { SavedTextTankSearch(id: $0.id, name: $0.name) }
+    }
+}
+
+struct RunTextTankSavedSearchIntent: AppIntent {
+    static var title: LocalizedStringResource { "Run a Saved Search in TextTank" }
+    static var description: IntentDescription {
+        "Type a saved search name. Search its folder or current workspace on disk. Return Match Count shares only a complete total with Shortcuts."
+    }
+    static var supportedModes: IntentModes { .foreground }
+    @Parameter(title: "Saved Search") var search: SavedTextTankSearch
+    @Parameter(title: "Return Match Count", default: false) var returnCount: Bool
+
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<Int?> {
+        let count = try await TextTankApplication.runSavedSearch(id: search.id, returnCount: returnCount)
+        return .result(value: count)
+    }
+}
+
 struct OpenTextTankFileIntent: AppIntent {
     static var title: LocalizedStringResource { "Open a Text File in TextTank" }
     static var openAppWhenRun: Bool { true }
@@ -157,6 +228,13 @@ struct CompareTextTankFilesIntent: AppIntent {
 
     @Parameter(title: "Files", supportedContentTypes: [.data])
     var files: [IntentFile]
+
+    static var description: IntentDescription {
+        "Choose two saved files on this Mac and review their order before comparing."
+    }
+    static var parameterSummary: some ParameterSummary {
+        Summary("Compare \(\.$files) in TextTank")
+    }
 
     @MainActor func perform() async throws -> some IntentResult {
         guard files.count == 2 else {

@@ -28,6 +28,30 @@ def verify_resources(app):
         if product.get(key) != value:
             raise ValueError(f'Incorrect bundle {key}: {product.get(key)!r}')
     actions = json.loads((resources / 'Metadata.appintents/extract.actionsdata').read_bytes())['actions']
+    draft = actions['CreateTextTankDraftIntent']
+    if (not draft['isDiscoverable'] or not draft['openAppWhenRun']
+            or [(p['name'], p['isOptional']) for p in draft['parameters']]
+            != [('text', False), ('suggestedName', True)]):
+        raise ValueError('The bundled Create Draft action has an unexpected Shortcuts interface.')
+    saved = actions['RunTextTankSavedSearchIntent']
+    if (not saved['isDiscoverable'] or not saved['openAppWhenRun']
+            or [p['name'] for p in saved['parameters']] != ['search', 'returnCount']):
+        raise ValueError('The bundled saved search action has an unexpected Shortcuts interface.')
+    # Verify Spotlight eligibility in the extracted metadata, separately from live indexing.
+    for key, required, extra in [('CreateTextTankDraftIntent', 'text', ['suggestedName']),
+                                 ('CompareTextTankFilesIntent', 'files', [])]:
+        action = actions[key]
+        summary = action['actionConfiguration']['actionSummary']['wrapper']
+        if (not action['isDiscoverable'] or not action['openAppWhenRun']
+                or action['visibilityMetadata']['assistantOnly']
+                or summary['summaryString']['parameterIdentifiers'] != [required]
+                or summary['otherParameterIdentifiers'] != extra):
+            raise ValueError(f'Unexpected Mac action summary for {key}')
+    if (saved['parameters'][0]['valueType']['entity']['wrapper']['typeName'] != 'SavedTextTankSearch'
+            or saved['parameters'][1]['typeSpecificMetadata'] != [
+                'LNValueTypeSpecificMetadataKeyDefaultValue', {'int': {'wrapper': 0}}]
+            or saved['outputType'] != actions['OpenTextTankLocationIntent']['parameters'][1]['valueType']):
+        raise ValueError('Saved Search needs a search identity and a default-off match count.')
     open_file = actions['OpenTextTankFileIntent']
     location = actions['OpenTextTankLocationIntent']
     parameters = location['parameters']

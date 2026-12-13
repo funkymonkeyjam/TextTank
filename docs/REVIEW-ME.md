@@ -258,3 +258,15 @@ Remove the workspace folder and restart. Its private setting should remain liste
 ## Invisible characters (137, DS-107)
 
 In Source, paste the text produced by a synthetic fixture with a nonbreaking space, a direction isolate and a joined emoji. Choose View → Show → Invisible Characters, then Tools → Inspect Invisible Characters…. Check the triangle, rectangle and diamond against the list. Use Tab, Shift-Tab and Escape. Repeat with the display off, a read-only file, an empty document and a dense line. Scroll, zoom, wrap, fold and compare a split pane. Check vertical row scope and the partial-results label. Verify that controls can be intentional, that the names and positions remain available without relying on color, and that Undo still acts on the edit. Check light, dark, Increase Contrast, VoiceOver and marked input separately.
+
+## Shortcuts · Create Draft (054)
+
+Try Create Draft in TextTank with an unsaved tab, then after a cold launch. Check keyboard focus, spoken tab name, independent Undo, recovery, blank names and refusal of path-like names and text over 1 MiB. Inspect light and dark appearances. Test cancellation without losing other edits. Check disk and clipboard isolation. DS-107 applies.
+
+## Shortcuts · Run a Saved Search (056)
+
+Use synthetic saved definitions for a chosen folder and the current workspace. Type a name in the Shortcuts action picker. Check keyboard access, focus and visible scope in both appearances. Compare count off, zero, multiple occurrences, interrupted and incomplete results. Change the workspace, definition or query while searching. Verify no unintended count, replacement or settings write. DS-107 applies.
+
+## Mac action discovery (058)
+
+Check the Shortcuts action library and Spotlight Actions separately for Create Draft and Compare Two Files. Test keyboard navigation, accessible parameter names, cancellation and a two-file order review using isolated synthetic inputs. Record unsupported or missing surfaces under DS-107.

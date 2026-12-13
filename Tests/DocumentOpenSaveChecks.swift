@@ -816,6 +816,40 @@ extension DocumentChecks {
             check(request() == nil, "disjoint selections are unavailable")
         }
 
+        section("Shortcut draft validates before publication and preserves bytes", #line) {
+            let before = documents.documents.count
+            for name in [
+                ".hidden", ".\u{301}hidden", "\u{FE0F}", "\u{115F}", "\u{2800}", "\u{301}", "x/y", "x:\u{301}", "a\\b",
+                " \t", "x\u{202E}txt", "a\nb", "a\0b",
+                String(repeating: "雪", count: 67)
+            ] {
+                let invalid = try? TextDocument.openShortcutDraft(text: "test", suggestedName: name)
+                check(invalid == nil, "invalid name refused")
+            }
+            let limit = SizePolicy.standard.shortcutDraft
+            let maximum = String(repeating: "é", count: limit / 2)
+            let tooBig = try? TextDocument.openShortcutDraft(text: maximum + "x", suggestedName: nil)
+            check(tooBig == nil && documents.documents.count == before, "invalid drafts create no tab")
+            let dirty = try TextDocument.openShortcutDraft(text: "retained", suggestedName: nil)
+            defer { dirty.close() }
+            for text in ["", "A\r\n雪\0e\u{301}🙂\rع\n", maximum] {
+                let start = ContinuousClock.now
+                let draft = try TextDocument.openShortcutDraft(text: text, suggestedName: "Meeting 雪.txt")
+                defer { draft.close() }
+                print("Shortcut draft", text.utf8.count, "bytes", start.duration(to: .now))
+                check(
+                    draft.fileURL == nil && draft.displayName == "Meeting 雪.txt" && draft.isDocumentEdited
+                        && draft.editor.checkedUTF8Data == Data(text.utf8) && draft.format == FileFormat()
+                        && draft.runtimeID != dirty.runtimeID && documents.documents.count == before + 2,
+                    "draft has independent identity, exact bytes and no destination")
+                draft.editor.replaceSelection("!")
+                draft.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+                check(
+                    draft.editor.checkedUTF8Data == Data(text.utf8) && dirty.editor.text == "retained",
+                    "draft Undo leaves the other unsaved tab intact")
+            }
+        }
+
         section("macOS Services selected text", #line) {
             let originalProvider = NSApp.servicesProvider
             defer { NSApp.servicesProvider = originalProvider }

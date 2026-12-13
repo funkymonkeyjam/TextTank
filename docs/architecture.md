@@ -986,3 +986,15 @@ TTContentView draws distinct outlined shapes at native Scintilla insertion posit
 The set comprises U+061C, U+200E–200F, U+202A–202E and U+2066–2069 for direction, U+00A0, U+2007 and U+202F for spacing, and U+200B–200D, U+2060 and U+FEFF for zero width. It includes joiners in composed sequences. Multiple boundary positions may share a pixel. A code point report distinguishes them. No inference of intent or exhaustive Unicode audit is made.
 
 The bounded scan uses gap-preserving line copies. It stops at the 2 MiB prefix, skips lines over 16 KiB, visits up to 512 displayed rows, reads up to 128 KiB and reports up to 256 entries. Native point queries can shape the entire line. Each coordinate consumes its line size from a separate 128 KiB allowance. A layout-free pass through the same bounds checks whether scrolling can change eligibility on retained rows. It counts all matches in a wrapped logical line conservatively. Full redraws are requested on entering or leaving a viewport that can exhaust the shared limits. The report flags incomplete inspection. Horizontal overflow is included so horizontal scrolling does not change the qualifying set. See DS-D13, DS-61–63, DS-70–73, DS-90, DS-100–101 and DS-107.
+
+## Shortcuts · Create Draft (054)
+
+The foreground intent waits up to five seconds for launch review, then checks workspace, quit, composition and modal state. DocumentFactory prepares and checks exact UTF-8 bytes before publication. The 1 MiB ceiling bounds the synchronous load. An empty payload is valid. The suggested name is a transient display label, excluded from recovery metadata. Publication commits the action. Cancellation before publication leaves no draft. Recovery and independent Undo use the ordinary unsaved snapshot path.
+
+## Shortcuts · Run a Saved Search (056)
+
+SavedTextTankSearchQuery resolves UUIDs or a deliberate name query without suggesting entries. Run a Saved Search waits for launch review and uses FolderSearchController’s ordinary search, file limits and resident-file checks. Hold the original cancellation flag and task, then recheck generation, live criteria, saved identity, definition and scope. Count occurrences only for a complete report when requested. Results describe a bounded disk scan, including filters as captured when it began. They do not represent an atomic snapshot across files. Leave the replacement draft alone and avoid saving the untouched panel when it closes.
+
+## Mac action discovery (058)
+
+CreateTextTankDraftIntent and CompareTextTankFilesIntent put required parameters in their localized summaries. Suggested Name is optional. No activity donations or indexing of user content. Compare retains file validation, order review and cancellation.

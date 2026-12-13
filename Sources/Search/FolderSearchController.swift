@@ -153,6 +153,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     let showSkipped = NSButton(title: "Show in Finder", target: nil, action: nil)
     private var firstOnlineItem: URL?
     private var partialSearch = false
+    /// Closing an untouched Shortcut result must not silently persist the panel's replacement draft.
+    private var shortcutSettings: FolderSearchSettings?
 
     private func offerRetry(for item: URL?) {
         firstOnlineItem = item
@@ -428,6 +430,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         resetPreferencesButton.isHidden = false
     }
     private func savePreferencesOrReport() {
+        shortcutSettings = nil
         do {
             try saveSettings()
             preferenceNotice.isHidden = true
@@ -445,7 +448,9 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             status.stringValue = "Saved folder search settings were reset. Documents were not changed."
         } catch { showPreferenceFailure(error) }
     }
-    @objc private func startSearch(_ sender: Any?) {
+    @objc private func startSearch(_ sender: Any?) { beginSearch(savePreferences: true) }
+
+    private func beginSearch(savePreferences: Bool) {
         // Before anything else, so that a refused Return has no side effect at all.
         guard window?.attachedSheet == nil else { return }
         guard !replacing else {
@@ -486,7 +491,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             lastOutcome = .failed(error.localizedDescription)
             return
         }
-        savePreferencesOrReport()
+        if savePreferences { savePreferencesOrReport() }
         cancelSearch(nil)
         let token = UUID()
         generation = token
@@ -961,7 +966,14 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     func windowWillClose(_ notification: Notification) {
         activePatch = nil
         if let panel = patchSavePanel { window?.endSheet(panel, returnCode: .cancel) }
-        savePreferencesOrReport()
+        if let shortcutSettings {
+            let live = currentSettings()
+            if live != shortcutSettings || (try? live.encoded()) != (try? shortcutSettings.encoded()) {
+                savePreferencesOrReport()
+            }
+        } else {
+            savePreferencesOrReport()
+        }
         cancelSearch(nil)
         generation = UUID()
         // A cancelled replacement may still be committing its current file off the main thread.
@@ -1211,6 +1223,70 @@ extension FolderSearchController: NSMenuDelegate {
                 ? Strings.text("tokens.applied", "Filters applied. Choose Search to update results.")
                 : Strings.text("tokens.saved", "Saved filters. Review the folders and choose Search.")
         }
+    }
+
+    /// DS-106–107. Only a current definition in the Saved Searches library can run.
+    /// Workspace snapshots remain load-only. Never propagate filesystem errors to Shortcuts.
+    private nonisolated static func shortcutDefinition(at url: URL, id: UUID) async throws -> NamedFolderSearch {
+        try Task.checkCancellation()
+        if let entry = try? NamedFolderSearchStore(url: url).read().searches.first(where: { $0.id == id }) {
+            return entry
+        }
+        throw AutomationError.invalid("Check Saved Searches in TextTank and choose the search again.")
+    }
+
+    private func shortcutCriteria() -> Data? {
+        var criteria = currentSettings()
+        criteria.options.replacement = ""
+        return try? criteria.encoded()
+    }
+
+    func runShortcutSearch(id: UUID, returnCount: Bool, ready: () -> Bool = { true }) async throws -> Int? {
+        let busy = AutomationError.invalid("Finish the current operation in TextTank and run the search again.")
+        let stale = AutomationError.invalid("The search changed. Check Find in Folder and run the search again.")
+        guard !isSearching, window?.attachedSheet == nil, ready() else { throw busy }
+        let previous = generation
+        guard let previousCriteria = shortcutCriteria() else {
+            throw AutomationError.invalid("Check the current Find in Folder settings, then run the search again.")
+        }
+        let entry = try await Self.shortcutDefinition(at: namedStore.url, id: id)
+        try Task.checkCancellation()
+        guard previous == generation, previousCriteria == shortcutCriteria(), !isSearching,
+            window?.attachedSheet == nil, ready(),
+            loadDefinition(entry)
+        else { throw busy }
+        showSearch(nil)
+        // The existing replacement field belongs to the user, never to this Shortcut.
+        shortcutSettings = currentSettings()
+        beginSearch(savePreferences: false)
+        window?.makeFirstResponder(queryField)
+        guard isSearching, let operation = work, let flag = cancellation else {
+            throw AutomationError.invalid("Check the search and folders in TextTank, then try again.")
+        }
+        let token = generation
+        let submitted = shortcutCriteria()
+        // Return, Stop and window close may all retire this invocation. Never cancel a successor.
+        await withTaskCancellationHandler {
+            await operation.value
+        } onCancel: {
+            flag.cancel()
+            operation.cancel()
+        }
+        try Task.checkCancellation()
+        guard token == generation, !flag.isCancelled else { throw stale }
+        let current = try await Self.shortcutDefinition(at: namedStore.url, id: id)
+        try Task.checkCancellation()
+        guard generation == token, !isSearching, window?.attachedSheet == nil, ready(), workspaceRootsChanged(),
+            let submitted,
+            submitted == shortcutCriteria(),
+            current.name.utf8.elementsEqual(entry.name.utf8),
+            try current.settings.encoded() == entry.settings.encoded()
+        else { throw stale }
+        guard case .searched(let count, _, _, false, false) = lastOutcome, !partialSearch else {
+            throw AutomationError.invalid("The search was incomplete. Review Find in Folder in TextTank and try again.")
+        }
+        try Task.checkCancellation()
+        return returnCount ? count : nil
     }
 
     @objc private func runNamedSearch(_ sender: NSMenuItem) {
