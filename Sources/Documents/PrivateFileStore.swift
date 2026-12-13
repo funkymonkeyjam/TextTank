@@ -15,6 +15,7 @@ package enum AppStorage {
         case appendFavorites = "AppendFavorites.json"
         case namedBookmarkSets = "NamedBookmarkSets.json"
         case namedWorkspaces = "NamedWorkspaces.json"
+        case smartCollections = "SmartCollections.json"
         case namedFolderSearches = "SavedFolderSearches.json"
         case folderReplacements = "FolderReplacements"
         case commandRecents = "CommandPaletteRecents.json"

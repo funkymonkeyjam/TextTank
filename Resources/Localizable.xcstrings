@@ -11138,6 +11138,1656 @@
           }
         }
       }
+    },
+    "tags.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review and change Finder tags on the saved file"
+          }
+        }
+      }
+    },
+    "tags.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder Tags…"
+          }
+        }
+      }
+    },
+    "tags.filter.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter files by Finder tag"
+          }
+        }
+      }
+    },
+    "tags.filter.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter workspace files by Finder tag"
+          }
+        }
+      }
+    },
+    "tags.filter.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a full tag name to filter files in workspace folders. Names starting with a dot, symbolic links, special files and unavailable items are skipped. Download in Finder, then refresh. Clear the field to show folders again."
+          }
+        }
+      }
+    },
+    "tags.filter.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a workspace folder"
+          }
+        }
+      }
+    },
+    "tags.filter.long": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shorten the tag name"
+          }
+        }
+      }
+    },
+    "tags.filter.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking tags…"
+          }
+        }
+      }
+    },
+    "tags.filter.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial · Limit reached (%@)"
+          }
+        }
+      }
+    },
+    "tags.filter.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial · %@ found · %@ skipped"
+          }
+        }
+      }
+    },
+    "tags.filter.results": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tagged files (%@)"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder Tags"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved file path"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter one tag per line. Delete a line to remove a tag. Blank lines are ignored."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply changes the saved file’s tags without saving your text. Editor Undo can’t reverse tag changes."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading Finder tags…"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.names": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tags, one name per line"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file location didn’t respond. Cancel and try again when the file is available."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a shorter list of tags."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.summary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tags to add: %@    Tags to remove: %@"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use up to 64 distinct tags, each within 255 UTF-8 bytes. Remove control characters and spaces at the start or end."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.writing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applying Finder tags…"
+          }
+        }
+      }
+    },
+    "finderTags.sheet.applied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tags updated."
+          }
+        }
+      }
+    },
+    "finderTags.sheet.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen Finder Tags to check the file."
+          }
+        }
+      }
+    },
+    "tags.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file or its tags changed. Reopen Finder Tags to review them."
+          }
+        }
+      }
+    },
+    "tags.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that the file is downloaded and accessible on this Mac."
+          }
+        }
+      }
+    },
+    "tags.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the tag names in Finder before editing them here."
+          }
+        }
+      }
+    },
+    "tags.uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tag change could not be verified. Check the file in Finder before trying again."
+          }
+        }
+      }
+    },
+    "tags.task": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize files with Finder tags"
+          }
+        }
+      }
+    },
+    "tags.task.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a saved file and enter one tag per line. Apply changes its Finder tags. Type a full tag name in the Workspace Browser to filter files."
+          }
+        }
+      }
+    },
+    "tags.restricted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the file’s lock and permissions in Finder. Files with multiple hard links can’t be tagged here."
+          }
+        }
+      }
+    },
+    "fileFilters.policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "file filters"
+          }
+        }
+      }
+    },
+    "tokens.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "tokens.closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed"
+          }
+        }
+      }
+    },
+    "tokens.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filters…"
+          }
+        }
+      }
+    },
+    "tokens.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filters (%ld)…"
+          }
+        }
+      }
+    },
+    "tokens.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by folder, syntax language, Finder tag, open state or date."
+          }
+        }
+      }
+    },
+    "tokens.editSaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Filters"
+          }
+        }
+      }
+    },
+    "tokens.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The search changed. Reopen Filters."
+          }
+        }
+      }
+    },
+    "tokens.applied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filters applied. Choose Search to update results."
+          }
+        }
+      }
+    },
+    "tokens.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved filters. Review the folders and choose Search."
+          }
+        }
+      }
+    },
+    "fileFilters.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This saved search changed or was deleted. Reopen Saved Searches to review it."
+          }
+        }
+      }
+    },
+    "tokens.editor.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Filters"
+          }
+        }
+      }
+    },
+    "tokens.editor.since": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On or after"
+          }
+        }
+      }
+    },
+    "tokens.editor.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update filters for “%@”"
+          }
+        }
+      }
+    },
+    "tokens.editor.current": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply changes the current search. Saved searches stay unchanged."
+          }
+        }
+      }
+    },
+    "tokens.editor.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files must match all filters. Language uses the filename. Open or closed refers to TextTank when the search starts. Searches read saved files."
+          }
+        }
+      }
+    },
+    "tokens.editor.folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subfolder"
+          }
+        }
+      }
+    },
+    "tokens.editor.language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syntax language"
+          }
+        }
+      }
+    },
+    "tokens.editor.tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tag"
+          }
+        }
+      }
+    },
+    "tokens.editor.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open state"
+          }
+        }
+      }
+    },
+    "tokens.editor.modified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified"
+          }
+        }
+      }
+    },
+    "tokens.editor.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear All"
+          }
+        }
+      }
+    },
+    "tokens.editor.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "tokens.editor.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        }
+      }
+    },
+    "tokens.editor.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative path, such as Notes/Work"
+          }
+        }
+      }
+    },
+    "tokens.editor.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full tag name"
+          }
+        }
+      }
+    },
+    "tokens.editor.any": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any"
+          }
+        }
+      }
+    },
+    "tokens.editor.openOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "tokens.editor.closedOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed"
+          }
+        }
+      }
+    },
+    "tokens.editor.distinguish": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%@)"
+          }
+        }
+      }
+    },
+    "tokens.editor.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable language"
+          }
+        }
+      }
+    },
+    "tokens.editor.enable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by modification date"
+          }
+        }
+      }
+    },
+    "tokens.editor.date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified on or after this local date"
+          }
+        }
+      }
+    },
+    "tokens.editor.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "tokens.editor.removeNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove filter for %@"
+          }
+        }
+      }
+    },
+    "tokens.editor.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved language is unavailable. Choose another language or remove that filter."
+          }
+        }
+      }
+    },
+    "fileFilters.folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a relative folder such as Reports/June. Leave out empty folders, . and .."
+          }
+        }
+      }
+    },
+    "fileFilters.tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter one Finder tag without extra spaces at either end."
+          }
+        }
+      }
+    },
+    "fileFilters.date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a valid modification date."
+          }
+        }
+      }
+    },
+    "fileFilters.language": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The syntax language is unavailable. Change or remove the language filter."
+          }
+        }
+      }
+    },
+    "fileFilters.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed while checking its tags. Try again."
+          }
+        }
+      }
+    },
+    "fileFilters.unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This saved search uses an unsupported file filter."
+          }
+        }
+      }
+    },
+    "tokens.access": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find in Folder"
+          }
+        }
+      }
+    },
+    "tokens.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders changed. Choose Search to update results."
+          }
+        }
+      }
+    },
+    "tokens.stopping": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A file opened. Stopping replacement…"
+          }
+        }
+      }
+    },
+    "tokens.openChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open files changed. Review the patch again."
+          }
+        }
+      }
+    },
+    "tokens.task": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter a folder search"
+          }
+        }
+      }
+    },
+    "tokens.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Find in Folder, choose Filters to narrow results on disk. To change a saved search, choose Saved Searches → Edit Filters. Review the folder before searching."
+          }
+        }
+      }
+    },
+    "tokens.editor.time": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved start %@. Choose another day to use local midnight."
+          }
+        }
+      }
+    },
+    "collection.discovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep live lists of workspace files by folder, type, Finder tag and date"
+          }
+        }
+      }
+    },
+    "collection.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Collections…"
+          }
+        }
+      }
+    },
+    "collection.task": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep a live list of files"
+          }
+        }
+      }
+    },
+    "collection.steps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a folder to the workspace. In Smart Collections, choose New, select that folder and save your criteria. The list updates while visible. Select a file and press Return to open it."
+          }
+        }
+      }
+    },
+    "collection.openStale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed. Refresh the collection and select it again."
+          }
+        }
+      }
+    },
+    "collection.since": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On or after"
+          }
+        }
+      }
+    },
+    "collection.newTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Smart Collection"
+          }
+        }
+      }
+    },
+    "collection.editTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Smart Collection"
+          }
+        }
+      }
+    },
+    "collection.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a workspace folder. Files in it and its subfolders must match all filled filters. Leave the filters empty to include every eligible file."
+          }
+        }
+      }
+    },
+    "collection.example": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For example, md"
+          }
+        }
+      }
+    },
+    "collection.fullTag": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Finder tag name"
+          }
+        }
+      }
+    },
+    "collection.dateFilter": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by modification date"
+          }
+        }
+      }
+    },
+    "collection.dateLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified on or after this local date"
+          }
+        }
+      }
+    },
+    "collection.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "collection.folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder"
+          }
+        }
+      }
+    },
+    "collection.extension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File extension"
+          }
+        }
+      }
+    },
+    "collection.tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tag"
+          }
+        }
+      }
+    },
+    "collection.modified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified"
+          }
+        }
+      }
+    },
+    "collection.boundary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved start %@. Choose another day to use local midnight."
+          }
+        }
+      }
+    },
+    "collection.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "collection.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "collection.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a workspace folder"
+          }
+        }
+      }
+    },
+    "collection.requiredFolder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a current workspace folder."
+          }
+        }
+      }
+    },
+    "collection.rootTimeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder did not respond. Choose a folder again."
+          }
+        }
+      }
+    },
+    "collection.rootChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder moved or became unavailable. Check the folder and refresh."
+          }
+        }
+      }
+    },
+    "collection.watchFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot watch this folder for changes. Check the folder and refresh."
+          }
+        }
+      }
+    },
+    "collection.invalidName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a short, single-line collection name."
+          }
+        }
+      }
+    },
+    "collection.invalidExtension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a single file extension without a dot or slash."
+          }
+        }
+      }
+    },
+    "collection.unsupportedFilters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection uses unsupported filters."
+          }
+        }
+      }
+    },
+    "collection.staleItem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file or its location changed. Refresh the collection."
+          }
+        }
+      }
+    },
+    "collection.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder did not respond in time. Try refreshing later."
+          }
+        }
+      }
+    },
+    "collection.staleRoot": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace folder changed. Choose the folder again."
+          }
+        }
+      }
+    },
+    "collection.tooLarge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The collection library exceeds the storage limit."
+          }
+        }
+      }
+    },
+    "collection.libraryInvalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The library is unsupported or exceeds 100 collections."
+          }
+        }
+      }
+    },
+    "collection.duplicateName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A collection already has this name. Choose another name."
+          }
+        }
+      }
+    },
+    "collection.unknownFields": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection library uses unsupported fields."
+          }
+        }
+      }
+    },
+    "collection.libraryChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The collection library changed. Reopen Smart Collections."
+          }
+        }
+      }
+    },
+    "collection.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Collections"
+          }
+        }
+      }
+    },
+    "collection.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New…"
+          }
+        }
+      }
+    },
+    "collection.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit…"
+          }
+        }
+      }
+    },
+    "collection.delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete…"
+          }
+        }
+      }
+    },
+    "collection.refresh": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        }
+      }
+    },
+    "collection.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "collection.selector": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collection"
+          }
+        }
+      }
+    },
+    "collection.paths": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files in this folder and its subfolders"
+          }
+        }
+      }
+    },
+    "collection.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading collections…"
+          }
+        }
+      }
+    },
+    "collection.needRoot": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a folder to the workspace to create a collection."
+          }
+        }
+      }
+    },
+    "collection.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose New to collect files from a workspace folder."
+          }
+        }
+      }
+    },
+    "collection.extensionSummary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension “%@”"
+          }
+        }
+      }
+    },
+    "collection.tagSummary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tag “%@”"
+          }
+        }
+      }
+    },
+    "collection.dateSummary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified on or after %@"
+          }
+        }
+      }
+    },
+    "collection.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All eligible local files"
+          }
+        }
+      }
+    },
+    "collection.inactive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved folder isn’t in this workspace. Add it or edit the collection to choose a folder."
+          }
+        }
+      }
+    },
+    "collection.scanning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking files…"
+          }
+        }
+      }
+    },
+    "collection.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching files."
+          }
+        }
+      }
+    },
+    "collection.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial results."
+          }
+        }
+      }
+    },
+    "collection.skipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped %@."
+          }
+        }
+      }
+    },
+    "collection.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan limit reached."
+          }
+        }
+      }
+    },
+    "collection.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete “%@”?"
+          }
+        }
+      }
+    },
+    "collection.consequence": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only this collection will be deleted. Files and folders stay in place. You can’t undo this."
+          }
+        }
+      }
+    },
+    "collection.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "collection.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "collection.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the folder…"
+          }
+        }
+      }
+    },
+    "collection.saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving the collection…"
+          }
+        }
+      }
+    },
+    "collection.openCancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open cancelled."
+          }
+        }
+      }
+    },
+    "collection.noFolders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved folder isn’t in this workspace. Add a workspace folder first."
+          }
+        }
+      }
+    },
+    "collection.reselect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved folder is unavailable. Choose a current workspace folder."
+          }
+        }
+      }
+    },
+    "collection.checkFolder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Choose an available workspace folder."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

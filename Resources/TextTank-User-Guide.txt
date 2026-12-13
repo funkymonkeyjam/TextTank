@@ -22,6 +22,10 @@ Find in Folder reports partial results if it cannot check every requested item. 
 Saving a workspace search
 Choose Find → Find in Folder…, select Workspace Folders or Chosen Folder, and enter your search and filters. Choose Saved Searches → Save Current Search… and give it a name. To run it later, open Saved Searches and choose that name. Workspace Folders uses the folders currently in your workspace. Chosen Folder remembers the folder you picked. Each run reads the current files on disk. To remove a definition, choose Saved Searches → Delete Saved Search.
 
+Choose Filters… to narrow the search. Enter a subfolder relative to each chosen folder and enable Include subfolders. You can also filter by syntax language, a complete Finder tag, open or closed state and a modification date. All choices apply together. Language follows the filename. The date includes the day you choose. Open state is captured when you start the search. Unsaved edits stay in the editor.
+
+Choose Remove beside a filter or Clear All. Apply clears old results and any patch preview. Cancel keeps them. To change a named search, choose Saved Searches → Edit Filters, pick the search and choose Apply. Review the folder and run the search again. Replacement text stays out of saved searches. If a saved language is unavailable, choose another or remove that filter.
+
 Finding a command or file
 Press Shift-Command-P, or choose Help → Command Palette…, to search commands. Type the words of a command in any order, or the menu you remember it in. The best match for the name comes first. Each row shows the menu that holds the command and its keyboard shortcut, if it has one. Before you type, the five commands you ran from the palette most recently are listed first. Unavailable actions depend on the current document or comparison. Use File → Quick Open… (Shift-Command-O) to find a document by name: open documents are listed first, then recent files, then the files under the folders you selected for your workspace. Choosing an open document shows its tab; it is never opened a second time.
 
@@ -70,6 +74,14 @@ Choose File → Workspace → Named Workspaces… and type a new name. Save Curr
 Select a name and choose Open. To restore the group layout, first close all tabs normally. With tabs open, TextTank keeps your edits and views and adds new files to the focused group, using the first saved view for each. Existing folders stay in the browser. Git marks pause until you enable them again or restart. No search, tool or workflow runs on open. Find → Find in Folder… → Saved Searches → Load Workspace Search loads settings from the last opened workspace. Check the scope before choosing Search. Workspace Folders includes all current roots.
 
 Open skips missing, linked, online-only and unsupported files. Download wanted items in Finder first. The limit for newly opened files is 16 MiB each and 32 MiB combined. Cancel keeps files and folders already opened. Select a path and choose Locate… to change it. Locating a folder also updates paths under it. To rename a workspace, edit the Name and choose Rename. Delete… removes only the definition after confirmation.
+
+Finder tags
+Open a saved file and choose File → Document → Finder Tags…. Use one name per line. Apply writes the names in Finder without saving your text. Editor Undo affects your text. To reverse a tag change, edit the tags again. In the Workspace Browser, enter a full tag name to see matching files. Clear the field to return to the folder tree. If the results are partial, check that the files are downloaded and accessible.
+
+Smart Collections
+Add a folder to the workspace. Choose File → Workspace → Smart Collections… and choose New. Name your collection and select the folder. To narrow the list, enter a single extension such as md, a full Finder tag or a modification date. Save keeps the criteria on this Mac. The list includes matching files in subfolders. Press Return on a file to open it.
+
+The selected list updates while visible. Changes can take a moment to appear. A large or unavailable folder can give partial results. Choose Refresh to retry. If a folder has moved or been replaced, review the location before choosing it again in Edit. Delete removes only the collection. Files stay where they are.
 
 Workspace Browser
 To keep a file or folder handy, select its sidebar row, press Control-Return and choose Add to Favorites. To choose another location, open the Favorites group’s action menu and choose Add Favorite…. Select a favorite and press Return to visit it. A folder opens a file chooser there. Move Favorite Up, Move Favorite Down and Remove from Favorites are in its row menu. Removing a favorite keeps the file on disk. If a favorite moves or is replaced outside TextTank, remove it and add the current location.

@@ -24,8 +24,27 @@ import AppKit
     }()
     let symbolLinks = SymbolLinkNavigator()
     @MainActor let symbolChooser = WorkspaceSymbolChooser()
+    private var collectionsPanel: SmartCollectionsPanel?
+    @objc func showSmartCollections(_ sender: Any?) {
+        guard canManageWorkspaces else { return }
+        if collectionsPanel == nil {
+            collectionsPanel = SmartCollectionsPanel(
+                roots: { [weak self] in
+                    self?.workspaceBrowser.store.state.folders ?? []
+                },
+                open: { [weak self] entry, member in
+                    guard let self, self.canManageWorkspaces else { throw FormFailure.busy }
+                    try await self.workspaceBrowser.openCollectionMember(member, in: entry)
+                })
+        }
+        collectionsPanel?.show()
+    }
     @MainActor lazy var workspaceBrowser: WorkspaceBrowserController = {
         let controller = WorkspaceBrowserController()
+        controller.rootsChanged = { [weak self] in
+            self?.collectionsPanel?.rootsChanged()
+            self?.initializedFolderSearch?.workspaceRootsChanged()
+        }
         controller.reviewFavoriteSession = { [weak self] url, session in
             self?.workspace.openSession(at: url, captured: session)
         }
@@ -39,9 +58,12 @@ import AppKit
             EditorServices.current?.activePresentation?.showTransientStatus(message)
         })
     let recentDocumentsMenu = RecentDocumentsMenu()
+    private weak var initializedFolderSearch: FolderSearchController?
     @MainActor lazy var folderSearch: FolderSearchController = {
         let controller = FolderSearchController()
+        initializedFolderSearch = controller
         controller.displayTabWidth = { [weak self] in self?.settings.value.tabWidth ?? 4 }
+        controller.filterCatalog = { [weak self] in self?.languages.catalog }
         controller.workspaceRoots = { [weak self] in self?.workspaceBrowser.store.state.folders ?? [] }
         return controller
     }()
@@ -64,7 +86,9 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
-        case #selector(manageNamedWorkspaces(_:)), #selector(manageNamedBookmarkSets(_:)): return canManageWorkspaces
+        case #selector(showSmartCollections(_:)), #selector(manageNamedWorkspaces(_:)),
+            #selector(manageNamedBookmarkSets(_:)):
+            return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
         case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil

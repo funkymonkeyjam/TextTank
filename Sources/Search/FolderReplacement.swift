@@ -121,6 +121,65 @@ package enum FolderReplacement {
             }
         }
     }
+    /// Paths also protect missing files. Device and inode cover alternate spellings of existing tabs.
+    private struct OpenFiles {
+        private let paths: Set<String>
+        private let identities: Set<OpenFileIdentity>
+
+        init(_ files: Set<URL>) {
+            paths = Set(files.map { $0.standardizedFileURL.resolvingSymlinksInPath().path })
+            identities = Set(files.compactMap(Self.identity))
+        }
+        private static func identity(_ url: URL) -> OpenFileIdentity? {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            return OpenFileIdentity(FileSignature(info))
+        }
+        func contains(_ url: URL) -> Bool {
+            guard !paths.isEmpty else { return false }
+            if paths.contains(url.standardizedFileURL.resolvingSymlinksInPath().path) { return true }
+            guard let identity = Self.identity(url) else { return false }
+            return identities.contains(identity)
+        }
+    }
+
+    /// The same bytes can belong to another file or lose a qualifying tag after the search.
+    /// Keep the captured filename and scope, and recheck mutable predicates under withoutDownloads.
+    fileprivate struct FilteredSource: Sendable {
+        let url: URL
+        let identity: FileSignature
+        let filters: FileFilters
+
+        init?(_ rows: [FolderSearchMatch], info: stat) throws {
+            guard let first = rows.first,
+                rows.allSatisfy({
+                    $0.sourceIdentity == first.sourceIdentity && $0.sourceFilters == first.sourceFilters
+                        && $0.sourceSHA256 == first.sourceSHA256
+                })
+            else { throw Failure.changed }
+            if first.sourceIdentity == nil && first.sourceFilters == nil { return nil }
+            // Open tabs are never disk targets. A previously open result cannot become one by closing the tab.
+            guard let signature = first.sourceIdentity, signature == FileSignature(info),
+                let criteria = first.sourceFilters, !criteria.isEmpty, criteria.open != true,
+                let root = first.sourceRoot, criteria.contains(first.url, under: root, directory: false)
+            else { throw Failure.changed }
+            url = first.url
+            identity = signature
+            filters = criteria
+            try verify()
+        }
+
+        func verify() throws {
+            let fd = open(FileResidency.noFollowPath(url.path), O_EVTONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else { throw Failure.changed }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_nlink == 1, info.st_flags & UInt32(SF_DATALESS) == 0,
+                FileSignature(info) == identity, try filters.acceptsMetadata(url, identity: identity)
+            else { throw Failure.changed }
+        }
+    }
+
     private struct Projection {
         let original: Data, encoded: Data, oldText: String, newText: String, format: FileFormat, count: Int
     }
@@ -273,7 +332,7 @@ package enum FolderReplacement {
         let root = opened.fd, rootPath = opened.path, prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
         defer { close(root) }
         let privateRoot = FolderReplacementBatch.canonicalPath(of: batch.directory.deletingLastPathComponent())
-        let excluded = Set(excluding.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        let excluded = OpenFiles(excluding)
         let grouped = Dictionary(grouping: matches, by: { $0.url })
         var results: [FolderReplacementOutcome] = []
         for url in grouped.keys.sorted(by: { $0.path < $1.path }) {
@@ -281,7 +340,7 @@ package enum FolderReplacement {
                 results.append(problem(error, url: url, backup: nil, report: nil))
                 continue
             }
-            if excluded.contains(url.resolvingSymlinksInPath().standardizedFileURL.path) {
+            if excluded.contains(url) {
                 results.append(
                     .init(
                         url: url, status: .skipped,
@@ -303,6 +362,7 @@ package enum FolderReplacement {
                 let file = try SelectedFile(root: root, prefix: prefix, url: url, privateRoot: privateRoot)
                 defer { file.closeDescriptors() }
                 let parent = file.parent, source = file.source, initial = file.info, name = file.parts.last!
+                let filtered = try FilteredSource(grouped[url]!, info: initial)
                 let projection = try file.project(
                     url: url, expected: expected, options: options, cancellation: cancellation, budget: &budget)
                 let original = projection.original, encoded = projection.encoded
@@ -337,6 +397,7 @@ package enum FolderReplacement {
                     try verifyCurrent(
                         parent: parent, name: name, initial: initial, bytes: original,
                         cancellation: cancellation, path: url.path, budget: budget)
+                    try filtered?.verify()
                     _ = try budget.remaining(cancellation)
                     renameAttempted = true
                     guard renameat(stage.folder, StagingFile.name, parent, name) == 0 else {
@@ -387,10 +448,11 @@ package enum FolderReplacement {
         package let roots: [URL]
         private let sourcePaths: Set<String>
         private let sourceIdentities: [FileSignature]
+        private let filteredSources: [FilteredSource]
 
         fileprivate init(
             bytes: Data, changedFiles: Int, skippedOpenFiles: Int, textConversions: Int,
-            roots: [URL], sourcePaths: Set<String>, sourceIdentities: [FileSignature]
+            roots: [URL], sourcePaths: Set<String>, sourceIdentities: [FileSignature], filteredSources: [FilteredSource]
         ) {
             self.bytes = bytes
             self.changedFiles = changedFiles
@@ -399,21 +461,36 @@ package enum FolderReplacement {
             self.roots = roots
             self.sourcePaths = sourcePaths
             self.sourceIdentities = sourceIdentities
+            self.filteredSources = filteredSources
         }
-        package func checkDestination(_ url: URL, openFiles: [URL]) throws {
-            try PrivateFileStore.validateLocalURL(url)
-            let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-            var info = stat()
-            let exists = lstat(path, &info) == 0
-            guard !sourcePaths.contains(path),
-                !openFiles.contains(where: { $0.standardizedFileURL.resolvingSymlinksInPath().path == path }),
-                !exists
-                    || (info.st_nlink == 1
-                        && !sourceIdentities.contains(where: {
-                            $0.device == Int64(info.st_dev) && $0.inode == info.st_ino
-                        }))
-            else {
-                throw FolderSearchError.invalidRequest("Choose a patch destination outside the matched and open files.")
+        package func checkDestination(_ url: URL, openFiles: [URL], cancellation: FolderSearchCancellation = .init())
+            throws
+        {
+            let budget = OperationBudget()
+            try FileResidency.withoutDownloads {
+                _ = try budget.remaining(cancellation)
+                let excluded = OpenFiles(Set(openFiles))
+                try PrivateFileStore.validateLocalURL(url)
+                let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+                var info = stat()
+                let exists = lstat(path, &info) == 0
+                guard !sourcePaths.contains(path),
+                    !excluded.contains(url),
+                    !exists
+                        || (info.st_nlink == 1
+                            && !sourceIdentities.contains(where: {
+                                $0.device == Int64(info.st_dev) && $0.inode == info.st_ino
+                            }))
+                else {
+                    throw FolderSearchError.invalidRequest(
+                        "Choose a patch destination outside the matched and open files.")
+                }
+                for source in filteredSources {
+                    _ = try budget.remaining(cancellation)
+                    guard !excluded.contains(source.url) else { throw Failure.changed }
+                    try source.verify()
+                }
+                _ = try budget.remaining(cancellation)
             }
         }
     }
@@ -428,12 +505,12 @@ package enum FolderReplacement {
         let roots = grouped.keys.sorted { $0.path < $1.path }
         let (excluded, privateRoot, sourcePaths) = try FileResidency.withoutDownloads {
             (
-                Set(excluding.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }),
+                OpenFiles(excluding),
                 FolderReplacementBatch.canonicalPath(of: AppStorage.url(.folderReplacements)),
                 Set(matches.map { $0.url.standardizedFileURL.resolvingSymlinksInPath().path })
             )
         }
-        var patch = Data(), identities: [FileSignature] = []
+        var patch = Data(), identities: [FileSignature] = [], filteredSources: [FilteredSource] = []
         var changed = 0, skipped = 0, conversions = 0
         let limit = max(0, min(maximumBytes, SizePolicy.standard.folderPatchOutput))
         var budget = initialBudget
@@ -446,7 +523,7 @@ package enum FolderReplacement {
                 guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
                 _ = try budget.remaining(cancellation)
                 let isOpen = try FileResidency.withoutDownloads {
-                    excluded.contains(url.standardizedFileURL.resolvingSymlinksInPath().path)
+                    excluded.contains(url)
                 }
                 if isOpen {
                     skipped += 1
@@ -461,6 +538,7 @@ package enum FolderReplacement {
                     try budget.requireResident(url)
                     let file = try SelectedFile(root: opened.fd, prefix: prefix, url: url, privateRoot: privateRoot)
                     defer { file.closeDescriptors() }
+                    if let source = try FilteredSource(rows, info: file.info) { filteredSources.append(source) }
                     let projection = try file.project(
                         url: url, expected: expected, options: options, cancellation: cancellation, budget: &budget)
                     identities.append(FileSignature(file.info))
@@ -518,9 +596,16 @@ package enum FolderReplacement {
         }
         guard !cancellation.isCancelled, !Task.isCancelled else { throw CancellationError() }
         _ = try budget.remaining(cancellation)
+        try FileResidency.withoutDownloads {
+            for source in filteredSources {
+                _ = try budget.remaining(cancellation)
+                try source.verify()
+            }
+        }
+        _ = try budget.remaining(cancellation)
         return PatchPreview(
             bytes: patch, changedFiles: changed, skippedOpenFiles: skipped, textConversions: conversions,
-            roots: roots, sourcePaths: sourcePaths, sourceIdentities: identities)
+            roots: roots, sourcePaths: sourcePaths, sourceIdentities: identities, filteredSources: filteredSources)
     }
     package enum UndoStatus: String, Sendable {
         case restored, alreadyOriginal, skipped, changed, failed, cancelled
@@ -546,7 +631,7 @@ package enum FolderReplacement {
     ) throws -> [UndoOutcome] {
         let batch = try FolderReplacementBatch(reopening: manifest)
         let snapshot = try batch.snapshotForUndo(reviewed: reviewed)
-        let excluded = Set(openFiles.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        let excluded = OpenFiles(openFiles)
         return snapshot.entries.map { entry, state in
             let url = URL(fileURLWithPath: entry.path)
             if state == .restored {
@@ -555,7 +640,7 @@ package enum FolderReplacement {
             if cancellation.isCancelled {
                 return .init(url: url, status: .cancelled, message: "Cancelled before restoring this file.")
             }
-            if excluded.contains(url.resolvingSymlinksInPath().standardizedFileURL.path) {
+            if excluded.contains(url) {
                 return .init(url: url, status: .skipped, message: "File is open in TextTank.")
             }
             do {
@@ -643,6 +728,13 @@ package enum FolderReplacement {
         }
         beforeCommit?(url)
         if cancellation.isCancelled { throw Failure.cancelled }
+        // Restoring archived extended attributes can undo a later Finder tag change even when
+        // every content byte still matches. Compare the actual staged copy before publication.
+        let staged = stage.directory.appendingPathComponent(StagingFile.name, isDirectory: false)
+        let liveTags = try finderMetadata(url), originalTags = try finderMetadata(staged)
+        guard liveTags.labelNumber == originalTags.labelNumber,
+            liveTags.names.elementsEqual(originalTags.names, by: { $0.utf8.elementsEqual($1.utf8) })
+        else { throw Failure.changed }
         try verifyCurrent(
             parent: parent, name: leaf, initial: initial, bytes: currentBytes, cancellation: cancellation,
             path: url.path)
@@ -663,6 +755,11 @@ package enum FolderReplacement {
             message: durable
                 ? "Original bytes, mode and extended attributes restored."
                 : "Original restored. Directory synchronization could not be confirmed.")
+    }
+    private static func finderMetadata(_ file: URL) throws -> (names: [String], labelNumber: Int?) {
+        var fresh = URL(fileURLWithPath: file.path, isDirectory: false)
+        fresh.removeAllCachedResourceValues()
+        return try (FinderTags.namesOnDisk(file), fresh.resourceValues(forKeys: [.labelNumberKey]).labelNumber)
     }
     private final class StagingFile {
         static let name = "replacement"

@@ -298,3 +298,11 @@ extension EditorWindowController {
         inspector.show()
     }
 }
+
+// DS-20–22, DS-52, DS-73, DS-107. The active saved file owns the tag review.
+extension EditorWindowController {
+    @objc func editFinderTags(_ sender: Any?) {
+        guard canRelocateDocument, let source = document as? TextDocument, !source.checkingFileLocation else { return }
+        source.showFinderTags()
+    }
+}

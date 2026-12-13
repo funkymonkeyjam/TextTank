@@ -431,6 +431,12 @@ struct CommandRecents: Equatable {
             return (Strings.text("bookmarks.sets.discovery", "Organize and revisit saved lines across files"), nil)
         case "showTabOverview:":
             return ("Filter open views by project, edited or pinned state and move them between groups", nil)
+        case "showSmartCollections:":
+            return (
+                Strings.text(
+                    "collection.discovery", "Keep live lists of workspace files by folder, type, Finder tag and date"),
+                nil
+            )
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "dragSelectionFile:": return ("Drag or save selected text as a new text or Markdown file", nil)
@@ -441,6 +447,8 @@ struct CommandRecents: Equatable {
         case "sharePreviewPDF:": return ("Review a PDF of the Markdown Preview before sharing", nil)
         case "shareFormattedSelection:": return ("Review selected Markdown Preview text before sharing", nil)
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
+        case "editFinderTags:":
+            return (Strings.text("tags.help", "Review and change Finder tags on the saved file"), nil)
         case "showFileInformation:": return ("Shows the saved file and current editor details", nil)
         case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)
         case "renameOpenDocument:": return ("Renames the saved file without saving edits", nil)

@@ -177,3 +177,27 @@ DS-D1, DS-D11, DS-D13, DS-20–25, DS-30, DS-42–45, DS-52, DS-60–67, DS-70�
 **118 Standalone HTML.** For a current Markdown page up to 2 MiB of source, choose File → Document → Export Standalone HTML…. Choose whether to include TextTank styles and which eligible local PNG or JPEG images to embed. Images start off. Untitled documents can export without images. Review Page… shows the page, omissions and sizes before Save As… creates a new HTML file of up to 32 MiB. Link labels remain without their destinations. Check the visible text and pictures for sensitive details before distributing the file.
 
 These actions leave the open document, its saved file, recovery and Undo history intact. DS-D1, DS-20–25, DS-42–45, DS-52, DS-67, DS-70–74, DS-84, DS-90, DS-97, DS-100–101 and DS-106–107 apply.
+
+## Finder tags (025)
+
+Choose File → Document → Finder Tags… for a saved file. Enter one name per line. Apply adds or removes those names on disk, independently of unsaved text. Cancel keeps the existing tags. Editor Undo acts on text. Use Finder to manage tag colors. Read Only in TextTank protects the editor. File permissions, Finder locks and multiple hard links can prevent tag changes. A failed verification calls for checking Finder before trying again.
+
+In the Workspace Browser, Shift-Tab from the file list reaches the tag filter. Type a complete tag name, including any accent or punctuation. Matching ignores case and color. The Folders section lists matching local files across workspace folders. Clear the field to return to the tree. Open Files and Favorites stay available. Check the partial count when a file is unavailable or a scan reaches its limit. An external change can require Refresh. Undo Last Folder Replace skips a file when its current Finder tags differ from the backup and retains the recovery entry.
+
+DS-D4, DS-D11, DS-20–25, DS-41–45, DS-50–53, DS-62, DS-67, DS-70–74, DS-90, DS-97, DS-100 and DS-107 apply.
+
+## File filters in Find in Folder (047)
+
+Choose Find → Find in Folder… → Filters…. Combine a relative subfolder such as Notes/2026, a syntax language, one full Finder tag, open or closed state and a modification date. All active filters must match, along with your filename patterns and text query. The subfolder is relative to each search root. Use its exact spelling and enable Include subfolders. A comma belongs to the name. Tags ignore case. Language follows filename associations, independent of manual editor choices and spelling language. The date includes the selected day from local midnight.
+
+Search uses saved contents on disk. Open state is taken when Search starts. A modified tab can contain different text. Remove one filter or clear all, then Apply and choose Search. Applying filters clears the old results and patch. Cancel keeps them. To change a named search in place, choose Saved Searches → Edit Filters and select the search. Apply saves its filters and loads the search for review. It keeps your replacement field private. A workspace copy is a separate snapshot. If a saved syntax language is unavailable, select another language or remove that filter.
+
+Check skipped files and partial results. Open files are excluded from disk changes. Search again if a matching file or its metadata changes before replacement or patch export.
+
+## Smart Collections (043)
+
+Choose File → Workspace → Smart Collections… and choose New. Select a folder you’ve added to this workspace. Give the list a name. Optionally enter a single file extension without the dot, a full Finder tag and a modification date. A file must match every choice. Extensions and tags ignore case. The date starts at local midnight when chosen. Files stay in place. TextTank stores the definition privately on this Mac.
+
+The selected list updates automatically while the panel is visible. Press Return on a selected file to open it. An already open document keeps its edits. If the folder moves or is replaced, review it in the workspace and choose the location again in Edit. Delete removes only the collection. Closing, minimizing or hiding pauses observation. Reopening checks the folder again.
+
+The list includes regular local files in subfolders. Hidden items, packages, symbolic links and replacement backups are excluded. Unavailable items can cause partial results. A pass checks up to 20,000 entries, 512 folders and 5,000 matches with a five-second scan budget. Changes during a pass require a fresh pass. On a busy folder, the list can remain unavailable until changes settle. Use Refresh to retry or choose a smaller workspace folder.

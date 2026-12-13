@@ -162,6 +162,7 @@ import Darwin
                 try? FileManager.default.removeItem(at: root)
                 try? FileManager.default.removeItem(at: outside)
             }
+            try await fileFilterChecks(in: root)
             try await residency(in: root)
             try await inspectBeforeBudget(in: root)
             try await operationLimits(in: root)
@@ -472,5 +473,224 @@ import Darwin
                 "PASS FolderSearchChecks: \(Checks.count) assertions; normal/extended/Boost cases, no complete parity or disk replacement claim"
             }
         }
+    }
+}
+
+extension FolderSearchChecks {
+    private static func fileFilterChecks(in root: URL) async throws {
+        let opened = try FolderSearch.openCanonicalDirectory(root)
+        close(opened.fd)
+        let area = URL(fileURLWithPath: opened.path, isDirectory: true).appendingPathComponent(
+            "tokens", isDirectory: true)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: area) }
+        let scope = area.appendingPathComponent("scope", isDirectory: true)
+        let child = scope.appendingPathComponent("Notes/June", isDirectory: true)
+        let deeper = child.appendingPathComponent("Drafts", isDirectory: true)
+        let sibling = scope.appendingPathComponent("Notes/Juneau", isDirectory: true)
+        for dir in [deeper, sibling] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let openFile = child.appendingPathComponent("Résumé.MD")
+        let old = deeper.appendingPathComponent("old.md")
+        let script = child.appendingPathComponent("extensionless")
+        let outside = sibling.appendingPathComponent("other.md")
+        let top = scope.appendingPathComponent("root.md")
+        let literal = "Résumé, مرحبا"
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        for file in [openFile, old, script, outside, top] {
+            let prefix = file == script ? "#!/usr/bin/python\n" : ""
+            try Data((prefix + "needle").utf8).write(to: file, options: .withoutOverwriting)
+            if file == openFile || file == old {
+                var fresh = file, value = URLResourceValues()
+                value.tagNames = [literal]
+                try fresh.setResourceValues(value)
+            }
+            let date = file == old ? start.addingTimeInterval(-1) : start
+            try fm.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        }
+
+        func profile(_ id: String, _ extensions: [String]) -> LanguageProfile {
+            LanguageProfile(
+                id: id, title: id, lexer: "null", extensions: extensions, keywordLists: [:],
+                referenceKeywordClasses: [:], properties: [:], styles: [])
+        }
+        let catalog = LanguageCatalog(
+            sourceCommit: "", sourceHashes: [:], limitations: [],
+            profiles: [profile("python", ["py"]), profile("markdown", ["md"]), profile("normal", [])])
+        var query = FolderSearchRequest(directory: scope, query: "needle")
+        query.openPaths = [Data(openFile.path.utf8)]
+        query.languages = catalog
+        query.fileFilters.folder = "Notes/June"
+        let folder = try await FolderSearch.search(query)
+        check(
+            Set(folder.matches.map(\.url.path)) == [openFile.path, old.path, script.path] && folder.isComplete
+                && folder.excludedCounts[.folderFiltered] == 1 && folder.excludedCounts[.fileFiltered] == 1,
+            "047 folder scope traverses ancestors and descendants without admitting a prefix sibling or root files")
+        query.fileFilters = FileFilters()
+        query.fileFilters.language = "markdown"
+        let syntax = try await FolderSearch.search(query)
+        check(syntax.matches.count == 4 && syntax.filesSearched == 4, "047 filename language ignores extension case")
+        query.fileFilters.language = "normal"
+        let plain = try await FolderSearch.search(query)
+        check(
+            plain.matches.map(\.url.path) == [script.path],
+            "047 extensionless script is classified without a shebang read")
+        query.fileFilters.language = "missing"
+        rejects("047 unavailable profile never broadens the search") { _ = try FolderSearch.validate(query) }
+        query.fileFilters = FileFilters()
+        query.fileFilters.open = false
+        let closed = try await FolderSearch.search(query)
+        check(
+            closed.matches.count == 4 && !closed.matches.contains { $0.url.path == openFile.path },
+            "047 open and closed membership comes from the captured path set")
+        let alias = area.appendingPathComponent("open-alias.md")
+        try fm.linkItem(at: openFile, to: alias)
+        let aliased = try WorkspaceStore.signature(ofRegularFileAt: alias)
+        var otherSpelling = query
+        otherSpelling.openPaths = [Data(alias.path.utf8)]
+        otherSpelling.openIdentities = [OpenFileIdentity(aliased)]
+        otherSpelling.fileFilters.open = true
+        let sameFile = try await FolderSearch.search(otherSpelling)
+        check(
+            sameFile.matches.map(\.url.path) == [openFile.path] && sameFile.matches.first?.sourceIdentity == aliased
+                && sameFile.matches.first?.sourceFilters == otherSpelling.fileFilters,
+            "047 hard-linked open tab matches by device and inode and captures its read signature for replacement")
+        otherSpelling.fileFilters.open = false
+        let notOpen = try await FolderSearch.search(otherSpelling)
+        check(
+            !notOpen.matches.contains { $0.url.path == openFile.path },
+            "047 another spelling cannot evade the closed-file filter")
+        try fm.removeItem(at: alias)
+        query.fileFilters = FileFilters()
+        query.fileFilters.modifiedSince = start
+        let recent = try await FolderSearch.search(query)
+        check(
+            recent.matches.count == 4 && !recent.matches.contains { $0.url.path == old.path },
+            "047 modification boundary includes the exact threshold")
+        query.fileFilters = FileFilters()
+        query.fileFilters.tag = "RE\u{301}SUME\u{301}, مرحبا"
+        let tagged = try await FolderSearch.search(query)
+        check(
+            Set(tagged.matches.map(\.url.path)) == [openFile.path, old.path] && tagged.isComplete
+                && tagged.bytesRead == 12 && tagged.inspectionBytes == 0,
+            "047 Finder tag matches the complete literal name, including punctuation and combining characters")
+        query.fileFilters.folder = "Notes/June"
+        query.fileFilters.language = "markdown"
+        query.fileFilters.open = true
+        query.fileFilters.modifiedSince = start
+        let combined = try await FolderSearch.search(query)
+        check(
+            combined.matches.map(\.url.path) == [openFile.path] && combined.bytesRead == 6 && combined.isComplete,
+            "047 all five filters intersect before reading disk text")
+        check(
+            try query.fileFilters.matches(openFile, under: scope, languages: catalog, openPaths: query.openPaths)
+                && !query.fileFilters.matches(old, under: scope, languages: catalog, openPaths: query.openPaths),
+            "047 metadata-only consumers share the same filters")
+        var remote = query
+        remote.requireResident = { url in
+            if url.path == openFile.path { throw FileResidency.Failure.onlineOnly }
+        }
+        let omitted = try await FolderSearch.search(remote)
+        check(
+            !omitted.isComplete && omitted.notSearched.map(\.reason) == [.onlineOnly]
+                && omitted.bytesRead == 0 && omitted.inspectionBytes == 0,
+            "047 unavailable candidate is a coverage gap, not a filtered match")
+        let cancellation = FolderSearchCancellation()
+        remote.requireResident = { url in if url.path == openFile.path { cancellation.cancel() } }
+        let stopped = try await FolderSearch.search(remote, cancellation: cancellation)
+        check(
+            stopped.wasCancelled && stopped.matches.isEmpty && stopped.bytesRead == 0,
+            "047 cancellation during metadata review stops before content")
+        let bench = area.appendingPathComponent("timing", isDirectory: true)
+        try fm.createDirectory(at: bench, withIntermediateDirectories: false)
+        for index in 0..<500 {
+            var file = bench.appendingPathComponent("item-\(index).md")
+            try Data("needle".utf8).write(to: file, options: .withoutOverwriting)
+            if index.isMultiple(of: 10) {
+                var values = URLResourceValues()
+                values.tagNames = [literal]
+                try file.setResourceValues(values)
+            }
+        }
+        var sample = FolderSearchRequest(directory: bench, query: "needle")
+        for filtered in [false, true] {
+            if filtered { sample.fileFilters.tag = literal }
+            let start = ProcessInfo.processInfo.systemUptime
+            let result = try await FolderSearch.search(sample)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            print("NOTE 047 files=500 tagged=\(filtered) seconds=\(elapsed) bytes=\(result.bytesRead)")
+            check(
+                result.isComplete && result.matches.count == (filtered ? 50 : 500)
+                    && result.bytesRead == (filtered ? 300 : 3000), "047 reads only eligible disk contents")
+        }
+
+        try savedFilterChecks(in: area, scope: scope, tokens: query.fileFilters)
+    }
+
+    private static func savedFilterChecks(in area: URL, scope: URL, tokens: FileFilters) throws {
+        var settings = FolderSearchSettings(folder: scope, options: SearchOptions(query: "needle", replacement: "omit"))
+        var joined = FileFilters()
+        joined.folder = "Projects/👩🏽‍💻"
+        try joined.validate()
+        check(
+            try joined.matches(scope.appendingPathComponent("Projects/👩🏽‍💻/x"), under: scope),
+            "047 joined names are valid")
+        let legacy = try settings.encoded()
+        let old = try FolderSearchSettings.decode(legacy)
+        check(
+            old.fileFilters.isEmpty && old.version == 1
+                && !String(decoding: legacy, as: UTF8.self).contains("fileFilters"),
+            "047 unfiltered version 1 does not acquire an extra field")
+        settings.fileFilters = tokens
+        let saved = try settings.encoded()
+        let decoded = try FolderSearchSettings.decode(saved)
+        check(
+            decoded.version == 2 && decoded.fileFilters == tokens
+                && decoded.request(in: scope, displayTabWidth: 4).fileFilters == tokens,
+            "047 version 2 stores only filter choices and carries them into the request")
+        settings.fileFilters = FileFilters()
+        check(try settings.encoded() == legacy, "047 removing every token restores exact version 1 encoding")
+        for bad in ["", "/folder", "a/", "a//b", ".", "a/../b", "x/.", "a\u{0}b", String(repeating: "a", count: 256)] {
+            var invalid = tokens
+            invalid.folder = bad
+            rejects("047 refuses malformed relative paths") { try invalid.validate() }
+        }
+        var invalid = tokens
+        invalid.modifiedSince = Date(timeIntervalSince1970: .infinity)
+        rejects("047 rejects nonfinite dates") { try invalid.validate() }
+        let base = try requireValue(
+            try JSONSerialization.jsonObject(with: saved) as? [String: Any], "047 JSON settings")
+        let invalidSchemas: [(Int, Any?)] = [
+            (1, ["open": true]), (2, nil), (2, NSNull()), (2, [String: Any]()), (2, ["tag": ""]),
+            (2, ["unknown": "x", "folder": "a"]), (2, ["tag": NSNull(), "open": true]), (3, ["folder": "a"])
+        ]
+        for (version, fields) in invalidSchemas {
+            var value = base
+            value["version"] = version
+            value["fileFilters"] = fields
+            let data = try JSONSerialization.data(withJSONObject: value)
+            rejects("047 malformed or unknown filter definitions fail closed") {
+                _ = try FolderSearchSettings.decode(data)
+            }
+        }
+        let store = NamedFolderSearchStore(url: area.appendingPathComponent("private/SavedSearches.json"))
+        try store.add(name: "June review", settings: settings)
+        let first = try requireValue(try store.read().searches.first, "047 saved v1 definition")
+        settings.fileFilters = tokens
+        try store.update(first, settings: settings)
+        let second = try requireValue(try store.read().searches.first, "047 updated v2 definition")
+        check(
+            second.id == first.id && second.name == first.name && second.settings.fileFilters == tokens
+                && second.settings.options.replacement.isEmpty,
+            "047 editing preserves identity and excludes replacement")
+        let before = try Data(contentsOf: store.url)
+        rejects("047 stale edit keeps the latest definition") { try store.update(first, settings: settings) }
+        check(try Data(contentsOf: store.url) == before, "047 stale update leaves disk unchanged")
+        settings.fileFilters.tag = settings.fileFilters.tag?.precomposedStringWithCanonicalMapping
+        try store.update(second, settings: settings)
+        rejects("047 stale comparisons preserve distinct UTF-8 spellings") {
+            try store.update(second, settings: settings)
+        }
+        try store.remove(first.id)
+        rejects("047 deleted name cannot be recreated by Update") { try store.update(second, settings: settings) }
     }
 }

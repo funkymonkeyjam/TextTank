@@ -2396,6 +2396,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(chooseFileReference(_:)): return canChooseFileReference
         case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument
+        case #selector(editFinderTags(_:)):
+            return canRelocateDocument && (document as? TextDocument)?.checkingFileLocation == false
         case #selector(showFileInformation(_:)): return canShowFileInformation
         case #selector(duplicateAsUntitled(_:)): return canDuplicateDocument
         case #selector(appendSelectionToFile(_:)): return canAppendSelection

@@ -66,6 +66,9 @@ extension AppDelegate {
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
         document.addItem(
+            title: Strings.text("tags.command", "Finder Tags…"),
+            action: #selector(EditorWindowController.editFinderTags(_:)))
+        document.addItem(
             title: Strings.text("reading.command", "Reading Statistics…"),
             action: #selector(EditorWindowController.showReadingStatistics(_:))
         ).toolTip = Strings.text("reading.help", "Count words in a selection or document up to 2 MiB.")
@@ -130,6 +133,9 @@ extension AppDelegate {
         workspaceFiles.addItem(
             title: "Open Session Snapshot…", action: #selector(WorkspaceController.openSession(_:)), target: workspace)
         workspaceFiles.addItem(title: "Named Workspaces…", action: #selector(manageNamedWorkspaces(_:)), target: self)
+        workspaceFiles.addItem(
+            title: Strings.text("collection.command", "Smart Collections…"),
+            action: #selector(showSmartCollections(_:)), target: self)
         file.addItem(.separator())
         file.addItem(title: "Page Setup…", action: #selector(NSDocument.runPageLayout(_:)))
         file.addItem(title: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")

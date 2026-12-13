@@ -65,6 +65,28 @@ struct HelpTask: Sendable {
                 "task.duplicate.steps",
                 "Duplicate the document to create an independent untitled copy. Save the copy separately.")),
         HelpTask(
+            id: "editFinderTags:", title: Strings.text("tags.task", "Organize files with Finder tags"),
+            keywords: "workspace filter sidebar search label",
+            steps: Strings.text(
+                "tags.task.steps",
+                "Open a saved file and enter one tag per line. Apply changes its Finder tags. Type a full tag name in the Workspace Browser to filter files."
+            )),
+        HelpTask(
+            id: "FolderSearchController.showSearch:", title: Strings.text("tokens.task", "Filter a folder search"),
+            keywords: "find in folder tokens syntax language tags date saved searches open closed",
+            steps: Strings.text(
+                "tokens.steps",
+                "In Find in Folder, choose Filters to narrow results on disk. To change a saved search, choose Saved Searches → Edit Filters. Review the folder before searching."
+            )),
+        HelpTask(
+            id: "AppDelegate.showSmartCollections:",
+            title: Strings.text("collection.task", "Keep a live list of files"),
+            keywords: "smart collections workspace folder tags extension type modified date",
+            steps: Strings.text(
+                "collection.steps",
+                "Add a folder to the workspace. In Smart Collections, choose New, select that folder and save your criteria. The list updates while visible. Select a file and press Return to open it."
+            )),
+        HelpTask(
             id: "publishPDF:", title: Strings.text("task.pdf", "Export Markdown as a PDF"),
             keywords: "publish print preview save",
             steps: Strings.text(
