@@ -37,7 +37,53 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     let queryField = NSTextField(), extensionField = NSTextField(), replacementField = NSTextField(),
         filterField = NSTextField()
     var workspaceRoots: () -> [URL] = { [] }
+    var filterCatalog: () -> LanguageCatalog? = { nil } {
+        didSet { updateFilterButton() }
+    }
+    var openFilePaths: () -> Set<Data> = {
+        Set(
+            NSDocumentController.shared.documents.compactMap {
+                ($0 as? TextDocument)?.diskURL.map { Data($0.path.utf8) }
+            })
+    }
+    private let filterButton = NSButton()
+    private var fileFilters = FileFilters() {
+        didSet { updateFilterButton() }
+    }
+    private func updateFilterButton() {
+        let language = fileFilters.language.map { id in
+            filterCatalog()?.profiles.first { $0.id == id }?.title
+                ?? Strings.text("tokens.editor.missing", "Unavailable language")
+        }
+        let values = [
+            fileFilters.folder, language, fileFilters.tag,
+            fileFilters.open.map {
+                $0 ? Strings.text("tokens.open", "Open") : Strings.text("tokens.closed", "Closed")
+            },
+            fileFilters.modifiedSince.map {
+                $0.formatted(
+                    date: .abbreviated, time: Calendar.current.startOfDay(for: $0) == $0 ? .omitted : .standard)
+            }
+        ].compactMap { $0 }
+        filterButton.title =
+            values.isEmpty
+            ? Strings.text("tokens.edit", "Filters…")
+            : String(format: Strings.text("tokens.count", "Filters (%ld)…"), values.count)
+        filterButton.toolTip =
+            values.isEmpty
+            ? Strings.text("tokens.hint", "Filter by folder, syntax language, Finder tag, open state or date.")
+            : values.joined(separator: " · ")
+        filterButton.setAccessibilityLabel(
+            Strings.text("tokens.access", "Find in Folder") + " · " + filterButton.title)
+        filterButton.setAccessibilityHelp(filterButton.toolTip)
+    }
     var displayTabWidth: () -> Int = { 4 }
+    private let choose = NSButton(title: "Choose Folder…", target: nil, action: nil)
+    private var protectedURLs: [URL] {
+        NSDocumentController.shared.documents.flatMap { document in
+            [document.fileURL, (document as? TextDocument)?.diskURL].compactMap { $0 }
+        }
+    }
     let scope = NSPopUpButton()
     var workspaceSearches: [NamedFolderSearch] = []
     let savedSearches = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -57,6 +103,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     let table = ActivatingTableView(), details = NSTextView()
     private var folder: URL?
     private var searchedFolder: URL?
+    private var searchedWorkspace: [Data]?
     private weak var recoveryHistory: FolderReplacementHistoryPanel?
     private var previewButton: NSButton!, exportButton: NSButton!
     private var activePatch: FolderReplacement.PatchPreview? {
@@ -123,6 +170,10 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         didSet {
             showSkipped.isEnabled = !isSearching
             savedSearches.isEnabled = !isSearching
+            filterButton.isEnabled = !isSearching
+            resetPreferencesButton.isEnabled = !isSearching
+            choose.isEnabled = !isSearching
+            scope.isEnabled = !isSearching
             previewButton?.isEnabled = !isSearching && replaceButton.isEnabled
             exportButton?.isEnabled = !isSearching && activePatch != nil
         }
@@ -155,9 +206,13 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         window.allowsEscapeToClose = { [weak self] in self?.isSearching != true }
         window.title = "Find in Folder"
         window.delegate = self
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(documentOpened(_:)),
+            name: .textTankDocumentsDidChange, object: nil)
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 760, height: 480)
-        let choose = NSButton(title: "Choose Folder…", target: self, action: #selector(chooseFolder(_:)))
+        window.contentMinSize = NSSize(width: 840, height: 600)
+        choose.target = self
+        choose.action = #selector(chooseFolder(_:))
         searchButton = NSButton(title: "Search", target: self, action: #selector(startSearch(_:)))
         replaceButton = NSButton(
             title: "Replace Matched Files…", target: self, action: #selector(replaceMatchedFiles(_:)))
@@ -189,7 +244,11 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         let location = NSStackView(views: [scope, choose, folderLabel, savedSearches])
         let options = NSStackView(views: [caseButton, recursiveButton, extensionField, searchButton, cancelButton])
         options.spacing = 8
-        let semantics = NSStackView(views: [mode, wordButton, dotButton, hiddenButton])
+        filterButton.identifier = .init("tokens.edit")
+        filterButton.target = self
+        filterButton.action = #selector(editFilters(_:))
+        filterButton.bezelStyle = .rounded
+        let semantics = NSStackView(views: [mode, wordButton, dotButton, hiddenButton, filterButton])
         let history = NSButton(title: "Replacement Report", target: self, action: #selector(showReplacementReport(_:)))
         let undo = NSButton(
             title: "Undo Last Folder Replace…", target: self, action: #selector(undoLastFolderReplace(_:)))
@@ -210,6 +269,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
             let column = NSTableColumn(identifier: .init(id))
             column.title = title
             column.width = width
+            if id == "file" { (column.dataCell as? NSTextFieldCell)?.lineBreakMode = .byTruncatingMiddle }
             table.addTableColumn(column)
         }
         table.delegate = self
@@ -282,21 +342,39 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         window?.makeFirstResponder(queryField)
     }
     @objc private func chooseFolder(_ sender: Any?) {
+        guard !isSearching, window?.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.canDownloadUbiquitousContents = false
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url, !isSearching else { return }
         folder = url
         scope.selectItem(at: 0)
-        updateFolderLabel()
-        savePreferencesOrReport()
+        scopeChanged(sender)
     }
     @objc private func scopeChanged(_ sender: Any?) {
+        guard !isSearching, window?.attachedSheet == nil else { return }
+        retireResults()
+        status.stringValue = Strings.text("tokens.scope", "Folders changed. Choose Search to update results.")
         updateFolderLabel()
         savePreferencesOrReport()
     }
+    // A second modeless window can change workspace folders while results or a patch are visible.
+    @discardableResult func workspaceRootsChanged() -> Bool {
+        guard selectedScope == .workspaceFolders else { return true }
+        updateFolderLabel()
+        guard let searchedWorkspace, searchedWorkspace != workspaceRoots().map({ Data($0.path.utf8) }) else {
+            return true
+        }
+        cancelSearch(nil)
+        if let panel = patchSavePanel { window?.endSheet(panel, returnCode: .cancel) }
+        if !replacing && isSearching { finish() }
+        retireResults()
+        status.stringValue = Strings.text("tokens.scope", "Folders changed. Choose Search to update results.")
+        return false
+    }
+
     private func updateFolderLabel() {
         folderLabel.stringValue =
             selectedScope == .workspaceFolders
@@ -315,6 +393,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         value.includeHidden = hiddenButton.state == .on
         value.extensions = extensionField.stringValue
         value.filters = filterField.stringValue
+        value.fileFilters = fileFilters
         value.options.query = queryField.stringValue
         value.options.replacement = replacementField.stringValue
         value.options.mode =
@@ -332,6 +411,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         hiddenButton.state = settings.includeHidden ? .on : .off
         extensionField.stringValue = settings.extensions
         filterField.stringValue = settings.filters
+        fileFilters = settings.fileFilters
         queryField.stringValue = settings.options.query
         replacementField.stringValue = settings.options.replacement
         mode.selectItem(at: mode.indexOfItem(withRepresentedObject: String(settings.options.mode.rawValue)))
@@ -354,21 +434,26 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         } catch { showPreferenceFailure(error) }
     }
     @objc func resetSavedPreferences(_ sender: Any?) {
-        guard StoreRecovery.confirmPreferenceReset(preferences.state) else { return }
+        guard !isSearching, window?.attachedSheet == nil, StoreRecovery.confirmPreferenceReset(preferences.state),
+            !isSearching, window?.attachedSheet == nil
+        else { return }
         do {
             try preferences.reset()
             applySavedPreferences(preferences.value)
+            retireResults()
             preferenceNotice.isHidden = true
             status.stringValue = "Saved folder search settings were reset. Documents were not changed."
         } catch { showPreferenceFailure(error) }
     }
     @objc private func startSearch(_ sender: Any?) {
         // Before anything else, so that a refused Return has no side effect at all.
+        guard window?.attachedSheet == nil else { return }
         guard !replacing else {
             status.stringValue = "Replacement in progress. Cancel it or wait for the report before searching."
             return
         }
         window?.makeFirstResponder(nil)
+        workspaceRootsChanged()
         let roots = selectedScope == .workspaceFolders ? workspaceRoots() : (folder.map { [$0] } ?? [])
         guard let folder = roots.first else {
             status.stringValue =
@@ -385,6 +470,14 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         }
         var configured = currentSettings().request(in: folder, displayTabWidth: displayTabWidth())
         configured.requireResident = requireResident
+        if fileFilters.open != nil {
+            configured.openPaths = openFilePaths()
+            configured.openIdentities = Set(
+                NSDocumentController.shared.documents.compactMap {
+                    ($0 as? TextDocument)?.diskReadIdentity.map(OpenFileIdentity.init)
+                })
+        }
+        if fileFilters.language != nil { configured.languages = filterCatalog() }
         let request = configured
         do {
             _ = try FolderSearchFilters(request.filenameFilters)
@@ -409,6 +502,8 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         activePatch = nil
         replaceButton.isEnabled = false
         searchedFolder = folder
+        searchedWorkspace = selectedScope == .workspaceFolders ? roots.map { Data($0.path.utf8) } : nil
+        updateFilterButton()
         offerRetry(for: nil)
         partialSearch = false
         table.reloadData()
@@ -420,6 +515,9 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 ), Strings.number(request.maximumFiles), Strings.number(request.maximumEntries),
                 Strings.bytes(request.maximumFileBytes), Strings.bytes(request.maximumTotalBytes),
                 Strings.number(request.maximumResults), request.filenameFilters)
+        if !fileFilters.isEmpty, let description = filterButton.toolTip {
+            details.string += "\n" + filterButton.title + " " + description
+        }
         searchButton.isEnabled = false
         cancelButton.isEnabled = true
         status.stringValue = "Searching…"
@@ -446,6 +544,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                         }
                     })
                 guard let self, self.generation == token else { return }
+                guard self.workspaceRootsChanged() else { return }
                 self.matches = report.matches
                 self.table.reloadData()
                 self.replaceButton.isEnabled =
@@ -513,8 +612,19 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         return
             "\(change): \(plural(matches, "match")) in \(plural(files, "file"))\(folders > 1 ? " across \(plural(folders, "folder"))" : "").\n\nThe files on disk are changed. Undo in the editor does not reverse this; the original bytes and file metadata are kept together in a private recovery batch in TextTank Application Support.\n\nFiles that are open in TextTank, changed since the search, read-only or reached through a symbolic link are skipped. Files are changed one at a time, so if replacing stops part-way, the files already done stay changed. A report lists every file afterwards."
     }
+    // A new saved tab can invalidate the replacement worker's exclusion snapshot.
+    @objc private func documentOpened(_ note: Notification) {
+        guard replacing, let document = note.object as? TextDocument, document.isOpen, document.diskURL != nil else {
+            return
+        }
+        cancellation?.cancel()
+        status.stringValue = Strings.text("tokens.stopping", "A file opened. Stopping replacement…")
+    }
+
     @objc private func replaceMatchedFiles(_ sender: Any?) {
-        guard cancellation == nil, let fallbackDirectory = searchedFolder, !matches.isEmpty else { return }
+        guard workspaceRootsChanged(), cancellation == nil, let fallbackDirectory = searchedFolder, !matches.isEmpty
+        else { return }
+        let reviewed = generation, replacement = replacementField.stringValue
         let grouped = Dictionary(grouping: matches, by: { $0.sourceRoot ?? fallbackDirectory })
         guard
             confirmReplacement(
@@ -524,12 +634,15 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                     + (partialSearch ? "\n\nSearch results are partial. Only the listed matches will change." : ""))
         else { return }
         // The confirmation is modal; nothing may have started meanwhile.
-        guard cancellation == nil, !matches.isEmpty else { return }
+        guard workspaceRootsChanged(), cancellation == nil, !matches.isEmpty, generation == reviewed,
+            window?.attachedSheet == nil,
+            replacement.utf8.elementsEqual(replacementField.stringValue.utf8)
+        else { return }
         window?.makeFirstResponder(nil)
         var capturedOptions = searchedOptions
         capturedOptions.replacement = replacementField.stringValue
         let options = capturedOptions
-        let excluded = Set(NSDocumentController.shared.documents.compactMap { $0.fileURL }), snapshot = matches,
+        let excluded = Set(self.protectedURLs), snapshot = matches,
             flag = FolderSearchCancellation(), token = UUID(), beforeCommit = replacementBeforeCommit
         generation = token
         cancellation = flag
@@ -558,9 +671,10 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         }
     }
     @objc func previewFolderPatch(_ sender: Any?) {
-        guard cancellation == nil, replaceButton.isEnabled, let directory = searchedFolder else { return }
+        guard workspaceRootsChanged(), cancellation == nil, replaceButton.isEnabled, let directory = searchedFolder
+        else { return }
         window?.makeFirstResponder(nil)
-        let rows = matches, excluded = Set(NSDocumentController.shared.documents.compactMap { $0.fileURL })
+        let rows = matches, excluded = Set(self.protectedURLs)
         var options = searchedOptions
         options.replacement = replacementField.stringValue
         let token = UUID(), flag = FolderSearchCancellation()
@@ -612,7 +726,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     }
 
     @objc func exportFolderPatch(_ sender: Any?) {
-        guard cancellation == nil, let patch = activePatch, let window else { return }
+        guard workspaceRootsChanged(), cancellation == nil, let patch = activePatch, let window else { return }
         let token = UUID(), flag = FolderSearchCancellation()
         generation = token
         cancellation = flag
@@ -649,12 +763,24 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 return
             }
             do {
-                @MainActor func validate() throws {
-                    guard self.generation == token, !flag.isCancelled else { throw CancellationError() }
-                    try patch.checkDestination(
-                        destination, openFiles: NSDocumentController.shared.documents.compactMap { $0.fileURL })
+                @MainActor func validate() async throws {
+                    guard self.generation == token, !flag.isCancelled, self.workspaceRootsChanged() else {
+                        throw CancellationError()
+                    }
+                    let urls = self.protectedURLs
+                    try await Task.detached(priority: .userInitiated) {
+                        try patch.checkDestination(destination, openFiles: urls, cancellation: flag)
+                    }.value
+                    guard self.generation == token, !flag.isCancelled, self.workspaceRootsChanged() else {
+                        throw CancellationError()
+                    }
+                    let current = self.protectedURLs
+                    guard urls.map({ Data($0.path.utf8) }) == current.map({ Data($0.path.utf8) }) else {
+                        throw FolderSearchError.invalidRequest(
+                            Strings.text("tokens.openChanged", "Open files changed. Review the patch again."))
+                    }
                 }
-                try validate()
+                try await validate()
                 let target = try PreparedFileIdentity.capture(destination)
                 let staged = try await Task.detached(priority: .userInitiated) {
                     try PrivateFileStore.prepareOutput(
@@ -662,7 +788,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                         isCancelled: { flag.isCancelled })
                 }.value
                 defer { staged.cancel() }
-                try validate()
+                try await validate()
                 try staged.commit()
                 self.status.stringValue =
                     (self.partialSearch ? "Partial results. " : "")
@@ -701,7 +827,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                     self.matches = []
                     self.table.reloadData()
                 } else {
-                    self.replaceButton.isEnabled = couldReplace
+                    self.replaceButton.isEnabled = couldReplace && self.generation == token && !self.matches.isEmpty
                 }
                 self.finish()
             }
@@ -739,7 +865,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 }
                 began = true
                 self.status.stringValue = "Restoring original files…"
-                let openFiles = Set(NSDocumentController.shared.documents.compactMap(\.fileURL))
+                let openFiles = Set(self.protectedURLs)
                 let restored = try await Task.detached(priority: .userInitiated) {
                     try FolderReplacement.undo(
                         manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: flag)
@@ -842,6 +968,13 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         // It stays busy, refusing a search or an opened result, until that task returns.
         if !replacing { finish() }
     }
+    func tableView(
+        _ tableView: NSTableView, toolTipFor cell: NSCell, rect: NSRectPointer,
+        tableColumn: NSTableColumn?, row: Int, mouseLocation: NSPoint
+    ) -> String {
+        guard tableColumn?.identifier.rawValue == "file", matches.indices.contains(row) else { return "" }
+        return matches[row].url.path
+    }
     func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
     func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
         guard matches.indices.contains(row) else { return nil }
@@ -883,7 +1016,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 : "Search in progress; open results after it finishes."
             return
         }
-        guard matches.indices.contains(row) else { return }
+        guard workspaceRootsChanged(), matches.indices.contains(row) else { return }
         let match = matches[row], options = searchedOptions, token = generation
         openResultDocument(match.url) { [weak self] document, error in
             Task { @MainActor [weak self] in
@@ -945,16 +1078,21 @@ extension FolderSearchController: NSMenuDelegate {
                     && (selectedScope == .workspaceFolders || folder != nil))
             guard !entries.isEmpty else { return }
             menu.addItem(.separator())
+            let edit = NSMenu(title: Strings.text("tokens.editSaved", "Edit Filters"))
             let remove = NSMenu(title: "Delete Saved Search")
             for entry in entries {
                 let item = menu.addItem(
                     title: entry.name, action: #selector(runNamedSearch(_:)), target: self, representedObject: entry.id)
                 item.toolTip = entry.settings.options.query
+                edit.addItem(
+                    title: entry.name + "…", action: #selector(editNamedFilters(_:)), target: self,
+                    representedObject: entry.id)
                 remove.addItem(
                     title: entry.name, action: #selector(confirmRemoveNamedSearch(_:)), target: self,
                     representedObject: entry.id)
             }
             menu.addItem(.separator())
+            menu.addItem(title: edit.title, action: nil).submenu = edit
             menu.addItem(title: remove.title, action: nil).submenu = remove
         } catch {
             let item = menu.addItem(title: "Saved searches could not be read", action: nil, isEnabled: false)
@@ -1014,22 +1152,65 @@ extension FolderSearchController: NSMenuDelegate {
 
     private func loadDefinition(_ entry: NamedFolderSearch) -> Bool {
         guard window?.makeFirstResponder(nil) != false else { return false }
-        generation = UUID()
-        lastOutcome = nil
         var settings = entry.settings
         settings.options.replacement = replacementField.stringValue
         if settings.workspaceScope { settings.folder = folder }
         applySavedPreferences(settings)
+        retireResults()
+        return true
+    }
+
+    private func retireResults() {
+        generation = UUID()
+        lastOutcome = nil
+        partialSearch = false
         // Even a scope that is now empty must retire the previous results and replacement actions.
         matches = []
         searchedFolder = nil
+        searchedWorkspace = nil
         offerRetry(for: nil)
         activePatch = nil
         replaceButton.isEnabled = false
         previewButton.isEnabled = false
         table.reloadData()
         details.string = ""
-        return true
+    }
+
+    @objc private func editFilters(_ sender: Any?) { showFilters(for: nil) }
+
+    @objc private func editNamedFilters(_ sender: NSMenuItem) {
+        do { try showFilters(for: namedSearch(sender)) } catch { status.stringValue = error.localizedDescription }
+    }
+
+    private func showFilters(for entry: NamedFolderSearch?) {
+        guard !isSearching, let window, window.attachedSheet == nil, window.makeFirstResponder(filterButton) else {
+            return
+        }
+        let original = generation
+        FileFilterSheet.show(
+            in: window, filters: entry?.settings.fileFilters ?? fileFilters,
+            catalog: filterCatalog(), saving: entry?.name
+        ) { [weak self] filters in
+            guard let self, !self.isSearching, self.generation == original else {
+                throw FolderSearchError.invalidRequest(
+                    Strings.text("tokens.changed", "The search changed. Reopen Filters."))
+            }
+            if let entry {
+                var settings = entry.settings
+                settings.fileFilters = filters
+                try self.namedStore.update(entry, settings: settings)
+                settings.options.replacement = self.replacementField.stringValue
+                if settings.workspaceScope { settings.folder = self.folder }
+                self.applySavedPreferences(settings)
+            } else {
+                self.fileFilters = filters
+            }
+            self.retireResults()
+            self.status.stringValue =
+                entry == nil
+                ? Strings.text("tokens.applied", "Filters applied. Choose Search to update results.")
+                : Strings.text("tokens.saved", "Saved filters. Review the folders and choose Search.")
+        }
     }
 
     @objc private func runNamedSearch(_ sender: NSMenuItem) {

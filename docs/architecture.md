@@ -936,3 +936,19 @@ RenderedShare and StandaloneExport require a visible, current Markdown page. Out
 ## Wide JSON outlines
 
 PreviewCoordinator can supply PreparedJSONRows along with a parsed tree. The render worker prepares immutable node identities in one flat cache. PreviewPane passes them to PreviewOutlinePresenter on the main actor, which owns AppKit state and decides whether the root should still open. The [tree model](preview-model.md#the-tree-json) describes the threshold and reuse rules. The optimization changes allocation timing only. All rows, disclosure controls, keyboard navigation and selection remain available.
+
+## Finder tag membership
+
+FinderTagSheet captures a DocumentLocationTarget and the saved disk identity. Each submission checks the same view, source, selection-independent document revision and load epoch before dispatching a coordinated metadata-only write. FinderTags requires an accessible regular local file, no intermediate links, no automatic materialization and fresh tag names. Read tag names separately from cloud resource keys. A combined lookup can return an empty array immediately after a tag change. Review admits status-time changes since document presentation. Submission compares the full reviewed signature and the literal tag bytes again. Cancellation may win until the write starts. A post-write mismatch gives an uncertain outcome, with no automatic retry. File coordination cannot serialize uncoordinated third-party writes. Do not advance the editor’s saved digest on a metadata write.
+
+The editor accepts up to 64 distinct names of at most 255 UTF-8 bytes each. Repeated names, controls other than text joiners and surrounding whitespace are refused. Empty lines are ignored. The browser debounces changes for 250 ms and shares the Quick Open inventory policy of 5,000 files, 512 directories and five seconds. An isolated probe pool bounds stalled scans. Retire old requests on scope changes and hiding the sidebar. Folder replacement Undo checks names and the Finder label of the staged original against the current file before publication. This cannot distinguish every change to a system-wide tag color.
+
+### File filters
+
+FileFilterSheet edits five independent criteria. The controller snapshots open paths, file identities and the language catalog only when needed. FileFilters narrows traversal before content sampling. Filtered matches carry the inspected file signature and criteria through replacement review. Export checks run off the main thread, with open-document and generation checks on return. Criteria use version 2 of FolderSearchSettings. Empty filters preserve version 1. NamedFolderSearchStore compares the reviewed definition under the library lock, preserving its UUID and excluding replacement text. Workspace snapshots keep their own definitions.
+
+### Smart collections
+
+SmartCollectionStore saves named definitions and reviewed root identities in the versioned SmartCollections.json library. Changes compare prior fields under the private directory lock. CollectionInventory walks local metadata under a no-download policy, sharing FileFilters with folder search. A single background scan has bounded traversal and publication. No member contents are read until an explicit Open.
+
+CollectionMonitor starts a scoped FSEvents stream before enumerating. It merges flags, invalidates existing actions, coalesces bursts and drops superseded completions. Event loss triggers the same bounded inventory. A changed root requires revalidation. SmartCollectionsPanel restores selection by path bytes and file signature only. The captured open path shares preparation with workspace favorites and checks the definition and member again across reads. Text documents and session review use their existing owners.

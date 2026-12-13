@@ -5,6 +5,31 @@ import EditorBridge
 import NativeSearch
 @main struct FolderSearchControllerChecks {
     @MainActor static func everyView(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { everyView($0) } }
+    @MainActor static func action(_ controller: FolderSearchController, _ title: String) throws -> NSMenuItem {
+        let menu = try requireValue(controller.savedSearches.menu, "Saved Searches menu")
+        controller.menuNeedsUpdate(menu)
+        return try requireValue(menu.item(withTitle: title), "saved search action")
+    }
+    @MainActor static func dispatch(_ item: NSMenuItem) throws {
+        let selector = try requireValue(item.action, "saved search selector")
+        try require(
+            item.isEnabled && NSApp.sendAction(selector, to: item.target, from: item),
+            "dispatch saved search action")
+    }
+    @MainActor static func saveSearch(_ author: FolderSearchController, as title: String) async throws {
+        let window = try requireValue(author.window, "saved search host")
+        try dispatch(action(author, "Save Current Search…"))
+        await waitUntil("name sheet") { window.attachedSheet != nil }
+        let content = try requireValue(window.attachedSheet?.contentView, "name sheet content")
+        let field = try requireValue(
+            everyView(content).compactMap { $0 as? NSTextField }.first(where: { $0.isEditable }), "search name field")
+        field.stringValue = title
+        let save = try requireValue(
+            everyView(content).compactMap { $0 as? NSButton }.first(where: { $0.title == "Save" }), "Save button")
+        save.performClick(nil)
+        await waitUntil("name sheet dismissed") { window.attachedSheet == nil }
+    }
+
     @MainActor static func namedSearchRoundTrip(in root: URL) async throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let prefs = root.appendingPathComponent("FolderSearchPreferences.json")
@@ -26,26 +51,7 @@ import NativeSearch
         author.filterField.stringValue = "*.md"
         author.extensionField.stringValue = "md"
         author.showSearch(nil)
-        func action(_ controller: FolderSearchController, _ title: String) throws -> NSMenuItem {
-            let menu = try requireValue(controller.savedSearches.menu, "Saved Searches menu")
-            controller.menuNeedsUpdate(menu)
-            return try requireValue(menu.item(withTitle: title), "saved search action")
-        }
-        func dispatch(_ item: NSMenuItem) throws {
-            let selector = try requireValue(item.action, "saved search selector")
-            try require(
-                item.isEnabled && NSApp.sendAction(selector, to: item.target, from: item),
-                "dispatch saved search action")
-        }
-        try dispatch(action(author, "Save Current Search…"))
-        await waitUntil("name sheet") { window.attachedSheet != nil }
-        let content = try requireValue(window.attachedSheet?.contentView, "name sheet content")
-        let field = try requireValue(
-            everyView(content).compactMap { $0 as? NSTextField }.first(where: { $0.isEditable }), "search name field")
-        field.stringValue = "Project TODOs"
-        let save = try requireValue(
-            everyView(content).compactMap { $0 as? NSButton }.first(where: { $0.title == "Save" }), "Save button")
-        save.performClick(nil)
+        try await saveSearch(author, as: "Project TODOs")
         let store = NamedFolderSearchStore(url: AppStorage.url(.namedFolderSearches, under: root))
         await waitUntil("search stored") { (try? store.read().searches.count) == 1 }
         let entry = try requireValue(try store.read().searches.first, "saved definition")
@@ -161,6 +167,281 @@ import NativeSearch
         }
     }
 
+    @MainActor private struct FilterSheet {
+        let window: NSWindow
+        let folder, tag: NSTextField
+        let language, open: NSPopUpButton
+        let dateEnabled, clear, cancel, apply: NSButton
+        let since: NSDatePicker
+        let removals: [NSButton]
+        let status: NSTextField
+
+        init(_ parent: NSWindow) async throws {
+            await waitUntil("047 filter sheet") { parent.attachedSheet?.identifier?.rawValue == "tokens.sheet" }
+            window = try requireValue(parent.attachedSheet, "047 filter sheet")
+            let views = FolderSearchControllerChecks.everyView(
+                try requireValue(window.contentView, "047 sheet content"))
+            func item<T: NSView>(_ id: String) throws -> T {
+                try requireValue(views.first { $0.identifier?.rawValue == "tokens." + id } as? T, "047 " + id)
+            }
+            folder = try item("folder")
+            tag = try item("tag")
+            language = try item("language")
+            open = try item("open")
+            dateEnabled = try item("dateEnabled")
+            since = try item("modifiedSince")
+            clear = try item("clear")
+            cancel = try item("cancel")
+            apply = try item("apply")
+            status = try item("status")
+            removals = try ["folder", "language", "tag", "open", "modifiedSince"].map { try item("remove." + $0) }
+            check(
+                folder.currentEditor() != nil && window.firstResponder === folder.currentEditor(),
+                "047 initial folder focus")
+        }
+
+        func key(_ code: UInt16, _ chars: String) throws -> NSEvent {
+            try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code
+                ),
+                "047 keyboard event")
+        }
+
+        func choose(_ popup: NSPopUpButton, _ index: Int) throws {
+            try require(popup.itemArray.indices.contains(index), "047 filter choice available")
+            popup.selectItem(at: index)
+            try require(popup.sendAction(popup.action, to: popup.target), "047 filter choice dispatched")
+        }
+
+        func inspect() throws {
+            let fields: [NSView] = [folder, language, tag, open, dateEnabled, since, clear, cancel, apply]
+            let controls = fields + removals
+            check(controls.allSatisfy { $0.accessibilityLabel()?.isEmpty == false }, "047 spoken control names")
+            check(Set(removals.compactMap { $0.accessibilityLabel() }).count == 5, "047 distinct removal names")
+            window.setContentSize(window.contentMinSize)
+            window.contentView?.layoutSubtreeIfNeeded()
+            check(
+                controls.allSatisfy { !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty },
+                "047 all controls visible at minimum size")
+            try recordReviewAppearances(window, as: "047-filters")
+        }
+    }
+
+    @MainActor static func fileFilterChecks(in root: URL) async throws {
+        let files = root.appendingPathComponent("workspace")
+        let tag = "Café, North", folder = "Notes/2026", profile = "markdown"
+        let today = Calendar.current.startOfDay(for: Date())
+        try FileManager.default.createDirectory(
+            at: files.appendingPathComponent(folder), withIntermediateDirectories: true)
+        // One positive and one near miss per filter. Every file contains the same literal text on disk.
+        let names = ["closed.md", "open.md", "old.md", "plain.txt", "untagged.md", "outside.md"]
+        for name in names {
+            var url = files.appendingPathComponent(name == "outside.md" ? name : folder + "/" + name)
+            try Data("needle".utf8).write(to: url, options: .withoutOverwriting)
+            if name != "untagged.md" {
+                var values = URLResourceValues()
+                values.tagNames = [tag]
+                try url.setResourceValues(values)
+            }
+            if name == "old.md" {
+                try FileManager.default.setAttributes(
+                    [.modificationDate: today.addingTimeInterval(-60)], ofItemAtPath: url.path)
+            }
+        }
+        let catalog = LanguageCatalog(
+            sourceCommit: "047", sourceHashes: [:], limitations: [],
+            profiles: [
+                LanguageProfile(
+                    id: profile, title: "Markdown", lexer: profile, extensions: ["md"],
+                    keywordLists: [:], referenceKeywordClasses: [:], properties: [:], styles: [])
+            ])
+        func path(_ name: String) -> URL {
+            TextDocument.canonicalDiskURL(files.appendingPathComponent(folder + "/" + name))
+        }
+        let openPath = Data(path("open.md").path.utf8)
+        let controller = FolderSearchController(
+            preferencesURL: root.appendingPathComponent("FolderSearchPreferences.json"))
+        let window = try requireValue(controller.window, "047 search host")
+        defer { window.close() }
+        controller.workspaceRoots = { [files] }
+        controller.filterCatalog = { catalog }
+        controller.openFilePaths = { [openPath] }
+        controller.scope.selectItem(at: 1)
+        controller.recursiveButton.state = .on
+        controller.queryField.stringValue = "needle"
+        controller.replacementField.stringValue = "private draft"
+        controller.filterField.stringValue = "*.md *.txt"
+        controller.showSearch(nil)
+        let buttons = everyView(try requireValue(window.contentView, "047 controls")).compactMap { $0 as? NSButton }
+        let edit = try requireValue(buttons.first { $0.identifier?.rawValue == "tokens.edit" }, "047 edit filters")
+        let replace = try requireValue(buttons.first { $0.title == "Replace Matched Files…" }, "047 replace")
+        let preview = try requireValue(
+            buttons.first { $0.action == #selector(FolderSearchController.previewFolderPatch(_:)) }, "047 preview")
+        let export = try requireValue(
+            buttons.first { $0.action == #selector(FolderSearchController.exportFolderPatch(_:)) }, "047 export")
+        let column = try requireValue(
+            controller.table.tableColumns.first { $0.identifier.rawValue == "file" }, "047 file column")
+        func search() async throws {
+            let field = controller.queryField
+            try require(field.sendAction(field.action, to: field.target), "047 search dispatched")
+            await waitUntil("047 search complete") { !controller.isSearching }
+        }
+        func verifyOnly(_ name: String) throws {
+            try require(controller.numberOfRows(in: controller.table) == 1, "047 one match for " + name)
+            let result = try requireValue(
+                controller.tableView(controller.table, objectValueFor: column, row: 0) as? String, "047 result")
+            check(TextDocument.canonicalDiskURL(URL(fileURLWithPath: result)) == path(name), "047 exact result " + name)
+        }
+        func retired() -> Bool {
+            !controller.isSearching && controller.lastOutcome == nil
+                && controller.numberOfRows(in: controller.table) == 0
+                && controller.details.string.isEmpty && !replace.isEnabled && !preview.isEnabled && !export.isEnabled
+        }
+        try await search()
+        try require(
+            controller.numberOfRows(in: controller.table) == names.count && preview.isEnabled, "047 unfiltered search")
+        preview.performClick(nil)
+        await waitUntil("047 patch ready") { !controller.isSearching }
+        try require(export.isEnabled && replace.isEnabled, "047 initial patch can be exported")
+        edit.performClick(nil)
+        let draft = try await FilterSheet(window)
+        draft.window.sendEvent(try draft.key(48, "\t"))
+        check(draft.window.firstResponder === draft.language, "047 Tab skips inactive folder removal")
+        try draft.choose(draft.open, 1)
+        try require(
+            draft.cancel.keyEquivalent == "\u{1b}" && draft.window.performKeyEquivalent(with: draft.key(53, "\u{1b}")),
+            "047 Escape cancels the draft")
+        await waitUntil("047 cancelled sheet returns focus") {
+            window.attachedSheet == nil && window.firstResponder === edit
+        }
+        check(
+            export.isEnabled && replace.isEnabled && controller.numberOfRows(in: controller.table) == names.count,
+            "047 Cancel keeps the reviewed results and patch")
+
+        edit.performClick(nil)
+        let sheet = try await FilterSheet(window)
+        check(
+            sheet.open.indexOfSelectedItem == 0 && !sheet.since.isEnabled, "047 cancellation leaves no active criteria")
+        sheet.folder.stringValue = folder
+        sheet.tag.stringValue = tag
+        try sheet.choose(sheet.language, sheet.language.indexOfItem(withRepresentedObject: profile))
+        try sheet.choose(sheet.open, 2)
+        sheet.dateEnabled.performClick(nil)
+        sheet.since.dateValue = today
+        try sheet.inspect()
+        try require(sheet.window.makeFirstResponder(sheet.cancel), "047 focus Cancel")
+        sheet.window.sendEvent(try sheet.key(48, "\t"))
+        check(sheet.window.firstResponder === sheet.apply, "047 Tab reaches Apply")
+        // AppKit drops the Return equivalent while the harness window is inactive.
+        // The default cell still identifies which action Return would select.
+        check(sheet.window.defaultButtonCell === sheet.apply.cell, "047 Apply is the default for current filters")
+        sheet.apply.performClick(nil)
+        await waitUntil("047 applied sheet returns focus") {
+            window.attachedSheet == nil && window.firstResponder === edit
+        }
+        check(retired(), "047 Apply retires previous results, replacement and patch without running")
+        try await search()
+        try verifyOnly("closed.md")
+        try recordReviewAppearances(window, as: "047-search")
+
+        preview.performClick(nil)
+        await waitUntil("047 filtered preview") { !controller.isSearching }
+        try require(export.isEnabled, "047 filtered patch ready")
+        controller.workspaceRoots = { [root] }
+        controller.workspaceRootsChanged()
+        check(retired(), "047 same-count workspace change retires filtered results and patch")
+        controller.workspaceRoots = { [files] }
+        try await search()
+        try verifyOnly("closed.md")
+        controller.workspaceRoots = { [] }
+        try await search()
+        check(
+            !replace.isEnabled && !preview.isEnabled && controller.numberOfRows(in: controller.table) == 0,
+            "047 missing workspace cannot retain a previous replacement scope")
+        controller.workspaceRoots = { [files] }
+        try await search()
+        try verifyOnly("closed.md")
+
+        let title = "Reviewed notes"
+        try await saveSearch(controller, as: title)
+        let store = NamedFolderSearchStore(url: AppStorage.url(.namedFolderSearches, under: root))
+        let original = try requireValue(try store.read().searches.first, "047 saved search")
+        let saved = original.settings.fileFilters
+        check(
+            saved.folder == folder && saved.language == profile && saved.tag == tag && saved.open == false
+                && saved.modifiedSince == today && original.settings.options.replacement.isEmpty,
+            "047 saved exact criteria without replacement")
+        func editSaved() async throws -> FilterSheet {
+            let menu = try action(controller, "Edit Filters").submenu
+            try dispatch(requireValue(menu?.item(withTitle: title + "…"), "047 named filter editor"))
+            return try await FilterSheet(window)
+        }
+        var settings = original.settings
+        settings.fileFilters.modifiedSince = today.addingTimeInterval(-30)
+        try store.update(original, settings: settings)
+        controller.queryField.stringValue = "different query"
+        let update = try await editSaved()
+        check(
+            update.window.defaultButtonCell !== update.apply.cell && update.apply.keyEquivalent.isEmpty,
+            "047 updating a saved search requires explicit Apply")
+        check(update.since.toolTip?.isEmpty == false, "047 a non-midnight saved boundary explains its local time")
+        try update.choose(update.open, 1)
+        update.apply.performClick(nil)
+        await waitUntil("047 saved filters updated") { window.attachedSheet == nil }
+        settings.fileFilters.open = true
+        let expected = NamedFolderSearch(id: original.id, name: original.name, settings: settings)
+        check(
+            try store.read().searches == [expected],
+            "047 editing preserves the UUID, name, query and unrelated criteria")
+        check(
+            retired() && controller.queryField.stringValue == "needle"
+                && controller.replacementField.stringValue == "private draft",
+            "047 edited definition loads for review without running or disturbing replacement")
+        try dispatch(action(controller, title))
+        await waitUntil("047 saved run complete") { !controller.isSearching }
+        try verifyOnly("open.md")
+
+        controller.filterCatalog = { nil }
+        try dispatch(action(controller, title))
+        await waitUntil("047 unavailable language refused") { !controller.isSearching }
+        check(
+            controller.numberOfRows(in: controller.table) == 0 && !replace.isEnabled && !preview.isEnabled
+                && controller.status.stringValue.localizedCaseInsensitiveContains("unavailable"),
+            "047 a lost syntax cannot broaden a run")
+        let missing = try await editSaved()
+        check(
+            missing.language.selectedItem?.representedObject as? String == profile && !missing.status.isHidden
+                && !missing.status.stringValue.isEmpty, "047 unavailable syntax stays selected with a warning")
+        try recordReviewAppearances(missing.window, as: "047-unavailable")
+        if missing.apply.isEnabled { missing.apply.performClick(nil) }
+        check(
+            try window.attachedSheet === missing.window && store.read().searches == [expected],
+            "047 unresolved syntax cannot be saved")
+        for button in missing.removals {
+            try require(button.isEnabled, "047 active filter can be removed")
+            button.performClick(nil)
+        }
+        check(
+            missing.folder.stringValue.isEmpty && missing.language.indexOfSelectedItem == 0
+                && missing.tag.stringValue.isEmpty
+                && missing.open.indexOfSelectedItem == 0 && missing.dateEnabled.state == .off
+                && !missing.since.isEnabled,
+            "047 the five independent removal controls clear their criteria")
+        missing.apply.performClick(nil)
+        await waitUntil("047 removed filters saved") { window.attachedSheet == nil }
+        settings.fileFilters = FileFilters()
+        let cleared = NamedFolderSearch(id: original.id, name: original.name, settings: settings)
+        check(
+            try store.read().searches == [cleared] && retired(),
+            "047 explicit removal repairs the saved search in place")
+        try await search()
+        check(
+            controller.numberOfRows(in: controller.table) == names.count,
+            "047 cleared filters restore all eligible files")
+    }
+
     @MainActor static func main() {
         // An async CLI main can exit when AppKit's nested modal run loop stops, before
         // replacement continuations resume. Own the outer AppKit loop until Checks finishes.
@@ -177,6 +458,7 @@ import NativeSearch
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
             try await namedSearchRoundTrip(in: support.appendingPathComponent("named-search-checks"))
+            try await fileFilterChecks(in: support.appendingPathComponent("file-filter-checks"))
             let protectedSuite = "TextTankFolderProtected-" + UUID().uuidString
             let protected = try requireValue(UserDefaults(suiteName: protectedSuite), "fixture: protected defaults")
             protected.set(Data("sentinel".utf8), forKey: "TextTank.FolderSearch.v1")
@@ -696,7 +978,21 @@ import NativeSearch
                     everyView($0).compactMap { $0 as? NSButton }
                         .first { $0.action == #selector(FolderSearchController.undoLastFolderReplace(_:)) }
                 }, "named folder Undo command")
-            for shouldRestore in [false, true] {
+            coldFolder.scope.selectItem(at: 1)
+            coldFolder.workspaceRoots = { [replaceRoot] }
+            coldFolder.queryField.stringValue = "pin closed"
+            try require(
+                coldFolder.queryField.sendAction(coldFolder.queryField.action, to: coldFolder.queryField.target),
+                "047 search before Undo")
+            await waitUntil("047 search ready before Undo") { !coldFolder.isSearching }
+            let previousReplace = try requireValue(
+                coldWindow.contentView.flatMap {
+                    everyView($0).compactMap { $0 as? NSButton }.first { $0.title == "Replace Matched Files…" }
+                }, "047 replacement action")
+            try require(previousReplace.isEnabled, "047 reviewed workspace eligible before Undo")
+            enum UndoReview { case cancel, removeScope, restore }
+            for review in [UndoReview.cancel, .removeScope, .restore] {
+                let shouldRestore = review == .restore
                 undoButton.performClick(nil)
                 await waitUntil("the owned folder Undo confirmation to appear") { coldWindow.attachedSheet != nil }
                 let sheet = try requireValue(coldWindow.attachedSheet?.contentView, "owned Undo confirmation sheet")
@@ -705,8 +1001,21 @@ import NativeSearch
                     buttons.first { $0.identifier?.rawValue == "folder.undo.confirm" }, "restore choice")
                 check(confirm.hasDestructiveAction, "restoring originals requires an explicit destructive choice")
                 let cancel = try requireValue(buttons.first { $0.title == "Cancel" }, "cancel choice")
+                if review == .removeScope {
+                    coldFolder.workspaceRoots = { [] }
+                    coldFolder.workspaceRootsChanged()
+                }
                 (shouldRestore ? confirm : cancel).performClick(nil)
                 await waitUntil("the owned folder Undo command to finish") { !coldFolder.isSearching }
+                if review == .cancel {
+                    check(
+                        previousReplace.isEnabled && coldFolder.numberOfRows(in: coldFolder.table) == 1,
+                        "047 ordinary Cancel keeps the reviewed replacement eligible")
+                } else if review == .removeScope {
+                    check(
+                        !previousReplace.isEnabled && coldFolder.numberOfRows(in: coldFolder.table) == 0,
+                        "047 cancelled Undo cannot reactivate withdrawn workspace results")
+                }
                 let expected = shouldRestore ? "needle closed\n" : "pin closed\n"
                 check(
                     try Data(contentsOf: closedFile) == Data(expected.utf8)

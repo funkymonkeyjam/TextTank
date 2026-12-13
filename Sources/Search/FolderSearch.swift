@@ -23,7 +23,7 @@ package struct FolderSearchRequest: Sendable {
         maximumTotalBytes: Int = SizePolicy.standard.folderTotal,
         maximumInspectionBytes: Int = SizePolicy.standard.folderInspection, maximumResults: Int = 10000,
         previewUTF16Length: Int = 240,
-        listsPolicyExclusions: Bool = false
+        listsPolicyExclusions: Bool = false, fileFilters: FileFilters = FileFilters()
     ) {
         self.directory = directory
         self.query = query
@@ -45,6 +45,7 @@ package struct FolderSearchRequest: Sendable {
         self.maximumResults = maximumResults
         self.previewUTF16Length = previewUTF16Length
         self.listsPolicyExclusions = listsPolicyExclusions
+        self.fileFilters = fileFilters
     }
 
     /// Additional metadata check, injectable for synthetic placeholder fixtures.
@@ -60,6 +61,11 @@ package struct FolderSearchRequest: Sendable {
     /// Exact filename extensions, without dots; empty searches all regular files.
     package var extensions: Set<String>
     package var filenameFilters: String
+    package var fileFilters: FileFilters
+    /// Runtime context only. Open state never substitutes an unsaved buffer for the saved file.
+    package var openPaths: Set<Data> = []
+    package var openIdentities: Set<OpenFileIdentity> = []
+    package var languages: LanguageCatalog?
     /// Canonical file paths already searched by another explicit root.
     package var excludingSearchedFiles: Set<String>
     /// Captured presentation setting only; never changes matching or byte/UTF-16 navigation.
@@ -82,7 +88,8 @@ package struct FolderSearchMatch: Equatable, Sendable {
     package init(
         url: URL, line: Int, columnUTF16: Int, utf16Range: SearchSpan, utf8Range: SearchSpan, preview: String,
         previewMatchRange: SearchSpan, isMatchTruncatedInPreview: Bool, sourceSHA256: String? = nil,
-        sourceRoot: URL? = nil, displayColumn: Int = 1, displayTabWidth: Int = 4
+        sourceRoot: URL? = nil, displayColumn: Int = 1, displayTabWidth: Int = 4,
+        sourceIdentity: FileSignature? = nil, sourceFilters: FileFilters? = nil
     ) {
         self.url = url
         self.line = line
@@ -94,6 +101,8 @@ package struct FolderSearchMatch: Equatable, Sendable {
         self.isMatchTruncatedInPreview = isMatchTruncatedInPreview
         self.sourceSHA256 = sourceSHA256
         self.sourceRoot = sourceRoot
+        self.sourceIdentity = sourceIdentity
+        self.sourceFilters = sourceFilters
         self.displayColumn = displayColumn
         self.displayTabWidth = displayTabWidth
     }
@@ -110,11 +119,13 @@ package struct FolderSearchMatch: Equatable, Sendable {
     package let isMatchTruncatedInPreview: Bool
     package var sourceSHA256: String?
     package var sourceRoot: URL?
+    package var sourceIdentity: FileSignature?
+    package var sourceFilters: FileFilters?
     package var displayColumn: Int
     package var displayTabWidth: Int
 }
 package enum FolderSearchSkipReason: Hashable, Sendable {
-    case symbolicLink, hidden, nonRecursiveDirectory, extensionFiltered, filenameFiltered, folderFiltered,
+    case fileFiltered, symbolicLink, hidden, nonRecursiveDirectory, extensionFiltered, filenameFiltered, folderFiltered,
         duplicateScope, notRegularFile
     case onlineOnly, fileTooLarge(Int)
     /// A recovery copy, journal or temporary file written by folder replacement.
@@ -130,7 +141,8 @@ package enum FolderSearchSkipReason: Hashable, Sendable {
     }
     /// Policy exclusions in the order they are summarised.
     static package let policyExclusions: [FolderSearchSkipReason] = [
-        .filenameFiltered, .extensionFiltered, .folderFiltered, .hidden, .symbolicLink, .nonRecursiveDirectory,
+        .filenameFiltered, .extensionFiltered, .folderFiltered, .fileFiltered, .hidden, .symbolicLink,
+        .nonRecursiveDirectory,
         .duplicateScope, .notRegularFile, .recoveryArtifact, .binaryFormat
     ]
     /// Wording for the results window.
@@ -142,6 +154,7 @@ package enum FolderSearchSkipReason: Hashable, Sendable {
         case .extensionFiltered: return "extension filter"
         case .filenameFiltered: return "filename filter"
         case .folderFiltered: return "folder filter"
+        case .fileFiltered: return Strings.text("fileFilters.policy", "file filters")
         case .duplicateScope: return "already searched under another folder"
         case .notRegularFile: return "not a regular file"
         case .recoveryArtifact: return "TextTank recovery copy"
@@ -490,7 +503,9 @@ package enum FolderSearch {
     }
     /// Validates the request and returns its parsed filters. The expression is compiled here, on
     /// empty text, so one that cannot compile is a single error before any file is read.
-    @discardableResult static package func validate(_ request: FolderSearchRequest) throws -> FolderSearchFilters {
+    @discardableResult static package func validate(_ request: FolderSearchRequest, savingDefinition: Bool = false)
+        throws -> FolderSearchFilters
+    {
         guard request.directory.isFileURL,
             (request.directory.host ?? "").isEmpty || request.directory.host == "localhost",
             !request.directory.path.contains("\0"), !request.query.isEmpty
@@ -505,6 +520,8 @@ package enum FolderSearch {
             throw FolderSearchError.invalidRequest(
                 "Search limits must be positive and preview length must be 16–8192 UTF-16 units.")
         }
+        try request.fileFilters.validate()
+        if !savingDefinition { try request.fileFilters.requireLanguage(in: request.languages) }
         let filters = try FolderSearchFilters(request.filenameFilters)
         guard
             request.extensions.allSatisfy({
@@ -550,6 +567,7 @@ package enum FolderSearch {
         } catch let failure as CanonicalDirectoryFailure { throw failure.posix }
         defer { close(rootFD) }
         let listing = request.listsPolicyExclusions, options = searchOptions(request)
+        let criteria = request.fileFilters.isEmpty ? nil : request.fileFilters
         var report = FolderSearchReport()
         report.consecutiveTimeouts = priorTimeouts
         if cancellation.isCancelled {
@@ -624,7 +642,9 @@ package enum FolderSearch {
             }
             if values.isDirectory == true {
                 let depth = url.pathComponents.count - root.pathComponents.count
-                if filters.excludesFolder(url.lastPathComponent, depth: depth) {
+                if !request.fileFilters.contains(url, under: root, directory: true)
+                    || filters.excludesFolder(url.lastPathComponent, depth: depth)
+                {
                     iterator.skipDescendants()
                     report.skip(url, .folderFiltered, listing: listing)
                     continue
@@ -654,6 +674,10 @@ package enum FolderSearch {
                 report.skip(url, .extensionFiltered, listing: listing)
                 continue
             }
+            if let criteria, !criteria.acceptsName(url, under: root, languages: request.languages) {
+                report.skip(url, .fileFiltered, listing: listing)
+                continue
+            }
             if request.excludingSearchedFiles.contains(url.path) {
                 report.skip(url, .duplicateScope, listing: listing)
                 continue
@@ -664,19 +688,35 @@ package enum FolderSearch {
                 report.reachedLimit = .inspectionBytes
                 break
             }
-            var consumed = 0
+            var consumed = 0, sourceIdentity: FileSignature?
+            let accepts: ((FileSignature) throws -> Bool)?
+            if let criteria {
+                accepts = { identity in
+                    guard
+                        criteria.acceptsOpenState(
+                            url, identity: identity, openPaths: request.openPaths,
+                            openIdentities: request.openIdentities)
+                    else { return false }
+                    sourceIdentity = identity
+                    return try criteria.acceptsMetadata(url, identity: identity)
+                }
+            } else {
+                accepts = nil
+            }
             let bytes: Data, decoded: DecodedFile
             do {
                 bytes = try readFile(
                     url, root: root, rootFD: rootFD, maximumBytes: request.maximumFileBytes,
                     inspectionRemaining: inspection, deadline: deadline,
-                    cancellation: cancellation, requireResident: request.requireResident,
+                    cancellation: cancellation, accepts: accepts,
+                    requireResident: request.requireResident,
                     onBytes: { consumed += $0 })
                 decoded = try FileCodec.decode(bytes)
             } catch {
                 report.inspectionBytes += consumed
                 switch error {
                 case FileResidency.Failure.onlineOnly: report.skip(url, .onlineOnly, listing: listing)
+                case ReadFailure.filtered: report.skip(url, .fileFiltered, listing: listing)
                 case ReadFailure.cancelled:
                     report.wasCancelled = true
                     break searchLoop
@@ -779,7 +819,8 @@ package enum FolderSearch {
                         utf16Range: .init(location: match.location, length: match.length),
                         utf8Range: position.utf8Range, preview: snippet.text, previewMatchRange: snippet.range,
                         isMatchTruncatedInPreview: snippet.truncated, sourceSHA256: fingerprint, sourceRoot: root,
-                        displayColumn: position.displayColumn, displayTabWidth: request.displayTabWidth))
+                        displayColumn: position.displayColumn, displayTabWidth: request.displayTabWidth,
+                        sourceIdentity: sourceIdentity, sourceFilters: criteria))
                 if report.matches.count >= request.maximumResults {
                     report.reachedLimit = .results
                     break searchLoop
@@ -798,9 +839,10 @@ package enum FolderSearch {
         return report
     }
     private enum ReadFailure: LocalizedError {
-        case cancelled, tooLarge, notRegular, invalidRelativePath, changed, binary, cannotInspect, timeLimit
+        case filtered, cancelled, tooLarge, notRegular, invalidRelativePath, changed, binary, cannotInspect, timeLimit
         var errorDescription: String? {
             switch self {
+            case .filtered: return FolderSearchSkipReason.fileFiltered.explanation
             case .cancelled: return "Search cancelled."
             case .tooLarge: return "File exceeds the configured read limit."
             case .timeLimit: return "Folder search time limit reached."
@@ -817,7 +859,7 @@ package enum FolderSearch {
     package static func readFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
         cancellation: FolderSearchCancellation,
-        expectedIdentity: FileSignature? = nil,
+        expectedIdentity: FileSignature? = nil, accepts: ((FileSignature) throws -> Bool)? = nil,
         requireResident: (URL) throws -> Void = FileResidency.requireLocal,
         onBytes: (Int) -> Void
     ) throws -> Data {
@@ -825,12 +867,14 @@ package enum FolderSearch {
             try readLocalFile(
                 url, root: root, rootFD: rootFD, maximumBytes: maximumBytes,
                 inspectionRemaining: inspectionRemaining, deadline: deadline, cancellation: cancellation,
-                expectedIdentity: expectedIdentity, requireResident: requireResident, onBytes: onBytes)
+                expectedIdentity: expectedIdentity, accepts: accepts, requireResident: requireResident,
+                onBytes: onBytes)
         }
     }
     private static func readLocalFile(
         _ url: URL, root: URL, rootFD: Int32, maximumBytes: Int, inspectionRemaining: Int, deadline: Double,
         cancellation: FolderSearchCancellation, expectedIdentity: FileSignature?,
+        accepts: ((FileSignature) throws -> Bool)?,
         requireResident: (URL) throws -> Void, onBytes: (Int) -> Void
     ) throws -> Data {
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
@@ -860,6 +904,12 @@ package enum FolderSearch {
         guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
         guard info.st_size >= 0 else { throw ReadFailure.tooLarge }
         if cancellation.isCancelled { throw ReadFailure.cancelled }
+        if let accepts {
+            let accepted = try accepts(FileSignature(info))
+            if cancellation.isCancelled { throw ReadFailure.cancelled }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { throw ReadFailure.timeLimit }
+            guard accepted else { throw ReadFailure.filtered }
+        }
         let sampleSize = min(1024, inspectionRemaining, Int(info.st_size))
         var result = try handle.read(upToCount: sampleSize) ?? Data()
         guard result.count == sampleSize else { throw ReadFailure.changed }
@@ -890,6 +940,7 @@ package enum FolderSearch {
         if let expectedIdentity {
             guard after.st_nlink == 1, FileSignature(after) == expectedIdentity else { throw ReadFailure.changed }
         }
+        if accepts != nil && FileSignature(after) != FileSignature(info) { throw ReadFailure.changed }
         guard after.st_size == info.st_size, after.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec,
             after.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec
         else { throw ReadFailure.changed }

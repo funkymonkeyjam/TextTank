@@ -234,11 +234,20 @@
     "title" : "File Information"
   },
   {
-    "action" : "showReadingStatistics:",
+    "action" : "editFinderTags:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8.4",
+    "target" : "responder",
+    "title" : "Finder Tags…"
+  },
+  {
+    "action" : "showReadingStatistics:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.5",
     "target" : "responder",
     "title" : "Reading Statistics…"
   },
@@ -247,7 +256,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.5",
+    "position" : "1.8.6",
     "target" : "responder",
     "title" : "Publish PDF…"
   },
@@ -256,7 +265,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.6",
+    "position" : "1.8.7",
     "target" : "responder",
     "title" : "Export Standalone HTML…"
   },
@@ -646,6 +655,15 @@
     "position" : "1.21.7",
     "target" : "explicit",
     "title" : "Named Workspaces…"
+  },
+  {
+    "action" : "showSmartCollections:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.21.8",
+    "target" : "explicit",
+    "title" : "Smart Collections…"
   },
   {
     "action" : "",

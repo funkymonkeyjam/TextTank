@@ -1392,7 +1392,7 @@ extension DocumentChecks {
                     "exportStandaloneHTML:", "dragSelectionFile:", "shareDocumentCopy:", "sharePreviewPDF:",
                     "shareFormattedSelection:",
                     "reviewSelectionForSharing:",
-                    "dragExcerpt:", "showFileInformation:",
+                    "dragExcerpt:", "showFileInformation:", "editFinderTags:",
                     "copyForThisMacOnly:",
                     "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
                     "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:"
@@ -1400,6 +1400,10 @@ extension DocumentChecks {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })
             accounted += identities([
+                [
+                    "action": "showSmartCollections:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "explicit"
+                ],
                 [
                     "action": "manageNamedWorkspaces:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "explicit"

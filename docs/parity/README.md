@@ -120,3 +120,11 @@ The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70�
 - 118 · Review and save an offline Markdown page. `Sources/TextTankApp/StandaloneExport.swift`, `Sources/Preview/StandaloneHTML.swift`, `Sources/Preview/MarkdownRenderer.swift`, `Sources/Preview/MarkdownInline.swift`, `Tests/PreviewCoreChecks.swift` and `Tests/PreviewNativeChecks.swift`. DS-20–25, 42–45, 52, 67, 70–74, 84, 97, 100–101, 107.
 - Shared command coverage · `Sources/TextTankApp/MainMenu.swift`, `Sources/TextTankApp/CommandDiscovery.swift` and `Tests/DocumentPinningChecks.swift`.
 - JSON preview maintenance · `Sources/Preview/PreviewCoordinator.swift`, `Sources/Preview/PreviewPane.swift`, `Sources/Preview/PreviewOutlinePresenter.swift` and the wide tree fixture in `Tests/PreviewNativeChecks.swift`. DS-70–74, 100–101, 107.
+
+## File discovery (12 December 2026)
+
+025 maps to FinderTags, FinderTagSheet, FileInformation, WorkspaceBrowserController and FolderReplacement. FinderTagChecks, DocumentPinningChecks, WorkspaceBrowserChecks and SearchReplacementChecks cover tag changes, menu identity, sidebar scope and the replacement Undo guard. Retain the 125 safe Save and rename fixture.
+
+047 maps to FileFilters, FileFilterSheet, FolderSearch, FolderSearchFilters, FolderSearchController and FolderReplacement. FolderSearchChecks, FolderSearchControllerChecks and SearchReplacementChecks exercise filter intersections, saved definitions, keyboard use, result invalidation and changed metadata.
+
+043 maps to SmartCollection, CollectionMonitor, SmartCollectionsPanel, CollectionEditor and WorkspaceBrowserController. CollectionInventoryChecks, CollectionMonitorChecks and CollectionPanelChecks cover scoped inventory, external changes, event coalescing, inactivity, stale identity, live selection and saved definitions.

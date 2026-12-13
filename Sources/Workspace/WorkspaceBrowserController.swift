@@ -3,11 +3,61 @@ import EditorBridge
 import NativeSearch
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import os
 
 @MainActor final class WorkspaceBrowserNode {
     let entry: WorkspaceBrowserEntry
     var children: [WorkspaceBrowserNode]?
     init(_ entry: WorkspaceBrowserEntry) { self.entry = entry }
+}
+
+/// DS-97, DS-100, DS-107. Use the Quick Open inventory and its limits. An unavailable tag
+/// is not evidence of an untagged file. Keep partial results even if a later read fails.
+struct WorkspaceTagMatches: Sendable {
+    var files: [URL] = []
+    var skipped = 0
+    var limited = false
+
+    // The whole inventory can span volumes. Isolate its deadline from Quick Look and
+    // individual file probes, and retain answers that arrived before a stalled read.
+    private static let probes = FileProbePool(width: 1, ceiling: 2, reserve: 0, cooldown: 1)
+    static func scan(
+        _ roots: [URL], name: String, deadline: TimeInterval = ProcessInfo.processInfo.systemUptime + 5,
+        cancellation: Progress = Progress(totalUnitCount: 1), pool: FileProbePool = probes,
+        read: @escaping @Sendable (URL) throws -> [String] = { try FinderTags.read($0) }
+    ) -> Self {
+        guard let first = roots.first, !cancellation.isCancelled else { return Self() }
+        let answers = OSAllocatedUnfairLock(initialState: Self())
+        let completed = pool.value(for: first, within: deadline - ProcessInfo.processInfo.systemUptime) { _ in
+            let index = WorkspaceFileIndex.scan(roots, deadline: deadline) { folder in
+                guard !cancellation.isCancelled else { throw CancellationError() }
+                try FileResidency.withoutDownloads {
+                    guard try NavigationFavorite(at: folder).directory,
+                        try folder.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true
+                    else { throw WorkspaceError.unsafeLocation }
+                }
+            }
+            answers.withLock {
+                $0.skipped = index.skipped + index.onlineOnly + index.unreadable
+                $0.limited = index.limited
+            }
+            for file in index.files {
+                guard !cancellation.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else { return false }
+                do {
+                    let names = try read(file.url)
+                    guard !cancellation.isCancelled, ProcessInfo.processInfo.systemUptime < deadline else {
+                        return false
+                    }
+                    if FinderTags.matches(name, in: names) { answers.withLock { $0.files.append(file.url) } }
+                } catch { answers.withLock { $0.skipped += 1 } }
+            }
+            return true
+        }
+        return answers.withLock {
+            if completed != true { $0.limited = true }
+            return $0
+        }
+    }
 }
 
 /// The docked sidebar's root: a group named "Workspace Browser" (DS-70).
@@ -56,7 +106,7 @@ final class WorkspaceBrowserOutline: NSOutlineView {
 
 @MainActor
 final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate,
-    NSMenuItemValidation
+    NSMenuItemValidation, NSSearchFieldDelegate
 {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !CompareCommandScope.blocksWorkspace else { return false }
@@ -99,6 +149,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         "The Workspace Browser will appear when this window has room for it. Choose this command to cancel."
     let languageTools = WorkspaceLanguageTools()
     let store: WorkspaceBrowserStore
+    var rootsChanged: () -> Void = {}
+    private var lastRoots: [Data]?
     let monitor = DocumentMonitor()
     var chooseEncoding: @MainActor (URL, Error) -> FileEncoding? = EncodingChoice.present
     var currentDocument: () -> TextDocument? = { EditorServices.current?.activePresentation?.document as? TextDocument }
@@ -119,6 +171,12 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         return host.isSidebarShown && host.sidebarSplit.sidebar === builtSidebar
     }
     let outline = WorkspaceBrowserOutline()
+    private let tagFilter = NSSearchField()
+    private static let tagQueue = DispatchQueue(label: "app.texttank.tag-filter", qos: .utility)
+    private var tagSearch: Progress?
+    private var tagAnnouncement: String?
+    private var tagRows: [WorkspaceBrowserNode]?
+    private var tagHeading: String?
     private var sidebarStack: NSStackView?
     private var outlineEnabled = false
     private(set) var documentOutline: DocumentOutline?
@@ -225,6 +283,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         store = WorkspaceBrowserStore(url: storeURL ?? AppStorage.url(.workspace))
         super.init()
         monitor.onStatus = { [weak self] value in self?.monitorStatus.stringValue = value.message }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(filterByTag(_:)), name: .finderTagsDidChange, object: nil)
         // Explicit document registration/retirement is independent of the shared host window.
         NotificationCenter.default.addObserver(
             self, selector: #selector(windowDidBecomeMain(_:)), name: .textTankDocumentsDidChange, object: nil)
@@ -442,6 +502,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     /// Do not keep documents alive behind a hidden sidebar.
     func sidebarDidHide() {
         documentOutline?.reset()
+        tagSearch?.cancel()
+        tagSearch = nil
         favoriteRead?.cancel()
         quickLook.dismiss()
         documents = []
@@ -489,7 +551,19 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         }
-        let stack = NSStackView(views: [scroll, status, monitorStatus])
+        tagFilter.identifier = .init("workspace.tagFilter")
+        tagFilter.placeholderString = Strings.text("tags.filter.placeholder", "Filter files by Finder tag")
+        tagFilter.setAccessibilityLabel(Strings.text("tags.filter.label", "Filter workspace files by Finder tag"))
+        tagFilter.toolTip = Strings.text(
+            "tags.filter.help",
+            "Enter a full tag name to filter files in workspace folders. Names starting with a dot, symbolic links, special files and unavailable items are skipped. Download in Finder, then refresh. Clear the field to show folders again."
+        )
+        tagFilter.setAccessibilityHelp(tagFilter.toolTip)
+        tagFilter.delegate = self
+        tagFilter.target = self
+        tagFilter.action = #selector(filterByTag(_:))
+        tagFilter.sendsSearchStringImmediately = true
+        let stack = NSStackView(views: [tagFilter, scroll, status, monitorStatus])
         sidebarStack = stack
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -507,6 +581,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             trailing,
             stack.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 8),
             bottom,
+            tagFilter.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             status.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
             monitorStatus.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor)
@@ -515,7 +590,8 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         scroll.setContentCompressionResistancePriority(.init(1), for: .vertical)
         outline.onTab = { [weak self] backwards in
             guard let self, let window = outline.window else { return false }
-            if !backwards, outlineEnabled, let list = documentOutline?.list { return window.makeFirstResponder(list) }
+            if backwards { return window.makeFirstResponder(tagFilter) }
+            if outlineEnabled, let list = documentOutline?.list { return window.makeFirstResponder(list) }
             if let text = host().active?.keyboardFocusView, text.window === window {
                 return window.makeFirstResponder(text)
             }
@@ -550,9 +626,15 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             for child in children where child.entry.directory && child.children != nil { update(child) }
         }
         nodes.forEach(update)
+        refreshTagFilter()
     }
 
     @objc func refresh(_ sender: Any?) {
+        let roots = store.state.folders.map { Data($0.path.utf8) }
+        if roots != lastRoots {
+            lastRoots = roots
+            rootsChanged()
+        }
         quickLook.dismiss()
         refreshGitMarks()
         reloading = true
@@ -565,7 +647,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         for section in [openFiles, folders, favorites] {
             if section.expanded { outline.expandItem(section) } else { outline.collapseItem(section) }
         }
-        if folders.expanded { restoreExpansion() }
+        if folders.expanded && tagRows == nil { restoreExpansion() }
         let counts =
             String(
                 format: Strings.text("workspace.counts", "Open documents: %@. Saved folders: %@. Recent files: %@."),
@@ -578,6 +660,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             status.stringValue = (omissions?.incomplete == true ? "Partial listing. " : "") + counts
         }
         reloading = false
+        refreshTagFilter()
     }
     /// Expands again the folders that were expanded before the nodes were rebuilt, parents
     /// before children. A folder that is gone, or sits under one that is, is forgotten.
@@ -596,6 +679,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func outlineViewItemDidExpand(_ notification: Notification) {
         guard !reloading, let item = notification.userInfo?["NSObject"] else { return }
         if let section = item as? Section {
+            if section === folders && tagRows != nil { return }
             section.expanded = true
             if section === folders {
                 reloading = true
@@ -610,6 +694,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func outlineViewItemDidCollapse(_ notification: Notification) {
         guard !reloading, let item = notification.userInfo?["NSObject"] else { return }
         if let section = item as? Section {
+            if section === folders && tagRows != nil { return }
             section.expanded = false
             return
         }
@@ -891,7 +976,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         guard let item else { return 3 }
         if let section = item as? Section {
             if section === favorites { return favoriteRows.count }
-            return section === openFiles ? documents.count : nodes.count
+            return section === openFiles ? documents.count : (tagRows ?? nodes).count
         }
         guard let node = item as? WorkspaceBrowserNode, node.entry.directory else { return 0 }
         return children(node).count
@@ -901,7 +986,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
         if let section = item as? Section {
             if section === openFiles { return documents[index] }
             if section === favorites { return favoriteRows[index] }
-            return nodes[index]
+            return (tagRows ?? nodes)[index]
         }
         guard let node = item as? WorkspaceBrowserNode else { preconditionFailure("A document has no children") }
         return children(node)[index]
@@ -912,7 +997,7 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
     func outlineView(_ outlineView: NSOutlineView, objectValueFor tableColumn: NSTableColumn?, byItem item: Any?)
         -> Any?
     {
-        if let section = item as? Section { return section.title }
+        if let section = item as? Section { return section === folders ? tagHeading ?? section.title : section.title }
         if let document = item as? TextDocument {
             return (document.isDocumentEdited ? "● " : "") + document.displayName
         }
@@ -924,8 +1009,118 @@ final class WorkspaceBrowserController: NSObject, NSOutlineViewDataSource, NSOut
             return WorkspaceReferencePresentation.singleLine(
                 disambiguate ? name + " — " + favorite.url.deletingLastPathComponent().path : name)
         }
-        if let node = item as? WorkspaceBrowserNode { return node.entry.url.lastPathComponent }
+        if let node = item as? WorkspaceBrowserNode {
+            let file = node.entry.url
+            guard tagRows != nil else { return file.lastPathComponent }
+            return WorkspaceReferencePresentation.singleLine(
+                file.lastPathComponent + " — " + file.deletingLastPathComponent().lastPathComponent + " (" + file.path
+                    + ")")
+        }
         return nil
+    }
+}
+
+// DS-D11, DS-67, DS-70–74. Only the Folders section changes. Keep Open Files, Favorites,
+// the document outline and the expanded folder paths independent of the transient filter.
+extension WorkspaceBrowserController {
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === tagFilter, !textView.hasMarkedText() else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.moveDown(_:)):
+            return outline.window?.makeFirstResponder(outline) == true
+        case #selector(NSResponder.insertBacktab(_:)), #selector(NSResponder.cancelOperation(_:)):
+            host().returnKeyboardFromSidebar()
+            return true
+        default: return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if tagRows == nil && !tagFilter.stringValue.isEmpty { refreshTagFilter() }
+    }
+
+    @objc private func filterByTag(_ sender: Any?) {
+        if sender is NSSearchField { tagAnnouncement = nil }
+        refreshTagFilter()
+    }
+
+    private func refreshTagFilter() {
+        tagSearch?.cancel()
+        tagSearch = nil
+        guard isShown else { return }
+        if (tagFilter.currentEditor() as? NSTextView)?.hasMarkedText() == true {
+            if tagRows != nil { showTaggedFiles(nil, heading: nil) }
+            return
+        }
+        let name = tagFilter.stringValue, roots = store.state.folders
+        guard !name.isEmpty else {
+            if tagRows != nil { showTaggedFiles(nil, heading: nil) }
+            return
+        }
+        guard !roots.isEmpty else {
+            showTaggedFiles([], heading: Strings.text("tags.filter.empty", "Add a workspace folder"))
+            return
+        }
+        guard name.utf8.count <= 1024 else {
+            showTaggedFiles([], heading: Strings.text("tags.filter.long", "Shorten the tag name"))
+            return
+        }
+        showTaggedFiles([], heading: Strings.text("tags.filter.busy", "Checking tags…"))
+        let search = Progress(totalUnitCount: 1)
+        tagSearch = search
+        let deadline = ProcessInfo.processInfo.systemUptime + 5.25
+        Self.tagQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+            guard !search.isCancelled else { return }
+            let result = WorkspaceTagMatches.scan(roots, name: name, deadline: deadline, cancellation: search)
+            DispatchQueue.main.async { [weak self] in
+                guard !search.isCancelled, let self, isShown, tagSearch === search else { return }
+                tagSearch = nil
+                guard name == tagFilter.stringValue, roots == store.state.folders else {
+                    refreshTagFilter()
+                    return
+                }
+                let found = Strings.number(result.files.count)
+                let title: String
+                if result.limited {
+                    title = String(format: Strings.text("tags.filter.limit", "Partial · Limit reached (%@)"), found)
+                } else if result.skipped > 0 {
+                    title = String(
+                        format: Strings.text("tags.filter.partial", "Partial · %@ found · %@ skipped"),
+                        found, Strings.number(result.skipped))
+                } else {
+                    title = String(format: Strings.text("tags.filter.results", "Tagged files (%@)"), found)
+                }
+                showTaggedFiles(result.files, heading: title)
+            }
+        }
+    }
+
+    private func showTaggedFiles(_ files: [URL]?, heading: String?) {
+        let selected = outline.item(atRow: outline.selectedRow)
+        if selected is WorkspaceBrowserNode { quickLook.dismiss() }
+        tagRows = files?.map { WorkspaceBrowserNode(WorkspaceBrowserEntry(url: $0, directory: false)) }
+        tagHeading = heading
+        reloading = true
+        outline.reloadItem(folders, reloadChildren: true)
+        if files != nil || folders.expanded {
+            outline.expandItem(folders)
+            if files == nil { restoreExpansion() }
+        } else {
+            outline.collapseItem(folders)
+        }
+        reloading = false
+        if let selected {
+            let row = outline.row(forItem: selected)
+            if row >= 0 {
+                outline.selectRowIndexes([row], byExtendingSelection: false)
+            } else {
+                outline.deselectAll(nil)
+            }
+        }
+        if let heading, !heading.hasSuffix("…"), heading != tagAnnouncement {
+            tagAnnouncement = heading
+            Announce.say(heading, from: outline)
+        }
     }
 }
 
@@ -1048,9 +1243,101 @@ extension WorkspaceBrowserController {
         }
     }
 
-    private enum FavoriteContent: Sendable {
+    private enum WorkspaceFileContent: Sendable {
         case document(TextDocument.PreparedOpen)
         case session(WorkspaceSession, FileSignature)
+    }
+
+    private nonisolated static func prepareWorkspaceFile(
+        _ url: URL, identity: FileSignature, isSession: Bool,
+        progress: Progress, chosenEncoding: FileEncoding?
+    ) throws -> WorkspaceFileContent {
+        let limit = WorkspaceStore.maximumSessionBytes
+        if progress.isCancelled { throw CancellationError() }
+        if isSession {
+            var bytes = Data()
+            _ = try WorkspaceStore.readChunks(
+                of: url, maximumBytes: limit, matching: identity,
+                isCancelled: { progress.isCancelled }
+            ) { bytes.append(contentsOf: $0) }
+            if progress.isCancelled { throw CancellationError() }
+            return .session(try WorkspaceSession.decode(bytes), identity)
+        }
+        let prepared = try TextDocument.prepareLargeOpen(
+            url, type: TextDocument.plainTextType,
+            signature: identity, progress: progress, explicitEncoding: chosenEncoding,
+            usesEncodingChooser: true)
+        return .document(prepared)
+    }
+
+    /// Keep the reviewed signature across both the background read and any explicit encoding retry.
+    func openCollectionMember(_ member: CollectionMember, in entry: SmartCollection) async throws {
+        let url = member.url
+        let isSession = url.pathExtension.lowercased() == WorkspaceStore.sessionFileExtension
+        let current = ExactLocation.navigationStillCurrent()
+        let stale = WorkspaceError.invalid(
+            Strings.text("collection.openStale", "The file changed. Refresh the collection and select it again."))
+        func focusExisting() throws -> Bool {
+            guard !isSession, let document = NSDocumentController.shared.document(for: url) as? TextDocument else {
+                return false
+            }
+            guard document.isOpen, let identity = document.diskReadIdentity,
+                identity.device == member.identity.device, identity.inode == member.identity.inode
+            else { throw stale }
+            document.showWindows()
+            return true
+        }
+        let progress = Progress(totalUnitCount: 0)
+        var encoding: FileEncoding?
+        while true {
+            try Task.checkCancellation()
+            guard current(), store.state.folders.contains(where: { $0.path.utf8.elementsEqual(entry.root.path.utf8) })
+            else { throw stale }
+            if try focusExisting() { return }
+            let chosen = encoding
+            let content: WorkspaceFileContent
+            do {
+                content = try await withTaskCancellationHandler {
+                    try await Task.detached(priority: .userInitiated) {
+                        try FileResidency.withoutDownloads {
+                            try entry.verify(member)
+                            let actual = try WorkspaceStore.signature(
+                                ofRegularFileAt: url,
+                                maximumBytes: WorkspaceStore.maximumSessionBytes)
+                            guard actual == member.identity else { throw stale }
+                            let read = try Self.prepareWorkspaceFile(
+                                url, identity: actual, isSession: isSession,
+                                progress: progress, chosenEncoding: chosen)
+                            try entry.verify(member)
+                            return read
+                        }
+                    }.value
+                } onCancel: {
+                    progress.cancel()
+                }
+            } catch {
+                guard !Task.isCancelled, !isSession, current(), EncodingChoice.codecError(in: error) != nil else {
+                    throw error
+                }
+                guard let choice = chooseEncoding(url, error) else { throw CancellationError() }
+                encoding = choice
+                continue
+            }
+            try Task.checkCancellation()
+            guard current(), store.state.folders.contains(where: { $0.path.utf8.elementsEqual(entry.root.path.utf8) })
+            else { throw stale }
+            switch content {
+            case .session(let session, _):
+                reviewFavoriteSession(url, session)
+            case .document(let prepared):
+                if try focusExisting() { return }
+                guard prepared.sample.readIdentity == member.identity else { throw stale }
+                let disk = URL(fileURLWithPath: FileResidency.noFollowPath(url.path), isDirectory: false)
+                try DocumentFactory.openPrepared(prepared, from: url, expectedDiskURL: disk)
+                didOpenFile(url)
+            }
+            return
+        }
     }
 
     private func startFavoriteRead(_ target: NavigationFavorite, row: NavigationFavorite) throws {
@@ -1072,7 +1359,7 @@ extension WorkspaceBrowserController {
             do {
                 while true {
                     let chosenEncoding = encoding
-                    let content: FavoriteContent
+                    let content: WorkspaceFileContent
                     do {
                         content = try await Task.detached(priority: .userInitiated) {
                             try FileResidency.withoutDownloads {
@@ -1080,21 +1367,9 @@ extension WorkspaceBrowserController {
                                 let limit = WorkspaceStore.maximumSessionBytes
                                 let identity = try WorkspaceStore.signature(ofRegularFileAt: url, maximumBytes: limit)
                                 guard target.refersTo(identity) else { throw NavigationFavorite.stale }
-                                if progress.isCancelled { throw CancellationError() }
-                                if isSession {
-                                    var bytes = Data()
-                                    _ = try WorkspaceStore.readChunks(
-                                        of: url, maximumBytes: limit, matching: identity,
-                                        isCancelled: { progress.isCancelled }
-                                    ) { bytes.append(contentsOf: $0) }
-                                    if progress.isCancelled { throw CancellationError() }
-                                    return .session(try WorkspaceSession.decode(bytes), identity)
-                                }
-                                let prepared = try TextDocument.prepareLargeOpen(
-                                    url, type: TextDocument.plainTextType,
-                                    signature: identity, progress: progress, explicitEncoding: chosenEncoding,
-                                    usesEncodingChooser: true)
-                                return .document(prepared)
+                                return try Self.prepareWorkspaceFile(
+                                    url, identity: identity, isSession: isSession,
+                                    progress: progress, chosenEncoding: chosenEncoding)
                             }
                         }.value
                     } catch {

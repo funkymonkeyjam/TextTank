@@ -342,6 +342,163 @@ import Darwin
             "repeated Undo does not revisit older batches or overwrite external edits")
     }
 
+    static func filteredReplacementCases(in root: URL) async throws {
+        let fm = FileManager.default, folder = root.appendingPathComponent("filtered-replacement")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("tagged.txt"), destination = folder.appendingPathComponent("out.patch")
+        let initial = Data("old\r\n".utf8)
+        try initial.write(to: file)
+        func tag(_ name: String) throws {
+            var fresh = URL(fileURLWithPath: file.path), values = URLResourceValues()
+            values.tagNames = [name]
+            try fresh.setResourceValues(values)
+        }
+        try tag("Review")
+        var request = FolderSearchRequest(directory: folder, query: "old")
+        request.fileFilters.tag = "Review"
+        var options = SearchOptions()
+        options.query = "old"
+        options.replacement = "new"
+        func rows() async throws -> [FolderSearchMatch] {
+            let hits = try await FolderSearch.search(request).matches
+            try require(hits.count == 1, "filtered search matches the synthetic source")
+            return hits
+        }
+        func refuses(_ hits: [FolderSearchMatch], _ reason: String) throws {
+            let results = FolderReplacement.replaceSelected(fallbackDirectory: folder, matches: hits, options: options)
+            check(
+                try results.count == 1 && results[0].status == .conflict && results[0].backup == nil
+                    && Data(contentsOf: file) == initial, reason)
+        }
+        let original = try await rows()
+        let patch = try await FolderReplacement.preview(fallbackDirectory: folder, matches: original, options: options)
+        try patch.checkDestination(destination, openFiles: [])
+        let alias = folder.appendingPathComponent("alias.txt")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: file)
+        let held = FolderReplacement.replaceSelected(
+            fallbackDirectory: folder, matches: original, options: options, excluding: [alias])
+        check(held.first?.status == .skipped, "open aliases exclude filtered replacement targets")
+        do {
+            try patch.checkDestination(destination, openFiles: [alias])
+            check(false, "export accepted a filtered source opened under another path")
+        } catch { check(true, "newly opened filtered sources stop patch export") }
+        try fm.removeItem(at: alias)
+        try tag("Changed")
+        try refuses(original, "removed tag blocks a same-byte replacement")
+        do {
+            _ = try await FolderReplacement.preview(fallbackDirectory: folder, matches: original, options: options)
+            check(false, "preview accepted a stale filtered match")
+        } catch { check(true, "stale filter membership stops patch preview") }
+        do {
+            try patch.checkDestination(destination, openFiles: [])
+            check(false, "export accepted a patch after a source lost its tag")
+        } catch { check(true, "export rechecks filter membership after preview") }
+        try tag("Review")
+        let replaced = try await rows()
+        try initial.write(to: file, options: .atomic)
+        try tag("Review")
+        try refuses(replaced, "new identity with identical bytes and tags blocks a stale write")
+        request.fileFilters = FileFilters()
+        request.fileFilters.modifiedSince = Date(timeIntervalSince1970: 1_000_000_000)
+        let dated = try await rows()
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 900_000_000)], ofItemAtPath: file.path)
+        try refuses(dated, "backdated identical bytes no longer qualify")
+        request.fileFilters = FileFilters()
+        request.fileFilters.open = true
+        // TextDocument.canonicalDiskURL uses realpath. Foundation can shorten /private/var to /var.
+        let path = try requireValue(realpath(file.path, nil), "canonical open file")
+        defer { free(path) }
+        request.openPaths = [Data(String(cString: path).utf8)]
+        let opened = try await rows()
+        try refuses(opened, "closing an open-only result does not authorize a disk replacement")
+        request.fileFilters.open = false
+        request.fileFilters.tag = "Review"
+        request.openPaths = []
+        let fresh = try await rows()
+        let raced = FolderReplacement.replaceSelected(
+            fallbackDirectory: folder, matches: fresh, options: options,
+            beforeCommit: { _ in
+                do { try tag("Changed") } catch { check(false, "change tag during replacement") }
+            })
+        check(
+            try raced.first?.status == .conflict && raced.first?.backup == nil
+                && Data(contentsOf: file) == initial && FinderTags.read(file) == ["Changed"],
+            "a tag change after staging leaves original bytes and current metadata untouched")
+        try tag("Review")
+        let current = try await rows()
+        let success = FolderReplacement.replaceSelected(fallbackDirectory: folder, matches: current, options: options)
+        check(
+            try success.first?.status == .replaced && Data(contentsOf: file) == Data("new\r\n".utf8)
+                && FinderTags.read(file) == ["Review"],
+            "confirmed filtered replacement preserves metadata and line endings")
+    }
+
+    static func undoFinderTagCases(in root: URL) async throws {
+        let folder = root.appendingPathComponent("undo-tags")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = Data("one\r\n".utf8), replacement = Data("two\r\n".utf8)
+        let old = ["TT original", "Re\u{301}sume\u{301}"], new = ["TT changed", "試験 🥑"]
+        func setTags(_ names: [String], at file: URL) throws {
+            var fresh = file, values = URLResourceValues()
+            values.tagNames = names
+            try fresh.setResourceValues(values)
+        }
+        func tags(_ file: URL) throws -> Set<String> {
+            var fresh = URL(fileURLWithPath: file.path, isDirectory: false)
+            fresh.removeAllCachedResourceValues()
+            return Set(try fresh.resourceValues(forKeys: [.tagNamesKey]).tagNames ?? [])
+        }
+        let added = folder.appendingPathComponent("add.txt"), removed = folder.appendingPathComponent("remove.txt")
+        let edited = folder.appendingPathComponent("edit.txt"), stable = folder.appendingPathComponent("stable.txt")
+        let raced = folder.appendingPathComponent("race.txt")
+        let files = [added, removed, edited, stable, raced]
+        for file in files {
+            try original.write(to: file)
+            if file != added { try setTags(old, at: file) }
+        }
+        let matches = try await FolderSearch.search(FolderSearchRequest(directory: folder, query: "one")).matches
+        let manifest: URL = try {
+            let batch = FolderReplacementBatch()
+            var options = SearchOptions()
+            options.query = "one"
+            options.replacement = "two"
+            let results = try FolderReplacement.replace(
+                directory: folder, matches: matches, options: options, batch: batch)
+            try require(
+                results.count == files.count && results.allSatisfy { $0.status == .replaced },
+                "replace all Finder tag fixtures")
+            return batch.manifest
+        }()
+        check(try files.dropFirst().allSatisfy { try tags($0) == Set(old) }, "replacement retains Finder tags")
+        try setTags(new, at: added)
+        try setTags([], at: removed)
+        try setTags(new, at: edited)
+        let rows = try FolderReplacement.undo(manifest: manifest) { url in
+            if url.lastPathComponent == raced.lastPathComponent {
+                do { try setTags(new, at: url) } catch { check(false, "install concurrent Finder tags") }
+            }
+        }
+        check(
+            rows.count == files.count
+                && rows.allSatisfy {
+                    $0.status == ($0.url.lastPathComponent == stable.lastPathComponent ? .restored : .changed)
+                },
+            "Undo refuses added, removed, changed and concurrently updated Finder tags")
+        check(
+            try tags(stable) == Set(old) && Data(contentsOf: stable) == original && tags(removed).isEmpty
+                && [added, edited, raced].allSatisfy { try tags($0) == Set(new) }
+                && [added, removed, edited, raced].allSatisfy { try Data(contentsOf: $0) == replacement },
+            "only the unchanged file restores, and every current tag survives")
+        try setTags(old, at: removed)
+        let retry = try FolderReplacement.undo(manifest: manifest)
+        check(
+            try retry.filter { $0.status == .restored }.count == 1 && Data(contentsOf: removed) == original
+                && tags(removed) == Set(old),
+            "an entry held back for tags remains available for a safe retry")
+    }
+
     static func historyCases(in root: URL) async throws {
         let privateSupport = try IsolatedSupportDirectory("TextTankReplacementPolicy")
         defer { privateSupport.restore() }
@@ -891,6 +1048,8 @@ import Darwin
             try await previewCases(in: root)
             try await aggregateDeadlineCases(in: root)
             try await undoCases(in: root)
+            try await undoFinderTagCases(in: root)
+            try await filteredReplacementCases(in: root)
             try await historyCases(in: root)
             try await journalFailureCases(in: root)
             Checks.summary { "PASS SearchReplacementChecks: \(Checks.count) assertions" }

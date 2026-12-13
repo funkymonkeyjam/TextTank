@@ -12,6 +12,124 @@ import os
     @MainActor static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
+    @MainActor static func tagFilterChecks(
+        _ browser: WorkspaceBrowserController, folder: URL, section: Any, root: WorkspaceBrowserNode
+    ) throws {
+        let outline = browser.outline
+        let window = try requireValue(outline.window, "025 sidebar window")
+        let field = try requireValue(
+            descendants(browser.sidebarView).first { $0.identifier?.rawValue == "workspace.tagFilter" }
+                as? NSSearchField,
+            "025 workspace tag field")
+        let nested = folder.appendingPathComponent("nested", isDirectory: true)
+        var file = nested.appendingPathComponent("Reading.txt")
+        let bytes = Data("Keep the text intact.".utf8)
+        try bytes.write(to: file)
+        var tags = URLResourceValues()
+        let name = "Café, שלום"
+        tags.tagNames = [name, "Another"]
+        try file.setResourceValues(tags)
+        let partial = WorkspaceTagMatches.scan([folder, nested], name: "CAFE\u{301}, שלום") { url in
+            if url.lastPathComponent == "bad.txt" { throw FileResidency.Failure.onlineOnly }
+            return try FinderTags.read(url)
+        }
+        check(
+            partial.files == [file] && partial.skipped >= 4 && !partial.limited,
+            "025 preserves a matching nested file once alongside unavailable, hidden, linked and special entries")
+        check(
+            WorkspaceTagMatches.scan([folder], name: name, deadline: 0).limited,
+            "025 the shared inventory deadline makes empty results partial")
+        check(
+            WorkspaceTagMatches.scan([nested], name: "Cafe, שלום").files.isEmpty,
+            "025 a different accent does not select a different tag")
+        let stalled = FileProbePool(width: 1, ceiling: 1, cooldown: 30, patience: 0.1)
+        let gate = DispatchSemaphore(value: 0)
+        let started = ProcessInfo.processInfo.systemUptime
+        let limited = WorkspaceTagMatches.scan([folder], name: name, deadline: started + 0.6, pool: stalled) { url in
+            if url.lastPathComponent == "bad.txt" { _ = gate.wait(timeout: .now() + 5) }
+            return [name]
+        }
+        let retry = WorkspaceTagMatches.scan([folder], name: name, deadline: started + 2, pool: stalled)
+        check(
+            limited.limited && !limited.files.isEmpty && retry.limited && stalled.busy == 1
+                && ProcessInfo.processInfo.systemUptime - started < 3,
+            "025 a stalled metadata request keeps earlier hits and repeat searches cannot multiply blocked workers")
+        gate.signal()
+        let stop = Progress(totalUnitCount: 1)
+        let cancelled = WorkspaceTagMatches.scan([folder], name: name, cancellation: stop) { _ in
+            stop.cancel()
+            return [name]
+        }
+        check(cancelled.limited && cancelled.files.isEmpty, "025 cancellation drops even an in-flight tag match")
+        window.makeFirstResponder(outline)
+        check(
+            outline.onTab?(true) == true && field.accessibilityLabel() == "Filter workspace files by Finder tag",
+            "025 Shift-Tab reaches the named tag field")
+        let editor = try requireValue(field.currentEditor() as? NSTextView, "025 search field editor")
+        editor.setMarkedText(
+            "雪", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        check(
+            editor.hasMarkedText()
+                && !browser.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+                && !browser.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))),
+            "025 marked text retains Escape and Tab during composition")
+        editor.unmarkText()
+        check(
+            browser.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+                && !browser.host().sidebarHasKeyboard && browser.isShown,
+            "025 Escape leaves the filter for the editor without hiding the workspace")
+        window.makeFirstResponder(field)
+        let nextEditor = try requireValue(field.currentEditor() as? NSTextView, "025 return to tag search")
+        check(
+            browser.control(field, textView: nextEditor, doCommandBy: #selector(NSResponder.insertTab(_:)))
+                && window.firstResponder === outline, "025 Tab returns to workspace files")
+        func heading() -> String {
+            browser.outlineView(outline, objectValueFor: nil, byItem: section) as? String ?? ""
+        }
+        func search(_ value: String) {
+            field.stringValue = value
+            check(field.sendAction(field.action, to: field.target), "025 native filter action")
+        }
+        func waitForResults() {
+            let until = Date().addingTimeInterval(8)
+            while Date() < until && heading() == "Checking tags…" {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
+        search("Unrelated")
+        search(name)
+        waitForResults()
+        let count = browser.outlineView(outline, numberOfChildrenOfItem: section)
+        try require(count == 1 && heading().hasPrefix("Partial"), "025 named filter reports incomplete coverage")
+        let result = try requireValue(
+            browser.outlineView(outline, child: 0, ofItem: section) as? WorkspaceBrowserNode,
+            "025 one tagged row")
+        let row = outline.row(forItem: result)
+        try require(row >= 0 && result.entry.url == file, "025 current selection is the tagged file")
+        outline.selectRowIndexes([row], byExtendingSelection: false)
+        let preview = try requireValue(
+            browser.contextMenu(forRow: row).items.first {
+                $0.action == #selector(WorkspaceBrowserController.quickLookSelected(_:))
+            }, "025 tagged files offer Quick Look")
+        check(browser.validateMenuItem(preview), "025 tagged row supports preview")
+        try recordReviewAppearances(window, as: "025-tag-filter")
+        tags.tagNames = ["Another"]
+        try file.setResourceValues(tags)
+        NotificationCenter.default.post(name: .finderTagsDidChange, object: file)
+        waitForResults()
+        check(
+            heading().hasPrefix("Partial") && browser.outlineView(outline, numberOfChildrenOfItem: section) == 0
+                && !browser.validateMenuItem(preview), "025 changing tags invalidates the old row and preview")
+        search("Another")
+        search("")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        check(
+            heading() == "Folders" && outline.isItemExpanded(root) && outline.row(forItem: root) >= 0,
+            "025 clearing cancels pending work and restores the expanded tree")
+        check(try Data(contentsOf: file) == bytes, "025 filtering leaves file bytes intact")
+    }
+
     @MainActor static func workspaceSymbolChecks(in directory: URL) throws {
         let root = directory.appendingPathComponent("Symbols", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -593,6 +711,7 @@ import os
         check(item.keyEquivalent == "O", "fixture: the default shortcut returns")
     }
     @MainActor static func main() {
+        collectionRetagHelper()
         Checks.run("WorkspaceBrowserChecks") {
             // F148: there is no bundle here, so the suite names the bundled language catalog itself.
             LanguageController.bundledCatalogURL = TestPaths.resources.appendingPathComponent("LanguageProfiles.json")
@@ -607,6 +726,14 @@ import os
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            func scratch(_ name: String) throws -> URL {
+                let url = root.appendingPathComponent(name, isDirectory: true)
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+                return TextDocument.canonicalDiskURL(url)
+            }
+            try collectionInventoryChecks(scratch("inventory"))
+            try collectionMonitorChecks(scratch("monitor"))
+            try collectionPanelChecks(scratch("panel"))
             let folder = root.appendingPathComponent("project")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let source = folder.appendingPathComponent("café.txt")
@@ -871,6 +998,7 @@ import os
             check(
                 controller.statusText.contains("Open documents:") && controller.statusText.contains("Saved folders:"),
                 "Refresh still ends with the counts summary")
+            try tagFilterChecks(controller, folder: folder, section: folders, root: secondRoot)
             controller.outline.collapseItem(folders)
             controller.outline.expandItem(folders)
             check(
