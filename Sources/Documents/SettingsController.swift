@@ -35,6 +35,15 @@ extension EditorSettings {
     var loadError: Error? { backing.loadError }
     var url: URL { backing.url }
     var loadFailureMessage: String? { backing.loadFailureMessage }
+    var workspaceBrowser: @MainActor () -> WorkspaceBrowserController? = { EditorServices.current?.workspaceBrowser }
+    // Reading permission is independent of asking for it. Isolated hosts supply their own launch action.
+    var reminderAccess: @MainActor () -> ReminderAccess = { ReminderAccess.current() }
+    var openSystemSettings: @MainActor () -> Bool = {
+        guard AppStorage.permitsLegacyDefaults,
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences")
+        else { return false }
+        return NSWorkspace.shared.open(url)
+    }
     private let onApply: @MainActor (EditorSettings, EditorSettings?) -> Void
     fileprivate let onStatus: @MainActor (String) -> Void
     init(
@@ -321,6 +330,224 @@ private final class SettingsKeyEquivalents: NSView {
     }
 }
 
+/// DS-41–45, DS-67, DS-70–73, DS-97, DS-100, DS-105, DS-107.
+/// Review one change against the workspace that supplied the choices. A retained exclusion
+/// can be removed by its saved identity even if the directory is gone or has been replaced.
+@MainActor private final class PrivateFoldersSheet: NSObject {
+    private let form = FormPanel(
+        title: Strings.text("privateFolders.title", "Private Folders"), identifier: "settings.privateFolders.sheet",
+        size: .init(width: 580, height: 435))
+    private let picker = NSPopUpButton()
+    private let path = JSONLibraryEditor.makeTextView(size: .init(width: 490, height: 70))
+    private let status = AnnouncingLabel(wrappingLabelWithString: "")
+    private var apply: NSButton!
+    private let browser: WorkspaceBrowserController?
+    private let current: @MainActor () -> WorkspaceBrowserController?
+    private let expected: WorkspaceBrowserState
+    private let choices: [(url: URL, record: NavigationFavorite?)]
+    private var reviewed: (index: Int, folder: NavigationFavorite)?
+    private static let probes = FileProbePool(width: 1, ceiling: 2, reserve: 0, cooldown: 1)
+    private var probe: Task<NavigationFavorite?, Never>?
+    private var generation = 0
+
+    init(browser provider: @escaping @MainActor () -> WorkspaceBrowserController?) {
+        current = provider
+        let browser = provider()
+        self.browser = browser
+        let state =
+            browser.flatMap { $0.store.recentPolicyUnavailable ? nil : $0.store.state } ?? WorkspaceBrowserState()
+        expected = state
+        let saved = state.privateFolders ?? []
+        let paths = Set(saved.map { Data($0.path.utf8) })
+        choices =
+            saved.map { (url: $0.url, record: Optional($0)) }
+            + state.folders.filter { !paths.contains(Data($0.path.utf8)) }.map { (url: $0, record: nil) }
+        super.init()
+    }
+
+    func show(in parent: NSWindow, restoreFocus: @escaping () -> Void) {
+        form.retainPresentationOwner(self)
+        form.window.contentMinSize = .init(width: 530, height: 425)
+        form.onClose = { [weak self] in
+            self?.probe?.cancel()
+            restoreFocus()
+        }
+        let prompt = Strings.text("privateFolders.choose", "Choose a folder")
+        picker.identifier = .init("settings.privateFolders.picker")
+        picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        picker.cell?.lineBreakMode = .byTruncatingMiddle
+        picker.target = self
+        picker.action = #selector(selectFolder)
+        picker.addItem(withTitle: prompt)
+        for choice in choices {
+            let name = WorkspaceReferencePresentation.singleLine(choice.url.path)
+            let title =
+                choice.record == nil ? name : String(format: Strings.text("privateFolders.saved", "Private · %@"), name)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.toolTip = name
+            picker.menu?.addItem(item)
+        }
+        picker.selectItem(at: 0)
+        ControlPresentation.label(
+            Strings.text("privateFolders.picker", "Choose a workspace or private folder"), control: picker)
+        form.add(picker)
+        path.editor.isEditable = false
+        path.editor.font = .preferredFont(forTextStyle: .body)
+        path.editor.identifier = .init("settings.privateFolders.path")
+        path.editor.setAccessibilityLabel(Strings.text("privateFolders.path", "Full folder path"))
+        path.scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
+        form.add(path.scroll)
+        form.note(
+            Strings.text(
+                "privateFolders.scope",
+                "TextTank hides recent files in this folder and its subfolders and stops adding them to macOS recents. TextTank shares no project index or activity suggestions."
+            ))
+        form.note(
+            Strings.text(
+                "privateFolders.limits",
+                "Tabs, searches, favorites, sessions, local history and recovery still work. Spotlight, macOS, other apps and storage providers may keep their own records."
+            ))
+        status.identifier = .init("settings.privateFolders.status")
+        status.preferredMaxLayoutWidth = form.window.contentMinSize.width - 40
+        status.font = .preferredFont(forTextStyle: .headline)
+        form.add(status)
+        let cancel = form.button(
+            Strings.text("privateFolders.cancel", "Cancel"), identifier: "settings.privateFolders.cancel", cancel: true
+        ) { [weak self] in
+            self?.form.close()
+        }
+        apply = form.button(Self.enable, identifier: "settings.privateFolders.apply") { [weak self] in self?.submit() }
+        apply.hasDestructiveAction = true
+        apply.isEnabled = false
+        picker.isEnabled = !choices.isEmpty
+        if browser?.store.recentPolicyUnavailable != false {
+            status.stringValue = Strings.text(
+                "privateFolders.error",
+                "TextTank couldn’t read the workspace. No settings changed. Check the saved workspace and try again.")
+        } else if choices.isEmpty {
+            status.stringValue = Strings.text(
+                "privateFolders.empty", "Add a folder in the Workspace Browser, then reopen Private Folders.")
+        } else {
+            status.stringValue = Self.instructions
+        }
+        form.window.initialFirstResponder = picker.isEnabled ? picker : cancel
+        form.cycleTab(through: [picker, path.editor, cancel, apply])
+        form.show(parent: parent)
+    }
+
+    private static var enable: String { Strings.text("privateFolders.enable", "Make Private") }
+    private static var instructions: String {
+        Strings.text(
+            "privateFolders.instructions",
+            "Choose a workspace folder to make private or a private folder to review its setting.")
+    }
+    private var index: Int { picker.indexOfSelectedItem - 1 }
+
+    @objc private func selectFolder() {
+        guard form.acceptsActions, picker.isEnabled else { return }
+        probe?.cancel()
+        generation += 1
+        reviewed = nil
+        apply.isEnabled = false
+        let selection = index
+        let choice = choices.indices.contains(selection) ? choices[selection] : nil
+        let removal = choice?.record != nil
+        apply.title = removal ? Strings.text("privateFolders.remove", "Remove Private Setting") : Self.enable
+        ControlPresentation.label(Strings.formAction(apply.title, scope: form.window.title), control: apply)
+        path.editor.string = choice.map { WorkspaceReferencePresentation.singleLine($0.url.path) } ?? ""
+        path.editor.scrollRangeToVisible(NSRange(location: 0, length: 0))
+        guard let choice else {
+            status.stringValue = Self.instructions
+            return
+        }
+        guard isCurrent else {
+            stale()
+            return
+        }
+        if let folder = choice.record {
+            reviewed = (selection, folder)
+            apply.isEnabled = true
+            status.stringValue = Strings.text(
+                "privateFolders.removal",
+                "Removal includes the original folder if it moved. Files may reappear, including earlier macOS records. Other private folders still apply. Undo can’t restore this setting."
+            )
+            return
+        }
+        status.stringValue = Strings.text("privateFolders.checking", "Checking the folder…")
+        let probes = Self.probes, url = choice.url, request = generation
+        let worker = Task.detached(priority: .userInitiated) { () -> NavigationFavorite? in
+            guard !Task.isCancelled, FileResidency.onLocalMount(url.path) else { return nil }
+            return probes.value(for: url, within: 2) { try NavigationFavorite(at: $0) }
+        }
+        probe = worker
+        Task { @MainActor [weak self] in
+            let folder = await worker.value
+            guard let self, self.form.acceptsActions, self.generation == request, self.index == selection else {
+                return
+            }
+            guard self.isCurrent else {
+                self.stale()
+                return
+            }
+            guard let folder, folder.directory else {
+                self.status.stringValue = Strings.text(
+                    "privateFolders.missing",
+                    "TextTank couldn’t verify this folder. Nothing changed. Choose an available folder without symbolic links."
+                )
+                return
+            }
+            self.reviewed = (selection, folder)
+            self.apply.isEnabled = true
+            self.status.stringValue = String(
+                format: Strings.text(
+                    "privateFolders.confirm",
+                    "TextTank checks local recent entries (%@) and removes all known private matches. Undo can’t restore them. Protection stays if you remove the folder from the workspace."
+                ), Strings.number(self.expected.recent.count))
+        }
+    }
+
+    private var isCurrent: Bool {
+        guard let browser, browser === current(), !browser.store.recentPolicyUnavailable else { return false }
+        return browser.store.state == expected
+    }
+    private func stale() {
+        apply.isEnabled = false
+        status.stringValue = Strings.text(
+            "privateFolders.changed",
+            "The workspace changed. Nothing was saved. Reopen Private Folders to review the current list.")
+    }
+    private func submit() {
+        guard form.acceptsActions, let parent = form.window.sheetParent, apply.isEnabled else { return }
+        guard let browser, isCurrent, let reviewed, reviewed.index == index else {
+            stale()
+            return
+        }
+        apply.isEnabled = false
+        let enable = choices[index].record == nil
+        do {
+            try browser.setPrivate(enable, folder: reviewed.folder, expected: expected)
+            form.close()
+            Announce.say(
+                enable
+                    ? Strings.text("privateFolders.added", "Private folder added.")
+                    : Strings.text("privateFolders.removed", "Private setting removed."), from: parent)
+        } catch {
+            if browser.store.recentPolicyUnavailable {
+                picker.isEnabled = false
+                status.stringValue = Strings.text(
+                    "privateFolders.uncertain",
+                    "TextTank couldn’t confirm this setting. Recent files are hidden. Restart TextTank and check Private Folders before trying again."
+                )
+            } else {
+                status.stringValue = Strings.text(
+                    "privateFolders.failed",
+                    "TextTank couldn’t save this setting. Check the folder and workspace, then reopen Private Folders to try again."
+                )
+            }
+        }
+    }
+}
+
 @MainActor
 private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSFontChanging,
     NSToolbarDelegate, NSSearchFieldDelegate
@@ -360,7 +587,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     private let wrap = NSButton(checkboxWithTitle: "Wrap lines", target: nil, action: nil)
     /// Checkboxes made by `toggleRow`, with the stored member each one edits.
     private var memberToggles: [(button: NSButton, member: WritableKeyPath<EditorSettings, Bool?>, standard: Bool)] = []
-    private var rowActions: [() -> Void] = []
+    private var rowActions: [(NSButton) -> Void] = []
     private let launchBehavior = NSPopUpButton()
     private let appearance = NSPopUpButton()
     private let editorTheme = NSPopUpButton()
@@ -515,13 +742,15 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     }
     @discardableResult private func actionRow(
         _ id: String, _ pane: SettingsPane, _ label: String, button title: String, keywords: [String],
-        action: @escaping () -> Void
+        useActionName: Bool = false, action: @escaping (NSButton) -> Void
     ) -> SettingRow {
         let button = NSButton(title: title, target: self, action: #selector(performRowAction(_:)))
         button.bezelStyle = .rounded
         button.tag = rowActions.count
         rowActions.append(action)
-        return addRow(id, pane, label, keywords: keywords, views: [caption(label, for: button, identifier: id), button])
+        let name = caption(label, for: button, identifier: id)
+        if useActionName { ControlPresentation.label(title, control: button) }
+        return addRow(id, pane, label, keywords: useActionName ? keywords + [title] : keywords, views: [name, button])
     }
 
     private func markdownReaderRow(
@@ -779,11 +1008,37 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             "settings.keepLocalHistory", .files, "Keep earlier versions when saving",
             keywords: ["local history", "versions", "backup", "previous"], \.keepLocalHistory,
             default: standard.keepsLocalHistory)
+        actionRow(
+            "settings.storage", .files, Strings.text("storage.caption", "Local storage"),
+            button: Strings.text("storage.action", "View Storage and Retention…"),
+            keywords: ["storage", "retention", "disk space", "local history", "recovery", "Reminders export receipts"],
+            useActionName: true
+        ) { [weak self] button in self?.showStorage(from: button) }
+        actionRow(
+            "settings.permissions", .files, Strings.text("permissions.caption", "App access"),
+            button: Strings.text("permissions.action", "View Permissions…"),
+            keywords: [
+                "permissions", "privacy", "security", "Reminders", "Calendar", "files and folders", "System Settings"
+            ],
+            useActionName: true
+        ) { [weak self] button in self?.showPermissions(from: button) }
+        actionRow(
+            "settings.privateFolders", .files, Strings.text("privateFolders.caption", "Workspace privacy"),
+            button: Strings.text("privateFolders.action", "Private Folders…"),
+            keywords: ["private folders", "recent files", "suggestions", "indexing"], useActionName: true
+        ) { [weak self] button in
+            guard let self, self.form.acceptsActions, !self.maintenancePending, self.form.window.attachedSheet == nil
+            else { return }
+            PrivateFoldersSheet(browser: self.owner.workspaceBrowser).show(in: self.form.window) {
+                [weak self, weak button] in
+                self?.restoreFocus(to: button)
+            }
+        }
         // The same command as Compare › Clear Local History…, with its own confirmation.
         actionRow(
             "settings.clearLocalHistory", .files, "Local history", button: "Clear Local History…",
             keywords: ["earlier versions", "delete", "remove", "erase"]
-        ) { [weak self] in
+        ) { [weak self] _ in
             guard let self else { return }
             _ = NSApp.sendAction(
                 #selector(AppDelegate.clearLocalHistory(_:)), to: NSApp.delegate,
@@ -807,7 +1062,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         actionRow(
             "settings.reveal", .files, "Settings file", button: "Reveal Settings File in Finder",
             keywords: ["json", "location", "folder", "path", "backup", "show"]
-        ) { [weak self] in self?.revealSettingsFile() }
+        ) { [weak self] _ in self?.revealSettingsFile() }
 
         // Previews
         ControlPresentation.populate(
@@ -1061,7 +1316,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
     }
     @objc private func performRowAction(_ sender: NSButton) {
         guard form.acceptsActions, rowActions.indices.contains(sender.tag) else { return }
-        rowActions[sender.tag]()
+        rowActions[sender.tag](sender)
     }
     @objc private func toggleMember(_ sender: NSButton) {
         guard memberToggles.indices.contains(sender.tag) else { return }
@@ -1100,6 +1355,217 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             column.stringValue = String(displayed.centeredColumnCharacters)
         }
     }
+
+    private func restoreFocus(to button: NSButton?) {
+        guard form.acceptsActions, let button, button.window === form.window,
+            !button.isHiddenOrHasHiddenAncestor
+        else { return }
+        form.window.makeFirstResponder(button)
+    }
+
+    private func guidance(_ title: String, detail: String, in sheet: FormPanel) -> NSTextField {
+        let heading = NSTextField(wrappingLabelWithString: title)
+        heading.font = .preferredFont(forTextStyle: .headline)
+        sheet.add(heading)
+        sheet.body.setCustomSpacing(3, after: heading)
+        let explanation = NSTextField(wrappingLabelWithString: detail)
+        explanation.preferredMaxLayoutWidth = sheet.window.contentMinSize.width - 40
+        sheet.add(explanation)
+        return heading
+    }
+
+    // DS-44, DS-67, DS-70–73, DS-95–97, DS-107. No permission requests, list reads or file probes.
+    private func showPermissions(from button: NSButton) {
+        guard form.acceptsActions, !maintenancePending, form.window.attachedSheet == nil else { return }
+        let sheet = FormPanel(
+            title: Strings.text("permissions.title", "Permissions"), identifier: "settings.permissions.sheet",
+            size: .init(width: 560, height: 420))
+        sheet.window.contentMinSize = .init(width: 530, height: 410)
+        let status = guidance(
+            Self.reminderStatus(owner.reminderAccess()),
+            detail: Strings.text(
+                "permissions.reminders.detail",
+                "To send tasks or automation results to Reminders, TextTank needs full access and a writable list. You can keep a Markdown checklist in TextTank instead."
+            ),
+            in: sheet)
+        status.identifier = .init("settings.permissions.status")
+        _ = guidance(
+            Strings.text("permissions.calendar", "Calendar"),
+            detail: Strings.text(
+                "permissions.calendar.detail",
+                "TextTank uses Reminders lists for export. It doesn’t read or create Calendar events."),
+            in: sheet)
+        _ = guidance(
+            Strings.text("permissions.files", "Files and folders"),
+            detail: Strings.text(
+                "permissions.files.detail",
+                "Access depends on each location. Opening a file doesn’t guarantee you can save there or search its folder. Choose an accessible folder or use Save Copy in another location."
+            ),
+            in: sheet)
+        let directions = NSTextField(
+            wrappingLabelWithString: Strings.text(
+                "permissions.directions",
+                "In System Settings, choose Privacy & Security, then Reminders or Files & Folders. Your administrator may restrict changes."
+            ))
+        directions.preferredMaxLayoutWidth = sheet.window.contentMinSize.width - 40
+        sheet.add(directions)
+        let failure = NSTextField(
+            wrappingLabelWithString: Strings.text(
+                "permissions.failure",
+                "TextTank couldn’t open System Settings. Open it from the Apple menu."))
+        failure.identifier = .init("settings.permissions.failure")
+        failure.isHidden = true
+        failure.preferredMaxLayoutWidth = sheet.window.contentMinSize.width - 40
+        sheet.add(failure)
+        sheet.add(NSView())
+        let open = sheet.button(
+            Strings.text("permissions.open", "Open System Settings"), identifier: "settings.permissions.open"
+        ) { [weak self, weak sheet] in
+            guard let self, let sheet, sheet.acceptsActions, sheet.window.sheetParent === self.form.window else {
+                return
+            }
+            let opened = self.owner.openSystemSettings()
+            guard sheet.acceptsActions else { return }
+            failure.isHidden = opened
+            if !opened { Announce.say(failure.stringValue, from: sheet.window) }
+        }
+        let close = sheet.button(
+            Strings.text("permissions.close", "Close"), identifier: "settings.permissions.close", cancel: true
+        ) { [weak sheet] in sheet?.close() }
+        sheet.window.initialFirstResponder = close
+        sheet.cycleTab(through: [open, close])
+        let activation = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: NSApp, queue: .main
+        ) { [weak self, weak sheet] _ in
+            MainActor.assumeIsolated {
+                guard let self, let sheet, sheet.acceptsActions, sheet.window.sheetParent === self.form.window else {
+                    return
+                }
+                let current = Self.reminderStatus(self.owner.reminderAccess())
+                guard status.stringValue != current else { return }
+                status.stringValue = current
+                Announce.say(current, from: sheet.window)
+            }
+        }
+        sheet.onClose = { [weak self, weak button] in
+            NotificationCenter.default.removeObserver(activation)
+            self?.restoreFocus(to: button)
+        }
+        sheet.show(parent: form.window)
+    }
+
+    private static func reminderStatus(_ access: ReminderAccess) -> String {
+        switch access {
+        case .full: Strings.text("permissions.full", "Reminders · Full access")
+        case .notRequested:
+            Strings.text(
+                "permissions.notRequested",
+                "Reminders · Access not requested. Start a Reminders export to request access.")
+        case .denied: Strings.text("permissions.denied", "Reminders · Access denied")
+        case .restricted: Strings.text("permissions.restricted", "Reminders · Access restricted")
+        case .unavailable: Strings.text("permissions.unavailable", "Reminders · Access status unavailable")
+        }
+    }
+
+    // DS-D9, DS-D10, DS-44, DS-67, DS-70–73, DS-97, DS-100, DS-107.
+    // Inspect file sizes only. The stores' normal recovery and cleanup paths can change files.
+    private func showStorage(from button: NSButton) {
+        guard form.acceptsActions, !maintenancePending, form.window.attachedSheet == nil else { return }
+        let root = owner.url.deletingLastPathComponent()
+        let sheet = FormPanel(
+            title: Strings.text("storage.title", "Storage and Retention"), identifier: "settings.storage.sheet",
+            size: .init(width: 560, height: 410))
+        sheet.window.contentMinSize = .init(width: 530, height: 400)
+        let categories: [(location: AppStorage.Location, title: String, detail: String)] = [
+            (
+                .localHistory, Strings.text("storage.history", "Local history"),
+                Strings.text(
+                    "storage.history.rule",
+                    "At cleanup, TextTank keeps up to 20 earlier versions per file for up to 30 days. It removes the oldest first to keep version data within 200 MB. Saves over 32 MiB are skipped."
+                )
+            ),
+            (
+                .recovery, Strings.text("storage.recovery", "Recovery copies"),
+                Strings.text(
+                    "storage.recovery.rule",
+                    "These may be the only copies of unsaved edits. Automatic recovery pauses above 256 MiB. TextTank removes copies when you save or discard those edits."
+                )
+            ),
+            (
+                .reminders, Strings.text("storage.receipts", "Reminder export receipts"),
+                Strings.text(
+                    "storage.receipts.rule",
+                    "Receipts help prevent duplicate reminders. They stay until you clear them in Reminder Export History. Only fully confirmed exports can be cleared."
+                )
+            )
+        ]
+        let headings = categories.map { category in
+            let heading = guidance(
+                String(format: Strings.text("storage.measuring", "%@ · Measuring…"), category.title),
+                detail: category.detail, in: sheet)
+            heading.identifier = .init("settings.storage." + category.location.rawValue)
+            return heading
+        }
+        let note = NSTextField(
+            wrappingLabelWithString: Strings.text(
+                "storage.note",
+                "Totals include supporting files. Disk space freed by deleting files may differ. This view changes nothing."
+            ))
+        note.identifier = .init("settings.storage.note")
+        note.preferredMaxLayoutWidth = sheet.window.contentMinSize.width - 40
+        sheet.add(note)
+        sheet.add(NSView())
+        let close = sheet.button(
+            Strings.text("storage.close", "Close"), identifier: "settings.storage.close", cancel: true
+        ) { [weak sheet] in
+            sheet?.close()
+        }
+        sheet.window.initialFirstResponder = close
+        let locations = categories.map(\.location)
+        let worker = Task.detached(priority: .utility) {
+            var results: [StorageUsage.Result] = []
+            for location in locations {
+                if Task.isCancelled { break }
+                results.append(StorageUsage.measure(location, under: root))
+            }
+            return results
+        }
+        sheet.onClose = { [weak self, weak button] in
+            worker.cancel()
+            self?.restoreFocus(to: button)
+        }
+        sheet.show(parent: form.window)
+        Task { @MainActor [weak sheet] in
+            let results = await worker.value
+            guard let sheet, sheet.acceptsActions, sheet.window.sheetParent != nil, !worker.isCancelled else { return }
+            for (index, result) in results.enumerated() {
+                let title = categories[index].title
+                let count = Strings.count(result.files, .file)
+                let size =
+                    result.bytes == 0
+                    ? Strings.text("storage.empty", "0 bytes")
+                    : ByteCountFormatter.string(fromByteCount: result.bytes, countStyle: .file)
+                if result.partial && result.files == 0 {
+                    headings[index].stringValue = String(
+                        format: Strings.text("storage.unknown", "%@ · Size unavailable"), title)
+                } else {
+                    let format =
+                        result.partial
+                        ? Strings.text("storage.partial", "%@ · Partial · %@ · %@")
+                        : Strings.text("storage.total", "%@ · %@ · %@")
+                    headings[index].stringValue = String(format: format, title, count, size)
+                }
+            }
+            if results.contains(where: \.partial) {
+                note.stringValue = Strings.text(
+                    "storage.incomplete",
+                    "Totals include supporting files. Some files were unavailable or exceeded scan limits. Nothing changed. Reopen this view to check again."
+                )
+            }
+            Announce.say(headings.map(\.stringValue).joined(separator: ". "), from: sheet.window)
+        }
+    }
+
     /// Shows the file itself, or the folder it will be written to before any setting is changed.
     private func revealSettingsFile() {
         let url = owner.url, folder = url.deletingLastPathComponent()

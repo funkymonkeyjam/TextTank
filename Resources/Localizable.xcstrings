@@ -12788,6 +12788,699 @@
           }
         }
       }
+    },
+    "storage.caption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local storage"
+          }
+        }
+      }
+    },
+    "storage.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Storage and Retention…"
+          }
+        }
+      }
+    },
+    "storage.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage and Retention"
+          }
+        }
+      }
+    },
+    "storage.history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local history"
+          }
+        }
+      }
+    },
+    "storage.history.rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At cleanup, TextTank keeps up to 20 earlier versions per file for up to 30 days. It removes the oldest first to keep version data within 200 MB. Saves over 32 MiB are skipped."
+          }
+        }
+      }
+    },
+    "storage.recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery copies"
+          }
+        }
+      }
+    },
+    "storage.recovery.rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These may be the only copies of unsaved edits. Automatic recovery pauses above 256 MiB. TextTank removes copies when you save or discard those edits."
+          }
+        }
+      }
+    },
+    "storage.receipts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder export receipts"
+          }
+        }
+      }
+    },
+    "storage.receipts.rule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receipts help prevent duplicate reminders. They stay until you clear them in Reminder Export History. Only fully confirmed exports can be cleared."
+          }
+        }
+      }
+    },
+    "storage.measuring": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Measuring…"
+          }
+        }
+      }
+    },
+    "storage.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Totals include supporting files. Disk space freed by deleting files may differ. This view changes nothing."
+          }
+        }
+      }
+    },
+    "storage.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "storage.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0 bytes"
+          }
+        }
+      }
+    },
+    "storage.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Size unavailable"
+          }
+        }
+      }
+    },
+    "storage.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Partial · %@ · %@"
+          }
+        }
+      }
+    },
+    "storage.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · %@"
+          }
+        }
+      }
+    },
+    "storage.incomplete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Totals include supporting files. Some files were unavailable or exceeded scan limits. Nothing changed. Reopen this view to check again."
+          }
+        }
+      }
+    },
+    "permissions.caption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App access"
+          }
+        }
+      }
+    },
+    "permissions.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Permissions…"
+          }
+        }
+      }
+    },
+    "permissions.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        }
+      }
+    },
+    "permissions.reminders.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To send tasks or automation results to Reminders, TextTank needs full access and a writable list. You can keep a Markdown checklist in TextTank instead."
+          }
+        }
+      }
+    },
+    "permissions.calendar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar"
+          }
+        }
+      }
+    },
+    "permissions.calendar.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank uses Reminders lists for export. It doesn’t read or create Calendar events."
+          }
+        }
+      }
+    },
+    "permissions.files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files and folders"
+          }
+        }
+      }
+    },
+    "permissions.files.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access depends on each location. Opening a file doesn’t guarantee you can save there or search its folder. Choose an accessible folder or use Save Copy in another location."
+          }
+        }
+      }
+    },
+    "permissions.directions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings, choose Privacy & Security, then Reminders or Files & Folders. Your administrator may restrict changes."
+          }
+        }
+      }
+    },
+    "permissions.failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t open System Settings. Open it from the Apple menu."
+          }
+        }
+      }
+    },
+    "permissions.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        }
+      }
+    },
+    "permissions.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "permissions.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders · Full access"
+          }
+        }
+      }
+    },
+    "permissions.notRequested": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders · Access not requested. Start a Reminders export to request access."
+          }
+        }
+      }
+    },
+    "permissions.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders · Access denied"
+          }
+        }
+      }
+    },
+    "permissions.restricted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders · Access restricted"
+          }
+        }
+      }
+    },
+    "permissions.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders · Access status unavailable"
+          }
+        }
+      }
+    },
+    "privateFolders.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Folders"
+          }
+        }
+      }
+    },
+    "privateFolders.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder"
+          }
+        }
+      }
+    },
+    "privateFolders.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private · %@"
+          }
+        }
+      }
+    },
+    "privateFolders.picker": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a workspace or private folder"
+          }
+        }
+      }
+    },
+    "privateFolders.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full folder path"
+          }
+        }
+      }
+    },
+    "privateFolders.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank hides recent files in this folder and its subfolders and stops adding them to macOS recents. TextTank shares no project index or activity suggestions."
+          }
+        }
+      }
+    },
+    "privateFolders.limits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabs, searches, favorites, sessions, local history and recovery still work. Spotlight, macOS, other apps and storage providers may keep their own records."
+          }
+        }
+      }
+    },
+    "privateFolders.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "privateFolders.error": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t read the workspace. No settings changed. Check the saved workspace and try again."
+          }
+        }
+      }
+    },
+    "privateFolders.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a folder in the Workspace Browser, then reopen Private Folders."
+          }
+        }
+      }
+    },
+    "privateFolders.enable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make Private"
+          }
+        }
+      }
+    },
+    "privateFolders.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a workspace folder to make private or a private folder to review its setting."
+          }
+        }
+      }
+    },
+    "privateFolders.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Private Setting"
+          }
+        }
+      }
+    },
+    "privateFolders.removal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removal includes the original folder if it moved. Files may reappear, including earlier macOS records. Other private folders still apply. Undo can’t restore this setting."
+          }
+        }
+      }
+    },
+    "privateFolders.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the folder…"
+          }
+        }
+      }
+    },
+    "privateFolders.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t verify this folder. Nothing changed. Choose an available folder without symbolic links."
+          }
+        }
+      }
+    },
+    "privateFolders.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank checks local recent entries (%@) and removes all known private matches. Undo can’t restore them. Protection stays if you remove the folder from the workspace."
+          }
+        }
+      }
+    },
+    "privateFolders.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace changed. Nothing was saved. Reopen Private Folders to review the current list."
+          }
+        }
+      }
+    },
+    "privateFolders.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private folder added."
+          }
+        }
+      }
+    },
+    "privateFolders.removed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private setting removed."
+          }
+        }
+      }
+    },
+    "privateFolders.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t save this setting. Check the folder and workspace, then reopen Private Folders to try again."
+          }
+        }
+      }
+    },
+    "privateFolders.caption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace privacy"
+          }
+        }
+      }
+    },
+    "privateFolders.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Folders…"
+          }
+        }
+      }
+    },
+    "privacy.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent files are hidden. Check the saved workspace and reopen TextTank."
+          }
+        }
+      }
+    },
+    "privacy.updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated recent files."
+          }
+        }
+      }
+    },
+    "privacy.changedFolder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder or workspace changed. Review the folders again."
+          }
+        }
+      }
+    },
+    "privacy.folderLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can protect up to 100 folders."
+          }
+        }
+      }
+    },
+    "privateFolders.uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t confirm this setting. Recent files are hidden. Restart TextTank and check Private Folders before trying again."
+          }
+        }
+      }
+    },
+    "privacy.resetWarning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting again resets all private folders immediately, even if you cancel adding a folder. Earlier macOS recent files may reappear. Cancel to keep recent files hidden."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

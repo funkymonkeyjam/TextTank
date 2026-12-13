@@ -525,6 +525,8 @@ struct QuickOpenList: Sendable {
     ///   - addFolder: the workspace's own Add Folder command, offered while it has no folder.
     func show(
         roots: [URL], documents: [QuickOpenList.OpenDocument], recent: [URL],
+        visibleRecents: @escaping ([URL]) -> [URL] = { $0 },
+        recentPolicyCurrent: @escaping () -> Bool = { true },
         allowsPreview: @escaping (QuickOpenList.Entry) -> Bool = { _ in true },
         select: @escaping (String) throws -> Bool, open: @escaping (URL?, URL) throws -> Bool,
         addFolder: @escaping () -> Void
@@ -556,7 +558,13 @@ struct QuickOpenList: Sendable {
         let rebuild = { [weak self] in
             var next = QuickOpenList()
             next.add(open: documents, files: openFiles)
-            if let recentOutcomes { next.add(recent: recent, outcomes: recentOutcomes) }
+            if let recentOutcomes, !recentOutcomes.isEmpty {
+                // A second writer or a folder move can invalidate the initial list while
+                // probes are outstanding. Retain the original correspondence with outcomes.
+                let visible = Set(visibleRecents(recent).map { Data($0.path.utf8) })
+                let pairs = zip(recent, recentOutcomes).filter { visible.contains(Data($0.0.path.utf8)) }
+                next.add(recent: pairs.map { $0.0 }, outcomes: pairs.map { $0.1 })
+            }
             if let workspace { next.add(workspace: workspace.index.files, identities: workspace.files) }
             self?.list = next
             self?.isComplete = recentOutcomes != nil && (roots.isEmpty || workspace != nil)
@@ -614,6 +622,12 @@ struct QuickOpenList: Sendable {
         }
         panel.filteredRows = { [weak self] text in
             guard let self else { return [] }
+            // A separate writer cannot send the in-process change notification. On
+            // refresh check only the store signature, without probing each file again.
+            if recentOutcomes?.isEmpty == false, !recentPolicyCurrent() {
+                recentOutcomes = []
+                rebuild()
+            }
             let visible = list.matches(text)
             displayed = visible
             var message = String(

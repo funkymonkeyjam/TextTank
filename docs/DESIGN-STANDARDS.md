@@ -337,6 +337,9 @@ implementation in the current release.
 ### Belonging to the system
 
 - DS-105. A file dropped on the text opens as a document. Recent documents are recorded with the system.
+  A private workspace folder (133) excludes its files from recent suggestions and system registration.
+  Keep deliberate opens and recovery available. Withhold uncertain suggestions when protection applies.
+  Explain the limits of TextTank’s control over existing macOS and provider records.
 - DS-106. System integrations (Services, Share, Shortcuts) call the same validated command path as the
   interface. An integration never performs in the background what the interface would ask about first.
 

@@ -82,3 +82,30 @@ package enum FileResidency {
             download: values.ubiquitousItemDownloadingStatus)
     }
 }
+
+extension FileResidency {
+    /// Consult the kernel mount table without refreshing remote servers.
+    package static func onLocalMount(_ path: String) -> Bool {
+        guard path.hasPrefix("/"), !path.utf8.contains(0), !path.contains("//"),
+            !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+        else { return false }
+        func normalized(_ value: String) -> String {
+            noFollowPath(value).folding(options: .caseInsensitive, locale: nil)
+                .precomposedStringWithCanonicalMapping
+        }
+        let candidate = normalized(path)
+        var table: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&table, MNT_NOWAIT)
+        guard count > 0, let table else { return false }
+        defer { free(table) }
+        for entry in UnsafeBufferPointer(start: table, count: Int(count))
+        where entry.f_flags & UInt32(MNT_LOCAL) == 0 {
+            let mount = withUnsafeBytes(of: entry.f_mntonname) {
+                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+            }
+            let key = normalized(mount)
+            if key == "/" || candidate == key || candidate.utf8.starts(with: (key + "/").utf8) { return false }
+        }
+        return true
+    }
+}

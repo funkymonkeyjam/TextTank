@@ -8,13 +8,22 @@ import AppKit
 /// loading an unreadable file never opens Finder, renames data, or retries a write.
 @MainActor enum StoreRecovery {
     static var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
-    static func ensureWritable(_ state: StoreLoadState, allowSymbolicLink: Bool = true) throws -> Bool {
+    static func ensureWritable(
+        _ state: StoreLoadState, allowSymbolicLink: Bool = true, resetsPrivateFolders: Bool = false
+    ) throws -> Bool {
         guard let error = state.error else { return true }
         let alert = TTAlert()
         alert.alertStyle = .warning
         alert.messageText = "TextTank could not use “\(state.displayName)”"
         alert.informativeText =
             "The entry at “\(state.url.path)” has not been changed. Reveal it in Finder, or move it aside to start again. Moving it aside renames the entry next to the original; nothing is deleted.\n\n\(error.localizedDescription)"
+        if resetsPrivateFolders {
+            alert.informativeText =
+                Strings.text(
+                    "privacy.resetWarning",
+                    "Starting again resets all private folders immediately, even if you cancel adding a folder. Earlier macOS recent files may reappear. Cancel to keep recent files hidden."
+                ) + "\n\n" + alert.informativeText
+        }
         let move = alert.addButton(withTitle: "Move Aside and Start Again")
         move.hasDestructiveAction = true
         move.identifier = NSUserInterfaceItemIdentifier("store.recover.move")

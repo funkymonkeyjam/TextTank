@@ -201,3 +201,17 @@ Choose File → Workspace → Smart Collections… and choose New. Select a fold
 The selected list updates automatically while the panel is visible. Press Return on a selected file to open it. An already open document keeps its edits. If the folder moves or is replaced, review it in the workspace and choose the location again in Edit. Delete removes only the collection. Closing, minimizing or hiding pauses observation. Reopening checks the folder again.
 
 The list includes regular local files in subfolders. Hidden items, packages, symbolic links and replacement backups are excluded. Unavailable items can cause partial results. A pass checks up to 20,000 entries, 512 folders and 5,000 matches with a five-second scan budget. Changes during a pass require a fresh pass. On a busy folder, the list can remain unavailable until changes settle. Use Refresh to retry or choose a smaller workspace folder.
+
+## Storage and retention (134)
+
+TextTank → Settings → Files → View Storage and Retention… shows separate file counts and sizes for local history, recovery copies and Reminder export receipts. This read-only view explains retention even when a count is incomplete. It never removes a draft, saved version or receipt. The existing Clear Local History action is separate. DS-D9, DS-D10, DS-44, DS-70–73, DS-80–85, DS-90–92, DS-97, DS-100–101 and DS-107 apply.
+
+## Permissions (135)
+
+Settings → Files explains which operations use Reminders and file access. Checking permission does not request it, enumerate lists, open a file or inspect Calendar events. An explicit action opens System Settings. Local editing remains available after denial. DS-44, DS-70–73, DS-80–85, DS-95–97 and DS-107 apply.
+
+## Private folders (133)
+
+TextTank → Settings → Files → Private Folders… lets a person exclude a workspace folder and its subfolders from recent files. Review the path and choose Make Private. Removing a workspace folder does not remove its privacy setting. Choose the saved entry and Remove Private Setting to end that exclusion.
+
+The setting withholds matching registrations from macOS and filters earlier suggestions inside TextTank. It does not erase macOS or provider records. TextTank publishes no project search index or project activity suggestions. Explicit workspace choices, open tabs, local searches, session restoration, recovery and earlier versions stay available. DS-D1, DS-D9–11, DS-41–45, DS-67, DS-70–74, DS-80–85, DS-90–92, DS-95–97, DS-100–101 and DS-105–107 apply.

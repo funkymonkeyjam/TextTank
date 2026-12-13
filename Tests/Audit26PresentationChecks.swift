@@ -403,5 +403,53 @@ enum Audit26PresentationChecks {
             recoveryHeading && recoveryCancelled && !writable && state.error != nil,
             "G398 write failure recovery has condition-accurate wording and Cancel preserves its latch")
 
+        let folder = state.url.deletingLastPathComponent().appendingPathComponent("privacy-reset", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("Workspace.json")
+        let unreadable = Data("damaged workspace".utf8)
+        try unreadable.write(to: url)
+        let store = WorkspaceBrowserStore(url: url)
+        var reveals: [URL] = []
+        let before = StoreRecovery.reveal
+        defer { StoreRecovery.reveal = before }
+        StoreRecovery.reveal = { reveals.append($0) }
+        for action in ["cancel", "reveal", "move"] {
+            var privacyWarning = false
+            let privacyDeadline = Date().addingTimeInterval(5)
+            let privacyTimer = mainTimer(0.05) {
+                if Date() > privacyDeadline {
+                    NSApp.abortModal()
+                    return
+                }
+                guard let content = presentedFormWindow?.contentView else { return }
+                let views = descendants(content)
+                guard
+                    let choice = views.compactMap({ $0 as? NSButton }).first(where: {
+                        $0.identifier?.rawValue == "store.recover." + action
+                    })
+                else { return }
+                privacyWarning = views.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue.contains("resets all private folders") && $0.stringValue.contains("may reappear")
+                }
+                choice.performClick(nil)
+            }
+            RunLoop.main.add(privacyTimer, forMode: .modalPanel)
+            defer { privacyTimer.invalidate() }
+            let recovered = try StoreRecovery.ensureWritable(store.loadState, resetsPrivateFolders: true)
+            check(
+                privacyWarning && recovered == (action == "move"),
+                "133 unreadable workspace warns about privacy before " + action)
+            if action != "move" {
+                check(
+                    try store.recentPolicyUnavailable && store.loadError != nil && Data(contentsOf: url) == unreadable
+                        && reveals == (action == "reveal" ? [url] : []),
+                    "133 original bytes and blocked suggestions survive " + action)
+            }
+        }
+        let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        check(
+            try entries.count == 1 && entries[0].lastPathComponent.hasPrefix("Workspace.previous-")
+                && Data(contentsOf: entries[0]) == unreadable && !store.recentPolicyUnavailable && reveals == [url],
+            "133 deliberate reset preserves the old bytes and allows ordinary recents again")
     }
 }

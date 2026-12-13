@@ -398,10 +398,12 @@ import UniformTypeIdentifiers
         host?.visitHistory.relocated(from: original, to: destination)
         host?.metadataChanged()
         presentations.forEach { $0.refreshStatusDetails(for: self) }
-        if AppStorage.permitsLegacyDefaults { NSDocumentController.shared.noteNewRecentDocumentURL(destination) }
         let browser = EditorServices.current?.workspaceBrowser
+        if AppStorage.permitsLegacyDefaults && browser?.allowsRecent(destination) == true {
+            NSDocumentController.shared.noteNewRecentDocumentURL(destination)
+        }
         do {
-            try browser?.store.noteRecent(destination, replacing: original)
+            try browser?.recordRecent(destination, replacing: original)
             presentation?.showTransientStatus("File location updated to “\(destination.path)”.")
         } catch {
             presentation?.showTransientStatus("File location updated. Recent Files couldn’t be updated.")
