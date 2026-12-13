@@ -358,13 +358,27 @@ import AppKit
             let navigate: @MainActor () async throws -> Void
             if SymbolLink.recognizes(raw) {
                 let link = try SymbolLink(raw)
-                navigate = { try await self.symbolLinks.open(link, in: self) }
+                navigate = {
+                    if !MovedLinks.knows(link.file) {
+                        let current = ExactLocation.navigationStillCurrent()
+                        do { return try await self.symbolLinks.open(link, in: self) } catch
+                            where error.isFileNotFound && current()
+                        {}
+                    }
+                    try await MovedLinks.recover(.symbol(link), in: self)
+                }
             } else if String(decoding: raw.utf8.prefix(17), as: UTF8.self).lowercased() == "texttank://range?" {
                 let link = try SourceRangeLink(raw)
-                navigate = { _ = try await link.open() }
+                navigate = { try await MovedLinks.recover(.range(link), in: self) }
             } else {
-                _ = try TextOpenRequest(raw).open()
-                return
+                let link = try TextOpenRequest(raw)
+                if !MovedLinks.knows(link.file) {
+                    do {
+                        _ = try FileResidency.withoutDownloads { try link.open() }
+                        return
+                    } catch  where error.isFileNotFound {}
+                }
+                navigate = { try await MovedLinks.recover(.point(link), in: self) }
             }
             let manager = NSAppleEventManager.shared()
             let suspension = manager.suspendCurrentAppleEvent()
@@ -382,6 +396,10 @@ import AppKit
         }
     }
     private func reportLinkError(_ error: Error, reply: NSAppleEventDescriptor) {
+        if (error as? CocoaError)?.code == .userCancelled {
+            reply.setParam(NSAppleEventDescriptor(int32: Int32(userCanceledErr)), forKeyword: keyErrorNumber)
+            return
+        }
         reply.setParam(NSAppleEventDescriptor(int32: Int32(paramErr)), forKeyword: keyErrorNumber)
         reply.setParam(NSAppleEventDescriptor(string: error.localizedDescription), forKeyword: keyErrorString)
         knownWorkspace?.showTabMessage(error.localizedDescription)

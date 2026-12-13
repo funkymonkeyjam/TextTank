@@ -13,15 +13,17 @@ struct WorkspaceFileIndex: Sendable {
     let limited: Bool
     let unreadable: Int
     var onlineOnly = 0
+    var skipped = 0
 
     static func scan(
         _ roots: [URL], limit: Int = 5_000, directoryLimit: Int = 512,
-        deadline: TimeInterval = ProcessInfo.processInfo.systemUptime + 5
+        deadline: TimeInterval = ProcessInfo.processInfo.systemUptime + 5,
+        checkDirectory: ((URL) throws -> Void)? = nil
     ) -> Self {
         var files: [File] = []
         var pending = roots.map { (root: $0, directory: $0, relative: "") }
         var seenDirectories = Set<String>(), seenFiles = Set<String>()
-        var offset = 0, unreadable = 0, onlineOnly = 0, limited = false
+        var offset = 0, unreadable = 0, onlineOnly = 0, skipped = 0, limited = false
         while offset < pending.count && !Task.isCancelled {
             guard files.count < limit, offset < directoryLimit, ProcessInfo.processInfo.systemUptime < deadline else {
                 limited = true
@@ -31,9 +33,11 @@ struct WorkspaceFileIndex: Sendable {
             offset += 1
             guard seenDirectories.insert(next.directory.standardizedFileURL.absoluteString).inserted else { continue }
             do {
+                try checkDirectory?(next.directory)
                 let listing = try WorkspaceBrowserStore.list(next.directory)
                 limited = limited || listing.truncated
                 onlineOnly += listing.onlineOnly
+                skipped += listing.skipped
                 for entry in listing.entries {
                     if Task.isCancelled { break }
                     let name = entry.url.lastPathComponent
@@ -55,11 +59,14 @@ struct WorkspaceFileIndex: Sendable {
                                 nameKey: key(name), pathKey: key(path)))
                     }
                 }
+            } catch is CancellationError {
+                limited = true
+                break
             } catch FileResidency.Failure.onlineOnly {
                 onlineOnly += 1
             } catch { unreadable += 1 }
         }
-        return Self(files: files, limited: limited, unreadable: unreadable, onlineOnly: onlineOnly)
+        return Self(files: files, limited: limited, unreadable: unreadable, onlineOnly: onlineOnly, skipped: skipped)
     }
 
     private static func key(_ text: String) -> String {

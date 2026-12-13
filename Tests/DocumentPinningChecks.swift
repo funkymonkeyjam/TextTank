@@ -1434,6 +1434,13 @@ extension DocumentChecks {
             accounted += identities([
                 ["action": "reviewConflicts:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ])
+            accounted += identities([
+                ["action": "findBacklinks:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
+                [
+                    "action": "repairMarkdownLinks:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ]
+            ])
             // Added with Batch 13 (106): one explicit native command for rendered Preview.
             accounted += identities([
                 [

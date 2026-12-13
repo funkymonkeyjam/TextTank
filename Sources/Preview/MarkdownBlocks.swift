@@ -294,6 +294,8 @@ struct MarkdownBlockParser {
     var sourceLines: [MarkdownLine] = []
     /// Only the reading statistics command needs per-block syntax ranges.
     var prose: MarkdownProse?
+    /// Source spans for explicit link discovery. Keep positions out of reference equality.
+    var links: MarkdownLinkSource?
     /// Opt in for task extraction and prose counting, including nested code.
     var codeLines: IndexSet?
     private(set) var editableTables: [MarkdownTableSource] = []
@@ -363,6 +365,7 @@ struct MarkdownBlockParser {
             return try parseFencedCode(fence, at: index, in: lines, into: &blocks)
         }
         if let heading = Self.headingContent(line) {
+            links?.record(heading.text, in: line, at: sourceLineOffset + index)
             blocks.append(
                 .heading(level: heading.level, text: Array(heading.text), sourceLine: sourceLineOffset + index))
             return index + 1
@@ -378,6 +381,10 @@ struct MarkdownBlockParser {
             if let marker = MarkdownListMarker(line) {
                 return try parseList(marker, at: index, in: lines, depth: depth, into: &blocks)
             }
+        } else if links != nil, Self.quoteContent(line) != nil || MarkdownListMarker(line) != nil {
+            // Rendering can leave deeper markers literal. A link scan cannot
+            // tell where a nested example ends or which definitions it hides.
+            throw MarkdownLinkSource.Failure.nesting
         }
         if let table = Self.tableStart(at: index, in: lines, maxColumns: maxTableColumns) {
             return try parseTable(table, at: index, in: lines, into: &blocks)
@@ -507,6 +514,9 @@ struct MarkdownBlockParser {
         // Reference definitions are only recognized at the start of a paragraph.
         var firstTextLine = 0
         while firstTextLine < textLines.count, let definition = Self.referenceDefinition(textLines[firstTextLine]) {
+            links?.define(
+                definition.label, destination: definition.span, in: textLines[firstTextLine],
+                at: sourceLineOffset + start + firstTextLine)
             prose?.omitLine(sourceLineOffset + start + firstTextLine)
             if references[definition.label] == nil { references[definition.label] = definition.reference }
             firstTextLine += 1
@@ -517,6 +527,7 @@ struct MarkdownBlockParser {
             if let underline { blocks.append(.paragraph(Array(MarkdownText.trimmingBlanks(underline)))) }
             return index
         }
+        links?.paragraph(textLines, at: sourceLineOffset + start + firstTextLine)
         var text: [UInt8] = []
         for (offset, line) in textLines.enumerated() {
             if offset > 0 { text.append(PreviewByte.lineFeed) }
@@ -564,7 +575,9 @@ struct MarkdownBlockParser {
     }
 
     /// Parses `[label]: destination "title"` written on one line.
-    private static func referenceDefinition(_ line: MarkdownLine) -> (label: String, reference: MarkdownReference)? {
+    private static func referenceDefinition(_ line: MarkdownLine) -> (
+        label: String, reference: MarkdownReference, span: Range<Int>
+    )? {
         guard line.first == PreviewByte.openBracket else { return nil }
         guard let labelEnd = closingBracket(in: line, after: line.startIndex) else { return nil }
         let label = MarkdownText.normalizedLabel(line[(line.startIndex + 1)..<labelEnd])
@@ -582,7 +595,10 @@ struct MarkdownBlockParser {
         }
         let title = MarkdownText.trimmingBlanks(rest)
         if title.isEmpty {
-            return (label, MarkdownReference(destination: MarkdownText.unescaped(destination), title: nil))
+            return (
+                label, MarkdownReference(destination: MarkdownText.unescaped(destination), title: nil),
+                destination.indices
+            )
         }
         // A title needs a space before it and matching quotes or parentheses around it.
         guard title.count < rest.count, title.count >= 2, let opener = title.first, let closer = title.last else {
@@ -596,7 +612,7 @@ struct MarkdownBlockParser {
         let reference = MarkdownReference(
             destination: MarkdownText.unescaped(destination),
             title: MarkdownText.unescaped(title.dropFirst().dropLast()))
-        return (label, reference)
+        return (label, reference, destination.indices)
     }
 
     /// The index of the `]` that closes the `[` at `open`, when the label between them has no
@@ -694,6 +710,7 @@ struct MarkdownBlockParser {
             let content = try parse(itemLines, depth: depth + 1, firstLine: sourceLineOffset + index)
             if content.hasBlankLineBetweenBlocks { list.isTight = false }
             let item = Self.listItem(content.blocks)
+            if let task = item.task { links?.omitTask(marker: task.marker) }
             prose?.omitMarker(
                 line: sourceLineOffset + index, remaining: marker.firstLine, isTask: item.isChecked != nil)
             list.items.append(item)
@@ -758,12 +775,16 @@ struct MarkdownBlockParser {
             delimiterLine.contains(PreviewByte.pipe), headerLine.contains(PreviewByte.pipe)
         else { return nil }
         var alignments: [MarkdownTable.Alignment] = []
-        for cell in tableCells(delimiterLine) {
+        // Examine one extra cell to distinguish a row at the cap from an
+        // over-wide row. Never allocate the discarded tail of a long row.
+        guard maxColumns > 0 else { return nil }
+        for cell in tableCells(delimiterLine, limit: min(maxColumns, delimiterLine.count) + 1) {
             guard let alignment = columnAlignment(cell) else { return nil }
             alignments.append(alignment)
         }
-        let header = tableCells(headerLine)
-        guard !alignments.isEmpty, alignments.count <= maxColumns, header.count == alignments.count else { return nil }
+        guard !alignments.isEmpty, alignments.count <= maxColumns else { return nil }
+        let header = tableCells(headerLine, limit: alignments.count + 1)
+        guard header.count == alignments.count else { return nil }
         return TableStart(header: header, alignments: alignments)
     }
 
@@ -784,9 +805,9 @@ struct MarkdownBlockParser {
 
     /// Splits a table row at each `|` that is not escaped as `\|`. One leading and one trailing
     /// pipe are optional. Cells are trimmed, and `\|` becomes `|`.
-    private static func tableCells(_ line: MarkdownLine) -> [[UInt8]] {
+    private static func tableCells(_ line: MarkdownLine, limit: Int) -> [[UInt8]] {
         var cells: [[UInt8]] = []
-        visitTableCells(line) { raw in
+        visitTableCells(line, limit: limit) { raw in
             let value = MarkdownText.trimmingBlanks(raw)
             var result: [UInt8] = []
             var i = value.startIndex
@@ -805,7 +826,9 @@ struct MarkdownBlockParser {
     }
 
     /// Keep the source spelling and padding until the caller decides how to use each cell.
-    static func visitTableCells(_ line: MarkdownLine, visit: (MarkdownLine) -> Void) {
+    static func visitTableCells(_ line: MarkdownLine, limit: Int = .max, visit: (MarkdownLine) -> Void) {
+        guard limit > 0 else { return }
+        var remaining = limit
         var content = MarkdownText.trimmingBlanks(line)
         if content.first == PreviewByte.pipe { content = content.dropFirst() }
         var start = content.startIndex, index = start
@@ -817,6 +840,8 @@ struct MarkdownBlockParser {
             }
             if byte == PreviewByte.pipe {
                 visit(content[start..<index])
+                remaining -= 1
+                if remaining == 0 { return }
                 start = index + 1
             }
             index += 1
@@ -837,7 +862,7 @@ struct MarkdownBlockParser {
             try poll.checkpoint(lines[next].count + 1)
             tableCellCount += columnCount
             guard tableCellCount <= maxTableCells else { throw PreviewStop.tooManyTableCells }
-            table.rows.append(Array(Self.tableCells(lines[next]).prefix(columnCount)))
+            table.rows.append(Self.tableCells(lines[next], limit: columnCount))
             next += 1
         }
         if !sourceLines.isEmpty {
@@ -853,6 +878,11 @@ struct MarkdownBlockParser {
                     columns: columnCount, showsHeader: table.showsHeader, header: sourceRow(index),
                     delimiter: sourceRow(index + 1),
                     body: ((index + 2)..<next).map(sourceRow)))
+        }
+        if let links {
+            for row in index..<next where row != index + 1 {
+                links.tableRow(lines[row], at: sourceLineOffset + row, columns: columnCount)
+            }
         }
         blocks.append(.table(table))
         return next

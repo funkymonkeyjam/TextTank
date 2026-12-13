@@ -434,6 +434,11 @@ struct TextOpenRequest {
         } else {
             document = try DocumentFactory.openCaptured(Self.textFile(url), from: url)
         }
+        reveal(in: document)
+        return document
+    }
+
+    @MainActor func reveal(in document: TextDocument) {
         if line != nil || column != nil {
             let editor = document.presentation?.activeEditor ?? document.editor
             // A line was asked for: a tab that shows Preview alone (its format may open that
@@ -444,6 +449,5 @@ struct TextOpenRequest {
             }
             editor.show(line: line ?? 1, column: column ?? 1)
         }
-        return document
     }
 }

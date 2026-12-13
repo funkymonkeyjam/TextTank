@@ -154,6 +154,12 @@ With two disposable local files, pin an append destination, append again, then r
 
 With disposable files, select a backward multiline range and use Edit → Copy Options → Copy Link to Selection. Reopen it, edit the file and try the old link again. Use Copy Link to Symbol… on a repeated heading and choose either occurrence by location. In a saved Markdown source, use Edit → Typing → Insert Document Link…, inspect the relative path and Undo the insertion. Use a tab’s Copy Path As… menu for the four representations. In Shortcuts, Open at Location in TextTank accepts a file, line and column. See the bundled guide for units and size limits.
 
+014 · Copy a selection link, rename the file in TextTank and follow the link. Check the original direction and Undo history. For a line or symbol link, inspect both paths, cancel and retry. Try Locate… after an external move. An identical copy must fail range validation. After restart, expect no remembered relocation. Use only local disposable files. Live panel and external sender behavior require separate checks.
+
+016 · Open a saved Markdown file under a workspace folder. Link to the second of two identical headings from another tab and leave that edit unsaved. Use Find → Find Backlinks… from the second section. Inspect the sentence, cancel, retry and open the exact use. Check the result is refused after a change.
+
+017 · Rename a Markdown file in place. Choose Find → Repair Markdown Links… and Search. Inspect both path spellings before including any file. Try Escape and a reused old name. Include a file with two links, highlight a different file and apply. Verify per-file outcomes, unchanged disk bytes, one Undo per changed document and ordinary recovery. Check Tab, Shift-Tab, Return, Stop and Done in both appearances and with VoiceOver.
+
 ## Workspace navigation (DS-107)
 
 Use disposable files and an isolated support directory. Save a named workspace, move its folder and inspect the proposed paths before Apply. Check Cancel, changed identities and old definitions. In Workspace Browser, favorite two files, reorder them with the keyboard, close the tabs and reopen a favorite. Replace one on disk and verify that opening it requires a fresh choice. Invoke New File or Folder Here from a saved tab and a sidebar folder. Check the parent, cancel once and try an existing name before creating a new item.

@@ -1878,6 +1878,24 @@ extension DocumentChecks {
             try WorkspaceStore.save(session, to: renamed)
             check(try WorkspaceStore.load(from: renamed) == session, "a snapshot saved under any name still loads")
         }
+        section("workspace links search", #line) {
+            try ReferenceSearchChecks.run(area.appendingPathComponent("reference-search", isDirectory: true))
+        }
+        section("workspace links panel", #line) {
+            try BacklinkPanelChecks.run(area.appendingPathComponent("backlink-panel", isDirectory: true))
+        }
+        section("workspace links repair-plan", #line) {
+            try RepairPlanChecks.run(area.appendingPathComponent("repair-plan", isDirectory: true))
+        }
+        section("workspace links link-repair", #line) {
+            try LinkRepairChecks.run(area.appendingPathComponent("link-repair", isDirectory: true))
+        }
+        section("workspace links repair-panel", #line) {
+            try RepairPanelChecks.run(area.appendingPathComponent("repair-panel", isDirectory: true))
+        }
+        section("recover moved local links", #line) {
+            try MovedLinkChecks.run(area.appendingPathComponent("moved-links", isDirectory: true))
+        }
         section("local symbol links preserve headings, declarations and exact names", #line) {
             let url = area.appendingPathComponent("definitions & #.md")
             let bytes = Data("# First\r\n\r\n## **A & 雪**\r\n\r\n## **A & 雪**\n".utf8)
