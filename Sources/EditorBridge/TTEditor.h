@@ -74,6 +74,23 @@ __attribute__((objc_subclassing_restricted))
 + (instancetype)unsupported:(NSString *)name message:(NSUInteger)message NS_SWIFT_NAME(unsupported(_:message:));
 - (instancetype)init NS_UNAVAILABLE;
 @end
+/// One observed Unicode scalar, without a copy of the surrounding source.
+__attribute__((objc_subclassing_restricted))
+@interface TTInvisibleCharacter : NSObject
+@property(nonatomic, readonly) uint32_t scalarValue;
+@property(nonatomic, readonly) NSInteger byteOffset; // UTF-8, zero-based
+@property(nonatomic, readonly) NSInteger lineNumber; // physical, one-based
+@property(nonatomic, readonly) NSInteger kind; // 1 direction, 2 space, 3 zero width
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+__attribute__((objc_subclassing_restricted))
+@interface TTInvisibleReport : NSObject
+@property(nonatomic, readonly, copy) NSArray<TTInvisibleCharacter *> *items;
+@property(nonatomic, readonly) BOOL partial;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 /// A UTF-8 byte span, distinct from Foundation NSRange values used for UTF-16 search.
 /// Construction does not assert document bounds; the editor validates the complete batch.
 __attribute__((objc_subclassing_restricted))
@@ -371,6 +388,10 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic) BOOL focusLineInGutter;
 /// Mark the paragraph at this view's primary caret in its own gutter. Defaults off.
 @property(nonatomic) BOOL paragraphFocusEnabled;
+/// Optional, pane-local marks. Inspection also works with drawing turned off.
+/// Includes horizontal overflow on visible rows. Check partial before reporting no results.
+@property(nonatomic) BOOL showsInvisibleCharacters;
+- (TTInvisibleReport *)visibleInvisibleCharacters NS_SWIFT_NAME(visibleInvisibleCharacters());
 /// Underline a sentence in this view only. Input is UTF-8 bytes. Zero length clears.
 /// Invalid or over-budget spans clear the cue and return NO. Text edits also clear it.
 - (BOOL)setSpokenRange:(NSRange)range NS_SWIFT_NAME(setSpokenRange(_:));

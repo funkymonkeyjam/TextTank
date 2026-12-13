@@ -2520,11 +2520,20 @@
     "title" : "Line Endings"
   },
   {
-    "action" : "",
+    "action" : "toggleInvisibleCharacters:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "4.5.3",
+    "target" : "responder",
+    "title" : "Invisible Characters"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "4.5.4",
     "target" : "responder",
     "title" : ""
   },
@@ -2533,7 +2542,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.4",
+    "position" : "4.5.5",
     "target" : "explicit",
     "title" : "Indentation Guides"
   },
@@ -2542,7 +2551,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.5",
+    "position" : "4.5.6",
     "target" : "explicit",
     "title" : "Current Line Highlight"
   },
@@ -2551,7 +2560,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.6",
+    "position" : "4.5.7",
     "target" : "explicit",
     "title" : "Paragraph Focus"
   },
@@ -2560,7 +2569,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.7",
+    "position" : "4.5.8",
     "target" : "explicit",
     "title" : "Matching Braces"
   },
@@ -2569,7 +2578,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.8",
+    "position" : "4.5.9",
     "target" : "responder",
     "title" : ""
   },
@@ -2578,7 +2587,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.9",
+    "position" : "4.5.10",
     "target" : "explicit",
     "title" : "Change Bars"
   },
@@ -2587,7 +2596,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.10",
+    "position" : "4.5.11",
     "target" : "responder",
     "title" : ""
   },
@@ -2596,7 +2605,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "4.5.11",
+    "position" : "4.5.12",
     "target" : "explicit",
     "title" : "Document Outline"
   },
@@ -4500,11 +4509,20 @@
     "title" : "Inspect Unicode Selection"
   },
   {
+    "action" : "inspectInvisibleCharacters:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "6.5",
+    "target" : "responder",
+    "title" : "Inspect Invisible Characters…"
+  },
+  {
     "action" : "run:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "validateJSON",
-    "position" : "6.5",
+    "position" : "6.6",
     "target" : "explicit",
     "title" : "Validate JSON"
   },
@@ -4513,7 +4531,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "validateXML",
-    "position" : "6.6",
+    "position" : "6.7",
     "target" : "explicit",
     "title" : "Validate XML"
   },
@@ -4522,7 +4540,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "validateYAML",
-    "position" : "6.7",
+    "position" : "6.8",
     "target" : "explicit",
     "title" : "Validate YAML"
   },
@@ -4531,7 +4549,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.8",
+    "position" : "6.9",
     "target" : "explicit",
     "title" : "Number Conversion…"
   },
@@ -4540,7 +4558,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.9",
+    "position" : "6.10",
     "target" : "responder",
     "title" : ""
   },
@@ -4549,7 +4567,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.10",
+    "position" : "6.11",
     "target" : "explicit",
     "title" : "Export Styled Text"
   },
@@ -4558,7 +4576,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = clipboard;\n    format = html;\n}",
-    "position" : "6.10.0",
+    "position" : "6.11.0",
     "target" : "explicit",
     "title" : "Copy Styled Text as HTML"
   },
@@ -4567,7 +4585,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = file;\n    format = html;\n}",
-    "position" : "6.10.1",
+    "position" : "6.11.1",
     "target" : "explicit",
     "title" : "Export Styled Text as HTML…"
   },
@@ -4576,7 +4594,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = clipboard;\n    format = rtf;\n}",
-    "position" : "6.10.2",
+    "position" : "6.11.2",
     "target" : "explicit",
     "title" : "Copy Styled Text as RTF"
   },
@@ -4585,7 +4603,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "{\n    destination = file;\n    format = rtf;\n}",
-    "position" : "6.10.3",
+    "position" : "6.11.3",
     "target" : "explicit",
     "title" : "Export Styled Text as RTF…"
   },

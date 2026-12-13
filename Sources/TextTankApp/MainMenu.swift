@@ -404,6 +404,13 @@ extension AppDelegate {
         for value: EditorCommand in [.toggleLineNumbers, .showWhitespace, .toggleEOL] {
             show.addCommand(value, title: ViewMenuTitles.inShow(value))
         }
+        show.addItem(
+            title: Strings.text("invisible.title", "Invisible Characters"),
+            action: #selector(EditorWindowController.toggleInvisibleCharacters(_:))
+        ).toolTip = Strings.text(
+            "invisible.toggleHelp",
+            "Mark direction controls, nonbreaking spaces and zero-width characters in visible rows. Some marks may be omitted."
+        )
         show.addItem(.separator())
         show.addItem(
             title: "Indentation Guides", action: #selector(SettingsController.toggleIndentGuides(_:)),
@@ -493,7 +500,17 @@ extension AppDelegate {
         tools.addSubmenu(automations.menu())
         tools.addSubmenu(runner.makeMenu())
         tools.addItem(.separator())
-        UtilityController.inspections.forEach { tools.addItem(utilities.menuItem($0)) }
+        for utility in UtilityController.inspections {
+            tools.addItem(utilities.menuItem(utility))
+            if utility == .inspectUnicode {
+                tools.addItem(
+                    title: Strings.text("invisible.inspect", "Inspect Invisible Characters…"),
+                    action: #selector(EditorWindowController.inspectInvisibleCharacters(_:))
+                ).toolTip = Strings.text(
+                    "invisible.inspectHelp",
+                    "List names and UTF-8 byte offsets for invisible characters in visible Source rows.")
+            }
+        }
         tools.addItem(utilities.numberConversionMenuItem())
         tools.addItem(.separator())
         tools.addSubmenu(utilities.styledTextMenu())

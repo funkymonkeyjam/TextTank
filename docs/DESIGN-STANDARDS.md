@@ -130,7 +130,7 @@ Owner decision, 23 November 2026:
   of it is disabled for a document with no preview (DS-21). **Split Tab View** is one toggle with a
   checkmark (DS-22): it splits the tab and closes the split. Close Split View has no row; its
   action remains, and a shortcut saved for it is read as Split Tab View's unless that command has
-  a saved shortcut of its own. **Show** holds Line Numbers, Whitespace, Line Endings | Indentation
+  a saved shortcut of its own. **Show** holds Line Numbers, Whitespace, Line Endings, Invisible Characters | Indentation
   Guides, Current Line Highlight, Paragraph Focus, Matching Braces | Change Bars | Document Outline. The optional
   outline shares the leading sidebar and its keyboard return path (DS-D11). An item there is titled by what
   it shows (DS-24); the Command Palette and Settings name the command in full ("Show Line

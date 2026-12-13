@@ -2376,6 +2376,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return true
         case #selector(normalizeUnicode(_:)): return canNormalizeUnicode
         case #selector(showReadingStatistics(_:)): return canShowReadingStatistics
+        case #selector(toggleInvisibleCharacters(_:)):
+            item.state = activeEditor.showsInvisibleCharacters ? .on : .off
+            return canInspectInvisibleCharacters
+        case #selector(inspectInvisibleCharacters(_:)): return canInspectInvisibleCharacters
         case #selector(lookUpSource(_:)): return lookupTarget(item) != nil
         case #selector(speakSelection(_:)): return canSpeakSelection && matchesSourceContext(item)
         case #selector(pauseSelectionSpeech(_:)): return speech?.state == .speaking

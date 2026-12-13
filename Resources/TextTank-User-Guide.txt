@@ -312,6 +312,13 @@ Choose View → Show → Document Outline to see headings or symbols below the W
 
 Choose Help → Command Palette… and select a command. For a command with an available shortcut assignment, choose Reveal in Settings to focus its row in Shortcuts. From the search field, press Shift-Tab to reach Reveal in Settings, then Return. Pressing Return in the search field runs the selected command. If you add New, Open, Save or Share Document to the toolbar, its arrow also offers Reveal in Settings. Finish editing a setting or recording a shortcut before changing panes.
 
+Seeing invisible characters
+In Source, choose View → Show → Invisible Characters. A triangle marks a direction control, a rectangle marks a nonbreaking space and a diamond marks a zero-width character. Marks can overlap. These characters may be intentional, for example when joining parts of an emoji. This setting affects just this pane. Turn it off with the same command.
+
+Choose Tools → Inspect Invisible Characters… with marks on or off. Each entry gives the line, Unicode name and code point, and the byte position in the editor’s UTF-8 text, starting at zero. Positions in a saved file can differ. Press Escape to return. Your text and selections stay as they were.
+
+The report covers visible rows, including text beyond the sides of the window. Scroll and inspect again for other rows. Checks cover up to 256 characters in the first 2 MiB, skip lines longer than 16 KiB and may stop earlier in dense text. For a specific passage, select it and choose Tools → Inspect Unicode Selection.
+
 Following a paragraph
 Choose View → Show → Paragraph Focus to mark the current paragraph with a bracket beside the text. Adjacent nonblank lines belong together. A blank line separates paragraphs. Each Source view follows its own insertion point. Choose the command again to turn it off. Folded text and lines with 256 or more leading spaces or tabs end the bracket.
 

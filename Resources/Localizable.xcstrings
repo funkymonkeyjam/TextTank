@@ -13734,6 +13734,226 @@
           }
         }
       }
+    },
+    "invisible.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invisible character marks are off in this view."
+          }
+        }
+      }
+    },
+    "invisible.limited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some marks may be missing. Choose Tools › Inspect Invisible Characters."
+          }
+        }
+      }
+    },
+    "invisible.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marks are on in this view. Choose Tools › Inspect Invisible Characters for details."
+          }
+        }
+      }
+    },
+    "invisible.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invisible Characters"
+          }
+        }
+      }
+    },
+    "invisible.legend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triangles mark direction controls, rectangles mark nonbreaking spaces and diamonds mark zero-width characters. Marks can overlap. These characters can be intentional."
+          }
+        }
+      }
+    },
+    "invisible.results": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invisible characters in visible Source rows"
+          }
+        }
+      }
+    },
+    "invisible.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visible rows include text beyond the window edges. Editor UTF-8 byte offsets start at 0. Checks cover up to 256 marks in the first 2 MiB, skip lines over 16 KiB and can stop earlier on dense text."
+          }
+        }
+      }
+    },
+    "invisible.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "invisible.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial results for visible rows · %@ listed"
+          }
+        }
+      }
+    },
+    "invisible.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching characters in visible rows. Scroll in Source to check other rows."
+          }
+        }
+      }
+    },
+    "invisible.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visible rows · %@ listed"
+          }
+        }
+      }
+    },
+    "invisible.triangle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triangle"
+          }
+        }
+      }
+    },
+    "invisible.rectangle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rectangle"
+          }
+        }
+      }
+    },
+    "invisible.diamond": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diamond"
+          }
+        }
+      }
+    },
+    "invisible.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unnamed character"
+          }
+        }
+      }
+    },
+    "invisible.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %@ · UTF-8 byte %@ · %@ %@ · %@"
+          }
+        }
+      }
+    },
+    "invisible.toggleHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark direction controls, nonbreaking spaces and zero-width characters in visible rows. Some marks may be omitted."
+          }
+        }
+      }
+    },
+    "invisible.inspect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect Invisible Characters…"
+          }
+        }
+      }
+    },
+    "invisible.inspectHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List names and UTF-8 byte offsets for invisible characters in visible Source rows."
+          }
+        }
+      }
+    },
+    "invisible.discovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lists invisible characters in visible Source rows"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

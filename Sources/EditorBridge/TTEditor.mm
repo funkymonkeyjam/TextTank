@@ -269,13 +269,50 @@ struct TTFrameMousePhase {
 - (void)paste:(id)sender;
 @end
 
+@implementation TTInvisibleCharacter
++ (BOOL)accessInstanceVariablesDirectly { return NO; }
+- (instancetype)initWithScalar:(uint32_t)value byte:(NSInteger)offset line:(NSInteger)line kind:(NSInteger)kind {
+    if ((self = [super init])) {
+        _scalarValue = value;
+        _byteOffset = offset;
+        _lineNumber = line;
+        _kind = kind;
+    }
+    return self;
+}
+@end
+
+@implementation TTInvisibleReport
++ (BOOL)accessInstanceVariablesDirectly { return NO; }
+- (instancetype)initWithItems:(NSArray<TTInvisibleCharacter *> *)items partial:(BOOL)partial {
+    if ((self = [super init])) {
+        _items = [items copy];
+        _partial = partial;
+    }
+    return self;
+}
+@end
+
+// These three explicit sets include intentional formatting, such as the joiner
+// inside an emoji. Avoid classifying arbitrary combining marks as controls.
+static NSInteger TTInvisibleKind(uint32_t c) {
+    if (c == 0x061C || c == 0x200E || c == 0x200F ||
+        (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)) return 1;
+    if (c == 0x00A0 || c == 0x2007 || c == 0x202F) return 2;
+    if ((c >= 0x200B && c <= 0x200D) || c == 0x2060 || c == 0xFEFF) return 3;
+    return 0;
+}
+
 @interface TTContentView : SCIContentView {
     TTFrameMousePhase _frameDown, _frameUp;
     BOOL _showsFileReferenceCaret;
+    BOOL _invisibleRowsShareBudget;
 }
 - (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
 @property(nonatomic, weak) TTEditor *editor;
 @property(nonatomic) NSRange spokenBytes;
+@property(nonatomic) BOOL showsInvisibleCharacters;
+- (TTInvisibleReport *)invisibleReport;
 @property(nonatomic) NSUInteger completionInputGeneration;
 @property(nonatomic, copy) NSString *directPairKey;
 @end
@@ -284,6 +321,156 @@ struct TTFrameMousePhase {
 static constexpr NSInteger TTAutomaticBidiDirection = 3;
 
 @implementation TTContentView
+// Never cache offscreen rows painted without the viewport's marks.
+- (void)prepareContentInRect:(NSRect)rect {
+    [super prepareContentInRect:_showsInvisibleCharacters ? self.visibleRect : rect];
+}
+// Only a shared budget can change eligibility on retained rows during
+// scrolling. With no visitor the scan checks upper bounds without asking
+// Scintilla to shape a line, even for wrapped rows outside the viewport.
+- (BOOL)invisibleRowsMayTruncate {
+    return ![self enumerateInvisibleCharacters:nil];
+}
+- (void)invalidateInvisibleCharacters {
+    if (_showsInvisibleCharacters) [self setNeedsDisplayInRect:self.visibleRect];
+}
+// Both entering and leaving a limited viewport can change retained marks.
+- (BOOL)updateInvisibleScrollCoverage {
+    if (!_showsInvisibleCharacters) return NO;
+    const BOOL previous = _invisibleRowsShareBudget;
+    _invisibleRowsShareBudget = [self invisibleRowsMayTruncate];
+    return previous || _invisibleRowsShareBudget;
+}
+- (void)visibleBoundsChanged:(NSNotification *)notification {
+    if ([self updateInvisibleScrollCoverage]) [self invalidateInvisibleCharacters];
+}
+- (void)setShowsInvisibleCharacters:(BOOL)visible {
+    if (_showsInvisibleCharacters == visible) return;
+    _showsInvisibleCharacters = visible;
+    NSClipView *clip = self.owner.scrollView.contentView;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    self.preparedContentRect = self.visibleRect;
+    if (visible) {
+        _invisibleRowsShareBudget = [self invisibleRowsMayTruncate];
+        [center addObserver:self selector:@selector(visibleBoundsChanged:)
+                       name:NSViewBoundsDidChangeNotification object:clip];
+    } else {
+        [center removeObserver:self name:NSViewBoundsDidChangeNotification object:clip];
+    }
+    [self setNeedsDisplayInRect:self.visibleRect];
+}
+- (void)unmarkText {
+    [super unmarkText];
+    [self invalidateInvisibleCharacters];
+}
+// Both consumers scan the same viewport in source order. A dirty rectangle
+// can be smaller than a row. Never let it alter which 256 marks qualify.
+// Native point queries can shape the whole line, so bound their cumulative
+// input as well as the bytes copied. No range pointers or shared indicators.
+- (BOOL)enumerateInvisibleCharacters:(void (^)(uint32_t, NSInteger, NSInteger, NSInteger, NSPoint))visit {
+    if (!self.window || self.isHiddenOrHasHiddenAncestor || self.hasMarkedText) return NO;
+    ScintillaView *engine = self.owner;
+    const NSRect viewport = self.visibleRect;
+    const sptr_t height = [engine message:SCI_TEXTHEIGHT wParam:0];
+    if (height <= 0 || NSIsEmptyRect(viewport)) return NO;
+    const sptr_t first = floor(NSMinY(viewport) / height);
+    const sptr_t limit = ceil(NSMaxY(viewport) / height);
+    const sptr_t lines = [engine message:SCI_GETLINECOUNT];
+    const sptr_t top = [engine message:SCI_GETFIRSTVISIBLELINE];
+    const BOOL wrap = [engine message:SCI_GETWRAPMODE] != SC_WRAP_NONE;
+    constexpr sptr_t lineLimit = 16384;
+    sptr_t scanBudget = 128 * 1024, layoutBudget = 128 * 1024;
+    unsigned count = 0;
+    BOOL complete = limit - first <= 512;
+    sptr_t previous = -1;
+    unsigned char bytes[lineLimit + 1];
+    for (sptr_t row = first; row < std::min(limit, first + 512); ++row) {
+        const sptr_t line = [engine message:SCI_DOCLINEFROMVISIBLE wParam:row];
+        if (line < 0 || line >= lines) break;
+        if (line == previous) continue;
+        previous = line;
+        const sptr_t start = [engine message:SCI_POSITIONFROMLINE wParam:line];
+        const sptr_t end = [engine message:SCI_GETLINEENDPOSITION wParam:line];
+        const sptr_t size = end - start;
+        // Absolute exclusions make the report partial, but do not charge
+        // the viewport's shared budgets in the layout-free scroll preflight.
+        if (end > 2 * 1024 * 1024) return visit ? NO : complete;
+        if (size > lineLimit) {
+            if (visit) complete = NO;
+            continue;
+        }
+        if (size <= 0) continue;
+        if (size > scanBudget) return NO;
+        scanBudget -= size;
+        Sci_TextRangeFull range = {{start, end}, reinterpret_cast<char *>(bytes)};
+        if ([engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != size) return NO;
+        // Source is validated UTF-8. Only these two- and three-byte prefixes
+        // can occur in the sets above. Track byte offsets even within clusters.
+        for (sptr_t i = 0; i + 1 < size; ++i) {
+            const unsigned lead = bytes[i];
+            uint32_t value;
+            if (lead == 0xC2 || lead == 0xD8) {
+                value = ((lead & 31) << 6) | (bytes[i + 1] & 63);
+            } else if ((lead == 0xE2 || lead == 0xEF) && i + 2 < size) {
+                value = ((lead & 15) << 12) | ((bytes[i + 1] & 63) << 6) | (bytes[i + 2] & 63);
+            } else continue;
+            const NSInteger kind = TTInvisibleKind(value);
+            if (!kind) continue;
+            layoutBudget -= size * (wrap ? 2 : 1);
+            if (layoutBudget < 0) return NO;
+            if (!visit) {
+                if (++count > 256) return NO;
+                continue;
+            }
+            const sptr_t offset = start + i;
+            const sptr_t y = wrap ? [engine message:SCI_POINTYFROMPOSITION wParam:0 lParam:offset]
+                                  : (row - top) * height;
+            const CGFloat rowY = [self convertPoint:NSMakePoint(0, y) fromView:engine.scrollView].y;
+            if (rowY + height <= NSMinY(viewport) || rowY >= NSMaxY(viewport)) continue;
+            if (++count > 256) return NO;
+            const sptr_t x = [engine message:SCI_POINTXFROMPOSITION wParam:0 lParam:offset];
+            NSPoint origin = [self convertPoint:NSMakePoint(x, y) fromView:engine.scrollView];
+            visit(value, offset, line + 1, kind, origin);
+        }
+    }
+    return complete;
+}
+- (TTInvisibleReport *)invisibleReport {
+    NSMutableArray *items = [NSMutableArray array];
+    BOOL complete = [self enumerateInvisibleCharacters:^(uint32_t value, NSInteger offset, NSInteger line,
+                                                         NSInteger kind, NSPoint point) {
+        [items addObject:[[TTInvisibleCharacter alloc] initWithScalar:value byte:offset line:line kind:kind]];
+    }];
+    return [[TTInvisibleReport alloc] initWithItems:items partial:!complete];
+}
+- (void)drawInvisibleCharacters:(NSRect)dirty {
+    _invisibleRowsShareBudget = [self invisibleRowsMayTruncate];
+    const BOOL high = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    const CGFloat radius = high ? 3 : 2;
+    NSBezierPath *marks = [NSBezierPath bezierPath];
+    [self enumerateInvisibleCharacters:^(uint32_t value, NSInteger offset, NSInteger line, NSInteger kind, NSPoint point) {
+        // Anchor at the insertion boundary, along the top edge opposite the
+        // speech underline. The inspector distinguishes coincident marks.
+        CGFloat x = round(point.x), y = round(point.y) + 1;
+        if (!NSIntersectsRect(dirty, NSMakeRect(x-radius-1, y-1, 2*radius+2, 2*radius+2))) return;
+        if (kind == 2) {
+            [marks appendBezierPathWithRect:NSMakeRect(x-radius, y, 2*radius, radius+1)];
+        } else {
+            [marks moveToPoint:NSMakePoint(x, y + 2*radius)];
+            [marks lineToPoint:NSMakePoint(x-radius, y + (kind == 1 ? 0 : radius))];
+            if (kind == 3) [marks lineToPoint:NSMakePoint(x, y)];
+            [marks lineToPoint:NSMakePoint(x+radius, y + (kind == 1 ? 0 : radius))];
+            [marks closePath];
+        }
+    }];
+    if (marks.isEmpty) return;
+    marks.lineJoinStyle = NSLineJoinStyleRound;
+    marks.lineWidth = high ? 3 : 2;
+    [NSColor.whiteColor setStroke];
+    [marks stroke];
+    [NSColor.blackColor setFill];
+    [marks fill];
+}
 - (void)setSpokenBytes:(NSRange)bytes {
     if (NSEqualRanges(_spokenBytes, bytes)) return;
     _spokenBytes = bytes;
@@ -294,6 +481,7 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
 // wrapped row ends and directional runs, where subtracting caret positions fails.
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];
+    if (_showsInvisibleCharacters) [self drawInvisibleCharacters:dirty];
     if (!_spokenBytes.length || !self.window) return;
     ScintillaView *engine = self.owner;
     const sptr_t height = [engine message:SCI_TEXTHEIGHT wParam:0];
@@ -2460,6 +2648,21 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     NSView *content = _engine.content;
     return self.window && content && NSPointInRect([content convertPoint:point fromView:nil], content.visibleRect);
 }
+- (BOOL)showsInvisibleCharacters {
+    [self assertThread];
+    return ((TTContentView *)_engine.content).showsInvisibleCharacters;
+}
+- (void)setShowsInvisibleCharacters:(BOOL)visible {
+    [self assertThread];
+    TTContentView *view = (TTContentView *)_engine.content;
+    if (view.showsInvisibleCharacters == visible) return;
+    view.showsInvisibleCharacters = visible;
+    [self scheduleStateNotification];
+}
+- (TTInvisibleReport *)visibleInvisibleCharacters {
+    [self assertThread];
+    return [(TTContentView *)_engine.content invisibleReport];
+}
 - (BOOL)setSpokenRange:(NSRange)range {
     [self assertThread];
     TTContentView *view = (TTContentView *)_engine.content;
@@ -4377,12 +4580,15 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
 
 - (void)notification:(SCNotification *)notification {
     const unsigned int code = notification->nmhdr.code;
+    const int type = notification->modificationType;
+    if (code == SCN_MODIFIED && (type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT | SC_MOD_CHANGEFOLD))) {
+        [(TTContentView *)_engine.content invalidateInvisibleCharacters];
+    }
     if (code == SCN_PAINTED && _pendingWrappedViewport) {
         BOOL (^apply)(BOOL) = _pendingWrappedViewport;
         _pendingWrappedViewport = nil;
         apply(YES);
     }
-    const int type = notification->modificationType;
     TTMacroMessage *frame = TTActiveMacroMessage;
     if (_macroRecording && _onMacroStep && !frame && code == SCN_MODIFIED &&
         (type & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE)) && !(type & (SC_PERFORMED_UNDO | SC_PERFORMED_REDO))) {

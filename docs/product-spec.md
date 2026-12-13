@@ -223,3 +223,9 @@ DS-D1, DS-D4, DS-20–25, DS-61–63, DS-70–73, DS-84, DS-90, DS-97, DS-100–
 Offer dictionary lookup for a visible word or a single-line selection via keyboard, context menu and configured AppKit gesture. Submit only the explicit term. The system controls available sources and results. Preserve keyboard focus, selection direction and Undo. A blank point never implicitly requests the current selection.
 
 The focused Source text area provides native VoiceOver rotors for Markdown headings, supported symbols, confirmed language diagnostics, current editor bookmarks and local Change Bars. Searching returns the target element and exact UTF-16 range. No edit, implicit language tool, scroll, open or file read. See the user guide for bounds and the walkthrough for manual limits.
+
+## Inspect invisible characters (137)
+
+View → Show → Invisible Characters switches on temporary marks in the focused Source pane. A triangle marks a direction control, a rectangle a nonbreaking space and a diamond a zero-width character. They can be intentional. Tools → Inspect Invisible Characters… lists matching characters in the visible rows even with marks off. It shows the Unicode name, code point, line and zero-based UTF-8 byte position in the editor. Press Escape to return to Source. Marks can coincide. The list includes horizontal overflow. Scroll vertically and inspect again for other rows.
+
+Only the first 2 MiB and lines up to 16 KiB are eligible. Dense text can stop inspection before 256 entries. Partial results cannot rule out additional characters. Tools → Inspect Unicode Selection remains available for a specific passage. Nothing changes the document, Undo, layout, clipboard or output. DS-D13, DS-20–24, DS-60–63, DS-70–73, DS-90, DS-100–101 and DS-107.

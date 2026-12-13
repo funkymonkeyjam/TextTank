@@ -101,10 +101,11 @@ import EditorBridge
         let show = try requireValue(view.items.first { $0.title == "Show" }?.submenu, "View > Show")
         check(
             show.items.map { $0.isSeparatorItem ? "|" : $0.title } == [
-                "Line Numbers", "Whitespace", "Line Endings", "|", "Indentation Guides", "Current Line Highlight",
+                "Line Numbers", "Whitespace", "Line Endings", "Invisible Characters", "|", "Indentation Guides",
+                "Current Line Highlight",
                 "Paragraph Focus", "Matching Braces", "|", "Change Bars", "|", "Document Outline"
             ] && !view.items.contains { $0.title == "Guides and Highlights" || $0.title == "Close Split View" },
-            "DS-D13 Show holds the nine toggles in four sections; Guides and Highlights and Close Split View have no row"
+            "DS-D13 Show holds the ten toggles in four sections; Guides and Highlights and Close Split View have no row"
         )
 
         // Every command the View menu had keeps its action, target role and represented object.
@@ -134,13 +135,14 @@ import EditorBridge
             "runToolbarCustomizationPalette://responder/", "command:/zoomIn/responder/="
         ]
         let added = [
-            "reviewTable://responder/", "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
+            "toggleInvisibleCharacters://responder/", "reviewTable://responder/",
+            "toggleSyncPreviewScrolling://responder/", "toggleChangeBars://explicit/",
             "toggleCenteredColumn://explicit/", "toggleDocumentOutline://explicit/", "toggleParagraphFocus://explicit/"
         ]
         let now = commands(view)
         check(
             now.sorted() == (before + added).sorted(),
-            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the six additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
+            "DS-D13 the regrouped View menu lists every command it had exactly once more, less Close Split View, plus the seven additions (lost: \(before.filter { !now.contains($0) }); new: \(now.filter { !(before + added).contains($0) }))"
         )
 
         // The same rows as the golden menu fixture, which the document suite compares whole.
@@ -210,6 +212,8 @@ import EditorBridge
         let listed = Dictionary(catalog.entries.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         check(
             listed["toggleDocumentPreview:"] == "View › Preview › Toggle Preview"
+                && listed["toggleInvisibleCharacters:"] == "View › Show › Invisible Characters"
+                && listed["inspectInvisibleCharacters:"] == "Tools › Inspect Invisible Characters…"
                 && listed["showWhitespace"] == "View › Show › Whitespace"
                 && listed["toggleLineNumbers"] == "View › Show › Line Numbers"
                 && listed["SettingsController.toggleIndentGuides:"] == "View › Show › Indentation Guides"
@@ -266,13 +270,16 @@ import EditorBridge
         )
         check(
             found("View › Preview › Sync Scrolling in Both") == ["View › Preview › Sync Scrolling in Both"]
+                && found("show invisible characters") == ["View › Show › Invisible Characters"]
+                && found("inspect invisible characters") == ["Tools › Inspect Invisible Characters…"]
                 && found("show change bars") == ["View › Show › Change Bars"]
                 && found("centered text column") == ["View › Centered Text Column"],
-            "DS-D13 the palette lists the three new View commands")
+            "DS-D13 the palette lists the added View and inspection commands")
         let shown = entries.filter { $0.row.detail == "View › Show" }
         check(
             shown.map(\.row.title) == [
-                "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Indentation Guides",
+                "Show Line Numbers", "Show Whitespace", "Show Line Endings", "Show Invisible Characters",
+                "Show Indentation Guides",
                 "Show Current Line Highlight", "Show Paragraph Focus", "Show Matching Braces", "Show Change Bars",
                 "Show Document Outline"
             ] && shown.allSatisfy { $0.name == $0.row.title && $0.path == "View › Show › " + $0.item.title },
