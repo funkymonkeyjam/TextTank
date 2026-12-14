@@ -152,3 +152,7 @@ Native addition. Sources/TextTankApp/CollectedExcerpts.swift, WorkspaceWindowCon
 ## Automation test cases (143)
 
 Apple 143 uses RuleTestCase and AutomationLibrary in Sources/Automations/AutomationCore.swift, AutomationController.swift and AutomationStepEditor.swift with CompareService. Tests/AutomationChecks.swift covers local storage and execution. Tests/AutomationControllerChecks.swift drives Edit Rules through manager Save, cancellation and read-only comparison. This native addition leaves the reference matrix unchanged. DS-107 applies.
+
+## Suggest tasks from prose (150)
+
+TextTank can suggest reminders from one selected passage of English meeting notes. It recognizes a limited set of single-line requests, commitments and labels. The editable Reminders review shows the original sentence and requires explicit inclusion, list choice and Send. The local rules can miss tasks or produce incorrect suggestions. No background extraction, automatic scheduling or live service verification is implied.

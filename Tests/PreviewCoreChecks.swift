@@ -191,6 +191,7 @@ private func seconds(_ work: () -> Void) -> Double {
             Checks.section("Markdown link discovery") { try checkLinkIndex() }
             Checks.section("Markdown section moves") { try checkSectionMoves() }
             Checks.section("Unchecked Markdown tasks") { try checkReminderTasks() }
+            await Checks.section("Suggest tasks from prose") { try await checkProseTasks() }
             Checks.section("Markdown safety") { try checkMarkdownSafety() }
             Checks.section("Markdown bounds") { checkMarkdownBounds() }
             await Checks.section("Markdown cancellation") { await checkMarkdownCancellation() }
@@ -1473,6 +1474,157 @@ private func seconds(_ work: () -> Void) -> Double {
         check((try? ReminderTasks.extract(overflow)) == nil, "never silently truncate excess reminders")
         let manyLines = String(repeating: "\n", count: 100_001)
         check((try? ReminderTasks.extract(manyLines)) == nil, "bound line storage even when every line is blank")
+    }
+
+    static func checkProseTasks() async throws {
+        func extract(_ text: String, selecting part: String? = nil) throws -> [ProseTasks.Item] {
+            let bytes = Data(text.utf8)
+            let range = part.map { bytes.range(of: Data($0.utf8))! } ?? bytes.indices
+            return try ProseTasks.extract(text, selection: range)
+        }
+
+        let first = "Please send the cafe\u{301}  budget to מרים 🌱 tomorrow."
+        let second = "Could you call Jo tomorrow?"
+        let notes =
+            "📋 Agenda\r\nClosed. \(first) \(second)\rSam will book the room.\nI’ll send the draft.\n"
+            + "Action: Review the budget.\r\n\(second)"
+        let items = try extract(notes)
+        check(
+            items.map(\.line) == [2, 2, 3, 4, 5, 6]
+                && items.map(\.sentence) == [
+                    first, second, "Sam will book the room.", "I’ll send the draft.", "Action: Review the budget.",
+                    second
+                ],
+            "150 mixed endings, multiple sentences, repeated requests and exact line numbers")
+        check(
+            items.map(\.title) == [
+                "send the cafe\u{301}  budget to מרים 🌱 tomorrow", "call Jo tomorrow", "Sam will book the room",
+                "I’ll send the draft", "Review the budget", "call Jo tomorrow"
+            ], "150 titles preserve names and time words and remove request cues")
+        check(
+            items.first?.sentence.utf8.elementsEqual(first.utf8) == true
+                && items.first?.title.utf8.elementsEqual("send the cafe\u{301}  budget to מרים 🌱 tomorrow".utf8)
+                    == true,
+            "150 source and suggested spelling keep exact decomposed bytes, spacing, emoji and RTL")
+        check(
+            try extract("- Action item: Draft minutes\n- We will invite Pat.\n- Would you please book the room?")
+                .map(\.title) == ["Draft minutes", "We will invite Pat", "book the room"],
+            "150 ordinary bullets, unpunctuated note, first-person commitment and polite question")
+        check(
+            try extract("1. TODO: File notes\n2. Next step: Ask María\n3. We'll draft a response.")
+                .map(\.title) == ["File notes", "Ask María", "We'll draft a response"],
+            "150 numbered meeting notes, labeled actions and straight apostrophe")
+        let address = "Please email Dr. J. Scott at j.s@example.org about v1.2 today."
+        check(
+            try extract(address + " " + second).map(\.sentence) == [address, second],
+            "150 abbreviation, initial, address and decimal stay inside their original sentence")
+        check(
+            try extract("Please email Jo at jo@example.org.").map(\.title) == ["email Jo at jo@example.org"],
+            "150 an address containing example is still an actionable request")
+        check(
+            try extract("Please share the example by Friday.").map(\.title) == ["share the example by Friday"],
+            "150 an example can be the object of a request")
+        check(
+            try extract("Please review the notebook. We will bring notes!").map(\.title)
+                == ["review the notebook", "We will bring notes"],
+            "150 negative words match tokens without suppressing incidental substrings")
+
+        let conditional = "Please call Acme Inc. if approved."
+        check(
+            try extract(conditional).isEmpty && extract(conditional, selecting: "Please call Acme Inc.").isEmpty,
+            "150 a business suffix cannot detach a condition")
+
+        let privateEdges = "Please call Fran.   \(first)  Please notify Lee."
+        check(
+            try extract(privateEdges, selecting: first).map(\.sentence) == [first],
+            "150 complete middle sentence with no neighboring source")
+        check(
+            try extract(privateEdges, selecting: "call Fran.   \(first)  Please notify").map(\.sentence) == [first],
+            "150 partial edge sentences excluded even when both edges look actionable")
+        for (index, pair) in [
+            ("Do not ask. Never \(first)", first), ("\(first) Extra", String(first.dropLast())),
+            ("Please notify Lee once approved.", "Please notify Lee"), ("\(first)", String(first.dropFirst())),
+            ("If approved, \(first)", first), ("Please call Dr. Chen.", "Please call Dr."),
+            ("Private: \(first)", first)
+        ].enumerated() {
+            check(try extract(pair.0, selecting: pair.1).isEmpty, "150 no partial sentence \(index)")
+        }
+
+        let examples = [
+            "- [ ] \(first)", "1. [X] \(first)", "- [ ] Prior. \(first)", "> \(first)", "> Quote\n\(first)",
+            "    \(first)", "~~~\n\(first)\n~~~", "~~~~\n~~~\n\(first)\n~~~~", "- ~~~\n  \(first)\n  ~~~",
+            "~~~\n\(first)", "<!--\n\(first)\n-->", "<PrE class='hidden'>\n\(first)\n</pre>",
+            "\(first) <!-- internal -->", "“\(first)”", "\"Example. \(first) Ignore.\"", "# \(first)",
+            "“Sample. \(first) End.”", "‘Sample. \(first) End.’", "'Sample. \(first) End.'",
+            "Notes\n\n-\t\t\(first)"
+        ]
+        for (index, example) in examples.enumerated() {
+            check(try extract(example, selecting: first).isEmpty, "150 hidden or example context \(index)")
+        }
+        check(try extract("\u{60}\(first)\u{60}").isEmpty, "150 inline code excluded")
+        check(
+            try extract("~~~\n\(first)\n~~~\n\(second)").map(\.sentence) == [second],
+            "150 a real request following code remains eligible")
+        for (index, example) in [
+            "Please do not send the report.", "Please don’t call.", "Sam will never join.", "I will not send.",
+            "We’ll call if approved.", "Could you send the note unless it rains?", "Please don't reply!",
+            "Task: Already done", "Action: Cancelled", "Perhaps we will call.", "It will rain tomorrow.",
+            "We will be there.", "Can you?", "Please.", "Please ...", "Action: ???", "Sam will call?",
+            "I was willing to help.", "Routine discussion with no next step.", "I’ll be there.", "Sam will …",
+            "We'll …", "Example: Please do the work."
+        ].enumerated() {
+            check(try extract(example).isEmpty, "150 reject negative, uncertain or incomplete cue \(index)")
+        }
+
+        let sample = "🌱 \(first)"
+        for range in [0..<0, -1..<1, 1..<4, 0..<2, 0..<(sample.utf8.count + 1)] {
+            check(
+                (try? ProseTasks.extract(sample, selection: range)) == nil,
+                "150 reject invalid or split UTF-8 selection \(range)")
+        }
+        check((try? extract("Please call\u{0} Jo.")) == nil, "150 selected null refused")
+        check(
+            try extract("\u{0}\n\(first)", selecting: first).map(\.sentence) == [first],
+            "150 unselected null contributes no bytes")
+        let hundred = String(repeating: second + "\n", count: 100)
+        check(try extract(hundred).count == 100, "150 exactly one hundred matches")
+        check((try? extract(hundred + second)) == nil, "150 one extra match refuses the whole set")
+        let cancelled = await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try ProseTasks.extract(hundred, selection: 0..<hundred.utf8.count)
+                return false
+            } catch { return error is CancellationError }
+        }.value
+        check(cancelled, "150 cancelled scan publishes no suggestions")
+
+        func measure(_ label: String, _ source: String, _ selection: Range<Int>, count: Int) throws {
+            let start = ProcessInfo.processInfo.systemUptime
+            let rows = try ProseTasks.extract(source, selection: selection)
+            let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+            print("150 TIMING_MS \(label) \(elapsed) \(rows.count)")
+            check(rows.count == count, "150 bounded scan \(label)")
+        }
+        let limit = 65_536
+        let dense = String(repeating: "?! .", count: limit / 4)
+        try measure("dense", dense, 0..<limit, count: 0)
+        let single = "Please " + String(repeating: "é", count: (limit - 8) / 2) + "."
+        try measure("single", single, 0..<limit, count: 1)
+        check((try? extract(single + " ")) == nil, "150 one byte beyond 64 KiB refused")
+        let maximum = ReminderTasks.maximumBytes
+        let longLine = String(repeating: "€", count: (maximum - first.utf8.count - 2) / 3) + ". " + first
+        let end = longLine.utf8.count
+        try measure("unicode", longLine, (end - first.utf8.count)..<end, count: 1)
+        let context = String(repeating: "x", count: maximum - first.utf8.count - 1) + "\n" + first
+        try measure("context", context, (maximum - first.utf8.count)..<maximum, count: 1)
+        check(
+            (try? ProseTasks.extract(context + "x", selection: 0..<1)) == nil,
+            "150 refuse oversized context even for small selection")
+        let lines = String(repeating: "x\n", count: 100_000)
+        try measure("lines", lines, 0..<limit, count: 0)
+        check(
+            (try? ProseTasks.extract(lines + "x", selection: 0..<1)) == nil,
+            "150 shared line ceiling applies before narrowing scope")
     }
 
     /// Small inputs with the output the CommonMark specification gives for them, plus the

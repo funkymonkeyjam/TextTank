@@ -1421,7 +1421,8 @@ extension DocumentChecks {
                     "action": "orderFrontCharacterPalette:", "object": "", "key": "", "modifiers": "1048576",
                     "target": "explicit"
                 ],
-                ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
+                ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],
+                ["action": "suggestTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
             ])
             accounted += identities(
                 [

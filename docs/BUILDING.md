@@ -174,3 +174,7 @@ After building, run scripts/test-preview-ui.sh and scripts/test-documents.sh. Th
 ## Automation test cases (143)
 
 Run scripts/build.sh and scripts/test-automation-ui.sh with an isolated support directory supplied by the fixture. Set TEXTTANK_DS107_EVIDENCE to a new, existing directory to retain review images. scripts/test.sh also runs AutomationChecks and the controller checks. Inspect the 143 labels for suite bounds, exact text, failure, cancellation, save and Compare. Timing includes native simulated clicks where indicated. The checks never require Reminders authorization.
+
+## Suggest tasks from prose (150)
+
+After scripts/build.sh run scripts/test-preview.sh, scripts/test-automation-ui.sh, scripts/test-documents.sh and scripts/test-build-pipeline.sh. ProseTasks checks cover UTF-8 scope, exclusions, safety limits, cancellation and representative timings. The native checks exercise synthetic selections, inclusion, row editing, keyboard behavior and injected lists without requesting real access. Keep isolated support storage. Review signed light and dark captures, denial, stale selection, recovery and unchanged Undo before delivery.

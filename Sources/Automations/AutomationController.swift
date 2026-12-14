@@ -105,6 +105,7 @@ private struct AutomationCheckboxEdits {
         }
         return true
     }
+    private var preparingSuggestions = false
     private var exportTask: Task<Void, Never>?
     private lazy var automationMenu: NSMenu = {
         let m = NSMenu(title: "Automations")
@@ -363,6 +364,13 @@ private struct AutomationCheckboxEdits {
             keyEquivalent: "")
         tasks.target = self
         automationMenu.addItem(tasks)
+        let suggestions = NSMenuItem(
+            title: preparingSuggestions
+                ? Strings.text("reminders.suggestions.stop", "Stop Suggesting Tasks")
+                : Strings.text("reminders.suggestions.menu", "Suggest Tasks from Selection…"),
+            action: preparingSuggestions ? #selector(stopSuggestingTasks) : #selector(suggestTasks), keyEquivalent: "")
+        suggestions.target = self
+        automationMenu.addItem(suggestions)
         let history = NSMenuItem(
             title: "Review Reminder Export History…", action: #selector(reminderHistory), keyEquivalent: "")
         history.target = self
@@ -398,6 +406,8 @@ private struct AutomationCheckboxEdits {
     }
     @objc private func restoreDefaultsAction() { restoreDefaultAutomations() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(stopSuggestingTasks) { return preparingSuggestions }
+        if menuItem.action == #selector(suggestTasks) { return suggestionEditor != nil }
         if menuItem.action == #selector(sendMarkdownTasks) { return taskEditor != nil }
         if menuItem.action == #selector(restoreDefaultsAction) { return !busy && !exportInProgress }
         if menuItem.action == #selector(pasteAction(_:)) {
@@ -1155,6 +1165,61 @@ private struct AutomationCheckboxEdits {
         return editor
     }
 
+    private var suggestionEditor: TTEditor? {
+        guard let editor = taskEditor, editor.window?.firstResponder === editor.rotorTextView,
+            editor.selectionStart < editor.selectionEnd,
+            (editor.rotorTextView as? NSTextInputClient)?.hasMarkedText() != true
+        else { return nil }
+        return editor
+    }
+
+    @objc private func stopSuggestingTasks() {
+        guard preparingSuggestions else { return }
+        exportTask?.cancel()
+    }
+
+    @objc private func suggestTasks() {
+        guard let editor = suggestionEditor, let window = editor.window else { return }
+        let selection = editor.selectionStart..<editor.selectionEnd
+        guard editor.byteLength <= ReminderTasks.maximumBytes,
+            selection.count <= ProseTasks.maximumSelectionBytes
+        else {
+            showError(
+                AutomationError.invalid(
+                    "Select up to 64 KiB of meeting notes in a document up to \(SizePolicy.describe(ReminderTasks.maximumBytes))."
+                ))
+            return
+        }
+        guard let target = AutomationDocumentTarget(editor) else { return }
+        let file = EditorLifetime.document(for: editor)?.diskURL
+        let source = target.text
+        let name = target.name.isEmpty ? "Document" : target.name
+        reviewReminders(
+            workflow: nil, parent: window, file: file, scope: "\(name) — Selection • Suggested Tasks",
+            suggestions: true,
+            validate: { [weak editor, weak self] in
+                guard let editor, let self, self.editorProvider() === editor, EditorLifetime.isOpen(editor),
+                    editor.window === window, window.firstResponder === editor.rotorTextView, self.taskSourceFocused(),
+                    !self.busy,
+                    editor.selectionCount == 1, !editor.selectionIsRectangular,
+                    (editor.rotorTextView as? NSTextInputClient)?.hasMarkedText() != true,
+                    EditorLifetime.document(for: editor)?.diskURL == file
+                else { throw FormFailure.documentChanged }
+                try target.validateSource(checkSelection: true)
+            }
+        ) {
+            let worker = Task.detached(priority: .userInitiated) {
+                try ProseTasks.extract(source, selection: selection)
+            }
+            let items = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            return items.map { ReminderReview.Draft(title: $0.title, line: $0.line, sourceSentence: $0.sentence) }
+        }
+    }
+
     @objc private func sendMarkdownTasks() {
         guard let editor = taskEditor, let window = editor.window else { return }
         guard editor.byteLength <= ReminderTasks.maximumBytes else {
@@ -1222,22 +1287,95 @@ private struct AutomationCheckboxEdits {
         }
     }
 
+    static func reminderDestinationAlert(
+        writable: [ReminderDestination], count: Int, saved: String?, suggestions: Bool
+    ) -> (alert: TTAlert, choice: NSPopUpButton, send: NSApplication.ModalResponse) {
+        let alert = TTAlert()
+        alert.messageText = String(
+            format: count == 1
+                ? Strings.text("reminders.send.title.one", "Send %@ Reminder Item")
+                : Strings.text("reminders.send.title.other", "Send %@ Reminder Items"),
+            Strings.number(count))
+        alert.informativeText =
+            "Choose the Reminders list to add these items to. Send adds the selected items and records their details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
+        if suggestions {
+            alert.informativeText =
+                Strings.text(
+                    "reminders.suggestions.send",
+                    "Choose a list for the reviewed suggestions. Send records the selected titles and details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
+                )
+            // Cancel first leaves Return unassigned. Sending requires a deliberate choice.
+            alert.addButton(withTitle: "Cancel", role: .cancel)
+        }
+        alert.addButton(
+            withTitle: String(
+                format: count == 1
+                    ? Strings.text("reminders.send.one", "Send %@ Item")
+                    : Strings.text("reminders.send.other", "Send %@ Items"), Strings.number(count)))
+        if !suggestions { alert.addButton(withTitle: "Cancel", role: .cancel) }
+        let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 650, height: 28), pullsDown: false)
+        choice.setAccessibilityLabel("Reminders destination list")
+        // NSPopUpButton drops duplicate titles. Group the rendered label, since even
+        // different account and list pairs can produce the same visible text.
+        let labels = writable.map { "\($0.title) — \($0.source)" }
+        let totals = Dictionary(labels.map { ($0, 1) }, uniquingKeysWith: +)
+        var ordinals: [String: Int] = [:]
+        var reserved = Set(labels)
+        for (label, destination) in zip(labels, writable) {
+            var title = label
+            if let total = totals[label], total > 1 {
+                ordinals[label, default: 0] += 1
+                title += " (\(ordinals[label, default: 0]) of \(total) with this name)"
+                // An actual list name can already contain the distinguishing suffix.
+                while !reserved.insert(title).inserted { title += " •" }
+            }
+            choice.addItem(withTitle: title)
+            choice.lastItem?.representedObject = destination.id
+        }
+        if suggestions {
+            alert.keyboardOrder = [choice] + alert.buttons.reversed()
+            choice.select(nil)
+        } else if let saved, let index = writable.firstIndex(where: { $0.id == saved }) {
+            choice.selectItem(at: index)
+        } else if saved != nil {
+            alert.informativeText +=
+                " The previously saved list is unavailable. Explicitly choose a new destination."
+            choice.select(nil)
+        }
+        alert.accessoryView = choice
+        return (alert, choice, suggestions ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+    }
+
     private func reviewReminders(
         workflow: AutomationDefinition?, parent: NSWindow?, file: URL?, scope: String,
-        validate: @escaping () throws -> Void, prepare: @escaping () async throws -> [ReminderReview.Draft]
+        suggestions: Bool = false, validate: @escaping () throws -> Void,
+        prepare: @escaping () async throws -> [ReminderReview.Draft]
     ) {
         guard !exportInProgress else { return }
         exportInProgress = true // Acquire before scheduling, so double-clicks cannot queue two exports.
+        preparingSuggestions = suggestions
         exportTask = Task { @MainActor in
             defer {
+                self.preparingSuggestions = false
                 self.exportInProgress = false
                 self.exportTask = nil
             }
             do {
+                try Task.checkCancellation()
                 try validate()
                 let drafts = try await prepare()
+                try Task.checkCancellation()
+                self.preparingSuggestions = false
                 try validate()
                 guard !drafts.isEmpty else {
+                    if suggestions {
+                        throw AutomationError.invalid(
+                            Strings.text(
+                                "reminders.suggestions.empty",
+                                "No suggested tasks found. Select complete English requests or commitments, like “Please send the notes.”"
+                            )
+                        )
+                    }
                     throw AutomationError.invalid(
                         workflow == nil
                             ? "No unchecked tasks were found. Include the checkbox and its first line, or choose a different scope."
@@ -1254,49 +1392,17 @@ private struct AutomationCheckboxEdits {
                 let connector = RemindersConnector(
                     storageURL: AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
                 try await connector.requestAccess()
+                try Task.checkCancellation()
+                try validate()
                 let destinations = try connector.destinations()
                 let writable = destinations.filter { $0.writable }
                 guard !writable.isEmpty else {
                     throw AutomationError.invalid("No writable Reminders lists are available.")
                 }
-                let alert = TTAlert()
-                alert.messageText = String(
-                    format: rows.count == 1
-                        ? Strings.text("reminders.send.title.one", "Send %@ Reminder Item")
-                        : Strings.text("reminders.send.title.other", "Send %@ Reminder Items"),
-                    Strings.number(rows.count))
-                alert.informativeText =
-                    "Choose the Reminders list to add these items to. Send adds the selected items and records their details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
-                alert.addButton(
-                    withTitle: String(
-                        format: rows.count == 1
-                            ? Strings.text("reminders.send.one", "Send %@ Item")
-                            : Strings.text("reminders.send.other", "Send %@ Items"), Strings.number(rows.count)))
-                alert.addButton(withTitle: "Cancel", role: .cancel)
-                let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 650, height: 28), pullsDown: false)
-                choice.setAccessibilityLabel("Reminders destination list")
-                // A list is named as Reminders names it. Only two lists with the same name in the same
-                // account need telling apart, and then by position rather than by an identifier.
-                let sameName = Dictionary(grouping: writable, by: { "\($0.title)\u{0}\($0.source)" })
-                for destination in writable {
-                    let twins = sameName["\(destination.title)\u{0}\(destination.source)"] ?? []
-                    let ordinal =
-                        twins.count > 1
-                        ? " (\((twins.firstIndex { $0.id == destination.id } ?? 0) + 1) of \(twins.count) with this name)"
-                        : ""
-                    choice.addItem(withTitle: "\(destination.title) — \(destination.source)\(ordinal)")
-                    choice.lastItem?.representedObject = destination.id
-                }
-                if let saved = workflow?.destinationID, let index = writable.firstIndex(where: { $0.id == saved }) {
-                    choice.selectItem(at: index)
-                } else if workflow?.destinationID != nil {
-                    alert.informativeText +=
-                        " The previously saved list is unavailable. Explicitly choose a new destination."
-                    choice.select(nil)
-                }
-                alert.accessoryView = choice
+                let (alert, choice, send) = Self.reminderDestinationAlert(
+                    writable: writable, count: rows.count, saved: workflow?.destinationID, suggestions: suggestions)
                 repeat {
-                    guard alert.runModal() == .alertFirstButtonReturn else { return }
+                    guard alert.runModal() == send else { return }
                     if choice.selectedItem == nil {
                         alert.showValidation(
                             AutomationError.invalid("Choose a writable list before sending."), field: choice)
@@ -1325,6 +1431,7 @@ private struct AutomationCheckboxEdits {
                             "A previous export confirmed these titles or couldn’t verify the result. Check Export History before sending possible duplicates."
                         overlap.addButton(withTitle: "Cancel", role: .cancel)
                         overlap.addButton(withTitle: "Send Anyway")
+                        if suggestions { overlap.keyboardOrder = Array(overlap.buttons.reversed()) }
                         guard overlap.run() == .button(1) else { return }
                     }
                 case .needsConfirmation(let issues):
@@ -1337,6 +1444,7 @@ private struct AutomationCheckboxEdits {
                         + Self.issueSummary(issues)
                     unreadable.addButton(withTitle: "Cancel", role: .cancel)
                     unreadable.addButton(withTitle: "Send Anyway")
+                    if suggestions { unreadable.keyboardOrder = Array(unreadable.buttons.reversed()) }
                     guard unreadable.runModal() == .alertSecondButtonReturn else { return }
                 case .match(let existing):
                     let repeated = TTAlert()
@@ -1346,6 +1454,7 @@ private struct AutomationCheckboxEdits {
                     repeated.addButton(withTitle: "Review Existing Export")
                     repeated.addButton(withTitle: "Cancel", role: .cancel)
                     repeated.addButton(withTitle: "Send Another Copy")
+                    if suggestions { repeated.keyboardOrder = Array(repeated.buttons.reversed()) }
                     enum RepeatedChoice { case review, cancel, sendCopy }
                     guard let response = repeated.choice([RepeatedChoice.review, .cancel, .sendCopy]),
                         response != .cancel
@@ -1359,6 +1468,7 @@ private struct AutomationCheckboxEdits {
                     }
                 }
                 try validate()
+                try Task.checkCancellation()
                 let progress = self.exportProgressPanel(total: rows.count)
                 defer { progress.panel.orderOut(nil) }
                 let batch = try await connector.export(
@@ -1366,6 +1476,8 @@ private struct AutomationCheckboxEdits {
                     reviewedDestination: reviewedDestination,
                     progress: progress.update)
                 self.showReminderResults(batch, quietOnSuccess: true)
+            } catch  where self.preparingSuggestions && Task.isCancelled {
+                return
             } catch ReminderConnectorError.journalFailed(let batch, let underlying) {
                 self.showReminderResults(batch, header: Self.journalFailureHeader(underlying))
             } catch { self.showError(error) }

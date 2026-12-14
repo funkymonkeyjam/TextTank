@@ -462,6 +462,8 @@ struct CommandRecents: Equatable {
                 nil
             )
         case "manageNamedWorkspaces:": return ("Save and reopen folders, file references, views and searches", nil)
+        case "stopSuggestingTasks": return ("Cancel the current scan of selected notes", nil)
+        case "suggestTasks": return ("Review possible Reminders from selected English meeting notes", nil)
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "dragSelectionFile:": return ("Drag or save selected text as a new text or Markdown file", nil)
         case "dragExcerpt:": return ("Prepares the selection as styled and plain text for dragging", nil)
