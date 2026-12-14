@@ -2422,6 +2422,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return matchesSourceContext(item) && canStartReviewedPaste(markdown: true)
         case #selector(pasteWithPreview(_:)):
             return matchesSourceContext(item) && canStartReviewedPaste(markdown: false)
+        case #selector(extractScreenshotText(_:)): return matchesSourceContext(item) && canExtractScreenshotText
         case #selector(chooseFileReference(_:)): return canChooseFileReference
         case #selector(copyLinkToThisLine(_:)): return matchesSourceContext(item) && canCopyLinkToThisLine
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument

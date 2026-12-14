@@ -383,6 +383,8 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Reading statistics") { try readingStatistics(root: root) }
         Checks.section("Paste Web Link") { try pasteWebLink(root: root) }
         Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
+        Checks.section("Screenshot recognition") { try ScreenshotRecognitionChecks.run(root: root) }
+        Checks.section("Screenshot review") { try screenshotReview(root: root) }
         Checks.section("Collect and review excerpts") { try collectExcerpts(root: root) }
         Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
@@ -1074,6 +1076,244 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         cancel?.performClick(nil)
         wait("preview review canceled") { window.attachedSheet == nil }
         check(editor.revision == revision && editor.text == "before after\r\n", "Cancel preserves document bytes")
+    }
+
+    private static func screenshotReview(root: URL) throws {
+        let original = "ABC old\r\n"
+        let (doc, tab) = try open("review.txt", original, in: root.appendingPathComponent("image-review"))
+        let editor = tab.activeEditor
+        let parent = try requireValue(tab.hostWindow, "screenshot parent")
+        defer {
+            FormPanel.visible.first { $0.window === parent.attachedSheet }?.close()
+            doc.close()
+        }
+        _ = parent.makeFirstResponder(editor.rotorTextView)
+        let menu = NSMenu(title: "Typing")
+        let command = menu.addItem(
+            withTitle: "Extract Screenshot Text…",
+            action: #selector(EditorWindowController.extractScreenshotText(_:)), keyEquivalent: "")
+        command.target = tab
+        editor.readOnly = true
+        check(!tab.validateMenuItem(command), "076 read-only Source unavailable")
+        editor.readOnly = false
+        check(tab.validateMenuItem(command), "076 writable Source command available")
+        let palette = CommandDiscovery()
+        let captured = try requireValue(palette.commands(in: menu).first, "screenshot palette command")
+        try require(editor.setSelectionAnchor(7, caret: 4), "select backwards")
+        check(
+            captured.row.enabled && !palette.perform(captured, in: menu) && parent.attachedSheet == nil,
+            "076 stale palette cannot start recognition")
+        let pixels = try requireValue(
+            CGContext(
+                data: nil, width: 300, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
+            "image for deterministic review")
+        let reading = ScreenshotReading(
+            image: pixels,
+            lines: [
+                .init(text: "First", bounds: CGRect(x: 0.1, y: 0.75, width: 0.5, height: 0.15), confidence: 1),
+                .init(text: "e\u{301} 👩‍💻", bounds: CGRect(x: 0.2, y: 0.3, width: 0.55, height: 0.2), confidence: 0.3)
+            ])
+        func control<T: NSView>(_ name: String, _ type: T.Type) throws -> T {
+            let views = MarkdownDocumentLinkChecks.views(parent.attachedSheet?.contentView)
+            return try requireValue(views.first { $0.identifier?.rawValue == "screenshot." + name } as? T, name)
+        }
+        func click(_ name: String, closes: Bool = false) throws {
+            let button = try control(name, NSButton.self)
+            try require(button.isEnabled, "screenshot action enabled: " + name)
+            button.performClick(nil)
+            if closes { try require(wait("close screenshot review") { parent.attachedSheet == nil }, "sheet closed") }
+        }
+        func start(_ run: @escaping @Sendable () async throws -> ScreenshotReading) throws {
+            _ = parent.makeFirstResponder(editor.rotorTextView)
+            let target = try requireValue(PasteInsertion(tab, markdown: false), "capture Source")
+            ScreenshotReview(tab, target: target).show(in: parent, recognize: run)
+        }
+        func begin() throws -> NSTextView {
+            try start { reading }
+            let text = try control("text", NSTextView.self)
+            try require(wait("editable review") { text.isEditable }, "screenshot completed")
+            return text
+        }
+        let before = editor.revision
+        let wide = try requireValue(
+            CGContext(
+                data: nil, width: 3200, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
+            "wide screenshot line")
+        let long = String(repeating: "pair ", count: 65) + "suffix"
+        try start {
+            ScreenshotReading(
+                image: wide,
+                lines: [
+                    .init(text: long, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), confidence: 1)
+                ])
+        }
+        let wideText = try control("text", NSTextView.self)
+        try require(wait("wide reading") { wideText.isEditable }, "wide review")
+        let viewport = try control("viewport", NSScrollView.self)
+        let sheet = try requireValue(parent.attachedSheet, "wide line review")
+        sheet.setContentSize(sheet.contentMinSize)
+        sheet.layoutIfNeeded()
+        let sourceLine = try control("original", NSTextField.self)
+        check(sourceLine.isSelectable && sourceLine.stringValue.contains("suffix"), "076 complete original reading")
+        check(
+            sourceLine.accessibilityValue()?.contains("suffix") == true,
+            "076 original accessibility value includes suffix")
+        func key(_ code: UInt16, _ value: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            sheet.sendEvent(
+                try requireValue(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags,
+                        timestamp: 0, windowNumber: sheet.windowNumber, context: nil, characters: value,
+                        charactersIgnoringModifiers: value, isARepeat: false, keyCode: code), "image key"))
+        }
+        try key(48, "\t", .shift)
+        check(sourceLine.currentEditor() === sheet.firstResponder, "076 Shift-Tab reaches original reading")
+        try key(48, "\t", .shift)
+        let picture = try control("crop", NSImageView.self)
+        print(
+            "076 image focus", String(describing: sheet.firstResponder.map { type(of: $0) }), picture.frame,
+            viewport.contentSize)
+        check(sheet.firstResponder === picture, "076 Shift-Tab reaches image")
+        try key(124, "\u{f703}")
+        check(viewport.contentView.bounds.minX > 0, "076 keyboard pans a long line")
+        try key(119, "\u{f72b}")
+        check(viewport.contentView.bounds.maxX == viewport.documentView?.frame.maxX, "076 End reaches last pixels")
+        try key(115, "\u{f729}")
+        check(viewport.contentView.bounds.minX == 0, "076 Home restores initial pixels")
+        try key(48, "\t")
+        try key(48, "\t")
+        check(sheet.firstResponder === wideText, "076 Tab returns to corrections")
+        try click("whole")
+        sheet.layoutIfNeeded()
+        check(
+            viewport.contentView.bounds.minX == 0 && viewport.documentView?.frame.width == viewport.contentSize.width,
+            "076 Full Image returns to fit")
+        try click("cancel", closes: true)
+        let pending = Box<CheckedContinuation<ScreenshotReading, Never>?>(nil)
+        try start { await withCheckedContinuation { pending.value = $0 } }
+        try require(wait("entered recognition") { pending.value != nil }, "waiting for simulated return")
+        check(
+            (try control("cancel", NSButton.self)).title == "Stop" && !(try control("insert", NSButton.self)).isEnabled,
+            "076 Stop before recognition, no insertion")
+        try click("cancel", closes: true)
+        let first = try begin()
+        pending.value?.resume(returning: reading)
+        settle(0.05)
+        check(
+            parent.attachedSheet === first.window && editor.revision == before,
+            "076 stopped result cannot affect a newer review")
+        let insert = try control("insert", NSButton.self)
+        let cancel = try control("cancel", NSButton.self)
+        let caption = try control("location", NSTextField.self)
+        let crop = try control("crop", NSImageView.self)
+        check(
+            caption.stringValue == "Check line 2 of 2" && crop.image != nil && first.string == "First\ne\u{301} 👩‍💻",
+            "076 uncertain line first with original crop and editable text")
+        check(
+            insert.title == "Replace Selection" && insert.keyEquivalent.isEmpty && cancel.keyEquivalent == "\u{1b}"
+                && first.window?.firstResponder === first && first.isEditable && !first.isRichText,
+            "076 accessible initial focus, Escape and explicit replacement")
+        try click("previous")
+        check(
+            caption.stringValue == "Image line 1 of 2" && !(try control("previous", NSButton.self)).isEnabled,
+            "076 previous image line and first boundary")
+        try click("next")
+        try click("whole")
+        check(
+            caption.stringValue == "Full Image" && !(try control("next", NSButton.self)).isEnabled,
+            "076 full image suspends navigation")
+        first.insertText(String(repeating: "x", count: 65537), replacementRange: NSRange(location: 0, length: 0))
+        check(first.string.hasPrefix("First"), "076 oversized correction refused")
+        first.insertText("Corrected", replacementRange: NSRange(location: 0, length: 5))
+        check(
+            first.string.hasPrefix("Corrected") && editor.revision == before,
+            "076 staged correction does not edit Source")
+        try click("whole")
+        let originalLine = try control("original", NSTextField.self)
+        check(
+            originalLine.stringValue.contains("👩‍💻") && first.string.hasPrefix("Corrected"),
+            "076 changing the crop preserves corrections and identifies the original line")
+        first.undoManager?.undo()
+        check(first.string.hasPrefix("First") && editor.revision == before, "076 independent review Undo")
+        try click("cancel", closes: true)
+        check(
+            editor.selectionAnchor == 7 && editor.selectionCaret == 4 && editor.utf8Data == Data(original.utf8),
+            "076 Cancel keeps reversed selection and exact bytes")
+        let staleText = try begin()
+        try require(editor.setSelectionAnchor(0, caret: 0), "change selection")
+        try click("insert")
+        check(
+            !(try control("insert", NSButton.self)).isEnabled && editor.revision == before,
+            "076 stale destination refused")
+        staleText.insertText("correct", replacementRange: NSRange(location: 0, length: 5))
+        check(
+            FormPanel.visible.first { $0.window === parent.attachedSheet }?.validation.stringValue.contains("Source")
+                == true
+                && staleText.string.hasPrefix("correct"), "076 editing after a stale refusal keeps an explanation")
+        staleText.insertText(String(repeating: "x", count: 65537), replacementRange: NSRange(location: 0, length: 0))
+        check(
+            FormPanel.visible.first { $0.window === parent.attachedSheet }?.validation.stringValue.contains("Source")
+                == true && staleText.string.hasPrefix("correct"), "076 rejected input preserves stale explanation")
+        try click("cancel", closes: true)
+        let over = try begin()
+        over.string = String(repeating: "A", count: 65535) + "\n"
+        try click("insert")
+        check(parent.attachedSheet != nil && editor.revision == before, "076 CRLF expansion checked at commit")
+        over.string = String(repeating: "a\r\n", count: 256)
+        try click("insert")
+        check(parent.attachedSheet != nil && editor.revision == before, "076 excessive corrected lines refused")
+        over.string = "a\0b"
+        try click("insert")
+        check(parent.attachedSheet != nil && editor.revision == before, "076 corrected null refused")
+        try click("cancel", closes: true)
+        try doc.convertEncoding(to: "latin1")
+        let unrepresentable = try begin()
+        try click("insert")
+        check(
+            parent.attachedSheet != nil && unrepresentable.string.contains("👩‍💻") && editor.revision == before,
+            "076 encoding refusal preserves corrections and Source")
+        try click("cancel", closes: true)
+        try doc.convertEncoding(to: "utf8")
+        let services = try requireValue(EditorServices.current, "screenshot termination guard")
+        _ = try begin()
+        EditorServices.current?.reviewingTermination = { true }
+        defer { EditorServices.current = services }
+        try click("insert")
+        check(editor.revision == before && parent.attachedSheet != nil, "076 Quit review prevents insertion")
+        EditorServices.current = services
+        try click("cancel", closes: true)
+        let macros = try requireValue(EditorServices.current?.macros, "screenshot macro tests")
+        _ = try begin()
+        macros.startRecording()
+        try click("insert")
+        check(editor.revision == before && macros.recordingStatus == .recording, "076 commit protects a new recording")
+        try click("cancel", closes: true)
+        _ = parent.makeFirstResponder(editor.rotorTextView)
+        check(!tab.canExtractScreenshotText, "076 cannot start during recording")
+        rejects("076 no macro step", message: "No supported editing actions were recorded.") {
+            _ = try macros.finishRecording()
+        }
+        try require(editor.setSelectionAnchor(7, caret: 4), "restore reversed selection")
+        let review = try begin()
+        review.insertText("NEW", replacementRange: NSRange(location: 0, length: 5))
+        try click("insert", closes: true)
+        let expected = Data("ABC NEW\r\ne\u{301} 👩‍💻\r\n".utf8)
+        check(editor.utf8Data == expected, "076 exact corrected selection with destination line endings")
+        editor.executeCommand(undo)
+        check(editor.utf8Data == Data(original.utf8), "076 one Undo restores exact bytes")
+        editor.executeCommand(redo)
+        check(editor.utf8Data == expected, "076 Redo reproduces corrected text")
+        editor.executeCommand(undo)
+        try start { throw ScreenshotRecognition.Failure.noText }
+        try require(
+            wait("recognition error") { (try? control("cancel", NSButton.self).title) == "Cancel" },
+            "error delivered")
+        check(
+            !(try control("insert", NSButton.self)).isEnabled && editor.utf8Data == Data(original.utf8),
+            "076 empty result has no edit")
+        try click("cancel", closes: true)
     }
 
     private static func collectExcerpts(root: URL) throws {

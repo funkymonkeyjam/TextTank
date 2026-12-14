@@ -166,3 +166,7 @@ This native addition shares the existing Markdown (061), details (062), prose (1
 ## Portable snippets and rules (128)
 
 Native addition. Sources/Automations/PortableTools.swift owns the format and copy plan. PortableToolStore.swift, PortableToolsReview.swift and AutomationController.swift own guarded storage, review and menu routing. Sources/TextTankApp/AppDelegate.swift protects publication. Sources/Languages/SnippetController.swift preserves manager ownership. Tests/AutomationChecks.swift, Tests/AutomationControllerChecks.swift, Tests/DocumentWindowMenuChecks.swift, Tests/DocumentPinningChecks.swift and Tests/Audit29IntentChecks.swift cover the model, native workflows and command inventory. No change to reference capability dispositions.
+
+## Extract screenshot text (076)
+
+Native addition. Sources/TextTankApp/ScreenshotRecognition.swift and ScreenshotReview.swift handle a chosen image and its review. MainMenu.swift, CommandDiscovery.swift and EditorWindowController.swift expose the command. Sources/Preview/ReviewedPaste.swift owns guarded insertion. Tests/ScreenshotRecognitionChecks.swift, Tests/PreviewNativeChecks.swift, Tests/DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json cover synthetic recognition, review, data safety and placement. This addition leaves reference parity claims unchanged. DS-D4, DS-20–26, DS-41–45, DS-70–74, DS-90–92, DS-97 and DS-107 apply.

@@ -15505,6 +15505,358 @@
           }
         }
       }
+    },
+    "screenshot.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract Screenshot Text…"
+          }
+        }
+      }
+    },
+    "screenshot.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognize Text"
+          }
+        }
+      }
+    },
+    "screenshot.pick": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local PNG or JPEG to review its text on this Mac."
+          }
+        }
+      }
+    },
+    "screenshot.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extract Screenshot Text"
+          }
+        }
+      }
+    },
+    "screenshot.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous"
+          }
+        }
+      }
+    },
+    "screenshot.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        }
+      }
+    },
+    "screenshot.whole": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Image"
+          }
+        }
+      }
+    },
+    "screenshot.working": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognizing text on this Mac. The first image may take a moment…"
+          }
+        }
+      }
+    },
+    "screenshot.prevLine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous image line"
+          }
+        }
+      }
+    },
+    "screenshot.nextLine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next image line"
+          }
+        }
+      }
+    },
+    "screenshot.crop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source crop"
+          }
+        }
+      }
+    },
+    "screenshot.text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized text"
+          }
+        }
+      }
+    },
+    "screenshot.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "screenshot.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the text before inserting it. Names, numbers and commands can be misread."
+          }
+        }
+      }
+    },
+    "screenshot.uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check line %ld of %ld"
+          }
+        }
+      }
+    },
+    "screenshot.line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image line %ld of %ld"
+          }
+        }
+      }
+    },
+    "screenshot.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Screenshot Text"
+          }
+        }
+      }
+    },
+    "screenshot.error.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text recognition is still finishing. Try again in a moment."
+          }
+        }
+      }
+    },
+    "screenshot.error.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a readable image downloaded to this Mac, without links."
+          }
+        }
+      }
+    },
+    "screenshot.error.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image changed while it was being read. Choose it again."
+          }
+        }
+      }
+    },
+    "screenshot.error.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an intact, single-frame PNG or JPEG image."
+          }
+        }
+      }
+    },
+    "screenshot.error.size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an image up to 16 MiB and 16 megapixels, with each side at most 8,192 pixels."
+          }
+        }
+      }
+    },
+    "screenshot.error.recognition": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac couldn’t read the text. Try a smaller, clearer image."
+          }
+        }
+      }
+    },
+    "screenshot.error.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text was recognized. Try a clearer image. Language support varies."
+          }
+        }
+      }
+    },
+    "screenshot.error.text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The result exceeds 256 lines or 64 KiB of text. Choose a smaller crop."
+          }
+        }
+      }
+    },
+    "screenshot.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reviews text recognized on this Mac from a chosen image before insertion"
+          }
+        }
+      }
+    },
+    "screenshot.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original reading  %@"
+          }
+        }
+      }
+    },
+    "screenshot.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep corrections within 256 lines and 64 KiB including the document’s line endings."
+          }
+        }
+      }
+    },
+    "screenshot.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish entering the text and remove any null characters before inserting."
+          }
+        }
+      }
+    },
+    "screenshot.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source is no longer available for this edit. Cancel and choose the image again."
+          }
+        }
+      }
+    },
+    "screenshot.viewport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image review"
+          }
+        }
+      }
+    },
+    "screenshot.pan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the Left and Right Arrow keys to scroll a wide line."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

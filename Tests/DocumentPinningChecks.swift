@@ -1404,7 +1404,7 @@ extension DocumentChecks {
                     "toggleSpeechHighlight:",
                     "copyForThisMacOnly:", "collectExcerpt:", "reviewExcerpts:",
                     "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
-                    "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:"
+                    "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:", "extractScreenshotText:"
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
                 })

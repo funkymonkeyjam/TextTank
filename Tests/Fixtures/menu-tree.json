@@ -2106,11 +2106,20 @@
     "title" : "Insert File Reference…"
   },
   {
-    "action" : "manageSnippets:",
+    "action" : "extractScreenshotText:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.23.7",
+    "target" : "responder",
+    "title" : "Extract Screenshot Text…"
+  },
+  {
+    "action" : "manageSnippets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.8",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },
@@ -2119,7 +2128,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.8",
+    "position" : "2.23.9",
     "target" : "explicit",
     "title" : "Emoji & Symbols"
   },

@@ -190,3 +190,7 @@ After scripts/build.sh run scripts/test-automation-ui.sh and scripts/test-docume
 ## File Information (122)
 
 For 122 Availability status, run `scripts/test-documents.sh` after the Debug build. The File Information checks use disposable files and injected provider reports. Timing lines cover twenty metadata checks and one hundred unchanged inspector updates. These checks do not require a cloud account, alter provider settings or establish live transfer performance.
+
+## Extract screenshot text (076)
+
+Run scripts/test-preview-ui.sh and scripts/test-documents.sh after a Debug build. ScreenshotRecognitionChecks generates local synthetic images and measures a real Vision request. A new isolated home may need time to initialize the framework. PreviewNativeChecks separately supplies deterministic readings to test the review, late results, correction limits, stale destinations, recording, termination, encoding and Undo. DocumentPinningChecks and the menu fixture cover command placement. These checks do not establish recognition quality across fonts, scripts and layouts or physical accessibility.
