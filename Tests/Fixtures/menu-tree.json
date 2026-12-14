@@ -792,11 +792,38 @@
     "title" : ""
   },
   {
-    "action" : "copyLinkToThisLine:",
+    "action" : "collectExcerpt:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.6.3",
+    "target" : "responder",
+    "title" : "Add to Excerpts"
+  },
+  {
+    "action" : "reviewExcerpts:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.4",
+    "target" : "responder",
+    "title" : "Collected Excerpts…"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.5",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "copyLinkToThisLine:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.6.6",
     "target" : "responder",
     "title" : "Copy Link to This Line"
   },
@@ -805,7 +832,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.4",
+    "position" : "2.6.7",
     "target" : "responder",
     "title" : "Copy Link to Selection"
   },
@@ -814,7 +841,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.5",
+    "position" : "2.6.8",
     "target" : "responder",
     "title" : "Copy Link to Symbol…"
   },
@@ -823,7 +850,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.6",
+    "position" : "2.6.9",
     "target" : "responder",
     "title" : "Copy Link to Heading"
   },
@@ -832,7 +859,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.6.7",
+    "position" : "2.6.10",
     "target" : "responder",
     "title" : ""
   },
@@ -841,7 +868,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "copyPathAs",
-    "position" : "2.6.8",
+    "position" : "2.6.11",
     "target" : "explicit",
     "title" : "Copy Path As…"
   },

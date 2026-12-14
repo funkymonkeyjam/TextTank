@@ -167,6 +167,9 @@ extension AppDelegate {
         copyOptions.addItem(SourceAction.localCopy.item())
         copyOptions.addItem(PreviewFormattedProse.menuItem())
         copyOptions.addItem(.separator())
+        copyOptions.addItem(SourceAction.collect.item())
+        copyOptions.addItem(SourceAction.excerpts.item())
+        copyOptions.addItem(.separator())
         copyOptions.addItem(SourceAction.lineLink.item())
         copyOptions.addItem(SourceAction.rangeLink.item())
         copyOptions.addItem(SourceAction.symbolLink.item())
@@ -641,7 +644,8 @@ extension NSMenu {
 }
 
 @MainActor enum SourceAction: CaseIterable {
-    case share, dragExcerpt, localCopy, lineLink, rangeLink, symbolLink, spellSelection, spellDocument
+    case share, dragExcerpt, localCopy, collect, excerpts, lineLink, rangeLink, symbolLink, spellSelection,
+        spellDocument
 
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
@@ -654,6 +658,15 @@ extension NSMenu {
             title = Strings.text("share.excerpt.command", "Drag Excerpt…")
             action = #selector(EditorWindowController.dragExcerpt(_:))
             help = "Drag a copy of up to 32 KiB of selected text with its formatting."
+        case .collect:
+            title = Strings.text("excerpts.add", "Add to Excerpts")
+            action = #selector(EditorWindowController.collectExcerpt(_:))
+            help = Strings.text(
+                "excerpts.addHelp", "Keep one selection until removed or you quit. Up to 64 excerpts and 64 KiB total.")
+        case .excerpts:
+            title = Strings.text("excerpts.review", "Collected Excerpts…")
+            action = #selector(EditorWindowController.reviewExcerpts(_:))
+            help = Strings.text("excerpts.reviewHelp", "Arrange, clear or insert excerpts without using the clipboard.")
         case .localCopy:
             title = "Copy for This Mac Only"
             action = #selector(EditorWindowController.copyForThisMacOnly(_:))

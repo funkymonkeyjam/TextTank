@@ -16,6 +16,7 @@ final class WorkspaceWindowController: NSWindowController, NSToolbarDelegate, NS
         fallback = host
         return host
     }
+    var excerpts = CollectedExcerpts()
     private(set) var model = TabWorkspace()
     private(set) var tabSelection = TabSelectionState()
     private var entries: [TabID: EditorWindowController] = [:]

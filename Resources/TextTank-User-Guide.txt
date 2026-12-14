@@ -10,6 +10,13 @@ Drop a file from Finder onto the workspace, choose File → Open…, or create a
 
 When a large text file takes time to open, the editor’s status row shows progress and offers Cancel. If you open a file from Finder before an editor window is visible, progress appears in a temporary window. Cancel leaves your other documents open.
 
+Collecting excerpts across tabs
+Select one passage in Source and choose Edit → Copy Options → Add to Excerpts. Repeat in any tab, including read-only documents. You can also use the Source context menu or Command Palette. TextTank keeps up to 64 excerpts totaling 64 KiB of UTF-8 text in memory. Repeated selections count separately. Closing a source tab keeps its excerpts available. Copy and Paste work as usual.
+
+Stop any macro recording, then place the caret in a writable document or select text to replace. Choose Edit → Copy Options → Collected Excerpts…. Use the arrow keys to select an excerpt and Tab to reach Move Up, Move Down, Remove and Clear All. Choose a separator and check the preview. New Line and Blank Line use the destination’s line ending. If the result exceeds 64 KiB, shorten the separator or remove an excerpt.
+
+Choose Insert or Replace Selection to apply the text in one edit and keep the revised list. Command-Z undoes the document edit. Done keeps list changes without inserting. Cancel or Escape abandons the list changes. To empty the list, choose Clear All and then Done. Quitting also clears the list. Inserted text stays in its document and follows the usual save and recovery settings.
+
 Collecting passages in a file
 Select a passage and choose File → Append Selection to File…. Pick an existing text file, such as Research Notes.md. TextTank adds the passage on a new line at the end and keeps your place in the source. A clean destination is saved immediately. If its tab already has unsaved edits, the passage joins those edits. Use Command-S in that tab when you are ready. Undo in the destination removes the append in one step. Select Keep as a favorite in the file picker to keep up to eight destinations. On the next append, check the path and choose Append. Choose Other File lets you browse again. Remove Favorite removes the shortcut from the list.
 

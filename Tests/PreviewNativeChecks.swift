@@ -383,6 +383,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Reading statistics") { try readingStatistics(root: root) }
         Checks.section("Paste Web Link") { try pasteWebLink(root: root) }
         Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
+        Checks.section("Collect and review excerpts") { try collectExcerpts(root: root) }
         Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
         Checks.section("mode round trip") { try modeRoundTrip(root: root, app: app) }
         Checks.section("preview selection maps to source") { try previewSelection(root: root, listener: listener) }
@@ -1073,6 +1074,250 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         cancel?.performClick(nil)
         wait("preview review canceled") { window.attachedSheet == nil }
         check(editor.revision == revision && editor.text == "before after\r\n", "Cancel preserves document bytes")
+    }
+
+    private static func collectExcerpts(root: URL) throws {
+        let folder = root.appendingPathComponent("excerpts")
+        let passage = "e\u{301} 👩‍💻\n$1 literal\rالعربية"
+        let (source, from) = try open("from.txt", passage, in: folder)
+        let window = try requireValue(from.hostWindow, "excerpt workspace")
+        let reader = from.activeEditor
+        _ = window.makeFirstResponder(reader.rotorTextView)
+        reader.readOnly = true
+        check(!from.canReviewExcerpts && !from.canCollectExcerpt, "empty collection and caret are ineligible")
+        try require(reader.setSelectionAnchor(reader.byteLength, caret: 0), "read-only backward excerpt")
+        let revision = reader.revision
+        let board = NSPasteboard.withUniqueName()
+        board.setString("unchanged", forType: .string)
+        let generation = board.changeCount
+        let prior = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        var accesses = 0
+        effects.generalPasteboard = {
+            accesses += 1
+            return board
+        }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            RuntimeEnvironment.dependencies = prior
+            board.releaseGlobally()
+            if !source.isClosed { source.close() }
+        }
+        try require(from.canCollectExcerpt, "read-only selection can be collected")
+        from.collectExcerpt(nil)
+        from.collectExcerpt(nil)
+        check(
+            reader.revision == revision && reader.selectionAnchor == reader.byteLength && reader.selectionCaret == 0
+                && reader.utf8Data == Data(passage.utf8) && reader.readOnly,
+            "repeated collection preserves the exact source and selection")
+
+        let original = "ABC old\r\n"
+        let (document, tab) = try open("to.txt", original, in: folder)
+        defer { document.close() }
+        source.close()
+        let editor = tab.activeEditor
+        _ = window.makeFirstResponder(editor.rotorTextView)
+        try require(editor.setSelectionAnchor(0, caret: 3), "select second passage in another tab")
+        tab.collectExcerpt(nil)
+        let discovery = CommandDiscovery()
+        let menu = NSMenu(title: "Copy Options")
+        for action in [SourceAction.collect, .excerpts] {
+            let item = action.item()
+            item.target = tab
+            menu.addItem(item)
+        }
+        let captured = discovery.commands(in: menu)
+        try require(captured.count == 2 && captured.allSatisfy { $0.row.enabled }, "enabled excerpt palette commands")
+        let context =
+            editor.sourceActions?().filter {
+                $0.action == #selector(EditorWindowController.collectExcerpt(_:))
+                    || $0.action == #selector(EditorWindowController.reviewExcerpts(_:))
+            } ?? []
+        try require(editor.setSelectionAnchor(7, caret: 4), "select replacement backwards")
+        check(context.count == 2 && context.allSatisfy { !tab.validateMenuItem($0) }, "stale excerpt context refused")
+        check(
+            captured.allSatisfy { !discovery.perform($0, in: menu) } && window.attachedSheet == nil,
+            "stale excerpt palette cannot switch passages")
+        defer {
+            if let sheet = window.attachedSheet, sheet.identifier?.rawValue == "excerpts.review" {
+                FormPanel.visible.first { $0.window === sheet }?.close()
+            }
+        }
+        func control<T: NSView>(_ name: String, _ type: T.Type) throws -> T {
+            let views = MarkdownDocumentLinkChecks.views(window.attachedSheet?.contentView)
+            return try requireValue(views.first { $0.identifier?.rawValue == "excerpts." + name } as? T, name)
+        }
+        @discardableResult func begin(_ count: Int) throws -> NSWindow {
+            _ = window.makeFirstResponder(editor.rotorTextView)
+            try require(tab.canReviewExcerpts, "collection available for review")
+            tab.reviewExcerpts(nil)
+            let sheet = try requireValue(window.attachedSheet, "excerpt sheet")
+            try require(sheet.identifier?.rawValue == "excerpts.review", "owned excerpt review")
+            try require(try control("table", NSTableView.self).numberOfRows == count, "expected \(count) excerpts")
+            return sheet
+        }
+        func click(_ name: String, closes: Bool = false) throws {
+            let button = try control(name, NSButton.self)
+            try require(button.isEnabled, "enabled excerpt action " + name)
+            button.performClick(nil)
+            if closes {
+                try require(wait("finish " + name, timeout: 4) { window.attachedSheet == nil }, "review closed")
+            }
+        }
+        func choose(_ index: Int) throws {
+            let menu = try control("separator", NSPopUpButton.self)
+            let action = try requireValue(menu.action, "separator action")
+            menu.selectItem(at: index)
+            try require(NSApp.sendAction(action, to: menu.target, from: menu), "change separator")
+        }
+        func expect(_ text: String) throws {
+            let preview = try control("preview", NSTextView.self)
+            check(
+                !preview.isEditable && preview.string.utf8.elementsEqual(text.utf8), "exact read-only excerpt preview")
+        }
+        let sheet = try begin(3)
+        let table = try control("table", NSTableView.self)
+        let insert = try control("insert", NSButton.self)
+        let cancel = try control("cancel", NSButton.self)
+        let preview = try control("preview", NSTextView.self)
+        check(
+            table.accessibilityLabel()?.isEmpty == false && preview.accessibilityLabel()?.isEmpty == false
+                && cancel.keyEquivalent == "\u{1b}" && insert.keyEquivalent != "\r"
+                && insert.title == "Replace Selection",
+            "named excerpt controls, Escape and explicit selection replacement")
+        check(sheet.firstResponder === table, "excerpt order receives initial keyboard focus")
+        try outputTab(sheet, backward: true)
+        check(sheet.firstResponder === insert, "Shift-Tab reaches selection replacement")
+        try outputTab(sheet)
+        check(sheet.firstResponder === table, "Tab returns to excerpt order")
+        try expect([passage, passage, "ABC"].joined(separator: "\r\n"))
+        try inspectReview(
+            sheet, name: "excerpts",
+            identifiers: [
+                "excerpts.up", "excerpts.down", "excerpts.remove", "excerpts.clear", "excerpts.separator",
+                "excerpts.cancel", "excerpts.done", "excerpts.insert"
+            ])
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        try click("up")
+        try choose(3)
+        try expect([passage, "ABC", passage].joined(separator: "\r\n\r\n"))
+        try click("clear")
+        check(table.numberOfRows == 0 && !insert.isEnabled, "staged Clear empties the list and disables insertion")
+        let done = try control("done", NSButton.self)
+        let notice = try control("notice", NSTextField.self)
+        check(
+            done.hasDestructiveAction && done.keyEquivalent.isEmpty && notice.stringValue.contains("3 excerpts"),
+            "Clear is reviewed and Return cannot commit it")
+        try click("cancel", closes: true)
+        check(
+            editor.selectionAnchor == 7 && editor.selectionCaret == 4 && editor.utf8Data == Data(original.utf8),
+            "Cancel preserves selection and destination")
+        try begin(3)
+        try expect([passage, passage, "ABC"].joined(separator: "\r\n"))
+        try control("table", NSTableView.self).selectRowIndexes([2], byExtendingSelection: false)
+        try click("up")
+        try choose(1)
+        let joined = [passage, "ABC", passage].joined(separator: " ")
+        try expect(joined)
+        try click("insert", closes: true)
+        check(editor.utf8Data == Data(("ABC " + joined + "\r\n").utf8), "one exact literal replacement across tabs")
+        editor.executeCommand(undo)
+        check(editor.utf8Data == Data(original.utf8), "one Undo restores the destination")
+        try require(editor.setSelectionAnchor(0, caret: 0), "new insertion point")
+        try begin(3)
+        try choose(0)
+        try expect(passage + "ABC" + passage)
+        let beforeStale = editor.revision
+        try require(editor.setSelectionAnchor(1, caret: 1), "move caret during review")
+        try click("insert")
+        try choose(1)
+        check(!(try control("insert", NSButton.self)).isEnabled, "stale excerpt target disables insertion")
+        check(editor.revision == beforeStale && editor.utf8Data == Data(original.utf8), "stale insertion refused")
+        try click("cancel", closes: true)
+        try document.convertEncoding(to: "latin1")
+        try begin(3)
+        try click("insert")
+        check(
+            window.attachedSheet != nil && editor.revision == beforeStale && editor.utf8Data == Data(original.utf8),
+            "unrepresentable excerpts leave the document and review intact")
+        try click("cancel", closes: true)
+        try document.convertEncoding(to: "utf8")
+        let macros = try requireValue(EditorServices.current?.macros, "excerpt macro guard")
+        _ = window.makeFirstResponder(editor.rotorTextView)
+        macros.startRecording()
+        try begin(3)
+        check(
+            !(try control("insert", NSButton.self)).isEnabled && macros.recordingStatus == .recording,
+            "excerpt review protects an active macro")
+        try click("cancel", closes: true)
+        rejects("excerpt review records no macro step", message: "No supported editing actions were recorded.") {
+            _ = try macros.finishRecording()
+        }
+        try begin(3)
+        let saved = tab.host.excerpts
+        try require(tab.host.excerpts.add("new"), "simulate independent list update")
+        try click("insert")
+        try choose(1)
+        check(!(try control("insert", NSButton.self)).isEnabled, "separator change cannot revive a stale collection")
+        let staleDone = try control("done", NSButton.self)
+        check(
+            editor.revision == beforeStale && tab.host.excerpts.items.last == "new" && !staleDone.isEnabled,
+            "stale collection cannot overwrite a newer list")
+        try click("cancel", closes: true)
+        tab.host.excerpts = saved
+        editor.readOnly = true
+        try begin(3)
+        check(!(try control("insert", NSButton.self)).isEnabled, "read-only review cannot insert")
+        try control("table", NSTableView.self).selectRowIndexes([1], byExtendingSelection: false)
+        try click("remove")
+        let removal = try control("notice", NSTextField.self)
+        check(
+            removal.stringValue.contains("1 excerpt") && !removal.stringValue.contains("1 excerpts"),
+            "single removal notice")
+        try click("done", closes: true)
+        try begin(2)
+        try choose(0)
+        try expect(passage + passage)
+        try click("clear")
+        try click("done", closes: true)
+        editor.readOnly = false
+        _ = window.makeFirstResponder(editor.rotorTextView)
+        check(!tab.canReviewExcerpts && editor.revision == beforeStale, "Done commits only collection changes")
+
+        // Each half is 32 KiB. One more ASCII byte or any separator exceeds the output limit.
+        let half = String(repeating: "é\nx", count: 8192)
+        try require(editor.setSelectionAnchor(0, caret: 0) && editor.replaceSelection(half), "limit fixture")
+        try require(editor.setSelectionAnchor(0, caret: half.utf8.count), "half the UTF-8 capacity")
+        tab.collectExcerpt(nil)
+        tab.collectExcerpt(nil)
+        try require(editor.setSelectionAnchor(half.utf8.count, caret: half.utf8.count + 1), "extra ASCII byte")
+        check(!tab.canCollectExcerpt, "one extra byte would exceed the collection limit")
+        tab.collectExcerpt(nil)
+        try begin(2)
+        try choose(1)
+        check(!(try control("insert", NSButton.self)).isEnabled, "separators count against the UTF-8 limit")
+        try choose(0)
+        try expect(half + half)
+        check(try control("insert", NSButton.self).isEnabled, "exactly 65,536 bytes fit without a separator")
+        try click("clear")
+        try click("done", closes: true)
+        _ = window.makeFirstResponder(editor.rotorTextView)
+        try require(editor.setSelectionAnchor(half.utf8.count, caret: half.utf8.count + 1), "collect ASCII byte")
+        for _ in 0..<64 { tab.collectExcerpt(nil) }
+        check(!tab.canCollectExcerpt, "a sixty-fifth excerpt is disallowed even when bytes remain")
+        tab.collectExcerpt(nil)
+        try begin(64)
+        try choose(0)
+        try expect(String(repeating: "A", count: 64))
+        try click("clear")
+        try click("done", closes: true)
+        check(
+            accesses == 0 && board.changeCount == generation && board.string(forType: .string) == "unchanged",
+            "collection, review and insertion neither request nor modify the clipboard")
+        check(
+            try Data(contentsOf: folder.appendingPathComponent("to.txt")) == Data(original.utf8)
+                && Data(contentsOf: folder.appendingPathComponent("from.txt")) == Data(passage.utf8),
+            "collection and insertion never save either file")
     }
 
     private static func dropAsReference(root: URL) throws {
