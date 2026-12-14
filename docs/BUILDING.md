@@ -186,3 +186,7 @@ After scripts/build.sh, scripts/test-automation-ui.sh checks the native final re
 ## Portable snippets and rules (128)
 
 After scripts/build.sh run scripts/test-automation-ui.sh and scripts/test-documents.sh. scripts/test.sh also covers the pure Core schema, malformed input, exact text, copy names, history and limits. The native workflow uses a private support directory, injected panel choices, store contention, a simulated second-write failure, keyboard input and light and dark review captures. Set TEXTTANK_DS107_EVIDENCE to an existing private output folder for images. Measure layout separately from sheet presentation. These checks do not authorize live service calls or certify physical accessibility.
+
+## File Information (122)
+
+For 122 Availability status, run `scripts/test-documents.sh` after the Debug build. The File Information checks use disposable files and injected provider reports. Timing lines cover twenty metadata checks and one hundred unchanged inspector updates. These checks do not require a cloud account, alter provider settings or establish live transfer performance.

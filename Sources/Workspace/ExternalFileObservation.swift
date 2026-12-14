@@ -63,6 +63,8 @@ import TextTankCore
     private var largeFile: ContentCheck?
     private var known: FileSample?
     private var candidate: Candidate?
+    /// Reuse an existing content comparison without starting a read for File Information.
+    var hasConfirmedChange: Bool { candidate != nil }
     private var attemptedAutomatic: Candidate?
     private var pendingCheckCompletions: [() -> Void] = []
     private var policy: ExternalChangePolicy

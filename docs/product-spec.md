@@ -82,6 +82,8 @@ TextTank → Services offers installed plain-text services for one focused sourc
 
 File → Document → File Information shows the active tab’s saved path, byte size, modification date and POSIX permissions alongside its current encoding, line endings and editing mode. Refresh checks the disk again. Get Info in Finder is explicit. An untitled buffer has editor information only. A restricted file can be duplicated as an independent editable draft within the existing duplication limit.
 
+122 Availability status separates unsaved editor changes from a dated check of the saved file’s presence and the provider’s upload report. File Information never requests a download. A cloud copy can predate the latest save. An absent report, denied access, a write restriction and a timeout have different meanings. Refresh checks again on demand. A changed disk version withholds transfer information and Finder access. DS-44, DS-50–52, DS-70–73, DS-84, DS-97, DS-100–101 and DS-107.
+
 Dragging the title-bar file icon offers the saved file URL. Save first to include newer edits. A missing-file notice offers File Options. Locate verifies a selected file against the last saved bytes and reconnects the open document. Save Copy writes the current editor contents separately. Keep Editing dismisses the review. Ordinary Save can recreate the original path. DS-D1, DS-42, DS-52, DS-70–73, DS-90, DS-97, DS-100 and DS-107 apply.
 
 ## Text input, accessibility and window layout

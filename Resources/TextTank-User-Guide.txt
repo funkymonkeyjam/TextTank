@@ -297,6 +297,8 @@ Inspect or locate a file
 
 Choose File > Document > File Information to see the saved file’s path, size, date and permissions. The Current Editor section shows the active tab’s encoding, line endings and editing mode. Choose Refresh to check again, or Get Info in Finder for more details. Duplicate Document opens an editable draft when a file is locked.
 
+Local save follows your edits. Availability describes the file on this Mac. Provider upload shows what the storage service reported at the time under Checked. A file can be on this Mac and still be uploading. “Cloud copy reported” means the provider has a copy. It may be an earlier version. “Not reported” means there was no upload information. Choose Refresh to check again. TextTank doesn’t start downloads or monitor transfers. If the file changed on disk, review that change before relying on its status.
+
 If TextTank offers to recover unsaved work at launch, choose Review… to see each recovery copy’s date and the original file’s state. Compare with Saved File… opens the reviewed versions side by side with no merge destination. If either version changed, make a fresh review. Use Recover Selected to open the draft as unsaved work. Closing the review leaves the recovery copy available.
 
 If the file disappears from its original location, choose File Options in the status row or File > External Changes > Check for External Changes. Keep Editing leaves your edits open. Locate reconnects a file with the last saved contents. Save Copy writes a separate file. Ordinary Save recreates the original file when its folder is available.
