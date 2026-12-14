@@ -14680,6 +14680,468 @@
           }
         }
       }
+    },
+    "portable.quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for snippets and automations to finish saving, then quit again."
+          }
+        }
+      }
+    },
+    "portable.import": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Snippets and Automations…"
+          }
+        }
+      }
+    },
+    "portable.export": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Snippets and Automations…"
+          }
+        }
+      }
+    },
+    "portable.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added the selected copies. Review them in Manage Snippets or Manage Automations."
+          }
+        }
+      }
+    },
+    "portable.exported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exported the selected snippets or automations."
+          }
+        }
+      }
+    },
+    "portable.noRules": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No rules. The input passes through unchanged."
+          }
+        }
+      }
+    },
+    "portable.commandName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A menu command uses this name."
+          }
+        }
+      }
+    },
+    "portable.review.previous": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous Page"
+          }
+        }
+      }
+    },
+    "portable.review.next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next Page"
+          }
+        }
+      }
+    },
+    "portable.review.import": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Snippets and Automations"
+          }
+        }
+      }
+    },
+    "portable.review.export": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Snippets and Automations"
+          }
+        }
+      }
+    },
+    "portable.review.addHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copies never run on import. Choose lists locally. Shortcuts and tests stay private. Remove copies in Manage Snippets or Manage Automations."
+          }
+        }
+      }
+    },
+    "portable.review.saveHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check snippet text and rule parameters for private information. Save to a new file. Reminders lists, shortcuts and test cases stay on this Mac."
+          }
+        }
+      }
+    },
+    "portable.review.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Copies"
+          }
+        }
+      }
+    },
+    "portable.review.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export…"
+          }
+        }
+      }
+    },
+    "portable.review.browse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a row to review it. Press Space to change its checkbox."
+          }
+        }
+      }
+    },
+    "portable.review.choice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include"
+          }
+        }
+      }
+    },
+    "portable.review.kind": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kind"
+          }
+        }
+      }
+    },
+    "portable.review.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "portable.review.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name on This Mac"
+          }
+        }
+      }
+    },
+    "portable.review.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snippet text or automation rules"
+          }
+        }
+      }
+    },
+    "portable.review.addCopy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Copy"
+          }
+        }
+      }
+    },
+    "portable.review.include": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include"
+          }
+        }
+      }
+    },
+    "portable.review.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@, row %@"
+          }
+        }
+      }
+    },
+    "portable.review.renamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renamed — %@"
+          }
+        }
+      }
+    },
+    "portable.review.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@ included. Press Space to change a choice. Uncheck to skip."
+          }
+        }
+      }
+    },
+    "portable.review.page": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %@ of %@"
+          }
+        }
+      }
+    },
+    "portable.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved snippets or automations changed. Keep a copy of any unsaved library edits, reopen TextTank and try again."
+          }
+        }
+      }
+    },
+    "portable.lock": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another copy of TextTank is saving changes. Try again."
+          }
+        }
+      }
+    },
+    "portable.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no saved snippets or automations to transfer."
+          }
+        }
+      }
+    },
+    "portable.unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None of these items can be reviewed."
+          }
+        }
+      }
+    },
+    "portable.newFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a new filename outside TextTank’s settings folder. Existing files are kept."
+          }
+        }
+      }
+    },
+    "portable.newerAutomation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved automation library contains other settings. Importing would remove them."
+          }
+        }
+      }
+    },
+    "portable.newerSnippet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved snippet library contains other settings. Importing would remove them."
+          }
+        }
+      }
+    },
+    "portable.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snippets were added. Automations were not saved. Import again and choose only automations."
+          }
+        }
+      }
+    },
+    "portable.progress.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing Review"
+          }
+        }
+      }
+    },
+    "portable.progress.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking snippets and automations…"
+          }
+        }
+      }
+    },
+    "portable.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "portable.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Snippets and Automations File"
+          }
+        }
+      }
+    },
+    "portable.inspect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        }
+      }
+    },
+    "portable.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a new file. Existing files won’t be replaced."
+          }
+        }
+      }
+    },
+    "portable.write": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

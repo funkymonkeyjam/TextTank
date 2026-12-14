@@ -7,7 +7,7 @@ package struct SnippetIssue: LocalizedError {
     package var errorDescription: String? { message }
 }
 
-package struct SavedSnippet: Codable, Equatable, Identifiable {
+package struct SavedSnippet: Codable, Equatable, Identifiable, Sendable {
     package var id: UUID
     package var name: String
     package var body: String
@@ -18,7 +18,7 @@ package struct SavedSnippet: Codable, Equatable, Identifiable {
     }
 }
 
-package struct SnippetLibrary: VersionedLibrary {
+package struct SnippetLibrary: VersionedLibrary, Sendable {
     package var version = 1
     package var snippets: [SavedSnippet] = []
     package init() {}

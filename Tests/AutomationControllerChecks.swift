@@ -1942,8 +1942,8 @@ final class Audit24RecoverySpy: NSObject {
                 }
                 if prose {
                     check(picker.selectedItem == nil, "063 suggested task starts with no destination")
-                    picker.selectItem(at: 0)
                 }
+                if picker.selectedItem == nil { picker.selectItem(at: 0) }
                 picked = picker.selectedItem?.representedObject as? String == "list-a"
                 review.performClick(nil)
             }
@@ -2754,6 +2754,223 @@ final class Audit24RecoverySpy: NSObject {
 
     }
 
+    static func transferProgressChecks() throws {
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.makeKeyAndOrderFront(nil)
+        defer { parent.close() }
+        var finished = false
+        let job = Task.detached { () throws -> PortableToolStore in
+            try await Task.sleep(for: .seconds(5))
+            throw FormFailure.changed
+        }
+        defer { job.cancel() }
+        Task { @MainActor in
+            defer { finished = true }
+            do {
+                _ = try await PortableToolPanels.prepare(job, parent: parent)
+                check(false, "128 stop returned a snapshot")
+            } catch is CancellationError { check(true, "128 Stop cancels preparation before review") } catch {
+                check(false, "128 wrong preparation failure")
+            }
+        }
+        guard spinUntil("128 delayed progress", { parent.attachedSheet?.identifier?.rawValue == "portable.progress" })
+        else { return }
+        let panel = try requireValue(parent.attachedSheet, "128 progress")
+        let stop = try requireValue(button("portable.stop", in: descendants(panel.contentView!)), "128 Stop button")
+        check(stop.keyEquivalent == "\u{1b}", "128 preparation offers Escape")
+        let progress = try requireValue(
+            descendants(panel.contentView!).compactMap { $0 as? NSProgressIndicator }.first, "128 progress indicator")
+        check(
+            progress.accessibilityLabel() == "Checking snippets and automations…",
+            "128 preparation names its progress indicator")
+        try recordReviewAppearances(panel, as: "128-progress")
+        stop.performClick(nil)
+        spinUntil("128 no lingering busy sheet") { finished && parent.attachedSheet == nil }
+    }
+
+    static func transferChecks() throws {
+        let support = try IsolatedSupportDirectory("PortableToolsChecks")
+        defer { support.restore() }
+        let path = AppStorage.url(.automations), snippets = AppStorage.url(.snippets)
+        let file = support.url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 810, height: 634), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        let editor = TTEditor(frame: window.contentView!.bounds)
+        window.contentView = editor
+        editor.text = "Unrelated text\r\n"
+        editor.resetUndoHistory()
+        editor.setSavePoint()
+        let revision = editor.revision
+        editor.readOnly = true
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        var runs = 0
+        let controller = AutomationController(editorProvider: { editor }, newDocument: { _ in runs += 1 })
+        controller.onInvocation = { runs += 1 }
+        var source = AutomationDefinition.remindersExample
+        source.destinationID = "private-test-list"
+        source.shortcut = "k"
+        var library = AutomationLibrary(workflows: [source])
+        library.ruleTests = [source.id.uuidString: [.init(input: "local-only", expected: "private")]]
+        try controller.persistLibrary(library)
+        let original = try Data(contentsOf: path)
+        var saved = SnippetLibrary()
+        saved.snippets = [.init(name: "Hello", body: "Hello $1\r\n"), .init(name: "Skip", body: "leave behind")]
+        let originalSnippets = try saved.encoded()
+        try originalSnippets.write(to: snippets)
+        var ready = false
+        let fingerprint = WorkspaceStore.fingerprint(original)
+        let delayed = Task.detached {
+            try await Task.sleep(for: .milliseconds(650))
+            return try PortableToolStore(storage: path, fingerprint: fingerprint, source: nil)
+        }
+        Task { @MainActor in
+            defer { ready = true }
+            do {
+                _ = try await PortableToolPanels.prepare(delayed, parent: window)
+                check(window.attachedSheet == nil, "128 delayed success releases parent for review")
+            } catch { check(false, "128 delayed preparation failed") }
+        }
+        spinUntil("128 progress before successful preparation") {
+            window.attachedSheet?.identifier?.rawValue == "portable.progress"
+        }
+        spinUntil("128 preparation finished") { ready }
+        let staleController = AutomationController(editorProvider: { editor }, newDocument: { _ in runs += 1 })
+        let commands = controller.menu().items
+        let output = try requireValue(
+            commands.first { $0.action == NSSelectorFromString("exportTools") }, "128 export command")
+        let input = try requireValue(
+            commands.first { $0.action == NSSelectorFromString("importTools") }, "128 import command")
+        controller.snippetManagerOpen = { true }
+        check(
+            !controller.validateMenuItem(output) && !controller.validateMenuItem(input),
+            "128 respects open library edits")
+        controller.snippetManagerOpen = { false }
+        controller.canStartTransfer = { false }
+        check(!controller.validateMenuItem(input), "128 refuses to start during a quit review")
+        controller.canStartTransfer = { true }
+        controller.exportInProgress = true
+        check(!controller.validateMenuItem(input), "128 respects running Reminders exports")
+        controller.exportInProgress = false
+        var completed = 0, panels = 0
+        controller.transferStatus = { _ in
+            check(controller.publishingTools, "128 normal Quit is guarded through the publication result")
+            completed += 1
+        }
+        controller.transferPanel.choose = { parent, importing in
+            check(parent === window && importing == (panels > 0), "128 requests the file choice at the correct stage")
+            panels += 1
+            return file
+        }
+        func run(_ item: NSMenuItem, cancel: Bool = false) throws {
+            let action = try requireValue(item.action, "128 transfer selector")
+            try require(
+                controller.validateMenuItem(item) && NSApp.sendAction(action, to: controller, from: item),
+                "128 invoke command")
+            check(!controller.validateMenuItem(item), "128 refuses a competing transfer")
+            guard
+                spinUntil(
+                    "128 transfer sheet opens", { window.attachedSheet?.identifier?.rawValue == "portable.review" })
+            else { return }
+            let content = try requireValue(window.attachedSheet?.contentView, "128 review content")
+            let views = descendants(content)
+            let table = try requireValue(views.compactMap { $0 as? NSTableView }.first, "128 table")
+            let accept = try requireValue(button("portable.review.accept", in: views), "128 add")
+            try require(!accept.isEnabled, "128 starts with nothing included")
+            for index in [0, table.numberOfRows - 1] {
+                let option = try requireValue(
+                    table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSButton, "128 include")
+                option.performClick(nil)
+            }
+            try require(accept.isEnabled, "128 explicit choice enables action")
+            if cancel {
+                try requireValue(button("portable.review.cancel", in: views), "128 cancel").performClick(nil)
+            } else {
+                accept.performClick(nil)
+            }
+            spinUntil("128 release of transfer state") {
+                window.attachedSheet == nil && controller.validateMenuItem(item)
+            }
+        }
+        try run(output, cancel: true)
+        check(
+            panels == 0 && completed == 0 && !FileManager.default.fileExists(atPath: file.path),
+            "128 export cancellation precedes the save panel")
+        try run(output)
+        let bytes = try Data(contentsOf: file)
+        let json = String(decoding: bytes, as: UTF8.self)
+        check(
+            completed == 1 && !json.contains("private") && !json.contains("local-only")
+                && !json.contains("leave behind"), "128 writes only reviewed public fields")
+        try run(input, cancel: true)
+        check(
+            try Data(contentsOf: path) == original && Data(contentsOf: snippets) == originalSnippets && completed == 1,
+            "128 import Cancel preserves both stores")
+        let exporter = try PortableToolStore(storage: path, fingerprint: fingerprint, source: nil)
+        rejects("128 refuses to replace an existing export") { try exporter.export([0], to: file) }
+        rejects("128 refuses the settings directory") {
+            try exporter.export([0], to: support.url.appendingPathComponent("new.json"))
+        }
+        let importer = try PortableToolStore(storage: path, fingerprint: fingerprint, source: file)
+        try PortableToolStore.withLock(at: path) {
+            rejects("128 competing lock prevents either publication") { _ = try importer.add([0, 1]) }
+        }
+        try (originalSnippets + Data(" ".utf8)).write(to: snippets)
+        rejects("128 changed snippet bytes block an automation import") { _ = try importer.add([1]) }
+        try originalSnippets.write(to: snippets)
+        try (original + Data(" ".utf8)).write(to: path)
+        rejects("128 changed automation bytes block a snippet import") { _ = try importer.add([0]) }
+        try original.write(to: path)
+        try withIsolatedSupportDirectory("PartialTransfer") { folder in
+            let automationURL = AppStorage.url(.automations, under: folder)
+            try original.write(to: automationURL)
+            let plan = try PortableToolStore(storage: automationURL, fingerprint: fingerprint, source: file)
+            rejects("128 partial failure names the committed library", message: "Snippets were added") {
+                _ = try plan.add([0, 1], beforeAutomationWrite: { throw FormFailure.changed })
+            }
+            let partial = try SnippetLibrary.decode(Data(contentsOf: AppStorage.url(.snippets, under: folder)))
+            check(
+                try partial.snippets.count == 1 && Data(contentsOf: automationURL) == original,
+                "128 partial failure retains the previous automation bytes")
+            let retry = try PortableToolStore(storage: automationURL, fingerprint: fingerprint, source: file)
+            let result = try retry.add([1])
+            check(
+                try result?.0.workflows.count == 2
+                    && SnippetLibrary.decode(Data(contentsOf: AppStorage.url(.snippets, under: folder))).snippets
+                        == partial.snippets,
+                "128 retry adds only the missing automation")
+        }
+        try run(input)
+        let after = try requireValue(AutomationLibrary.readIfPresent(at: path), "128 reloaded library")
+        let copies = try SnippetLibrary.decode(Data(contentsOf: snippets))
+        check(
+            completed == 2 && !controller.publishingTools && runs == 0 && editor.revision == revision
+                && !editor.modified && editor.readOnly,
+            "128 transfer preserves the read-only document and never runs an automation")
+        check(
+            after.workflows.count == 2 && after.workflows[0] == source && after.ruleTests == library.ruleTests
+                && after.workflows[1].destinationID == nil && after.workflows[1].shortcut == nil
+                && after.workflows[1].id != source.id,
+            "128 original tests and list persist and the imported workflow is unbound after reload")
+        check(
+            copies.snippets.count == 3 && copies.snippets.prefix(2).elementsEqual(saved.snippets)
+                && copies.snippets.last?.name == "Hello Copy", "128 adds a snippet without replacing either original")
+        check(
+            controller.menu().items.contains { $0.title == "Add to Reminders Copy" },
+            "128 immediately refreshes saved automation commands")
+        rejects("128 a stale writer cannot undo the import") { try staleController.persistLibrary(library) }
+        let list = ReminderDestination(id: "only", title: "Local", source: "Local", writable: true)
+        let picker = AutomationController.reminderDestinationAlert(
+            writable: [list], count: 1, saved: after.workflows.last?.destinationID, suggestions: false)
+        check(picker.choice.selectedItem == nil, "128 even one writable list requires a local choice")
+    }
+
     static func main() {
         Checks.run("AutomationControllerChecks") {
             let isolatedSupport = try IsolatedSupportDirectory("TextTankAutomationControllerChecks"),
@@ -2762,6 +2979,9 @@ final class Audit24RecoverySpy: NSObject {
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            Checks.section("128 preparation") { try transferProgressChecks() }
+            Checks.section("128 transfer commands") { try transferChecks() }
+            Checks.section("128 transfer review") { try portableToolsReviewChecks() }
             Checks.section("143 local rule test cases") { try ruleCaseChecks() }
             Checks.section("editable reminder review") { reminderReviewChecks() }
             Checks.section("063 previous exports") { try previousExportReviewChecks() }
@@ -2980,7 +3200,7 @@ final class Audit24RecoverySpy: NSObject {
             }
             try controller.persistLibrary(saved)
             let beforeReload = try Data(contentsOf: path)
-            let restarted = AutomationController(
+            var restarted = AutomationController(
                 editorProvider: { editor }, newDocument: { _ in fatalError("unexpected output") })
             Checks.section("restart, menu, selections and output targets") {
                 check(
@@ -3063,6 +3283,12 @@ final class Audit24RecoverySpy: NSObject {
                 check(
                     editor.text == "- eggs\n- flour" && !editor.modified && capturedNewDocument == "eggs\nflour",
                     "document input external output never mutates multi-selection editor")
+                // The separate output controller has just published a newer library.
+                rejects("128 stale controller cannot overwrite the output controller") {
+                    try restarted.persistLibrary(saved)
+                }
+                restarted = AutomationController(
+                    editorProvider: { editor }, newDocument: { _ in fatalError("unexpected output") })
                 saved.workflows[0].output = .editor
                 try restarted.persistLibrary(saved)
                 _ = editor.setSelectionAnchor(0, caret: 0)
@@ -3635,5 +3861,206 @@ final class Audit24RecoverySpy: NSObject {
         saves += 1
         if uncertain { throw ReminderConnectorError.uncertain("outcome unknown") }
         return "fake-\(saves)"
+    }
+}
+
+/// Uses a fixture parent and the production sheet. No file panel, library write or automation execution.
+@MainActor func portableToolsReviewChecks() throws {
+    let parent = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 820, height: 630), styleMask: [.titled], backing: .buffered, defer: false
+    )
+    parent.isReleasedWhenClosed = false
+    parent.animationBehavior = .none
+    parent.center()
+    parent.makeKeyAndOrderFront(nil)
+    defer { parent.close() }
+    var snippets = SnippetLibrary()
+    let name = "Cafe\u{301} Notes"
+    snippets.snippets = [
+        SavedSnippet(name: name, body: "Hello $1 🌿\r\nשלום"),
+        SavedSnippet(name: "Long passage", body: String(repeating: "🌿", count: 16_384)),
+        SavedSnippet(name: "Hidden\u{202e}direction", body: "Omit this")
+    ]
+    let automation = AutomationDefinition(
+        id: UUID(), name: "Rename labels", input: .selection,
+        steps: [.init(kind: .replaceLiteral, find: "Match", replacement: "Changed")], output: .newDocument)
+    let source = PortableTools(snippets: snippets, automations: .init(workflows: [automation]))
+    var local = SnippetLibrary()
+    local.snippets = [SavedSnippet(name: "Café Notes", body: "Keep local text")]
+    let receiver = PortableTools(snippets: local, automations: .init(workflows: []))
+    let imported = try PortableTools.decode(source.encoded(including: [0, 1, 3]))
+    func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
+    for (importing, cancelled) in [(true, false), (false, true), (false, false), (true, true)] {
+        let rows = try importing ? imported.review(against: receiver) : source.review(against: nil)
+        let start = ProcessInfo.processInfo.systemUptime
+        let review = PortableToolsReview(rows: rows, importing: importing)
+        let window = review.form.window
+        window.animationBehavior = .none
+        var result: Set<Int>?, finished = false
+        let task = Task { @MainActor in
+            result = await review.present(parent: parent)
+            finished = true
+        }
+        defer {
+            task.cancel()
+            review.form.close()
+        }
+        guard spinUntil("128 attaches the review sheet", { parent.attachedSheet === window && window.isVisible }) else {
+            return
+        }
+        window.setContentSize(window.contentMinSize)
+        window.layoutIfNeeded()
+        print(
+            "128 \(importing ? "import" : "export") sheet to minimum layout (ms)",
+            (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let content = try requireValue(window.contentView, "128 sheet content")
+        let controls = descendants(content)
+        func control<T: NSView>(_ key: String) throws -> T {
+            try requireValue(
+                controls.first { $0.identifier?.rawValue == "portable.review." + key } as? T, "128 control \(key)")
+        }
+        let table: NSTableView = try control("table")
+        let details: NSTextView = try control("details")
+        let count: NSTextField = try control("count")
+        let accept: NSButton = try control("accept")
+        let cancel: NSButton = try control("cancel")
+        func choice(_ row: Int) throws -> NSButton {
+            try requireValue(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSButton, "128 choice \(row)")
+        }
+        func key(_ text: String, _ code: UInt16, shift: Bool = false) throws -> NSEvent {
+            try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code),
+                "128 sheet key")
+        }
+        func press(_ text: String, _ code: UInt16, shift: Bool = false) throws {
+            window.sendEvent(try key(text, code, shift: shift))
+        }
+        let listBox = try requireValue(table.enclosingScrollView, "128 list viewport")
+        let textBox = try requireValue(details.enclosingScrollView, "128 details viewport")
+        func fits() -> Bool {
+            window.layoutIfNeeded()
+            content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            return content.bounds.size == window.contentMinSize
+                && ([listBox, textBox, count, accept, cancel] as [NSView]).allSatisfy {
+                    !$0.bounds.isEmpty && $0.visibleRect.contains($0.bounds)
+                        && content.bounds.contains($0.convert($0.bounds, to: content))
+                }
+        }
+        guard spinUntil(timeout: 2, "128 minimum layout", { fits() }) else { return }
+        check(
+            try table.numberOfRows == rows.count && table.selectedRow == 0 && window.initialFirstResponder === table
+                && table.accessibilityLabel() == window.title && details.isSelectable && !details.isEditable
+                && details.string.utf8.elementsEqual(rows[0].detail.utf8) && choice(0).state == .off
+                && !accept.isEnabled && accept.keyEquivalent.isEmpty && cancel.keyEquivalent == "\u{1b}"
+                && accept.title == (importing ? "Add Copies" : "Export…"),
+            "128 starts with all choices off and an exact selectable preview")
+        try require(window.makeFirstResponder(table), "128 focus choices")
+        if importing {
+            let copyName = try requireValue(
+                (table.view(atColumn: 3, row: 0, makeIfNecessary: true) as? NSTableCellView)?.textField,
+                "128 proposed copy name")
+            check(
+                copyName.stringValue.utf8.elementsEqual(rows[0].proposedName.utf8)
+                    && copyName.fittingSize.width <= copyName.bounds.width + 1,
+                "128 short copy name fits the minimum column")
+            check(
+                rows[0].conflict && details.string.contains("Keep local text")
+                    && details.string.contains(#"Cafe\u{0301} Notes Copy"#)
+                    && rows[0].proposedName.utf8.elementsEqual((name + " Copy").utf8),
+                "128 preview distinguishes existing text and the proposed copy name")
+        } else {
+            table.selectRowIndexes([2], byExtendingSelection: false)
+            try press(" ", 49)
+            check(
+                try !choice(2).isEnabled && !accept.isEnabled && rows[2].issue != nil
+                    && NativeFixtureEnvironment.announcements.last == rows[2].issue,
+                "128 Space cannot include an unavailable item and explains why")
+        }
+        if cancelled && importing {
+            task.cancel()
+            guard spinUntil("128 cancelled task detaches the sheet", { finished && parent.attachedSheet == nil }) else {
+                return
+            }
+            check(result == nil, "128 task cancellation returns no approvals")
+            continue
+        }
+        let paging = ProcessInfo.processInfo.systemUptime
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        guard spinUntil(timeout: 2, "128 long item minimum layout", { fits() }) else { return }
+        print("128 long preview to first page (ms)", (ProcessInfo.processInfo.systemUptime - paging) * 1000)
+        let next = try requireValue(
+            descendants(content).first { $0.identifier?.rawValue == "portable.review.next" } as? NSButton,
+            "128 next page")
+        if importing {
+            let previous = try requireValue(
+                descendants(content).first { $0.identifier?.rawValue == "portable.review.previous" } as? NSButton,
+                "128 previous page")
+            try recordReviewAppearances(window, as: "128-paging")
+            let first = details.string
+            try require(window.makeFirstResponder(table), "128 focus long item")
+            try press("\t", 48)
+            try press("\t", 48)
+            try require(
+                window.firstResponder === next && !previous.isEnabled, "128 Tab skips unavailable Previous Page")
+            try press(" ", 49)
+            try require(
+                window.firstResponder === details && previous.isEnabled && details.string != first,
+                "128 Space opens the next page and returns to its contents")
+            try press("\t", 48)
+            try require(window.firstResponder === previous, "128 Tab reaches Previous Page")
+            try press(" ", 49)
+            check(
+                details.string.utf8.elementsEqual(first.utf8) && !previous.isEnabled && !accept.isEnabled,
+                "128 keyboard paging restores the first preview without including anything")
+        }
+        var assembled = details.string
+        while next.isEnabled && assembled.utf8.count <= rows[1].detail.utf8.count && !details.string.isEmpty {
+            next.performClick(nil)
+            assembled += details.string
+        }
+        check(
+            assembled.utf8.elementsEqual(rows[1].detail.utf8) && !accept.isEnabled,
+            "128 paging preserves supplementary scalars and never selects a row for transfer")
+        let last = rows.count - 1
+        try choice(last).performClick(nil)
+        check(
+            try table.selectedRow == last && choice(last).state == .on && accept.isEnabled
+                && details.string.contains("Changed")
+                && NativeFixtureEnvironment.announcements.last == count.stringValue,
+            "128 click selects one automation, announces count and shows rule parameters")
+        if cancelled {
+            try require(window.performKeyEquivalent(with: key("\u{1b}", 53)), "128 Escape dismisses review")
+            guard spinUntil("128 Escape detaches sheet", { finished && parent.attachedSheet == nil }) else { return }
+            check(result == nil, "128 Escape drops selection")
+            continue
+        }
+        table.selectRowIndexes([0], byExtendingSelection: false)
+        try require(window.makeFirstResponder(table), "128 refocus choices")
+        try press(" ", 49)
+        check(
+            try choice(0).state == .on && choice(last).state == .on && choice(1).state == .off
+                && count.stringValue.hasPrefix("2 of "), "128 Space toggles only the focused item")
+        try recordReviewAppearances(window, as: importing ? "128-import" : "128-export")
+        try press("\t", 48)
+        check(window.firstResponder === details, "128 Tab reaches the selectable preview")
+        try press("\t", 48)
+        check(window.firstResponder === cancel, "128 Tab skips hidden paging controls")
+        try press("\t", 48)
+        try require(window.firstResponder === accept, "128 Tab reaches explicit confirmation")
+        _ = window.performKeyEquivalent(with: try key("\r", 36))
+        try press("\r", 36)
+        try press("\u{3}", 76)
+        try require(!finished && window.isVisible, "128 neither Return nor keypad Enter confirms the transfer")
+        try press("\t", 48)
+        check(window.firstResponder === table, "128 Tab wraps to choices")
+        try press("\t", 48, shift: true)
+        try require(window.firstResponder === accept, "128 reverse Tab reaches confirmation")
+        try press(" ", 49)
+        guard spinUntil("128 confirmation detaches sheet", { finished && parent.attachedSheet == nil }) else { return }
+        check(result == Set([0, last]), "128 confirmation returns only the two deliberately included rows")
     }
 }

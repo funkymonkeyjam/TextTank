@@ -983,7 +983,7 @@ package enum RetiredFactoryAutomation {
 
 /// Persisted format, version 1; see "Persisted formats" in docs/architecture.md. A new field
 /// must be Optional or decoded with decodeIfPresent in an extension, or old files stop loading.
-package struct AutomationLibrary: VersionedLibrary, Equatable {
+package struct AutomationLibrary: VersionedLibrary, Equatable, Sendable {
     package init(version: Int = 1, workflows: [AutomationDefinition]) {
         self.version = version
         self.workflows = workflows
@@ -1031,12 +1031,19 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     /// Reads existing versioned bytes through the same private-parent policy as the manager.
     /// A missing library is distinct from an unreadable or unsupported existing one.
     static package func readIfPresent(at url: URL) throws -> Self? {
+        try storedData(at: url).map(decodeLocal)
+    }
+
+    static package func storedData(at url: URL) throws -> Data? {
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
             if errno == ENOENT { return nil }
             throw FileOperationFailure(errno, operation: "inspect saved automations", path: url.path)
         }
-        let bytes = try AutomationFileInput.readData(url, limit: maximumBytes, parent: .strict)
+        return try AutomationFileInput.readData(url, limit: maximumBytes, parent: .strict)
+    }
+
+    static package func decodeLocal(_ bytes: Data) throws -> Self {
         var value = try decode(bytes)
         let metadata = try JSONDecoder().decode(LocalMetadata.self, from: bytes)
         if let history = metadata.shortcutNames {
@@ -1095,6 +1102,10 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
         let data = try encoder.encode(LocalLibrary(value: self))
         guard data.count <= Self.maximumBytes else { throw Self.librarySizeError }
         return data
+    }
+
+    package func hasHistoricalShortcutName(_ name: String) throws -> Bool {
+        try !history.owners(name).isEmpty
     }
 
     package func legacyShortcut(_ name: String) throws -> AutomationDefinition {
@@ -1482,7 +1493,7 @@ package enum AutomationHTMLText {
 
 /// A name with more than one owner stays ambiguous even after deletion. Never evict a
 /// tombstone and accidentally route a legacy shortcut to a different automation.
-private struct ShortcutNameHistory: Codable, Equatable {
+private struct ShortcutNameHistory: Codable, Equatable, Sendable {
     private var version = 1
     private var entries = [String: [UUID]]()
     private var exhausted = false

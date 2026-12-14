@@ -250,11 +250,21 @@ import AppKit
     }()
     @MainActor lazy var macros = MacroController(editorProvider: { [weak self] in self?.currentEditor })
     let commandDiscovery = CommandDiscovery()
+    private weak var initializedAutomations: AutomationController?
     @MainActor lazy var automations: AutomationController = {
         let controller = AutomationController(
             editorProvider: { [weak self] in self?.currentEditor }, newDocument: AppDelegate.openAutomationOutput)
         controller.commandDiscovery = { [weak self] in
             self?.commandDiscovery.show(editor: { [weak self] in self?.currentEditor })
+        }
+        initializedAutomations = controller
+        controller.canStartTransfer = { [weak self] in
+            guard let self else { return false }
+            return !self.reviewingTermination && !self.launchReviewSuspended
+        }
+        controller.snippetManagerOpen = { [weak self] in self?.snippets.isManaging == true }
+        controller.transferStatus = { [weak self] message in
+            self?.currentDocumentController?.showTransientStatus(message, seconds: 8)
         }
         controller.taskSourceFocused = { [weak self] in
             guard let source = self?.currentDocumentController else { return false }
@@ -903,6 +913,13 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if initializedAutomations?.publishingTools == true {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
+            knownWorkspace?.showTabMessage(
+                Strings.text("portable.quit", "Wait for snippets and automations to finish saving, then quit again."))
+            return .terminateCancel
+        }
         if let operation = SiblingCreation.active, !operation.cancelBeforeCommit() {
             releaseQuitHolds()
             automaticSession?.cancelReview()

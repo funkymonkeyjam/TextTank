@@ -182,3 +182,7 @@ After scripts/build.sh run scripts/test-preview.sh, scripts/test-automation-ui.s
 ## Review previous exports (063)
 
 After scripts/build.sh, scripts/test-automation-ui.sh checks the native final review, list picker, saved automation and per-occurrence selection with a private journal and injected store. Set TEXTTANK_DS107_EVIDENCE to a private output directory for synthetic captures. scripts/test.sh also runs ReminderChecks, including mixed outcomes, interrupted journals, stale approvals, destination changes and 10,000-row history timings. Run scripts/test-performance.sh afterward. Do not grant live Reminders access for these tests.
+
+## Portable snippets and rules (128)
+
+After scripts/build.sh run scripts/test-automation-ui.sh and scripts/test-documents.sh. scripts/test.sh also covers the pure Core schema, malformed input, exact text, copy names, history and limits. The native workflow uses a private support directory, injected panel choices, store contention, a simulated second-write failure, keyboard input and light and dark review captures. Set TEXTTANK_DS107_EVIDENCE to an existing private output folder for images. Measure layout separately from sheet presentation. These checks do not authorize live service calls or certify physical accessibility.
