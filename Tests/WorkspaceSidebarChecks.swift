@@ -238,10 +238,11 @@ import EditorBridge
         _ = editor.replaceSelection("typed ")
         _ = editor.setSelectionAnchor(40, caret: 55)
         window.makeFirstResponder(plainTab.keyboardFocusView)
-        let sourceCommands = SourceAction.allCases.filter { $0 != .symbolLink }.map { $0.item() }
+        let sourceCommands = SourceAction.allCases.filter { $0 != .symbolLink && $0 != .excerpts }.map { $0.item() }
         check(
             sourceCommands.allSatisfy(plainTab.validateMenuItem)
-                && !plainTab.validateMenuItem(SourceAction.symbolLink.item()),
+                && !plainTab.validateMenuItem(SourceAction.symbolLink.item())
+                && !plainTab.validateMenuItem(SourceAction.excerpts.item()),
             "a saved plain-text selection offers range linking and has no indexed symbol command")
         _ = editor.setSelectionAnchor(55, caret: 55)
         let lineTitle = "Copy Link to Line \(editor.statusInfo.line)"
@@ -253,7 +254,8 @@ import EditorBridge
         let selectedMenu = editor.sourceActions?() ?? []
         check(
             selectedMenu.map(\.title) == [
-                "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", lineTitle, "Copy Link to Selection",
+                "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", "Add to Excerpts", lineTitle,
+                "Copy Link to Selection",
                 "Check Spelling in Selection…",
                 "Check Spelling in Document…"
             ]

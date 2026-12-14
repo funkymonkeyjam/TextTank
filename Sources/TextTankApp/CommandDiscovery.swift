@@ -343,8 +343,11 @@ struct CommandRecents: Equatable {
                 let (description, destination) = Self.scope(item, menu: route.first ?? "", selector: selector)
                 var scope = description
                 if enabled,
-                    ["speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:"]
-                        .contains(selector),
+                    [
+                        "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
+                        "collectExcerpt:", "reviewExcerpts:"
+                    ]
+                    .contains(selector),
                     let tab = target as? EditorWindowController,
                     let doc = tab.document as? TextDocument
                 {
@@ -438,6 +441,8 @@ struct CommandRecents: Equatable {
         case "toggleSpeechHighlight:":
             return (Strings.text("speech.followHelp", "Underline the sentence being read in this tab"), nil)
         case "stopSpelling:": return ("Stops the current spelling check", nil)
+        case "collectExcerpt:": return ("Keeps one selection in memory until removed or you quit", nil)
+        case "reviewExcerpts:": return ("Reorders, removes or inserts collected text in one edit", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)
         case "copyAsFormattedProse:": return ("Copies the Markdown Preview selection • Uses the system clipboard", nil)
         case "copyLinkToRange:": return ("Copies a selection location and the full local file path", nil)

@@ -144,3 +144,7 @@ The dated additions use DS-D11, DS-D13, DS-20–25, DS-30, DS-42, DS-67, DS-70�
 ## Invisible character inspection · 13 December 2026
 
 Apple 137 maps to TTEditor.h/mm, InvisibleCharacters.swift, EditorWindowController.swift, MainMenu.swift and CommandDiscovery.swift. BridgeChecks.mm includes InvisibleCharacterChecks.inc. SourceLookupChecks.swift, DocumentPinningChecks.swift, ViewMenuChecks.swift and the menu fixture exercise command scope, keyboard access, the report and presentation. DS-D13 and DS-107 apply. This native addition leaves reference dispositions unchanged.
+
+## Collected excerpts (080)
+
+Native addition. Sources/TextTankApp/CollectedExcerpts.swift, WorkspaceWindowController, MainMenu, CommandDiscovery and EditorWindowController provide temporary collection and reviewed insertion through Sources/Preview/ReviewedPaste.swift. Tests/PreviewNativeChecks.swift exercises cross-tab ordering, cancellation, exact insertion, stale targets, clipboard isolation and limits. WorkspaceSidebarChecks, DocumentPinningChecks and Fixtures/menu-tree.json cover command access. Clipboard history and saved snippets remain separate requirements.

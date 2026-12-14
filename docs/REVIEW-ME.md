@@ -258,3 +258,7 @@ Remove the workspace folder and restart. Its private setting should remain liste
 ## Invisible characters (137, DS-107)
 
 In Source, paste the text produced by a synthetic fixture with a nonbreaking space, a direction isolate and a joined emoji. Choose View → Show → Invisible Characters, then Tools → Inspect Invisible Characters…. Check the triangle, rectangle and diamond against the list. Use Tab, Shift-Tab and Escape. Repeat with the display off, a read-only file, an empty document and a dense line. Scroll, zoom, wrap, fold and compare a split pane. Check vertical row scope and the partial-results label. Verify that controls can be intentional, that the names and positions remain available without relying on color, and that Undo still acts on the edit. Check light, dark, Increase Contrast, VoiceOver and marked input separately.
+
+## Collected excerpts (080)
+
+In Source, add repeated passages from different tabs with Edit → Copy Options → Add to Excerpts, then close a source tab. Open Collected Excerpts… in another tab. Check a read-only source, Unicode, mixed endings, move and remove, Clear All and Cancel, separator preview, the 64-item and 64 KiB limits, accessibility labels, Tab and Shift-Tab, Escape, focus and small windows in both appearances. Check a caret and a reversed selection. Confirm one Undo, unchanged clipboard and normal document recovery. Check that Done keeps only list changes and that quitting discards the collection. Apply DS-107.
