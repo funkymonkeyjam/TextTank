@@ -156,3 +156,7 @@ Apple 143 uses RuleTestCase and AutomationLibrary in Sources/Automations/Automat
 ## Suggest tasks from prose (150)
 
 TextTank can suggest reminders from one selected passage of English meeting notes. It recognizes a limited set of single-line requests, commitments and labels. The editable Reminders review shows the original sentence and requires explicit inclusion, list choice and Send. The local rules can miss tasks or produce incorrect suggestions. No background extraction, automatic scheduling or live service verification is implied.
+
+## Review previous exports (063)
+
+This native addition shares the existing Markdown (061), details (062), prose (150) and automation paths. Sources/Automations/AutomationController.swift routes the list choice and final consent. Sources/Automations/ReminderReview.swift presents PreviousExportReview. Sources/Connectors/RemindersConnector.swift indexes prior attempts and validates a new send under the export lock. Tests/ReminderChecks.swift and Tests/AutomationControllerChecks.swift cover the journal, per-row interaction and isolated delivery. The command catalog and reference matrix are unchanged.

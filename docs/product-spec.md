@@ -241,3 +241,7 @@ In Manage Automations → Edit Rules, let the author keep local examples of inpu
 ## Suggest tasks from prose (150)
 
 Tools → Automations → Suggest Tasks from Selection… reviews complete selected English requests, commitments and labeled actions in the existing Review Reminders sheet. DS-20–26, DS-42–45, DS-52, DS-70–74, DS-95–97, DS-100–101 and DS-107 apply. Require one nonempty linear selection in focused Source. Work locally with at most 64 KiB of selected UTF-8, 12 MiB of source, 100,000 lines and 100 suggestions. Reject overflow. Never infer a date, priority, file link or recipient. Keep the original sentence visible as the title changes. Inclusion, list choice and sending each require a deliberate action. Preserve document bytes, Undo, recovery and the clipboard.
+
+## Review previous exports (063)
+
+For a new Reminders export from an automation, Markdown or suggested prose, choose the list before reviewing local outcomes. Show each occurrence separately, even for identical titles. Distinguish exact reviewed content from a title-only match in that list. Show confirmed, failed, uncertain and pending attempts. A possible repeat starts unchecked. Keep unmatched rows selected and allow independent changes. Require acknowledgment of incomplete coverage, a nonempty selection and explicit Send. Preserve the source, clipboard and Undo. Canceling the final review must leave the saved list and journal unchanged. This workflow needs no new permission or menu command. DS-42–45, DS-52, DS-70–74, DS-90–92, DS-95–97, DS-100–101 and DS-107 apply.

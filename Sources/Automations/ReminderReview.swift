@@ -325,3 +325,271 @@ import TextTankCore
         form.close()
     }
 }
+
+/// DS-41–44, DS-52, DS-70–73, DS-97, DS-107. Occurrences stay independent, even
+/// when every outgoing field matches. No store, receipt or editor access in this form.
+@MainActor package final class PreviousExportReview: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    let form = FormPanel(
+        title: Strings.text("reminders.previous.title", "Review Previous Exports"), identifier: "reminders.previous",
+        size: NSSize(width: 760, height: 570))
+    private let rows: [String]
+    private let details: [ReminderDetails?]
+    private let history: ReminderExportHistory
+    private let destination: String
+    private let table = NSTableView()
+    private let count = AnnouncingLabel(labelWithString: "")
+    private let summary = NSTextView()
+    private let acknowledge = NSButton(
+        checkboxWithTitle: Strings.text(
+            "reminders.previous.acknowledge",
+            "I understand that export history is incomplete and I may send duplicates."),
+        target: nil, action: nil)
+    private var included = IndexSet()
+    private var accepted: IndexSet?
+
+    package init(rows: [String], details: [ReminderDetails?], history: ReminderExportHistory, destination: String) {
+        self.rows = rows
+        self.details = details
+        self.history = history
+        self.destination = destination
+        super.init()
+    }
+
+    package func present(parent: NSWindow?) async -> IndexSet? {
+        guard !rows.isEmpty, rows.count == details.count, rows.count == history.matches.count,
+            parent?.attachedSheet == nil, form.acceptsActions, !form.window.isVisible, !Task.isCancelled
+        else { return nil }
+        form.retainPresentationOwner(self)
+        form.window.contentMinSize = NSSize(width: 660, height: 520)
+        let list = NSTextField(
+            labelWithString: String(
+                format: Strings.text("reminders.previous.list", "Reminders list — %@"), "\u{2068}\(destination)\u{2069}"
+            ))
+        list.identifier = .init("reminders.previous.list")
+        list.font = .preferredFont(forTextStyle: .headline)
+        list.lineBreakMode = .byTruncatingMiddle
+        list.toolTip = destination
+        list.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        form.add(list)
+        form.note(
+            Strings.text(
+                "reminders.previous.help",
+                "Export History on this Mac may differ from Reminders. Check uncertain results in Reminders before sending again. Editor Undo can’t remove reminders."
+            ))
+        count.identifier = .init("reminders.previous.count")
+        form.add(count)
+        for index in rows.indices where !history.matches[index].hasHistory { included.insert(index) }
+        addTable()
+        addSummary()
+        var controls: [NSView] = [table, summary]
+        if history.incomplete {
+            acknowledge.identifier = .init("reminders.previous.acknowledge")
+            acknowledge.target = self
+            acknowledge.action = #selector(updateCount)
+            acknowledge.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+            form.add(acknowledge)
+            controls.append(acknowledge)
+        }
+        let cancel = form.button("Cancel", identifier: "reminders.previous.cancel", cancel: true) { [weak self] in
+            self?.form.close()
+        }
+        let send = form.button(Strings.text("reminders.previous.send", "Send"), identifier: "reminders.previous.send") {
+            [weak self] in
+            guard let self, self.canSend else { return }
+            self.accepted = self.included
+            self.form.close()
+        }
+        FormPanel.cycleTab(in: form.window, through: controls + [cancel, send], includeDescendants: true)
+        let cycle = form.window.localKeyDown
+        form.window.localKeyDown = { [weak self] event in
+            if cycle?(event) == true { return true }
+            guard let self, let responder = self.form.window.firstResponder else { return false }
+            if event.keyCode == 36 || event.keyCode == 76 { return true }
+            guard event.charactersIgnoringModifiers == " ",
+                event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            else { return false }
+            if responder === self.table {
+                if !event.isARepeat { self.toggle(self.table.selectedRow) }
+                return true
+            }
+            if let button = responder as? NSButton, button.isEnabled {
+                if !event.isARepeat { button.performClick(nil) }
+                return true
+            }
+            return false
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.reloadData()
+        table.selectRowIndexes([0], byExtendingSelection: false)
+        showDetails(0)
+        updateCount()
+        form.window.initialFirstResponder = table
+        return await withCheckedContinuation { continuation in
+            form.onClose = { [weak self] in continuation.resume(returning: self?.accepted) }
+            form.show(parent: parent)
+        }
+    }
+
+    private func addTable() {
+        table.identifier = .init("reminders.previous.table")
+        table.setAccessibilityLabel(Strings.text("reminders.previous.table", "Reminders and previous exports"))
+        table.allowsColumnReordering = false
+        table.allowsColumnResizing = false
+        table.allowsEmptySelection = false
+        table.rowHeight = 28
+        let choice = NSTableColumn(identifier: .init("choice"))
+        choice.title = Strings.text("reminders.previous.choice", "Send or Skip")
+        choice.width = 118
+        choice.resizingMask = []
+        table.addTableColumn(choice)
+        let item = NSTableColumn(identifier: .init("item"))
+        item.title = Strings.text("reminders.previous.item", "Reminder")
+        item.resizingMask = .autoresizingMask
+        table.addTableColumn(item)
+        let results = NSTableColumn(identifier: .init("results"))
+        results.title = Strings.text("reminders.previous.results", "Previous Exports")
+        results.width = 235
+        results.resizingMask = []
+        table.addTableColumn(results)
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.documentView = table
+        form.add(scroll)
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
+    }
+
+    private func addSummary() {
+        summary.identifier = .init("reminders.previous.details")
+        summary.setAccessibilityLabel(
+            Strings.text("reminders.previous.details", "Previous exports and reminder details"))
+        summary.isRichText = false
+        summary.isEditable = false
+        summary.isSelectable = true
+        summary.writingToolsBehavior = .none
+        summary.isAutomaticLinkDetectionEnabled = false
+        summary.isAutomaticDataDetectionEnabled = false
+        summary.font = .preferredFont(forTextStyle: .body)
+        summary.textContainerInset = NSSize(width: 6, height: 6)
+        summary.isVerticallyResizable = true
+        summary.isHorizontallyResizable = false
+        summary.autoresizingMask = [.width]
+        summary.textContainer?.widthTracksTextView = true
+        let box = NSScrollView()
+        box.borderType = .bezelBorder
+        box.hasVerticalScroller = true
+        box.documentView = summary
+        form.add(box)
+        box.heightAnchor.constraint(equalToConstant: 140).isActive = true
+    }
+
+    package func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    package func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        let match = history.matches[row]
+        if column?.identifier.rawValue == "choice" {
+            let title =
+                match.hasHistory
+                ? Strings.text("reminders.previous.again", "Send Again")
+                : Strings.text("reminders.previous.send", "Send")
+            let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(clicked(_:)))
+            button.state = included.contains(row) ? .on : .off
+            button.tag = row
+            button.setAccessibilityLabel(
+                String(
+                    format: Strings.text("reminders.previous.row", "%@, reminder %@"), title, Strings.number(row + 1)))
+            button.setAccessibilityHelp(results(row))
+            return button
+        }
+        let value: String
+        if column?.identifier.rawValue == "item" {
+            let sample = String(rows[row].unicodeScalars.prefix(180))
+            value = "\(Strings.number(row + 1)).  \u{2068}\(sample)\u{2069}"
+        } else {
+            value = results(row).replacingOccurrences(of: "\n", with: " • ")
+        }
+        let label = NSTextField(labelWithString: value)
+        label.lineBreakMode = .byTruncatingTail
+        label.toolTip = value
+        return label
+    }
+
+    @objc private func clicked(_ button: NSButton) {
+        table.selectRowIndexes([button.tag], byExtendingSelection: false)
+        toggle(button.tag)
+        form.window.makeFirstResponder(table)
+    }
+
+    private func toggle(_ row: Int) {
+        guard rows.indices.contains(row) else { return }
+        if included.contains(row) { included.remove(row) } else { included.insert(row) }
+        table.reloadData(forRowIndexes: [row], columnIndexes: [0])
+        updateCount()
+    }
+
+    private var canSend: Bool {
+        !included.isEmpty && (!history.incomplete || acknowledge.state == .on)
+    }
+
+    @objc private func updateCount() {
+        count.stringValue = String(
+            format: Strings.text(
+                "reminders.previous.count", "%@ of %@ selected. Press Space to change a choice. Uncheck to skip."),
+            Strings.number(included.count), Strings.number(rows.count))
+        form.setActionEnabled("reminders.previous.send", canSend)
+    }
+
+    private func results(_ row: Int) -> String {
+        let match = history.matches[row]
+        guard match.hasHistory else { return Strings.text("reminders.previous.none", "No match found") }
+        func totals(_ outcomes: ReminderExportHistory.Outcomes) -> String {
+            let values = [
+                (outcomes.uncertain, Strings.text("reminders.previous.uncertain", "%@ uncertain")),
+                (outcomes.confirmed, Strings.text("reminders.previous.confirmed", "%@ confirmed")),
+                (outcomes.failed, Strings.text("reminders.previous.failed", "%@ failed")),
+                (outcomes.pending, Strings.text("reminders.previous.pending", "%@ pending"))
+            ]
+            return values.filter { $0.0 > 0 }.map { String(format: $0.1, Strings.number($0.0)) }.joined(separator: ", ")
+        }
+        let exact = totals(match.exact), similar = totals(match.similar)
+        var lines: [String] = []
+        if !exact.isEmpty {
+            lines.append(String(format: Strings.text("reminders.previous.exact", "Exact match — %@"), exact))
+        }
+        if !similar.isEmpty {
+            lines.append(String(format: Strings.text("reminders.previous.similar", "Title only — %@"), similar))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    package func tableViewSelectionDidChange(_ notification: Notification) {
+        if rows.indices.contains(table.selectedRow) { showDetails(table.selectedRow) }
+    }
+
+    private func showDetails(_ row: Int) {
+        var lines = [results(row), "\u{2068}\(rows[row])\u{2069}"]
+        if let fields = details[row] {
+            if let due = fields.due, let day = due.date {
+                let zone = due.timeZone ?? due.calendar?.timeZone ?? .current
+                let style = Date.FormatStyle(
+                    date: .abbreviated, time: due.hour == nil ? .omitted : .shortened,
+                    calendar: Calendar(identifier: .gregorian), timeZone: zone)
+                let value = day.formatted(style) + (due.hour == nil ? "" : " (\(zone.identifier))")
+                lines.append(String(format: Strings.text("reminders.previous.due", "Due %@"), value))
+            }
+            if let priority = [1: "High priority", 5: "Medium priority", 9: "Low priority"][fields.priority] {
+                lines.append(priority)
+            }
+            if let link = fields.link { lines.append(link.absoluteString) }
+            if let notes = fields.notes {
+                lines.append(
+                    String(format: Strings.text("reminders.previous.notes", "Notes — %@"), "\u{2068}\(notes)\u{2069}"))
+            }
+        }
+        summary.string = lines.joined(separator: "\n")
+        summary.setSelectedRange(NSRange(location: 0, length: 0))
+        summary.scrollToBeginningOfDocument(nil)
+    }
+}
