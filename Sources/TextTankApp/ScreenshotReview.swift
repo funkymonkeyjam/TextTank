@@ -275,8 +275,14 @@ extension EditorWindowController {
             guard target.isCurrent, owner?.screenshotSourceAvailable == true else { throw FormFailure.documentChanged }
             guard !reading.lines.isEmpty else { throw ScreenshotRecognition.Failure.noText }
             result = reading
-            caption.stringValue = Strings.text(
-                "screenshot.review", "Check the text before inserting it. Names, numbers and commands can be misread.")
+            caption.stringValue =
+                reading.usedFastRecognition
+                ? Strings.text(
+                    "screenshot.fast",
+                    "Quick recognition has limited language support. Check for missing spaces and misread text.")
+                : Strings.text(
+                    "screenshot.review",
+                    "Check the text before inserting it. Names, numbers and commands can be misread.")
             text.string = reading.lines.map(\.text).joined(separator: "\n")
             text.isEditable = true
             text.allowsUndo = true
@@ -284,7 +290,7 @@ extension EditorWindowController {
             if let cancel, let insert {
                 form.cycleTab(through: [whole, previous, next, crop, original, text, cancel, insert])
             }
-            index = reading.lines.firstIndex { $0.confidence < 0.8 } ?? 0
+            index = reading.usedFastRecognition ? 0 : (reading.lines.firstIndex { $0.confidence < 0.8 } ?? 0)
             updateCrop()
             updateInsert()
             form.window.makeFirstResponder(text)
@@ -319,7 +325,7 @@ extension EditorWindowController {
         let pixels = showAll ? image : (image.cropping(to: rect) ?? image)
         viewport.show(pixels, overview: showAll)
         let format =
-            line.confidence < 0.8
+            result.usedFastRecognition || line.confidence < 0.8
             ? Strings.text("screenshot.uncertain", "Check line %ld of %ld")
             : Strings.text("screenshot.line", "Image line %ld of %ld")
         location.stringValue = showAll ? whole.title : String(format: format, index + 1, result.lines.count)
@@ -341,7 +347,9 @@ extension EditorWindowController {
         previous.isEnabled = !showAll && index > 0
         next.isEnabled = !showAll && index + 1 < result.lines.count
         crop.setAccessibilityLabel(showAll ? whole.title : Strings.text("screenshot.crop", "Source crop"))
-        Announce.say(location.stringValue, from: form.window)
+        Announce.say(
+            result.usedFastRecognition ? caption.stringValue + " " + location.stringValue : location.stringValue,
+            from: form.window)
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { reviewUndo }

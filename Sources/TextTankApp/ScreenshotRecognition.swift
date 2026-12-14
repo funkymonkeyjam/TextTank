@@ -16,6 +16,7 @@ struct ScreenshotReading: Sendable {
     }
     let image: CGImage
     let lines: [Line]
+    var usedFastRecognition = false
 }
 
 enum ScreenshotRecognition {
@@ -72,26 +73,39 @@ enum ScreenshotRecognition {
         do {
             let image = try autoreleasepool { try decode(load(url)) }
             try Task.checkCancellation()
-            let job = Recognition()
-            let result = try await withTaskCancellationHandler {
-                try autoreleasepool { try job.perform(image) }
-            } onCancel: {
-                job.cancel()
+            // Some Macs can perform fast recognition but fail to run the accurate
+            // model. Retry only a framework execution error, never an empty or
+            // over-limit reading. Each request has its own cancellation handler.
+            for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+                try Task.checkCancellation()
+                let job = Recognition(level)
+                do {
+                    let result = try await withTaskCancellationHandler {
+                        try autoreleasepool { try job.perform(image) }
+                    } onCancel: {
+                        job.cancel()
+                    }
+                    try Task.checkCancellation()
+                    return result
+                } catch is ExecutionFailure {
+                    try Task.checkCancellation()
+                }
             }
-            try Task.checkCancellation()
-            return result
+            throw Failure.recognition
         } catch {
             try Task.checkCancellation()
             throw error as? Failure ?? Failure.unavailable
         }
     }
 
+    private struct ExecutionFailure: Error {}
+
     /// Only cancel() crosses threads. Configure, perform and read the request on the worker.
     private final class Recognition: @unchecked Sendable {
         private let request = VNRecognizeTextRequest()
 
-        init() {
-            request.recognitionLevel = .accurate
+        init(_ level: VNRequestTextRecognitionLevel) {
+            request.recognitionLevel = level
             request.automaticallyDetectsLanguage = true
             request.usesLanguageCorrection = false
         }
@@ -102,7 +116,7 @@ enum ScreenshotRecognition {
             try Task.checkCancellation()
             do {
                 try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-            } catch { throw Failure.recognition }
+            } catch { throw ExecutionFailure() }
             try Task.checkCancellation()
             let results = request.results ?? []
             guard results.count <= maximumLines else { throw Failure.textLimit }
@@ -112,7 +126,8 @@ enum ScreenshotRecognition {
                 return ScreenshotReading.Line(
                     text: best.string, bounds: observation.boundingBox, confidence: best.confidence)
             }
-            return ScreenshotReading(image: image, lines: try ordered(lines))
+            return ScreenshotReading(
+                image: image, lines: try ordered(lines), usedFastRecognition: request.recognitionLevel == .fast)
         }
     }
 

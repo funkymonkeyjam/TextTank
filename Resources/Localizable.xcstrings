@@ -15857,6 +15857,17 @@
           }
         }
       }
+    },
+    "screenshot.fast": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick recognition has limited language support. Check for missing spaces and misread text."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

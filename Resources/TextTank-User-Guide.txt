@@ -20,7 +20,7 @@ Choose Insert or Replace Selection to apply the text in one edit and keep the re
 Extracting text from a screenshot
 In writable Source, place the caret or select one passage to replace. Stop any macro recording. Choose Edit → Typing → Extract Screenshot Text… and choose a PNG or JPEG already on this Mac. TextTank uses Vision on your Mac. First use may take a moment. Stop leaves the document untouched.
 
-Use Previous and Next to compare image lines with the original reading. “Check line” flags lower confidence for a whole line. For a wide line, scroll sideways or Tab to the image and use the Left and Right Arrow keys. Full Image shows the layout. Text can be missed, read incorrectly or appear out of order, especially in columns. Check every number, name and command, even when no line is flagged. Language support varies.
+Use Previous and Next to compare image lines with the original reading. “Check line” flags lower confidence for a whole line or any quick reading. For a wide line, scroll sideways or Tab to the image and use the Left and Right Arrow keys. Full Image shows the layout. Text can be missed, read incorrectly or appear out of order, especially in columns. Check every number, name and command, even when no line is flagged. Language support varies. If accurate recognition cannot run, TextTank tries quick recognition and labels the result. It supports fewer languages and can drop spaces.
 
 Correct the recognized text in the lower field. Changes there have their own Undo. Choose Insert or Replace Selection to apply one edit using the document’s line endings. Cancel or Escape leaves Source unchanged. If Source changes, cancel and try again.
 

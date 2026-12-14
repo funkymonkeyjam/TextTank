@@ -7,6 +7,7 @@
 // (coordinator idle and current, navigation settled) with bounded waits, and read the web
 // view through the application's own script world.
 import AppKit
+import CoreText
 import Darwin
 import EditorBridge
 import NativeSearch
@@ -1136,18 +1137,28 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             return text
         }
         let before = editor.revision
-        let wide = try requireValue(
+        let bitmap = try requireValue(
             CGContext(
                 data: nil, width: 3200, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
             "wide screenshot line")
+        bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
+        bitmap.fill(CGRect(x: 0, y: 0, width: 3200, height: 32))
+        bitmap.textPosition = CGPoint(x: 2780, y: 9)
+        let ending = NSAttributedString(
+            string: String(repeating: "pair ", count: 7) + "suffix",
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .regular), .foregroundColor: NSColor.black
+            ])
+        CTLineDraw(CTLineCreateWithAttributedString(ending), bitmap)
+        let wide = try requireValue(bitmap.makeImage(), "wide pixels")
         let long = String(repeating: "pair ", count: 65) + "suffix"
         try start {
             ScreenshotReading(
                 image: wide,
                 lines: [
                     .init(text: long, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), confidence: 1)
-                ])
+                ], usedFastRecognition: true)
         }
         let wideText = try control("text", NSTextView.self)
         try require(wait("wide reading") { wideText.isEditable }, "wide review")
@@ -1155,6 +1166,14 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         let sheet = try requireValue(parent.attachedSheet, "wide line review")
         sheet.setContentSize(sheet.contentMinSize)
         sheet.layoutIfNeeded()
+        let warning = try control("caption", NSTextField.self)
+        check(
+            warning.stringValue.contains("limited language") && warning.stringValue.contains("missing spaces")
+                && (warning.cell?.cellSize(forBounds: warning.bounds).height ?? 0) <= warning.bounds.height + 1,
+            "076 quick reading discloses limits at minimum width")
+        check(
+            try control("location", NSTextField.self).stringValue == "Check line 1 of 1",
+            "076 every fast reading needs review even at full confidence")
         let sourceLine = try control("original", NSTextField.self)
         check(sourceLine.isSelectable && sourceLine.stringValue.contains("suffix"), "076 complete original reading")
         check(
@@ -1180,6 +1199,9 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(viewport.contentView.bounds.minX > 0, "076 keyboard pans a long line")
         try key(119, "\u{f72b}")
         check(viewport.contentView.bounds.maxX == viewport.documentView?.frame.maxX, "076 End reaches last pixels")
+        try inspectReview(
+            sheet, name: "quick-image-reading",
+            identifiers: ["screenshot.text", "screenshot.cancel", "screenshot.insert"])
         try key(115, "\u{f729}")
         check(viewport.contentView.bounds.minX == 0, "076 Home restores initial pixels")
         try key(48, "\t")

@@ -45,6 +45,7 @@ import ImageIO
         // Exercise the real local model. Do not pin machine-dependent punctuation, scores or timings.
         let start = ProcessInfo.processInfo.systemUptime
         let result = try read(url, firstRecognition: true)
+        print("076 recognition mode", result.usedFastRecognition ? "fast" : "accurate")
         print("TIMING_MS 076_recognition", (ProcessInfo.processInfo.systemUptime - start) * 1000)
         check(
             result.lines.contains(where: { $0.text.uppercased().contains("HELLO") }),
