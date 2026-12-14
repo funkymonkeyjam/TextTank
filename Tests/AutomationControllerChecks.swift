@@ -1820,6 +1820,324 @@ final class Audit24RecoverySpy: NSObject {
         }
     }
 
+    private static func reviewKey(_ chars: String, _ code: UInt16, in window: NSWindow, reverse: Bool = false) throws
+        -> NSEvent
+    {
+        try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: reverse ? [.shift] : [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code),
+            "150 review keyboard event")
+    }
+
+    /// Drive the private form directly. Its return value is inspected without opening any store.
+    static func suggestedReminderChecks() throws {
+        let original = "Please send the cafe\u{301} notes to שלום 🌿 before Friday."
+        let second = "Could you send the memo for " + String(repeating: "the team ", count: 60) + "tomorrow?"
+        var drafts: [ReminderReview.Draft] = [
+            .init(title: "send the memo", line: 3, sourceSentence: original),
+            .init(title: "send the memo", line: 4, sourceSentence: second)
+        ]
+        for index in 5...102 {
+            drafts.append(.init(title: "book room \(index)", line: index, sourceSentence: "Please book room \(index)."))
+        }
+        try require(drafts.allSatisfy { !$0.included && $0.details == nil }, "150 every suggestion starts excluded")
+        let review = ReminderReview(drafts, file: URL(fileURLWithPath: "/tmp/Meeting.md"))
+        defer { review.form.close() }
+        let window = review.form.window
+        var accepted: [ReminderReview.Draft]?, finished = false
+        let start = ProcessInfo.processInfo.systemUptime
+        Task { @MainActor in
+            accepted = await review.present(parent: nil, scope: "Meeting.md — Selection • Suggested Tasks")
+            finished = true
+        }
+        guard spinUntil("150 local review opens", { window.isVisible }) else { return }
+        window.layoutIfNeeded()
+        print(
+            "150 review 100 suggestions to visible layout (ms)", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let content = try requireValue(window.contentView, "150 review content")
+        let views = descendants(content)
+        let table = try requireValue(views.compactMap { $0 as? NSTableView }.first, "150 suggestions table")
+        let source = try requireValue(textView("Source sentence", in: views), "150 source sentence")
+        let title = try requireValue(field("reminders.title", in: views), "150 editable title")
+        let notes = try requireValue(field("reminders.notes", in: views), "150 optional notes")
+        let count = try requireValue(field("reminders.count", in: views), "150 inclusion count")
+        let next = try requireValue(button("reminders.next", in: views), "150 Choose List")
+        let cancel = try requireValue(button("reminders.cancel", in: views), "150 Cancel")
+        let link = try requireValue(
+            views.compactMap { $0 as? NSButton }.first {
+                $0.title.hasPrefix("Include the full path")
+            }, "150 path disclosure")
+        check(
+            table.selectedRow == 0 && table.numberOfRows == 100 && table.accessibilityLabel() == "Suggested reminders"
+                && window.initialFirstResponder === table && !next.isEnabled && next.keyEquivalent.isEmpty
+                && cancel.keyEquivalent == "\u{1b}" && count.stringValue.hasPrefix("0 of 100 included.")
+                && link.state == .off && notes.stringValue.isEmpty, "150 highlighted suggestion gives no consent")
+        check(
+            source.identifier?.rawValue == "reminders.source" && source.isSelectable && !source.isEditable
+                && source.string.utf8.elementsEqual(original.utf8) && shows("Source sentence • Line 3", in: views),
+            "150 intact read-only source with line, punctuation, RTL and combining marks")
+        window.setContentSize(window.contentMinSize)
+        let rows = try requireValue(table.enclosingScrollView, "150 suggestions viewport")
+        let originalBox = try requireValue(source.enclosingScrollView, "150 source viewport")
+        let controls: [NSView] = [rows, originalBox, title, notes, count, link, next, cancel]
+        func fitsMinimum() -> Bool {
+            // Scroll clients can still be tiling their content immediately after a resize.
+            window.layoutIfNeeded()
+            content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            // Non-clipping views can report the entire window, including its title bar, as visible.
+            // Check their actual extents, plus the clipped part of each scroll client.
+            return content.bounds.size == window.contentMinSize
+                && controls.allSatisfy {
+                    !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty && $0.visibleRect.contains($0.bounds)
+                        && content.bounds.contains($0.convert($0.bounds, to: content))
+                }
+                && [table, source].allSatisfy { view in
+                    let visible = view.visibleRect.intersection(view.bounds)
+                    guard let box = view.enclosingScrollView, !view.isHiddenOrHasHiddenAncestor, !visible.isEmpty
+                    else { return false }
+                    return box.bounds.contains(view.convert(visible, to: box))
+                        && content.bounds.contains(view.convert(visible, to: content))
+                }
+        }
+        if !spinUntil(timeout: 2, "150 suggestion viewports finish tiling", { fitsMinimum() }) {
+            print("150 root geometry", content.bounds, window.contentMinSize)
+            for view in controls + [table, source] {
+                print(
+                    "150 view geometry", type(of: view), view.identifier?.rawValue ?? "-",
+                    view.isHiddenOrHasHiddenAncestor,
+                    view.convert(view.bounds, to: content), view.convert(view.visibleRect, to: content))
+            }
+        }
+        check(fitsMinimum(), "150 suggestion controls fit at minimum size")
+        try require(window.makeFirstResponder(table), "150 focus suggestion table")
+        window.sendEvent(try reviewKey("\t", 48, in: window))
+        check(window.firstResponder === source, "150 Tab reaches source sentence")
+        window.sendEvent(try reviewKey("\t", 48, in: window, reverse: true))
+        check(window.firstResponder === table, "150 reverse Tab returns to suggestions")
+        title.stringValue = "Email notes"
+        notes.stringValue = "For review"
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        check(
+            source.string.utf8.elementsEqual(second.utf8) && shows("Source sentence • Line 4", in: views)
+                && title.stringValue == "send the memo" && notes.stringValue.isEmpty && !next.isEnabled,
+            "150 complete long sentence follows the row even with duplicate titles")
+        try recordReviewAppearances(window, as: "150-suggestions")
+        typeKeys(" ", in: window)
+        check(
+            next.isEnabled && count.stringValue.hasPrefix("1 of 100 included.")
+                && NativeFixtureEnvironment.announcements.last == count.stringValue,
+            "150 Space enables review and announces the included count")
+        _ = window.performKeyEquivalent(with: try reviewKey("\r", 36, in: window))
+        try require(window.isVisible && !finished, "150 Return cannot advance to list access")
+        let include = try requireValue(
+            table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSButton, "150 include checkbox")
+        include.performClick(nil)
+        check(
+            !next.isEnabled && count.stringValue.hasPrefix("0 of 100 included."),
+            "150 removing the last check disables list access")
+        title.stringValue = ""
+        let first = try requireValue(
+            table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSButton, "150 first checkbox")
+        first.performClick(nil)
+        check(
+            table.selectedRow == 0 && next.isEnabled && source.string.utf8.elementsEqual(original.utf8)
+                && title.stringValue == "Email notes" && notes.stringValue == "For review",
+            "150 checkbox reveals the correct source and keeps row edits")
+        title.stringValue = " "
+        next.performClick(nil)
+        check(
+            window.isVisible && !review.form.validation.isHidden && source.string.utf8.elementsEqual(original.utf8)
+                && review.form.validation.stringValue == "Enter a title for this reminder.",
+            "150 invalid included title stays editable beside the source")
+        try recordReviewAppearances(window, as: "150-validation")
+        window.makeFirstResponder(nil)
+        title.stringValue = "Email notes"
+        next.performClick(nil)
+        guard spinUntil("150 reviewed draft returned", { finished }) else { return }
+        let chosen = try requireValue(accepted?.first, "150 accepted suggestion")
+        check(
+            accepted?.count == 1 && chosen.title == "Email notes" && chosen.sourceSentence == nil && chosen.line == nil
+                && chosen.details == ReminderDetails(notes: "For review"),
+            "150 only checked reviewed fields leave the form without source metadata")
+    }
+
+    static func suggestedTaskCommandChecks(_ controller: AutomationController, _ editor: TTEditor, _ window: NSWindow)
+        throws
+    {
+        let lists = ["one", "two"].map { ReminderDestination(id: $0, title: "Work", source: "Local", writable: true) }
+        let fresh = AutomationController.reminderDestinationAlert(
+            writable: lists, count: 1, saved: "two", suggestions: true)
+        let keys = fresh.alert.keyRoles()
+        check(
+            fresh.choice.selectedItem == nil && fresh.choice.numberOfItems == 2 && keys.returnIndex == nil
+                && keys.escapeIndex == 0
+                && fresh.send == .alertSecondButtonReturn && fresh.alert.buttons.first?.title == "Cancel",
+            "150 no automatic destination or Return send even with a prior list")
+        fresh.choice.selectItem(at: 1)
+        check(
+            fresh.choice.selectedItem?.representedObject as? String == "two"
+                && fresh.alert.keyRoles().returnIndex == nil,
+            "150 equal list names resolve by identity and Send remains explicit")
+        let collisions = [
+            ReminderDestination(id: "left", title: "A — B", source: "C", writable: true),
+            ReminderDestination(id: "right", title: "A", source: "B — C", writable: true)
+        ]
+        let review = AutomationController.reminderDestinationAlert(
+            writable: collisions, count: 2, saved: "left", suggestions: true)
+        check(
+            Set(review.choice.itemTitles).count == 2
+                && review.choice.itemArray.compactMap { $0.representedObject as? String } == ["left", "right"],
+            "150 colliding list labels preserve both destination identities")
+        let driven = drivingModal(
+            timeout: 5,
+            { modal, _ in
+                guard modal === review.alert.window else { return false }
+                // NSPanel is deferred. Bind each event after the panel has a live window number.
+                guard let tab = try? reviewKey("\t", 48, in: modal),
+                    let backTab = try? reviewKey("\t", 48, in: modal, reverse: true),
+                    let enter = try? reviewKey("\r", 36, in: modal),
+                    let space = try? reviewKey(" ", 49, in: modal),
+                    [tab, backTab, enter, space].allSatisfy({ $0.window === modal })
+                else {
+                    check(false, "150 keyboard events address the presented destination")
+                    review.alert.buttons[0].performClick(nil)
+                    return true
+                }
+                let send = review.alert.buttons[1], cancel = review.alert.buttons[0]
+                check(
+                    modal.firstResponder === review.choice && review.choice.selectedItem == nil
+                        && send.keyEquivalent.isEmpty && cancel.keyEquivalent == "\u{1b}",
+                    "150 destination opens at an unselected picker without a default Send")
+                review.choice.selectItem(at: 1)
+                check(
+                    review.alert.routeReviewKey(tab) && modal.firstResponder === send,
+                    "150 destination Tab reaches Send")
+                check(
+                    !modal.performKeyEquivalent(with: enter)
+                        && modal.firstResponder === send && NSApp.modalWindow === modal,
+                    "150 Return cannot send from the focused confirmation button")
+                check(
+                    review.alert.routeReviewKey(tab) && modal.firstResponder === cancel
+                        && review.alert.routeReviewKey(backTab)
+                        && modal.firstResponder === send,
+                    "150 Tab reaches Cancel and reverse Tab returns to Send")
+                let invoked = review.alert.routeReviewKey(space)
+                check(invoked, "150 Space activates focused Send in the isolated dialog")
+                if !invoked { cancel.performClick(nil) }
+                return true
+            }
+        ) { review.alert.runModal() }
+        check(
+            driven.acted && !driven.timedOut && driven.value == review.send
+                && review.choice.selectedItem?.representedObject as? String == "right",
+            "150 deliberate keyboard confirmation returns the chosen list without a connector")
+        let saved = AutomationController.reminderDestinationAlert(
+            writable: lists, count: 2, saved: "two", suggestions: false)
+        check(
+            saved.choice.selectedItem?.representedObject as? String == "two" && saved.send == .alertFirstButtonReturn,
+            "150 ordinary automation keeps its chosen destination")
+
+        let before = "Sam will book the room.\r\n"
+        let request = "Please send the café notes by Friday."
+        let original = before + request + "\nSam will book the room."
+        editor.text = original
+        editor.resetUndoHistory()
+        editor.setSavePoint()
+        try require(
+            editor.setSelectionAnchor(editor.byteLength, caret: editor.byteLength) && editor.replaceSelection("\n"),
+            "150 pre-existing editor change")
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(editor)
+        let board = NSPasteboard.withUniqueName()
+        let previous = controller.pasteboard
+        controller.pasteboard = board
+        board.setString("Unrelated text", forType: .string)
+        let generation = board.changeCount
+        defer {
+            window.attachedSheet?.cancelOperation(nil)
+            window.orderOut(nil)
+            controller.pasteboard = previous
+            board.releaseGlobally()
+        }
+        let command = try requireValue(
+            controller.menu().items.first { $0.action == NSSelectorFromString("suggestTasks") },
+            "150 Suggest Tasks from Selection command")
+        check(
+            command.keyEquivalent.isEmpty && !controller.validateMenuItem(command), "150 no shortcut or caret fallback")
+        try require(
+            editor.setSelectionRanges([TTSelectionRange(anchor: 0, caret: 3), TTSelectionRange(anchor: 5, caret: 8)]),
+            "150 multiple selections")
+        check(!controller.validateMenuItem(command), "150 multiple selections disabled")
+        try require(
+            editor.setSelectionAnchor(before.utf8.count + request.utf8.count, caret: before.utf8.count),
+            "150 reversed selection")
+        controller.taskSourceFocused = { false }
+        check(!controller.validateMenuItem(command), "150 non-source focus disabled")
+        controller.taskSourceFocused = { true }
+        let other = NSTextField()
+        editor.addSubview(other)
+        try require(window.makeFirstResponder(other), "150 focus another responder in the same window")
+        check(!controller.validateMenuItem(command), "150 a different responder cannot use a retained selection")
+        other.removeFromSuperview()
+        try require(window.makeFirstResponder(editor), "150 restore editor focus")
+        let revision = editor.revision, selection = editor.selectionSnapshot
+        let action = try requireValue(command.action, "150 command selector")
+        try require(
+            controller.validateMenuItem(command) && NSApp.sendAction(action, to: controller, from: command),
+            "150 schedule before stopping")
+        // Stay on the main actor until Stop has been dispatched, even for a tiny selection.
+        let stop = try requireValue(
+            controller.menu().items.first { $0.action == NSSelectorFromString("stopSuggestingTasks") },
+            "150 Stop Suggesting Tasks command")
+        let stopAction = try requireValue(stop.action, "150 stop selector")
+        check(
+            controller.exportInProgress && stop.title == "Stop Suggesting Tasks" && controller.validateMenuItem(stop)
+                && NSApp.sendAction(stopAction, to: controller, from: stop),
+            "150 Stop Suggesting Tasks is available during preparation")
+        guard spinUntil("150 stop clears preparation lock", { !controller.exportInProgress }) else { return }
+        check(
+            window.attachedSheet == nil && NSApp.modalWindow == nil && editor.revision == revision
+                && editor.selectionSnapshot == selection && board.changeCount == generation,
+            "150 stopping before review releases the lock silently with unchanged source")
+        let restored = try requireValue(
+            controller.menu().items.first { $0.action == action }, "150 restored Suggest Tasks command")
+        let start = ProcessInfo.processInfo.systemUptime
+        try require(
+            controller.validateMenuItem(restored) && NSApp.sendAction(action, to: controller, from: restored),
+            "150 invoke selected text")
+        guard spinUntil("150 attached review", { window.attachedSheet != nil }) else { return }
+        let sheet = try requireValue(window.attachedSheet, "150 review sheet")
+        sheet.layoutIfNeeded()
+        print("150 menu selection to visible review (ms)", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let controls = descendants(try requireValue(sheet.contentView, "150 sheet controls"))
+        check(
+            controls.compactMap { $0 as? NSTableView }.first?.numberOfRows == 1
+                && textView("Source sentence", in: controls)?.string == request
+                && field("reminders.title", in: controls)?.stringValue == "send the café notes by Friday"
+                && shows("Source sentence • Line 2", in: controls)
+                && button("reminders.next", in: controls)?.isEnabled == false
+                && !controller.validateMenuItem(restored)
+                && !controls.contains { ($0 as? NSButton)?.title.hasPrefix("Include the full path") == true },
+            "150 selection alone contributes and untitled review has no path or reentry")
+        try recordReviewAppearances(sheet, as: "150-selection")
+        try require(
+            sheet.performKeyEquivalent(with: reviewKey("\u{1b}", 53, in: sheet)), "150 Escape closes attached review")
+        guard spinUntil("150 release review lock", { !controller.exportInProgress }) else { return }
+        check(
+            editor.text.utf8.elementsEqual((original + "\n").utf8) && editor.selectionSnapshot == selection
+                && editor.revision == revision && editor.modified && window.attachedSheet == nil
+                && board.changeCount == generation
+                && !FileManager.default.fileExists(atPath: AppStorage.url(.reminders).path),
+            "150 Escape preserves the exact document, selection, clipboard and empty export history")
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(
+            editor.text.utf8.elementsEqual(original.utf8) && !editor.modified,
+            "150 the earlier edit remains the next Undo")
+    }
+
     /// 143 exercises both draft boundaries through the native manager, including the real Compare service.
     static func ruleCaseChecks() throws {
         let support = try IsolatedSupportDirectory("RuleCaseChecks")
@@ -2110,6 +2428,7 @@ final class Audit24RecoverySpy: NSObject {
             _ = NSApplication.shared
             Checks.section("143 local rule test cases") { try ruleCaseChecks() }
             Checks.section("editable reminder review") { reminderReviewChecks() }
+            Checks.section("150 suggested reminder review") { try suggestedReminderChecks() }
             Checks.section("horizontal dialog actions") { try horizontalDialogChecks() }
             Checks.section("legacy automation close review") { try legacyManagerCloseChecks() }
             Checks.section("modeless Unicode controller conflict") { try staleModelessJSONCheck() }
@@ -2131,6 +2450,7 @@ final class Audit24RecoverySpy: NSObject {
             // The app ships no recipe automation; the checks below run a user's own strict cleanup.
             saved = AutomationLibrary(workflows: [.recipeFixture, .remindersExample])
             try controller.persistLibrary(saved)
+            Checks.section("150 suggested task command") { try suggestedTaskCommandChecks(controller, editor, window) }
             Checks.section("Markdown review command") {
                 let original = "- [ ] Tea 🍵\r\n- [x] Done\r\n"
                 editor.text = original

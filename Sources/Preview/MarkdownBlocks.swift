@@ -967,24 +967,10 @@ package enum ReminderTasks {
     package static let maximumItems = 10_000
     private static let maximumLines = 100_000
 
-    /// Scopes are UTF-8 offsets in the original document. Parse before narrowing the range:
-    /// the selection can start in a code block or inside a list with its own indentation.
-    package static func extract(
-        _ text: String, selection: Range<Int>? = nil, sectionAt: Int? = nil
-    ) throws -> [Item] {
-        try Task.checkCancellation()
-        guard text.utf8.count <= maximumBytes else {
-            throw AutomationError.invalid("To review tasks, use a document up to \(SizePolicy.describe(maximumBytes)).")
-        }
-        let bytes = Array(text.utf8)
-        let scope = selection ?? bytes.indices
-        func isBoundary(_ offset: Int) -> Bool {
-            offset == bytes.count || (bytes.indices.contains(offset) && bytes[offset] & 0xC0 != 0x80)
-        }
-        guard isBoundary(scope.lowerBound), isBoundary(scope.upperBound),
-            sectionAt.map({ selection == nil && isBoundary($0) }) ?? true
-        else { throw AutomationError.invalid("The task range changed. Select the text again.") }
-
+    /// Both review routes need original line positions and examples outside the selected bytes.
+    fileprivate static func structure(of bytes: [UInt8]) throws -> (
+        [MarkdownLine], MarkdownBlockParser.Result, IndexSet, (touched: IndexSet, insideAtStart: IndexSet)
+    ) {
         let lines = MarkdownText.lines(of: bytes, stoppingAfter: maximumLines)
         guard lines.count <= maximumLines else {
             throw AutomationError.invalid("To review tasks, use a document with up to 100,000 lines.")
@@ -1004,6 +990,28 @@ package enum ReminderTasks {
         }
 
         let examples = try MarkdownText.rawExamples(in: lines, codeLines: parser.codeLines ?? [])
+        return (lines, parsed, parser.codeLines ?? [], examples)
+    }
+
+    /// Scopes are UTF-8 offsets in the original document. Parse before narrowing the range:
+    /// the selection can start in a code block or inside a list with its own indentation.
+    package static func extract(
+        _ text: String, selection: Range<Int>? = nil, sectionAt: Int? = nil
+    ) throws -> [Item] {
+        try Task.checkCancellation()
+        guard text.utf8.count <= maximumBytes else {
+            throw AutomationError.invalid("To review tasks, use a document up to \(SizePolicy.describe(maximumBytes)).")
+        }
+        let bytes = Array(text.utf8)
+        let scope = selection ?? bytes.indices
+        func isBoundary(_ offset: Int) -> Bool {
+            offset == bytes.count || (bytes.indices.contains(offset) && bytes[offset] & 0xC0 != 0x80)
+        }
+        guard isBoundary(scope.lowerBound), isBoundary(scope.upperBound),
+            sectionAt.map({ selection == nil && isBoundary($0) }) ?? true
+        else { throw AutomationError.invalid("The task range changed. Select the text again.") }
+
+        let (lines, parsed, _, examples) = try structure(of: bytes)
         var blocks = parsed.blocks.indices
         if let sectionAt {
             // Include child sections. Before the first heading, limit review to the preamble.
@@ -1055,6 +1063,187 @@ package enum ReminderTasks {
         return items
     }
 
+}
+
+/// Local, deliberately conservative English cues. Only complete selected sentences can
+/// supply words. Keep original bytes for review even when removing a cue from a title.
+package enum ProseTasks {
+    package struct Item: Sendable {
+        package let title: String
+        package let sentence: String
+        package let line: Int
+    }
+
+    package static let maximumSelectionBytes = 64 * 1024
+    package static let maximumItems = 100
+
+    package static func extract(_ text: String, selection: Range<Int>) throws -> [Item] {
+        try Task.checkCancellation()
+        guard text.utf8.count <= ReminderTasks.maximumBytes else {
+            throw AutomationError.invalid(
+                "To suggest tasks, use a document up to \(SizePolicy.describe(ReminderTasks.maximumBytes)).")
+        }
+        guard selection.lowerBound >= 0, selection.upperBound <= text.utf8.count, !selection.isEmpty else {
+            throw AutomationError.invalid("Select the meeting notes to review.")
+        }
+        guard selection.count <= maximumSelectionBytes else {
+            throw AutomationError.invalid("Select up to 64 KiB of meeting notes.")
+        }
+        let bytes = Array(text.utf8)
+        guard bytes[selection.lowerBound] & 0xC0 != 0x80,
+            selection.upperBound == bytes.count || bytes[selection.upperBound] & 0xC0 != 0x80,
+            !bytes[selection].contains(0)
+        else { throw AutomationError.invalid("Select complete text without null characters.") }
+
+        let (lines, parsed, code, examples) = try ReminderTasks.structure(of: bytes)
+        var items: [Item] = []
+        for (block, range) in zip(parsed.blocks, parsed.lineRanges) {
+            try Task.checkCancellation()
+            let list: Bool
+            switch block {
+            case .paragraph: list = false
+            case .list: list = true
+            default: continue
+            }
+            for row in range {
+                let line = lines[row]
+                guard selection.overlaps(line.indices), !code.contains(row), !examples.touched.contains(row),
+                    MarkdownText.indentColumns(line) < 4
+                else { continue }
+                // Only simple list entries. Do not follow a checkbox or quote into a lazy continuation.
+                let marker = MarkdownListMarker(line)
+                if list && marker == nil { continue }
+                // Get the span from the original bytes. The parser can expand a partially indented tab.
+                let entry = MarkdownText.trimmingLeadingBlanks(line)
+                let body = MarkdownText.trimmingBlanks(
+                    marker == nil ? entry : entry.drop(while: { !PreviewByte.isBlank($0) }))
+                guard !body.isEmpty, body.first != PreviewByte.openBracket, body.first != PreviewByte.greaterThan,
+                    try !quoted(body)
+                else { continue }
+                try collect(body, line: row + 1, selection: selection, into: &items)
+            }
+        }
+        try Task.checkCancellation()
+        return items
+    }
+
+    /// A quoted example can have several sentences and start outside the selection.
+    /// Apostrophes inside words are common in commitments and names.
+    private static func quoted(_ line: MarkdownLine) throws -> Bool {
+        for i in line.indices {
+            if i & 4095 == 0 { try Task.checkCancellation() }
+            switch line[i] {
+            case PreviewByte.backtick, PreviewByte.quote: return true
+            case PreviewByte.apostrophe:
+                if i == line.startIndex || PreviewByte.isBlank(line[i - 1]) { return true }
+            case 0xE2: // Opening curly quotes
+                if i + 2 < line.endIndex && line[i + 1] == 0x80 && (line[i + 2] == 0x9C || line[i + 2] == 0x98) {
+                    return true
+                }
+            case 0xC2: // Left guillemet
+                if i + 1 < line.endIndex && line[i + 1] == 0xAB { return true }
+            default: break
+            }
+        }
+        return false
+    }
+
+    /// A line break ends a meeting note. Inside a line require sentence punctuation and
+    /// whitespace. Inspect the original neighbors so a clipped prefix never creates a cue.
+    private static func collect(
+        _ body: MarkdownLine, line: Int, selection: Range<Int>, into items: inout [Item]
+    ) throws {
+        let scope = body.indices.clamped(to: selection)
+        guard !scope.isEmpty else { return }
+        var start = scope.lowerBound
+        if start > body.startIndex {
+            var prior = start
+            while prior > body.startIndex, PreviewByte.isBlank(body[prior - 1]) { prior -= 1 }
+            if !isEnd(body, at: prior - 1) { start = body.startIndex }
+        }
+        for index in scope {
+            if index & 4095 == 0 { try Task.checkCancellation() }
+            if index == start && PreviewByte.isBlank(body[index]) {
+                start += 1
+                continue
+            }
+            guard index == body.endIndex - 1 || isEnd(body, at: index) else { continue }
+            let span = start...index
+            start = index + 1
+            guard span.lowerBound >= scope.lowerBound, span.count >= 5 else { continue }
+            let sentence = String(decoding: body[span], as: UTF8.self)
+            guard let title = title(for: sentence) else { continue }
+            guard items.count < maximumItems else {
+                throw AutomationError.invalid("Select fewer notes to review up to 100 possible tasks.")
+            }
+            items.append(Item(title: title, sentence: sentence, line: line))
+        }
+    }
+
+    private static let abbreviations: Set<String> = [
+        "dr", "mr", "ms", "mrs", "prof", "sr", "jr", "e.g", "i.e", "etc", "a.m", "p.m", "vs", "no", "inc", "ltd", "co",
+        "corp"
+    ]
+
+    private static func isEnd(_ body: MarkdownLine, at index: Int) -> Bool {
+        let mark = body[index]
+        guard mark == PreviewByte.dot || mark == PreviewByte.bang || mark == UInt8(ascii: "?"),
+            PreviewByte.isBlank(body[index + 1])
+        else { return false }
+        guard mark == PreviewByte.dot else { return true }
+        let word = body[..<index].suffix(8).reversed().prefix { PreviewByte.isLetter($0) || $0 == PreviewByte.dot }
+        guard !word.isEmpty else { return true }
+        return word.count > 1 && !abbreviations.contains(String(decoding: word.reversed(), as: UTF8.self).lowercased())
+    }
+
+    private static let uncertain: Set<Substring> = [
+        "no", "not", "never", "cannot", "without", "unless", "if", "maybe", "perhaps", "might", "already",
+        "done", "completed", "cancelled", "canceled", "instead"
+    ]
+
+    private static func title(for sentence: String) -> String? {
+        var content = sentence[...]
+        if let last = content.last, ".!?".contains(last) { content.removeLast() }
+        guard let last = content.last, !".!?,:;".contains(last) else { return nil }
+        let words = content.split(maxSplits: 4, whereSeparator: \.isWhitespace)
+        guard words.count >= 2 else { return nil }
+        let first = words[0].lowercased().replacingOccurrences(of: "’", with: "'")
+        let second = words[1].lowercased()
+        let cue: Int
+        if ["please", "action:", "task:", "todo:", "follow-up:"].contains(first) {
+            cue = 1
+        } else if ["can", "could", "would", "will"].contains(first), second == "you" {
+            cue = words.count > 2 && words[2].lowercased() == "please" ? 3 : 2
+        } else if (first == "action" && second == "item:") || (first == "next" && second == "step:") {
+            cue = 2
+        } else {
+            guard sentence.last != "?" else { return nil }
+            let verb: Int
+            if first == "i'll" || first == "we'll" {
+                verb = 1
+            } else {
+                guard second == "will", words.count >= 3,
+                    first == "i" || first == "we"
+                        || (words[0].first?.isUppercase == true && words[0].allSatisfy(\.isLetter)),
+                    !["it", "this", "that", "there", "what", "when", "who", "how"].contains(first)
+                else { return nil }
+                verb = 2
+            }
+            guard words[verb].first?.isLetter == true, !["be", "have"].contains(words[verb].lowercased())
+            else { return nil }
+            cue = 0
+        }
+        guard words.indices.contains(cue),
+            !content.contains(where: { "“”‘«»".contains($0) || $0.isNewline })
+        else { return nil }
+        let tokens = content.lowercased().replacingOccurrences(of: "’", with: "'").split {
+            !$0.isLetter && $0 != "'"
+        }
+        guard !tokens.contains(where: { uncertain.contains($0) || $0.hasSuffix("n't") }),
+            words[cue...].contains(where: { $0.contains(where: \.isLetter) })
+        else { return nil }
+        return String(content[words[cue].startIndex...])
+    }
 }
 
 extension MarkdownText {

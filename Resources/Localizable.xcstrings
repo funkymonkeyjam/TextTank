@@ -3026,6 +3026,116 @@
         }
       }
     },
+    "reminders.suggestions.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@ included. Select a row to edit it. Press Space to include or exclude it."
+          }
+        }
+      }
+    },
+    "reminders.suggestions.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No suggested tasks found. Select complete English requests or commitments, like “Please send the notes.”"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest Tasks from Selection…"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions use English phrases and may miss or misread tasks. Check each one before choosing a list."
+          }
+        }
+      }
+    },
+    "reminders.suggestions.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a list for the reviewed suggestions. Send records the selected titles and details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
+          }
+        }
+      }
+    },
+    "reminders.suggestions.sentence": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source sentence"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source sentence • Line %@"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Suggesting Tasks"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggested reminders"
+          }
+        }
+      }
+    },
+    "reminders.suggestions.titleRequired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a title for this reminder."
+          }
+        }
+      }
+    },
     "replacement.cancelled": {
       "extractionState": "manual",
       "localizations": {

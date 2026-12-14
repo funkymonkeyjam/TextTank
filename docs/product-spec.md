@@ -237,3 +237,7 @@ Collect single, deliberate Source selections across tabs into a temporary ordere
 ## Automation test cases (143)
 
 In Manage Automations → Edit Rules, let the author keep local examples of input and expected output. Run the draft rules with their parameter defaults only on request. Match exact UTF-8 including line endings. Offer a read-only comparison of mismatches. Keep sample text out of exports and external outputs. Preserve ordinary Test Rules, document state, Undo and the clipboard. DS-41–45, DS-70–74, DS-80–85, DS-90–92, DS-97, DS-100–101 and DS-107 apply.
+
+## Suggest tasks from prose (150)
+
+Tools → Automations → Suggest Tasks from Selection… reviews complete selected English requests, commitments and labeled actions in the existing Review Reminders sheet. DS-20–26, DS-42–45, DS-52, DS-70–74, DS-95–97, DS-100–101 and DS-107 apply. Require one nonempty linear selection in focused Source. Work locally with at most 64 KiB of selected UTF-8, 12 MiB of source, 100,000 lines and 100 suggestions. Reject overflow. Never infer a date, priority, file link or recipient. Keep the original sentence visible as the title changes. Inclusion, list choice and sending each require a deliberate action. Preserve document bytes, Undo, recovery and the clipboard.
