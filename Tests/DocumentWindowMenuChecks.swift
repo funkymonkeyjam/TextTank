@@ -2453,6 +2453,137 @@ extension DocumentChecks {
                 plain.editor.statusInfo.tabWidth == 8,
                 "a document still on the old default takes the new one")
         }
+        section("122 Availability separates residency, transfer and access evidence", #line) {
+            let missing = FileAvailability()
+            check(
+                missing.uploadText == "Not reported"
+                    && missing.residency(dataless: false, localVolume: true) == "On this Mac",
+                "122 local volume without provider data makes no upload claim")
+            check(
+                missing.residency(dataless: false, localVolume: false) == "Unknown",
+                "122 network mount without reports makes no local or offline claim")
+            let current = FileAvailability(ubiquitous: true, download: .current, uploaded: false, uploading: true)
+            check(
+                current.residency(dataless: false, localVolume: true) == "On this Mac"
+                    && current.uploadText == "Uploading",
+                "122 a current download can still be uploading")
+            check(
+                current.residency(dataless: true, localVolume: true) == "Not downloaded",
+                "122 dataless flag overrides stale current download")
+            check(
+                FileAvailability(ubiquitous: true).residency(dataless: false, localVolume: true) == "Unknown",
+                "122 absent ubiquitous download report stays unknown")
+            check(
+                FileAvailability(download: .downloaded).residency(dataless: false, localVolume: true).contains(
+                    "out of date"),
+                "122 downloaded alone does not imply latest")
+            check(
+                FileAvailability(download: .notDownloaded, downloading: true).residency(
+                    dataless: true, localVolume: true) == "Downloading",
+                "122 explicit download progress requires no transfer request")
+            check(
+                FileAvailability(uploaded: true).uploadText == "Cloud copy reported"
+                    && FileAvailability(uploaded: false).uploadText == "Not uploaded",
+                "122 positive and negative upload reports stay distinct")
+            check(
+                FileAvailability(uploaded: true, uploading: true).uploadText != "Cloud copy reported"
+                    && FileAvailability(uploading: true, paused: true).uploadText == "Sync paused",
+                "122 active and paused reports cannot masquerade as success")
+            let offline = FileAvailability.Issue(URLError(.notConnectedToInternet))
+            let denied = FileAvailability.Issue(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)))
+            let timeout = FileAvailability.Issue(URLError(.timedOut))
+            check(
+                offline.message == "Offline" && denied.message == "Access denied"
+                    && timeout.message == "Status unavailable",
+                "122 offline, access denial and timeout remain distinct")
+            let failure = FileAvailability(uploaded: true, uploadIssue: offline)
+            check(
+                failure.uploadText == "Upload offline"
+                    && failure.residency(dataless: false, localVolume: true) == "On this Mac",
+                "122 upload failure leaves local presence independent")
+            check(
+                FileAvailability(uploadIssue: .other).uploadText == "Upload failed"
+                    && FileAvailability(download: .downloaded, downloadIssue: .denied).residency(
+                        dataless: false, localVolume: true) == "On this Mac (Download access denied)",
+                "122 failed transfers retain the affected direction and known presence")
+            check(
+                FileAvailability(queryIssue: .denied).uploadText == "—",
+                "122 query denial cannot imply a failed upload")
+            let file = root.appendingPathComponent("availability-fixture.txt")
+            try Data("local".utf8).write(to: file)
+            let prior = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+            var protected = false
+            let placeholder = try FileInformationMetadata.inspect(file) { _ in
+                protected =
+                    getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+                    == IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+                return FileAvailability(ubiquitous: true, download: .notDownloaded)
+            }
+            check(
+                protected && prior == getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+                    && placeholder.residency == "Not downloaded" && !placeholder.allowsFinder,
+                "122 placeholder metadata disables Finder and restores thread policy")
+            let failed = try FileInformationMetadata.inspect(file) { _ in FileAvailability(queryIssue: denied) }
+            check(
+                failed.identity.size == 5 && !failed.allowsFinder && failed.residency == "Access denied",
+                "122 provider lookup denial preserves disk metadata without enabling Finder")
+            check(
+                failed.changeNotice(from: nil) != nil
+                    && failed.changeNotice(from: failed.identity, confirmedChange: true) != nil,
+                "122 missing baseline and a changed digest both block matching metadata")
+            let future = try FileInformationMetadata.inspect(file) { _ in
+                FileAvailability(download: URLUbiquitousItemDownloadingStatus(rawValue: "UnknownFutureStatus"))
+            }
+            check(
+                future.residency == "Unknown" && !future.allowsFinder,
+                "122 an unknown download value cannot authorize Finder")
+            var baseline = failed.identity
+            baseline.changedSeconds += 1
+            check(
+                failed.changeNotice(from: baseline) == nil,
+                "122 permission-only metadata changes do not imply a new version")
+            baseline.modifiedNanoseconds += 1
+            check(
+                failed.changeNotice(from: baseline) != nil,
+                "122 changed modification timestamp withdraws saved-file claims")
+            baseline = failed.identity
+            baseline.inode &+= 1
+            check(
+                failed.changeNotice(from: baseline) != nil,
+                "122 a different file at the same path cannot inherit a report")
+            let start = ProcessInfo.processInfo.systemUptime
+            for _ in 0..<20 { _ = try FileInformationMetadata.inspect(file) }
+            print("122 TIMING_MS twenty metadata checks", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+            let other = root.appendingPathComponent("availability-other.txt")
+            try Data("changed".utf8).write(to: other)
+            var replaced = false
+            let race = try? FileInformationMetadata.inspect(file) { _ in
+                replaced = rename(other.path, file.path) == 0
+                return current
+            }
+            check(replaced && race == nil, "122 replacing the file during provider lookup invalidates the report")
+            let link = root.appendingPathComponent("availability-link.txt")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            var queried = false
+            let throughLink = try? FileInformationMetadata.inspect(link) { _ in
+                queried = true
+                return current
+            }
+            check(throughLink == nil && !queried, "122 symbolic links are refused before querying a provider")
+            var removed = false
+            do {
+                _ = try FileInformationMetadata.inspect(file) { _ in
+                    removed = unlink(file.path) == 0
+                    return current
+                }
+                check(false, "122 missing file must not return provider data")
+            } catch {
+                let failure = error as NSError
+                check(
+                    removed && failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOENT),
+                    "122 final metadata recheck preserves the missing-file error")
+            }
+        }
         section("File Information follows the active document without reading editor contents", #line) {
             let url = root.appendingPathComponent("document-information-note.txt")
             let bytes = Data("saved\r\n".utf8)
@@ -2527,6 +2658,140 @@ extension DocumentChecks {
                     && editor.checkedUTF8Data == bytes + Data("unsaved\n".utf8)
                     && (try? Data(contentsOf: url)) == bytes,
                 "the editor format and dirty text remain independent of the saved bytes")
+            check(
+                value("save") == "Unsaved changes" && value("checked")?.contains(where: { $0.isNumber }) == true,
+                "122 dirty editor and dated saved-file report are independent")
+            let previous = RuntimeEnvironment.dependencies
+            var announcements: [String] = []
+            var environment = RuntimeEnvironment.current
+            environment.announce = { text, sender in
+                if let window = sender as? NSWindow, window === panel { announcements.append(text) }
+            }
+            RuntimeEnvironment.dependencies = environment
+            defer { RuntimeEnvironment.dependencies = previous }
+            var finderRequests = 0
+            inspector.openInfo = { _ in
+                finderRequests += 1
+                return true
+            }
+            inspector.read = { source in
+                try FileInformationMetadata.inspect(source) { _ in
+                    FileAvailability(ubiquitous: true, download: .notDownloaded)
+                }
+            }
+            finder.performClick(nil)
+            try require(
+                spinUntil("Finder revalidates an evicted file") { value("residency") == "Not downloaded" },
+                "122 changed residency reaches the inspector")
+            check(
+                finderRequests == 0 && !finder.isEnabled,
+                "122 Finder rechecks availability and refuses a newly evicted file")
+            announcements.removeAll()
+            inspector.read = { source in
+                try FileInformationMetadata.inspect(source) { _ in
+                    FileAvailability(ubiquitous: true, download: .notDownloaded, uploaded: true)
+                }
+            }
+            inspector.update(force: true, announce: true)
+            try require(
+                spinUntil("placeholder report") { value("residency") == "Not downloaded" },
+                "122 placeholder report completes")
+            check(
+                !finder.isEnabled && value("upload") == "Cloud copy reported" && value("save") == "Unsaved changes",
+                "122 reported upload cannot clear editor changes or authorize Finder")
+            check(
+                announcements.count == 1 && announcements[0].contains("Provider upload, Cloud copy reported")
+                    && announcements[0].contains("Local save, Unsaved changes"),
+                "122 manual refresh announces labeled results once")
+            let replacement = root.appendingPathComponent("other-information.txt")
+            try bytes.write(to: replacement)
+            inspector.read = { _ in
+                try FileInformationMetadata.inspect(replacement) { _ in FileAvailability(uploaded: true) }
+            }
+            inspector.update(force: true)
+            try require(
+                spinUntil("replacement report") { value("Size") == expectedSize }, "122 different file report completes"
+            )
+            check(
+                !finder.isEnabled && value("upload") == "—" && value("residency") == "—"
+                    && views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("different file") },
+                "122 external replacement suppresses provider data and Finder")
+            inspector.read = { _ in throw URLError(.notConnectedToInternet) }
+            inspector.update(force: true)
+            try require(spinUntil("offline report") { value("residency") == "Offline" }, "122 offline report completes")
+            check(
+                value("upload") == "—" && value("checked") == "—" && value("Size") == "—" && !finder.isEnabled,
+                "122 a failed refresh clears prior upload and disk status")
+            inspector.read = { _ in throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT)) }
+            inspector.update(force: true)
+            try require(
+                spinUntil("missing report") {
+                    views.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue.contains("missing from this location")
+                    }
+                }, "122 missing path has its own explanation")
+            check(
+                value("save") == "Unsaved changes" && value("upload") == "—" && !finder.isEnabled,
+                "122 a missing file preserves current edits and clears the transfer result")
+            inspector.read = { _ in throw FormFailure.documentChanged }
+            inspector.update(force: true, announce: true)
+            try require(
+                spinUntil("file changed during inspection") {
+                    announcements.last?.contains("Choose Refresh to check again.") == true
+                }, "122 actionable changed file feedback")
+            check(
+                !finder.isEnabled && value("upload") == "—" && value("checked") == "—"
+                    && views.compactMap { $0 as? NSTextField }.contains {
+                        $0.stringValue == "The file changed during the check. Choose Refresh to check again."
+                    }, "122 in-flight file changes show Refresh guidance and suppress stale details")
+            let staged = DispatchSemaphore(value: 0), releaseFirst = DispatchSemaphore(value: 0)
+            inspector.read = { source in
+                let result = try FileInformationMetadata.inspect(source) { _ in FileAvailability(uploaded: true) }
+                staged.signal()
+                _ = releaseFirst.wait(timeout: .now() + 5)
+                return result
+            }
+            announcements.removeAll()
+            inspector.update(force: true, announce: true)
+            try require(
+                spinUntil("superseded lookup started") { staged.wait(timeout: .now()) == .success },
+                "122 first refresh starts")
+            let start = ProcessInfo.processInfo.systemUptime
+            for _ in 0..<100 { inspector.update() }
+            print(
+                "122 TIMING_MS one hundred unchanged inspector updates",
+                (ProcessInfo.processInfo.systemUptime - start) * 1000)
+            inspector.read = { source in
+                try FileInformationMetadata.inspect(source) { _ in FileAvailability(uploading: true) }
+            }
+            inspector.update(force: true, announce: true)
+            releaseFirst.signal()
+            try require(
+                spinUntil("last refresh delivered") { value("upload") == "Uploading" },
+                "122 new refresh supersedes delayed provider response")
+            check(
+                announcements.count == 1 && announcements[0].contains("Provider upload, Uploading"),
+                "122 only the latest refresh can announce a provider report")
+            let monitor = doc.externalFile
+            let originalInspect = monitor.inspect
+            let identity = try requireValue(doc.diskReadIdentity, "saved file identity for conflict")
+            monitor.inspect = { _, _, _ in
+                .init(status: .changed, sample: nil, readFile: true, digest: "different", identity: identity)
+            }
+            monitor.setPolicy(.ask)
+            monitor.check()
+            try require(
+                spinUntil("matching metadata conflict") { monitor.hasConfirmedChange },
+                "122 synthetic competing content observed")
+            inspector.update(force: true)
+            try require(
+                spinUntil("confirmed conflict report") { value("Size") == expectedSize },
+                "122 new inspection after external conflict")
+            check(
+                !finder.isEnabled && value("upload") == "—" && value("residency") == "—",
+                "122 a confirmed disk change overrides matching file metadata")
+            monitor.inspect = originalInspect
+            monitor.invalidate()
             let entered = DispatchSemaphore(value: 0), resume = DispatchSemaphore(value: 0)
             let finished = DispatchSemaphore(value: 0)
             inspector.read = { source in
@@ -2551,6 +2816,13 @@ extension DocumentChecks {
             check(
                 value("Path") == "Unsaved document" && value("Size") == "—" && !finder.isEnabled,
                 "switching to an untitled tab removes all saved file actions and rejects the previous result")
+            check(
+                value("save") == "Not saved" && value("upload") == "—" && value("residency") == "—"
+                    && value("checked") == "—",
+                "122 draft rejects the previous tab’s delayed provider report")
+            announcements.removeAll()
+            inspector.update(force: true, announce: true)
+            check(announcements == ["Not saved"], "122 draft refresh announces local state only")
             panel.cancelOperation(nil)
             check(pane.host.fileInformation == nil && !panel.isVisible, "Escape dismisses the inspector")
             _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
