@@ -274,6 +274,8 @@ extension DocumentChecks {
                 ("Text Utilities Base64", "Edit › Encode and Decode › Base64 › Base64 Encode"),
                 ("Text Utilities Validate JSON", "Tools › Validate JSON"),
                 ("Run Configure", "Tools › Run Commands › Configure Command…"),
+                ("Import Snippets", "Tools › Automations › Import Snippets and Automations…"),
+                ("Export Snippets", "Tools › Automations › Export Snippets and Automations…"),
                 ("Automations Manage", "Tools › Automations › Manage Automations…"),
                 ("Language Function List", "Find › Function List…"),
                 ("Search Bookmarked Lines Invert", "Find › Bookmarks › Invert Bookmarks"),

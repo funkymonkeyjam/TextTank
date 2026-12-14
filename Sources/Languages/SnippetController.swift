@@ -8,6 +8,7 @@ import TextTankCore
     private let editorProvider: () -> TTEditor?
     private let storage: URL
     private var manager: LibraryManager?
+    var isManaging: Bool { manager != nil }
     private var picker: ChoicePanel?
 
     init(editor: @escaping () -> TTEditor?, storage: URL = AppStorage.url(.snippets)) {

@@ -80,6 +80,10 @@ extension DocumentChecks {
 
         // F275, F302, F278
         section("one current editor for every controller", #line) {
+            // This second delegate saves a recipe. Keep the session delegate's
+            // library snapshot current for the later toolbar and menu checks.
+            let support = try IsolatedSupportDirectory("CurrentEditorRecipe")
+            defer { support.restore() }
             let delegate = AppDelegate()
             delegate.installEditorServices()
             let (document, controller, _) = try opened("current.txt", "- **2 eggs**\n- plain text\n")

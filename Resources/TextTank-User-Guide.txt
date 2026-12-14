@@ -172,6 +172,15 @@ In Both, the two sides scroll together for Markdown, CSV, TSV and JSON: scroll t
 Automations and macros
 Tools → Automations lists saved automations. Read the input and destination before running one. A new installation includes one automation, Add to Reminders, which asks you to choose a Reminders list and sends nothing until you choose Send. Add your own in Tools → Automations → Manage Automations…; the Welcome document walks through a first one. Tools → Macros can record supported editing commands for replay. Stop recording before saving a macro. Edit → Undo reverses a change in the active document.
 
+Take snippets and automations to another Mac
+Save and close both managers first. With a document open, choose Tools → Automations → Export Snippets and Automations…. Select a row to inspect it. Check Include or press Space in the list to choose it. Review each choice before clicking Export and choosing a new JSON filename. The file is plain text. Check for private information in snippet text, rules and parameter defaults. Local tests, saved lists, favorites, keyboard shortcuts and shortcut history stay on your Mac.
+
+On the receiving Mac, choose Tools → Automations → Import Snippets and Automations…. Choose the unchanged file. Compare the incoming text with any matching local items. The last column shows the proposed name. TextTank adds Copy and a number when needed. Check Add Copy for each item to bring in. Leave others unchecked. Click Add Copies to save. Nothing runs during import. Choose a local list the next time you use an imported Reminders automation, then review before sending.
+
+The detail pane shows line endings as \r and \n and some Unicode characters as codes such as \u{0301} for a combining accent. This notation leaves the original text intact. Use Next Page for long items. Files are limited to 4 MiB and each item to 256 KiB of review text. If a review is too large, export fewer tools. Stop ends preparation. Escape cancels the review.
+
+To remove a copy, use Edit → Typing → Manage Snippets… or Tools → Automations → Manage Automations…. Editor Undo does not change libraries. Snippets save first. If only snippets were added, retry with just the automations checked. If a library changed in another copy of TextTank, keep any unsaved work and reopen TextTank before trying again.
+
 Test an automation before using it
 In Manage Automations, select an automation and choose Edit Rules → Test Cases. Choose Add Test. Type sample text on the left and the exact output you expect on the right. Either field can be empty. Choose Run All Tests. The draft rules use their parameter defaults. Tests never read the configured input or send the result anywhere.
 

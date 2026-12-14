@@ -97,6 +97,195 @@ import Darwin
         }
         check(try Data(contentsOf: url) == Data("invalid".utf8), "failed read preserves stored bytes")
     }
+    static func portableTools() throws {
+        let raw = "e\u{301}\r\n\0雪\r👩🏽‍🚀\n\u{202E}\"\\"
+        var source = SnippetLibrary()
+        source.snippets = [.init(name: "Café", body: raw), .init(name: "Private", body: "NEVER EXPORT")]
+        let workflow = AutomationDefinition(
+            id: UUID(), name: "Clean", input: .selection,
+            steps: [
+                .init(kind: .replaceLiteral, find: raw, replacement: "", askForFind: true, askForReplacement: false)
+            ],
+            output: .reminders, shortcut: "j", destinationID: "PRIVATE LIST", previewBeforeApply: false,
+            pinToToolbar: true)
+        var second = AutomationDefinition.insertableExample()
+        second.name = "Former"
+        var library = AutomationLibrary(workflows: [workflow, second])
+        library.ruleTests[workflow.id.uuidString] = [.init(input: "PRIVATE INPUT", expected: "PRIVATE RESULT")]
+        let tools = PortableTools(snippets: source, automations: library)
+        let export = try tools.review(against: nil)
+        check(
+            export.map(\.kind) == ["Snippet", "Snippet", "Automation", "Automation"]
+                && export.allSatisfy { !$0.conflict && $0.issue == nil },
+            "128 export order preserves library positions and duplicate names do not imply replacement")
+        check(
+            export[0].detail.contains("\\r\\n") && !export[0].detail.contains("\u{202E}")
+                && !export[0].detail.contains("\0") && export[2].detail.contains("Ask for text")
+                && export[2].detail.contains("Replace with  \"\""),
+            "128 review escapes controls and shows prompts and empty values")
+        let data = try tools.encoded(including: [3, 0, 2])
+        let json = String(decoding: data, as: UTF8.self)
+        for hidden in [
+            "NEVER EXPORT", "PRIVATE", "destinationID", "shortcut", "ruleTests", "pinToToolbar",
+            "previewBeforeApply", source.snippets[0].id.uuidString, workflow.id.uuidString, second.id.uuidString
+        ] {
+            check(!json.contains(hidden), "128 omits local bindings, examples, identities and unselected items")
+        }
+        let incoming = try PortableTools.decode(data)
+        check(try incoming.encoded(including: [0, 1, 2]) == data, "128 compact export round-trips in file order")
+        var local = SnippetLibrary()
+        local.snippets = [
+            .init(name: "CAFE\u{301}", body: "First original"),
+            .init(name: "café", body: "Second original"), .init(name: "Café Copy", body: "Existing copy")
+        ]
+        var previous = second
+        previous.name = "Renamed"
+        var current = AutomationLibrary(workflows: [workflow, previous])
+            .preservingShortcutNames(from: AutomationLibrary(workflows: [second]))
+        current.ruleTests[workflow.id.uuidString] = [.init(input: raw, expected: "é")]
+        let old = current
+        let rows = try incoming.review(against: PortableTools(snippets: local, automations: current))
+        check(
+            rows.map(\.proposedName) == ["Café Copy 2", "Clean Copy", "Former Copy"]
+                && rows.allSatisfy { $0.conflict } && rows[0].detail.contains("First original")
+                && rows[0].detail.contains("Second original") && rows[2].detail.contains("earlier automation"),
+            "128 compares all matching local names, avoids existing copies and reserves old shortcut names")
+        try incoming.adding([0, 1, 2], to: &local, automations: &current)
+        let added = current.workflows[2]
+        check(
+            local.snippets[3].id != source.snippets[0].id && local.snippets[3].body.utf8.elementsEqual(raw.utf8)
+                && local.snippets[3].name == rows[0].proposedName && added.name == rows[1].proposedName
+                && added.steps.first?.find?.utf8.elementsEqual(raw.utf8) == true && added.steps == workflow.steps,
+            "128 fresh snippets and rules retain reviewed names, exact UTF-8, line endings, NUL and prompt flags")
+        check(
+            added.id != workflow.id && added.destinationID == nil && added.shortcut == nil
+                && added.pinToToolbar != true && added.previewBeforeApply == true && added.output == .reminders
+                && current.ruleTests == old.ruleTests && Array(current.workflows.prefix(2)) == old.workflows,
+            "128 incoming automation remains unbound and cannot inherit local examples or replace its namesake")
+        check(
+            try current.hasHistoricalShortcutName("Former") && current.legacyShortcut("Former").id == second.id,
+            "128 prior name ownership is retained")
+        rejects("128 headless execution cannot invoke an imported transformation") {
+            _ = try current.suppliedTextAutomation(id: current.workflows[3].id)
+        }
+        for indices in [Set<Int>(), Set([-1]), Set([2, 4])] {
+            rejects("128 rejects invalid choices on export") { _ = try tools.encoded(including: indices) }
+            rejects("128 rejects invalid choices on import") {
+                try incoming.adding(indices, to: &local, automations: &current)
+            }
+        }
+        for invalid in [
+            "{}", #"{"items":[],"version":1}"#,
+            json.replacingOccurrences(of: #""version":1"#, with: #""version":2"#),
+            json.replacingOccurrences(of: #""version":1"#, with: #""version":1,"version":1"#),
+            json.replacingOccurrences(of: #""name":"Clean""#, with: #""destinationID":"x","name":"Clean""#),
+            json.replacingOccurrences(of: "replaceLiteral", with: "unknownRule")
+        ] {
+            rejects("128 refuses malformed, future, duplicate and unreviewed data") {
+                _ = try PortableTools.decode(Data(invalid.utf8))
+            }
+        }
+        rejects("128 rejects over-limit bytes before decoding", message: "4 MiB") {
+            _ = try PortableTools.decode(Data(count: PortableTools.maximumBytes + 1))
+        }
+        var invalid = SnippetLibrary()
+        invalid.snippets = [.init(name: "Unclosed", body: "$100")]
+        rejects("128 validates placeholder syntax") {
+            _ = try PortableTools(snippets: invalid, automations: library).encoded(including: [0])
+        }
+        var large = workflow
+        large.steps[0].find = String(repeating: "s", count: 256 * 1024)
+        let extra = PortableTools(snippets: source, automations: .init(workflows: [large]))
+        check(
+            try extra.review(against: nil)[2].issue != nil && !extra.encoded(including: [0]).isEmpty,
+            "128 one oversized automation does not block unrelated exports")
+        rejects("128 refuses unreviewable automation", message: "256 KiB") {
+            _ = try extra.encoded(including: [2])
+        }
+        var full = SnippetLibrary()
+        full.snippets = (0..<256).map { .init(name: "Item \($0)", body: "saved") }
+        let before = try full.encoded(), unchanged = try current.localBytes()
+        rejects("128 preflights both merged libraries") {
+            try incoming.adding([0, 1], to: &full, automations: &current)
+        }
+        check(
+            try full.encoded() == before && current.localBytes() == unchanged,
+            "128 failed planning cannot commit the other library")
+        let longName = String(repeating: "é", count: 64)
+        var duplicates = SnippetLibrary()
+        duplicates.snippets = (0..<256).map { .init(name: longName, body: "Example \($0)") }
+        let repeated = PortableTools(snippets: duplicates, automations: .init(workflows: []))
+        let start = ProcessInfo.processInfo.systemUptime
+        let repeatedData = try repeated.encoded(including: Set(0..<256))
+        let decoded = try PortableTools.decode(repeatedData)
+        let empty = AutomationLibrary(workflows: [])
+        let collisions = try decoded.review(against: PortableTools(snippets: SnippetLibrary(), automations: empty))
+        print(
+            "128 export, decode and review 256 repeated names in \((ProcessInfo.processInfo.systemUptime - start) * 1000) ms"
+        )
+        check(
+            collisions.allSatisfy { $0.conflict && $0.proposedName.utf8.count <= 128 }
+                && Set(collisions.map(\.proposedName)).count == 256,
+            "128 repeated maximum-length names get unique bounded copies")
+        var subset = SnippetLibrary(), noAutomations = empty
+        try decoded.adding([255], to: &subset, automations: &noAutomations)
+        check(
+            subset.snippets.first?.name == collisions[255].proposedName && subset.snippets.first?.body == "Example 255",
+            "128 skipped occurrences do not affect reviewed names")
+    }
+    static func portableNames() throws {
+        func tools(_ names: [String]) -> PortableTools {
+            let workflows = names.map {
+                AutomationDefinition(
+                    id: UUID(), name: $0, input: .document,
+                    steps: [], output: .clipboard)
+            }
+            return PortableTools(snippets: .init(), automations: .init(workflows: workflows))
+        }
+        for hidden in ["\u{200B}", " \u{200D}\u{FE0F}", "\u{0301}\u{20DD}", "\u{2800}\u{3164}", "\u{061C}", "\u{00AD}"]
+        {
+            let blank = tools([hidden])
+            check(try blank.review(against: nil)[0].issue != nil, "128 disables invisible export names")
+            rejects("128 invisible names cannot be transferred") { _ = try blank.encoded(including: [0]) }
+        }
+        let joined = "👩‍🚀"
+        let incoming = try PortableTools.decode(tools(["Ne\u{200B}w", joined]).encoded(including: [0, 1]))
+        let collision = try incoming.review(against: tools(["New", "New Copy"]))
+        check(
+            collision[0].conflict && collision[0].proposedName == "Ne\u{200B}w Copy 2"
+                && !collision[0].detail.contains("\u{200B}") && collision[0].detail.contains("200B")
+                && collision[0].detail.contains("passes through unchanged") && collision[1].detail.contains("200D"),
+            "128 hidden characters cannot conceal collisions and no-rule output is disclosed")
+        var empty = SnippetLibrary(), imported = AutomationLibrary(workflows: [])
+        try incoming.adding([1], to: &empty, automations: &imported)
+        check(
+            imported.workflows.first?.name.utf8.elementsEqual(joined.utf8) == true,
+            "128 preserves meaningful joiners in saved names")
+        let commands = tools([
+            "Run Automation…", "Manage Automations...", "Stop Suggesting Tasks",
+            "Import Snippets and Automations…", "Export Snippets and Automations…",
+            "Send Unchecked Markdown Tasks to Reminders…", "Suggest Tasks from Selection…",
+            "Review Reminder Export History…", "Restore Default Automations…"
+        ])
+        check(
+            try commands.review(against: tools([])).allSatisfy { $0.conflict && $0.detail.contains("menu command") },
+            "128 fixed menu actions cannot be impersonated by imported automations")
+        let oversized = String(repeating: "\u{1100}\u{1161}\u{11A8}", count: 115)
+        let shorter = String(repeating: "각", count: 115)
+        let blocked = try tools([shorter]).review(against: tools([oversized]))
+        check(
+            oversized == shorter && oversized.utf8.count > 1024 && blocked[0].issue != nil
+                && !blocked[0].detail.contains(oversized),
+            "128 reserves oversized local aliases without displaying unsafe text")
+        let stem = String(repeating: "a", count: 110)
+        let names = (0..<200).map { stem + String($0) }
+        let occupied = (1...200).map { stem + ($0 == 1 ? " Copy" : " Copy \($0)") }
+        let repeated = tools(names + occupied)
+        let copies = try tools(names).review(against: repeated)
+        check(
+            copies.first?.proposedName == stem + " Copy 201" && copies.last?.proposedName == stem + " Copy 400",
+            "128 different names with the same truncated stem share bounded suffix lookup")
+    }
     static func ruleTestCases() throws {
         let raw = "e\u{301}\r\n\0雪\r👩🏽‍🚀\n"
         let example = RuleTestCase(input: raw, expected: "é\r\n\0雪\r👩🏽‍🚀\n")
@@ -360,6 +549,10 @@ import Darwin
         }
         Checks.run("AutomationChecks") {
             try suppliedTextReader()
+            Checks.section("128 portable snippets and automations") {
+                try portableTools()
+                try portableNames()
+            }
             Checks.section("143 local rule test cases") { try ruleTestCases() }
             for mode in ["release", "invoke"] {
                 let child = Process(), output = Pipe()

@@ -52,6 +52,12 @@ private struct AutomationCheckboxEdits {
     private let newDocument: @MainActor (String) -> Void
     private let storage: URL
     private var library = AutomationLibrary(workflows: [])
+    private var storedFingerprint: String?
+    var snippetManagerOpen: () -> Bool = { false }
+    var transferStatus: (String) -> Void = { Announce.say($0) }
+    var transferPanel = PortableToolPanels()
+    var canStartTransfer: () -> Bool = { true }
+    private(set) var publishingTools = false
     weak var saveAllShortcutItem: NSMenuItem? { didSet { updateSaveAllShortcut() } }
     private func updateSaveAllShortcut() {
         let key = MenuShortcut.saveAll.key
@@ -122,7 +128,9 @@ private struct AutomationCheckboxEdits {
         loadState = StoreLoadState(url: storage, displayName: "Saved automations")
         super.init()
         do {
-            if let existing = try AutomationLibrary.readIfPresent(at: storage) {
+            if let bytes = try AutomationLibrary.storedData(at: storage) {
+                let existing = try AutomationLibrary.decodeLocal(bytes)
+                storedFingerprint = WorkspaceStore.fingerprint(bytes)
                 library = existing
                 if let retired = existing.removingRetiredFactoryItems() {
                     // The retired factory automation is gone for this session whether or not the
@@ -361,6 +369,14 @@ private struct AutomationCheckboxEdits {
         let manage = NSMenuItem(title: "Manage Automations…", action: #selector(manageAction), keyEquivalent: "")
         manage.target = self
         automationMenu.addItem(manage)
+        for (title, action) in [
+            (Strings.text("portable.import", "Import Snippets and Automations…"), #selector(importTools)),
+            (Strings.text("portable.export", "Export Snippets and Automations…"), #selector(exportTools))
+        ] {
+            let command = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            command.target = self
+            automationMenu.addItem(command)
+        }
         let tasks = NSMenuItem(
             title: "Send Unchecked Markdown Tasks to Reminders…", action: #selector(sendMarkdownTasks),
             keyEquivalent: "")
@@ -408,6 +424,9 @@ private struct AutomationCheckboxEdits {
     }
     @objc private func restoreDefaultsAction() { restoreDefaultAutomations() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(importTools) || menuItem.action == #selector(exportTools) {
+            return transferParent != nil
+        }
         if menuItem.action == #selector(stopSuggestingTasks) { return preparingSuggestions }
         if menuItem.action == #selector(suggestTasks) { return suggestionEditor != nil }
         if menuItem.action == #selector(sendMarkdownTasks) { return taskEditor != nil }
@@ -428,9 +447,62 @@ private struct AutomationCheckboxEdits {
         }
         return true
     }
-    /// A picker with one item for every automation, in order. Items are built as menu items,
-    /// because `addItem(withTitle:)` removes an earlier item with the same title and two
-    /// automations may share a name. Each item carries its automation's UUID.
+    // DS-20–26, 41–45, 70–74, 90–97, 100–101, 107. Transfer saved tools only.
+    private var transferParent: NSWindow? {
+        guard canStartTransfer(), !busy, !exportInProgress, manager == nil, !snippetManagerOpen(),
+            let parent = editorProvider()?.window, parent.isVisible, parent.attachedSheet == nil
+        else { return nil }
+        return parent
+    }
+
+    @objc private func importTools() { transfer(importing: true) }
+    @objc private func exportTools() { transfer(importing: false) }
+
+    private func transfer(importing: Bool) {
+        guard let parent = transferParent else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try loadState.requireWritable()
+                if let installError { throw installError }
+                guard let fingerprint = storedFingerprint else { throw PortableToolStore.changed }
+                let source = importing ? await transferPanel.choose(parent, true) : nil
+                if importing && source == nil { return }
+                let path = storage
+                let job = Task.detached {
+                    try PortableToolStore(storage: path, fingerprint: fingerprint, source: source)
+                }
+                let store = try await PortableToolPanels.prepare(job, parent: parent)
+                guard canStartTransfer(), parent.isVisible, parent.attachedSheet == nil, !snippetManagerOpen() else {
+                    return
+                }
+                let review = PortableToolsReview(rows: store.rows, importing: importing)
+                guard let included = await review.present(parent: parent), !included.isEmpty, parent.isVisible else {
+                    return
+                }
+                guard canStartTransfer(), !snippetManagerOpen() else { throw FormFailure.busy }
+                let destination = importing ? nil : await transferPanel.choose(parent, false)
+                if !importing && destination == nil { return }
+                guard canStartTransfer(), parent.isVisible else { return }
+                publishingTools = true
+                defer { publishingTools = false }
+                if importing {
+                    if let (updated, digest) = try await Task.detached(operation: { try store.add(included) }).value {
+                        adoptLibrary(updated, fingerprint: digest)
+                    }
+                    transferStatus(
+                        Strings.text(
+                            "portable.added",
+                            "Added the selected copies. Review them in Manage Snippets or Manage Automations."))
+                } else if let url = destination {
+                    try await Task.detached { try store.export(included, to: url) }.value
+                    transferStatus(Strings.text("portable.exported", "Exported the selected snippets or automations."))
+                }
+            } catch is CancellationError { return } catch { showError(error) }
+        }
+    }
+
     private var manager: LibraryManager?
     private var advancedAction: (() -> Void)?
     @MainActor func manage() {
@@ -807,8 +879,22 @@ private struct AutomationCheckboxEdits {
                 throw AutomationError.invalid("Automation storage must be a regular file.")
             }
         }
-        try PrivateFileStore.write(
-            data, to: storage, maximumBytes: AutomationLibrary.maximumBytes, temporaryPrefix: ".automations-")
+        // Share the importer's directory lock. A competing manager must never undo an import.
+        try PortableToolStore.withLock(at: storage) {
+            try PrivateFileStore.write(
+                data, to: storage, maximumBytes: AutomationLibrary.maximumBytes, temporaryPrefix: ".automations-",
+                beforeCommit: {
+                    guard
+                        try AutomationLibrary.storedData(at: self.storage).map(WorkspaceStore.fingerprint)
+                            == self.storedFingerprint
+                    else { throw PortableToolStore.changed }
+                }, requireMissing: storedFingerprint == nil)
+        }
+        adoptLibrary(local, fingerprint: WorkspaceStore.fingerprint(data))
+    }
+
+    private func adoptLibrary(_ local: AutomationLibrary, fingerprint: String) {
+        storedFingerprint = fingerprint
         installError = nil
         library = local
         rebuild()
@@ -1328,7 +1414,8 @@ private struct AutomationCheckboxEdits {
             choice.lastItem?.representedObject = destination.id
         }
         alert.keyboardOrder = [choice] + (suggestions ? Array(alert.buttons.reversed()) : alert.buttons)
-        if suggestions {
+        if suggestions || saved == nil {
+            // A newly imported workflow must never inherit the first writable list.
             choice.select(nil)
         } else if let saved, let index = writable.firstIndex(where: { $0.id.utf8.elementsEqual(saved.utf8) }) {
             choice.selectItem(at: index)

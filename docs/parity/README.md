@@ -160,3 +160,7 @@ TextTank can suggest reminders from one selected passage of English meeting note
 ## Review previous exports (063)
 
 This native addition shares the existing Markdown (061), details (062), prose (150) and automation paths. Sources/Automations/AutomationController.swift routes the list choice and final consent. Sources/Automations/ReminderReview.swift presents PreviousExportReview. Sources/Connectors/RemindersConnector.swift indexes prior attempts and validates a new send under the export lock. Tests/ReminderChecks.swift and Tests/AutomationControllerChecks.swift cover the journal, per-row interaction and isolated delivery. The command catalog and reference matrix are unchanged.
+
+## Portable snippets and rules (128)
+
+Native addition. Sources/Automations/PortableTools.swift owns the format and copy plan. PortableToolStore.swift, PortableToolsReview.swift and AutomationController.swift own guarded storage, review and menu routing. Sources/TextTankApp/AppDelegate.swift protects publication. Sources/Languages/SnippetController.swift preserves manager ownership. Tests/AutomationChecks.swift, Tests/AutomationControllerChecks.swift, Tests/DocumentWindowMenuChecks.swift, Tests/DocumentPinningChecks.swift and Tests/Audit29IntentChecks.swift cover the model, native workflows and command inventory. No change to reference capability dispositions.

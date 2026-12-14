@@ -245,3 +245,7 @@ Tools → Automations → Suggest Tasks from Selection… reviews complete selec
 ## Review previous exports (063)
 
 For a new Reminders export from an automation, Markdown or suggested prose, choose the list before reviewing local outcomes. Show each occurrence separately, even for identical titles. Distinguish exact reviewed content from a title-only match in that list. Show confirmed, failed, uncertain and pending attempts. A possible repeat starts unchecked. Keep unmatched rows selected and allow independent changes. Require acknowledgment of incomplete coverage, a nonempty selection and explicit Send. Preserve the source, clipboard and Undo. Canceling the final review must leave the saved list and journal unchanged. This workflow needs no new permission or menu command. DS-42–45, DS-52, DS-70–74, DS-90–92, DS-95–97, DS-100–101 and DS-107 apply.
+
+## Portable snippets and rules (128)
+
+Tools → Automations → Export Snippets and Automations… transfers selected saved snippets and declarative workflows to a new plain JSON file. Import Snippets and Automations… offers a comparison and adds only deliberately included copies. All choices begin off. Never replace a local item, run a tool, infer a Reminders destination, carry over a key assignment, send data, synchronize or include local examples. Preserve byte-exact text, prompts, input and output. New workflows use preview and fresh IDs. Even one writable list requires a deliberate first choice. DS-20–26, DS-41–45, DS-52, DS-70–74, DS-90–97, DS-100–101 and DS-107 apply.
