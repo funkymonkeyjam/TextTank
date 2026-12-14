@@ -148,3 +148,7 @@ Apple 137 maps to TTEditor.h/mm, InvisibleCharacters.swift, EditorWindowControll
 ## Collected excerpts (080)
 
 Native addition. Sources/TextTankApp/CollectedExcerpts.swift, WorkspaceWindowController, MainMenu, CommandDiscovery and EditorWindowController provide temporary collection and reviewed insertion through Sources/Preview/ReviewedPaste.swift. Tests/PreviewNativeChecks.swift exercises cross-tab ordering, cancellation, exact insertion, stale targets, clipboard isolation and limits. WorkspaceSidebarChecks, DocumentPinningChecks and Fixtures/menu-tree.json cover command access. Clipboard history and saved snippets remain separate requirements.
+
+## Automation test cases (143)
+
+Apple 143 uses RuleTestCase and AutomationLibrary in Sources/Automations/AutomationCore.swift, AutomationController.swift and AutomationStepEditor.swift with CompareService. Tests/AutomationChecks.swift covers local storage and execution. Tests/AutomationControllerChecks.swift drives Edit Rules through manager Save, cancellation and read-only comparison. This native addition leaves the reference matrix unchanged. DS-107 applies.

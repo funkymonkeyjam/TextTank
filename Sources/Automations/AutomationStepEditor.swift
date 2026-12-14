@@ -75,7 +75,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         title: "Edit Rules", identifier: "TextTank.Rules", size: NSSize(width: 940, height: 700), layoutContent: false)
     private var window: NSWindow { form.window }
     private static var active: [AutomationStepEditor] = []
-    private var completion: ((AutomationDefinition?) -> Void)?
+    private var completion: ((AutomationDefinition?, [RuleTestCase]) -> Void)?
     private var finished = false
     private var editGeneration = 0
     private let table = NSTableView()
@@ -100,7 +100,19 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         _ original: AutomationDefinition, savedWorkflows: [AutomationDefinition] = [], parent: NSWindow? = nil,
         completion: @escaping (AutomationDefinition?) -> Void
     ) -> AutomationStepEditor {
+        present(original, savedWorkflows: savedWorkflows, parent: parent, cases: [], comparisonService: nil) {
+            revised, _ in completion(revised)
+        }
+    }
+    @discardableResult static func present(
+        _ original: AutomationDefinition, savedWorkflows: [AutomationDefinition] = [], parent: NSWindow? = nil,
+        cases: [RuleTestCase], comparisonService: CompareService?, availableBytes: Int = RuleTestCase.libraryLimit,
+        completion: @escaping (AutomationDefinition?, [RuleTestCase]) -> Void
+    ) -> AutomationStepEditor {
         let editor = AutomationStepEditor(original, savedWorkflows: savedWorkflows)
+        editor.cases = cases
+        editor.availableBytes = availableBytes
+        editor.comparisonService = comparisonService
         editor.completion = completion
         editor.form.onClose = { [weak editor] in editor?.finish(nil) }
         active.append(editor)
@@ -116,7 +128,8 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         let callback = completion
         completion = nil
         Self.active.removeAll { $0 === self }
-        callback?(value)
+        invalidateTests()
+        callback?(value, value == nil ? [] : cases)
     }
     private func button(_ title: String, _ action: Selector, _ name: String) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
@@ -229,7 +242,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         status.setAccessibilityLabel("Test status")
         status.setContentHuggingPriority(.init(1), for: .horizontal)
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let testRow = row([test, status])
+        let testRow = row([test, casesButton, status])
         let cancel = button("Cancel", #selector(cancel), "cancel")
         cancel.keyEquivalent = "\u{1b}"
         let save = button("Use These Rules", #selector(save), "use")
@@ -242,6 +255,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         body.distribution = .fill
         body.spacing = 10
         body.translatesAutoresizingMaskIntoConstraints = false
+        rulesBody = body
         content.addSubview(body)
         var constraints = [
             body.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
@@ -320,7 +334,17 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         result.string = ""
         status.stringValue = Self.staleInstruction
     }
-    func textDidChange(_ notification: Notification) { markStale() }
+    func textDidChange(_ notification: Notification) {
+        guard let text = notification.object as? NSTextView, text === testInput || text === expected else {
+            markStale()
+            return
+        }
+        guard showingCases, cases.indices.contains(selectedCase) else { return }
+        let refresh = caseControl != nil || !outputs.isEmpty || caseStatus.stringValue != testHint
+        invalidateTests()
+        cases[selectedCase] = .init(input: testInput.string, expected: expected.string)
+        if refresh { updateTests() }
+    }
     /// Brings the table, its selection and the buttons in line with `list`.
     private func syncTable() {
         syncingSelection = true
@@ -473,6 +497,297 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
             try data.write(to: url, options: .atomic)
         } catch { TTAlert.present(error) }
     }
+    // Test cases are part of this working copy. No test has a document target.
+    private var cases: [RuleTestCase] = []
+    private var availableBytes = RuleTestCase.libraryLimit
+    private lazy var caseCancel = button("Cancel", #selector(cancel), "caseCancel")
+    private let caseUndo = UndoManager()
+    func undoManager(for view: NSTextView) -> UndoManager? {
+        view === testInput || view === expected ? caseUndo : window.undoManager
+    }
+    func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString replacement: String?) -> Bool
+    {
+        guard view === testInput || view === expected, let replacement else { return true }
+        let limit = SizePolicy.standard.automationStepPreviewSample
+        let value = view.string as NSString
+        guard range.location <= value.length, range.length <= value.length - range.location else { return false }
+        guard replacement.utf8.count <= limit,
+            value.replacingCharacters(in: range, with: replacement).utf8.count <= limit
+        else {
+            caseStatus.stringValue =
+                view === testInput
+                ? "The input would exceed 64 KiB. Use a shorter sample."
+                : "The expected output would exceed 64 KiB. Use a shorter example."
+            return false
+        }
+        return true
+    }
+    private var comparisonService: CompareService?
+    private var caseControl: AutomationRunControl?
+    private var comparison: Task<Void, Never>?
+    private var outputs: [String] = []
+    private var selectedCase = 0
+    private var rulesBody: NSStackView?
+    private var casesBody: NSStackView?
+    private lazy var casesButton = button("Test Cases", #selector(showCases), "cases")
+    private lazy var back = button("Back to Rules", #selector(backToRules), "back")
+    private lazy var addCase = button("Add Test", #selector(appendCase), "addCase")
+    private lazy var removeCase = button("Remove Test", #selector(deleteCase), "removeCase")
+    private lazy var runCases = button("Run All Tests", #selector(runAll), "runCases")
+    private lazy var stopCases = button("Stop", #selector(stopTests), "stopCases")
+    private lazy var compareCase = button("Compare", #selector(compareOutput), "compareCase")
+    private let casePicker = NSPopUpButton()
+    private let caseStatus = AnnouncingLabel(wrappingLabelWithString: "")
+    private lazy var testInput = NSTextView()
+    private lazy var expected = NSTextView()
+    private var showingCases: Bool { casesBody?.isHidden == false }
+    private var composing: Bool { testInput.hasMarkedText() || expected.hasMarkedText() }
+
+    @objc private func showCases() {
+        guard !finished, !showingCases, window.makeFirstResponder(nil), let content = window.contentView else { return }
+        if casesBody == nil {
+            casePicker.identifier = .init("rules.casePicker")
+            casePicker.target = self
+            casePicker.action = #selector(pickCase)
+            ControlPresentation.label("Test case", control: casePicker)
+            casePicker.widthAnchor.constraint(equalToConstant: 210).isActive = true
+            removeCase.hasDestructiveAction = true
+            let title = NSTextField(labelWithString: "Test Cases")
+            title.font = .preferredFont(forTextStyle: .title2)
+            let note = NSTextField(
+                wrappingLabelWithString:
+                    "Use sample text only. Tests use the rules and parameter defaults in this draft. Nothing is sent or applied to a document."
+            )
+            let privacy = NSTextField(
+                wrappingLabelWithString:
+                    "To keep changes on this Mac, choose Back to Rules, Use These Rules, then Save. Tests stay out of exports. Cancel discards the entire rule draft."
+            )
+            privacy.textColor = .secondaryLabelColor
+            caseStatus.identifier = .init("rules.caseStatus")
+            caseStatus.setAccessibilityLabel("Test case results")
+            caseStatus.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+            var panes: [NSView] = []
+            for (text, label) in [(testInput, "Test input"), (expected, "Expected output")] {
+                text.isRichText = false
+                text.isAutomaticQuoteSubstitutionEnabled = false
+                text.isAutomaticDashSubstitutionEnabled = false
+                text.isAutomaticTextReplacementEnabled = false
+                text.isAutomaticSpellingCorrectionEnabled = false
+                text.isAutomaticTextCompletionEnabled = false
+                text.allowsUndo = true
+                text.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+                text.autoresizingMask = [.width]
+                text.isVerticallyResizable = true
+                text.textContainer?.widthTracksTextView = true
+                text.textContainerInset = NSSize(width: 6, height: 6)
+                text.setAccessibilityLabel(label)
+                text.delegate = self
+                let box = scroll(text)
+                let pane = NSStackView(views: [NSTextField(labelWithString: label), box])
+                pane.orientation = .vertical
+                pane.alignment = .leading
+                box.widthAnchor.constraint(equalTo: pane.widthAnchor).isActive = true
+                box.heightAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+                panes.append(pane)
+            }
+            let fields = row(panes, alignment: .top)
+            fields.distribution = .fillEqually
+            fields.spacing = 16
+            panes[0].heightAnchor.constraint(equalTo: panes[1].heightAnchor).isActive = true
+            caseCancel.keyEquivalent = "\u{1b}"
+            let body = NSStackView(views: [
+                row([title, spacer(), back]), note, row([casePicker, addCase, removeCase, spacer()]),
+                fields, row([runCases, stopCases, compareCase, spacer()]), caseStatus, privacy,
+                row([spacer(), caseCancel])
+            ])
+            body.orientation = .vertical
+            body.alignment = .leading
+            body.spacing = 12
+            body.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(body)
+            for view in body.arrangedSubviews {
+                view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+            }
+            NSLayoutConstraint.activate([
+                body.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+                body.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+                body.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+                body.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
+            ])
+            casesBody = body
+        }
+        rulesBody?.isHidden = true
+        casesBody?.isHidden = false
+        window.title = "Test Cases"
+        loadCase()
+        window.layoutIfNeeded()
+        for text in [testInput, expected] {
+            if let clip = text.enclosingScrollView?.contentView { text.frame = clip.bounds }
+        }
+        if cases.isEmpty { window.makeFirstResponder(addCase) } else { window.makeFirstResponder(testInput) }
+    }
+
+    @objc private func backToRules() {
+        guard showingCases, !composing, window.makeFirstResponder(nil) else { return }
+        do {
+            if !cases.isEmpty { try RuleTestCase.validate(cases) }
+            guard cases.reduce(0, { $0 + $1.byteCount }) <= availableBytes else {
+                throw AutomationError.invalid(
+                    "Tests across all automations exceed 4 MiB. Shorten or remove some examples.")
+            }
+        } catch {
+            caseStatus.stringValue = error.localizedDescription
+            return
+        }
+        invalidateTests()
+        casesBody?.isHidden = true
+        rulesBody?.isHidden = false
+        window.title = "Edit Rules"
+        form.window.localKeyDown = nil
+        window.recalculateKeyViewLoop()
+        window.makeFirstResponder(casesButton)
+    }
+
+    private func invalidateTests() {
+        caseControl?.cancel()
+        caseControl = nil
+        comparison?.cancel()
+        comparison = nil
+        outputs = []
+    }
+
+    @objc private func stopTests() {
+        invalidateTests()
+        updateTests(message: "Testing stopped. Run again to check the results.")
+    }
+
+    private func loadCase() {
+        caseUndo.removeAllActions()
+        let fields: [NSView] = cases.isEmpty ? [] : [testInput, expected]
+        form.cycleTab(
+            through: [back, casePicker, addCase, removeCase] + fields + [runCases, stopCases, compareCase, caseCancel])
+        let value = cases.indices.contains(selectedCase) ? cases[selectedCase] : nil
+        testInput.string = value?.input ?? ""
+        expected.string = value?.expected ?? ""
+        for text in [testInput, expected] {
+            text.isEditable = value != nil
+            text.isSelectable = value != nil
+            text.scrollToBeginningOfDocument(nil)
+        }
+        updateTests()
+    }
+
+    @objc private func pickCase() {
+        guard !composing, cases.indices.contains(casePicker.indexOfSelectedItem) else {
+            casePicker.selectItem(at: selectedCase)
+            return
+        }
+        comparison?.cancel()
+        selectedCase = casePicker.indexOfSelectedItem
+        loadCase()
+    }
+
+    @objc private func appendCase() {
+        guard !composing, cases.count < RuleTestCase.maximumCount else { return }
+        invalidateTests()
+        selectedCase = cases.count
+        cases.append(.init(input: "", expected: ""))
+        loadCase()
+        window.makeFirstResponder(testInput)
+    }
+
+    @objc private func deleteCase() {
+        guard !composing, cases.indices.contains(selectedCase) else { return }
+        invalidateTests()
+        cases.remove(at: selectedCase)
+        selectedCase = max(0, min(selectedCase, cases.count - 1))
+        loadCase()
+        window.makeFirstResponder(addCase)
+    }
+
+    private let testHint =
+        "Choose Run All Tests to check exact text, including spaces and line endings. Each field can hold up to 64 KiB."
+    private func updateTests(message: String? = nil) {
+        let ready = !outputs.isEmpty && outputs.count == cases.count
+        let differences = ready ? cases.indices.filter { !cases[$0].expected.utf8.elementsEqual(outputs[$0].utf8) } : []
+        casePicker.removeAllItems()
+        for i in cases.indices {
+            let label = differences.contains(i) ? "Test \(i + 1) — Different" : "Test \(i + 1) — Passed"
+            casePicker.addItem(withTitle: ready ? label : "Test \(i + 1)")
+        }
+        if !cases.isEmpty { casePicker.selectItem(at: selectedCase) }
+        casePicker.isEnabled = !cases.isEmpty
+        addCase.isEnabled = cases.count < RuleTestCase.maximumCount
+        removeCase.isEnabled = !cases.isEmpty
+        runCases.isEnabled = !cases.isEmpty && caseControl == nil
+        stopCases.isEnabled = caseControl != nil
+        compareCase.isEnabled = differences.contains(selectedCase) && comparisonService != nil
+        if let message {
+            caseStatus.stringValue = message
+        } else if cases.isEmpty {
+            caseStatus.stringValue = "Choose Add Test to enter an example and its expected output."
+        } else if caseControl != nil {
+            caseStatus.stringValue = "Testing rules…"
+        } else if !ready {
+            caseStatus.stringValue = testHint
+        } else if differences.contains(selectedCase) {
+            let a = cases[selectedCase].expected.utf8, b = outputs[selectedCase].utf8
+            let byte = zip(a, b).prefix(while: { $0 == $1 }).count + 1
+            caseStatus.stringValue =
+                "\(cases.count - differences.count) of \(cases.count) passed. Test \(selectedCase + 1) differs at byte \(byte). Choose Compare to review the result."
+        } else {
+            caseStatus.stringValue =
+                "\(cases.count - differences.count) of \(cases.count) passed. Test \(selectedCase + 1) matches exactly."
+        }
+    }
+
+    @objc private func runAll() {
+        guard showingCases, !composing, !cases.isEmpty, caseControl == nil else { return }
+        invalidateTests()
+        let control = AutomationRunControl(), examples = cases, steps = list.steps
+        caseControl = control
+        updateTests()
+        let deliver: @MainActor @Sendable (Result<[String], Error>) -> Void = { [weak self] outcome in
+            guard let self, self.caseControl === control, !self.finished else { return }
+            self.caseControl = nil
+            do {
+                self.outputs = try outcome.get()
+                guard !self.composing else {
+                    self.invalidateTests()
+                    self.updateTests()
+                    return
+                }
+                self.updateTests()
+            } catch {
+                self.updateTests(message: error.localizedDescription)
+            }
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = Result { try RuleTestCase.run(examples, steps: steps, control: control) }
+            MainRunLoop.perform { deliver(outcome) }
+        }
+    }
+
+    @objc private func compareOutput() {
+        guard !composing, compareCase.isEnabled, let service = comparisonService,
+            outputs.indices.contains(selectedCase)
+        else { return }
+        comparison?.cancel()
+        let index = selectedCase, wanted = cases[index].expected, actual = outputs[index]
+        comparison = Task { [weak self] in
+            do {
+                let left = try TextSnapshot(
+                    bytes: Data(wanted.utf8), source: .freeText(UUID()), label: "Test \(index + 1) — Expected")
+                let right = try TextSnapshot(
+                    bytes: Data(actual.utf8), source: .freeText(UUID()), label: "Test \(index + 1) — Actual")
+                _ = try await service.open(
+                    original: .snapshot(left), modified: .snapshot(right), allowsPatchFileExport: false)
+            } catch {
+                if !Task.isCancelled { self?.caseStatus.stringValue = CompareService.message(error) }
+            }
+        }
+    }
+
     @objc private func testRules() {
         window.makeFirstResponder(nil)
         previewControl?.cancel()
@@ -511,6 +826,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
     @objc private func save() {
+        guard !showingCases else { return }
         window.makeFirstResponder(nil)
         var candidate = draft
         candidate.name = nameField.stringValue

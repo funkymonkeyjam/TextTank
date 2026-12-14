@@ -431,9 +431,9 @@ private struct AutomationCheckboxEdits {
             guard try StoreRecovery.ensureWritable(loadState) else { return }
             retryInstall()
             var working = library
-            let baseline = try SavedConfiguration.bytes(library)
+            let baseline = try library.managerSnapshot()
             let panel = LibraryManager(title: "Manage Automations", identifier: "automation.manager") {
-                (try? SavedConfiguration.bytes(working)) != baseline
+                (try? working.managerSnapshot()) != baseline
             }
             manager = panel
             panel.retainController(self)
@@ -460,7 +460,7 @@ private struct AutomationCheckboxEdits {
                 }
                 try working.validate()
                 try self.checkShortcutCollisions(working)
-                try SavedConfiguration.requireUnchanged(self.library, since: baseline)
+                guard try self.library.managerSnapshot() == baseline else { throw FormFailure.changed }
                 let empty = working.workflows.filter { !originalIDs.contains($0.id) && $0.steps.isEmpty }
                 let emptyBytes = try SavedConfiguration.bytes(empty)
                 if !empty.isEmpty && confirmedEmpty != emptyBytes {
@@ -481,18 +481,18 @@ private struct AutomationCheckboxEdits {
                     return false
                 }
                 guard try StoreRecovery.ensureWritable(self.loadState) else { return false }
-                try SavedConfiguration.requireUnchanged(self.library, since: baseline)
-                let changed = try SavedConfiguration.bytes(working) != baseline
+                guard try self.library.managerSnapshot() == baseline else { throw FormFailure.changed }
+                let changed = try working.managerSnapshot() != baseline
                 if changed || self.installError != nil || !FileManager.default.fileExists(atPath: self.storage.path) {
                     try self.persistLibrary(working)
                 }
                 return true
             }
             func settings(_ initial: AutomationDefinition, creating: Bool) {
-                let pendingBaseline = try? SavedConfiguration.bytes(working)
+                let pendingBaseline = try? working.managerSnapshot()
                 self.editSettings(of: initial, creating: creating, parent: panel.form.window) { candidate in
                     guard let pendingBaseline else { throw FormFailure.changed }
-                    try SavedConfiguration.requireUnchanged(working, since: pendingBaseline)
+                    guard try working.managerSnapshot() == pendingBaseline else { throw FormFailure.changed }
                     var updated = working
                     let index: Int
                     if let existing = updated.workflows.firstIndex(where: { $0.id == candidate.id }) {
@@ -525,22 +525,27 @@ private struct AutomationCheckboxEdits {
                 else { return }
                 settings(definition, creating: false)
             }
-            panel.action("Edit Rules…", identifier: "automation.rules", needsSelection: true) { [weak panel] in
-                guard let panel, let id = panel.selectedID,
+            panel.action("Edit Rules…", identifier: "automation.rules", needsSelection: true) {
+                [weak self, weak panel] in
+                guard let self, let panel, let id = panel.selectedID,
                     let definition = working.workflows.first(where: { $0.id == id })
                 else { return }
-                let pendingBaseline = try? SavedConfiguration.bytes(working)
-                AutomationStepEditor.present(definition, savedWorkflows: working.workflows, parent: panel.form.window) {
-                    revised in
+                let pendingBaseline = try? working.managerSnapshot()
+                AutomationStepEditor.present(
+                    definition, savedWorkflows: working.workflows, parent: panel.form.window,
+                    cases: working.ruleTests[id.uuidString] ?? [], comparisonService: self.comparisonService(),
+                    availableBytes: working.availableTestBytes(for: id)
+                ) { revised, cases in
                     guard let revised, panel.form.window.isVisible else { return }
                     do {
                         guard let pendingBaseline else { throw FormFailure.changed }
-                        try SavedConfiguration.requireUnchanged(working, since: pendingBaseline)
+                        guard try working.managerSnapshot() == pendingBaseline else { throw FormFailure.changed }
                         guard let index = working.workflows.firstIndex(where: { $0.id == id }) else {
                             throw FormFailure.changed
                         }
                         working.workflows[index].steps = revised.steps
                         working.workflows[index].name = revised.name
+                        working.ruleTests[id.uuidString] = cases.isEmpty ? nil : cases
                         panel.reload(select: id)
                     } catch { panel.form.showValidation(error) }
                 }
@@ -556,6 +561,7 @@ private struct AutomationCheckboxEdits {
             panel.action("Delete…", identifier: "automation.delete", needsSelection: true) { [weak panel] in
                 panel?.confirmDelete { id in
                     working.workflows.removeAll { $0.id == id }
+                    working.ruleTests.removeValue(forKey: id.uuidString)
                     favoriteEdits.remove(id)
                     previewEdits.remove(id)
                 }
@@ -601,11 +607,19 @@ private struct AutomationCheckboxEdits {
                             return copy
                         },
                         save: { proposed in
-                            try SavedConfiguration.requireUnchanged(self.library, since: baseline)
+                            guard try self.library.managerSnapshot() == baseline else { throw FormFailure.changed }
                             try self.checkShortcutCollisions(proposed)
+                            let retained = Set(proposed.workflows.map { $0.id.uuidString })
+                            guard working.ruleTests.keys.allSatisfy(retained.contains) else {
+                                throw AutomationError.invalid(
+                                    "This would remove an automation with local tests. Delete it in Manage Automations first, or keep the original automation in the configuration."
+                                )
+                            }
                             favoriteEdits.reconcile(proposed, flag: \.pinToToolbar)
                             previewEdits.reconcile(proposed, flag: \.previewBeforeApply)
-                            working = proposed
+                            var revised = proposed
+                            revised.ruleTests = working.ruleTests
+                            working = revised
                             panel.reload()
                         })
                     panel.refresh()
@@ -1680,5 +1694,17 @@ private struct AutomationCheckboxEdits {
         }
         Announce.say(error.localizedDescription)
         TTAlert.present(error)
+    }
+}
+
+private extension AutomationLibrary {
+    /// Portable JSON intentionally omits local tests. Compare both parts byte-for-byte,
+    /// even while a draft is over budget and must remain editable.
+    struct ManagerSnapshot: Equatable {
+        let configuration: Data
+        let tests: [String: [RuleTestCase]]
+    }
+    func managerSnapshot() throws -> ManagerSnapshot {
+        try ManagerSnapshot(configuration: SavedConfiguration.bytes(self), tests: ruleTests)
     }
 }

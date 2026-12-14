@@ -233,3 +233,7 @@ Only the first 2 MiB and lines up to 16 KiB are eligible. Dense text can stop in
 ## Collected excerpts (080)
 
 Collect single, deliberate Source selections across tabs into a temporary ordered list. Preserve repeats and exact UTF-8 text, independent of the clipboard, saved snippets and Append Selection. Allow read-only collection and management. Require a single writable destination for an insertion or selection replacement. Preview the chosen separator and allow keyboard rearrangement, removal, clearing and cancellation. Keep the list until removed or quit. One document Undo reverses an insertion. DS-20–25, DS-27, DS-41–45, DS-65–74, DS-90–92, DS-97, DS-100–101 and DS-107 apply.
+
+## Automation test cases (143)
+
+In Manage Automations → Edit Rules, let the author keep local examples of input and expected output. Run the draft rules with their parameter defaults only on request. Match exact UTF-8 including line endings. Offer a read-only comparison of mismatches. Keep sample text out of exports and external outputs. Preserve ordinary Test Rules, document state, Undo and the clipboard. DS-41–45, DS-70–74, DS-80–85, DS-90–92, DS-97, DS-100–101 and DS-107 apply.
