@@ -1831,6 +1831,342 @@ final class Audit24RecoverySpy: NSObject {
             "150 review keyboard event")
     }
 
+    /// Real controller, native picker and both sheets. No default store or user journal.
+    static func previousExportRoute(
+        _ controller: AutomationController, _ editor: TTEditor, _ window: NSWindow,
+        path: URL, saved: AutomationLibrary
+    ) throws {
+        let folder = path.deletingLastPathComponent().appendingPathComponent("isolated-export-review")
+        let store = ClearCheckStore()
+        let connector = RemindersConnector(storageURL: folder, store: store)
+        let original = controller.makeReminderConnector
+        controller.makeReminderConnector = { _ in connector }
+        let before = try Data(contentsOf: path)
+        let text = "Tea\nCoffee\nTea\n"
+        editor.text = text
+        editor.resetUndoHistory()
+        editor.setSavePoint()
+        let revision = editor.revision
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(editor)
+        defer {
+            controller.makeReminderConnector = original
+            window.attachedSheet?.cancelOperation(nil)
+            window.orderOut(nil)
+        }
+        let list = ReminderDestination(id: "é", title: "Home", source: "Local", writable: true)
+        let picker = AutomationController.reminderDestinationAlert(
+            writable: [list], count: 1, saved: "e\u{301}", suggestions: false)
+        check(
+            picker.choice.selectedItem == nil && picker.alert.informativeText.contains("unavailable"),
+            "063 saved list requires byte-exact identifier")
+        check(
+            picker.alert.informativeText.contains(
+                "saves the selected titles and details in Export History on this Mac"),
+            "063 list picker discloses local retention")
+        let panel = NSPanel()
+        panel.orderFront(nil)
+        var stops = 0
+        let remove = AutomationController.monitorHistoryEscape(panel: panel, source: window) { stops += 1 }
+        defer {
+            remove()
+            panel.orderOut(nil)
+        }
+        NSApp.sendEvent(try reviewKey("\u{1b}", 53, in: window))
+        check(stops == 1, "063 Escape from editor stops a non-key history check")
+        remove()
+        panel.orderOut(nil)
+        NSApp.sendEvent(try reviewKey("\u{1b}", 53, in: window))
+        check(stops == 1, "063 history monitor releases Escape after checking")
+        for attempt in 0..<5 {
+            let markdown = attempt == 3, prose = attempt == 4
+            let prior = store.saves
+            if markdown || prose {
+                editor.text = markdown ? "- [ ] Take a walk" : "Please send the café notes by Friday."
+                try require(editor.setSelectionAnchor(0, caret: editor.byteLength), "063 choose task source")
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(editor)
+                let selector = NSSelectorFromString(markdown ? "sendMarkdownTasks" : "suggestTasks")
+                let command = try requireValue(
+                    controller.menu().items.first { $0.action == selector }, "063 source command")
+                let timer = Timer(timeInterval: 0.02, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        guard let content = NSApp.modalWindow?.contentView else { return }
+                        guard
+                            let scope = descendants(content).compactMap({ $0 as? NSButton }).first(where: {
+                                $0.title == "Selection"
+                            })
+                        else {
+                            NSApp.abortModal()
+                            return
+                        }
+                        scope.performClick(nil)
+                    }
+                }
+                RunLoop.main.add(timer, forMode: .modalPanel)
+                defer { timer.invalidate() }
+                try require(
+                    controller.validateMenuItem(command) && NSApp.sendAction(selector, to: controller, from: command),
+                    "063 invoke source command")
+            } else {
+                try controller.runSavedAutomation(id: AutomationDefinition.remindersExample.id)
+            }
+            let originalRevision = editor.revision, selection = editor.selectionSnapshot
+            guard
+                spinUntil(
+                    "063 initial editing sheet",
+                    {
+                        window.attachedSheet?.identifier?.rawValue == "reminders.review"
+                    })
+            else { return }
+            let form = try requireValue(window.attachedSheet?.contentView, "063 edit content")
+            let next = try requireValue(button("reminders.next", in: descendants(form)), "063 list action")
+            if prose {
+                let table = try requireValue(
+                    descendants(form).compactMap { $0 as? NSTableView }.first, "063 proposed task")
+                let include = try requireValue(
+                    table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSButton, "063 task inclusion")
+                try require(!next.isEnabled, "063 proposed task requires inclusion")
+                include.performClick(nil)
+            }
+            var picked = false
+            let choose: @MainActor @Sendable () -> Void = {
+                guard let modal = NSApp.modalWindow, let content = modal.contentView else { return }
+                let views = descendants(content)
+                guard let review = views.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Review Export…" }),
+                    let picker = views.compactMap({ $0 as? NSPopUpButton }).first
+                else {
+                    check(false, "063 unexpected dialog in the isolated export route")
+                    NSApp.abortModal()
+                    return
+                }
+                if prose {
+                    check(picker.selectedItem == nil, "063 suggested task starts with no destination")
+                    picker.selectItem(at: 0)
+                }
+                picked = picker.selectedItem?.representedObject as? String == "list-a"
+                review.performClick(nil)
+            }
+            let timer = Timer(timeInterval: 0.02, repeats: true) { _ in MainActor.assumeIsolated { choose() } }
+            RunLoop.main.add(timer, forMode: .modalPanel)
+            defer { timer.invalidate() }
+            next.performClick(nil)
+            guard
+                spinUntil(
+                    "063 previous exports after list choice",
+                    {
+                        window.attachedSheet?.identifier?.rawValue == "reminders.previous"
+                            || !controller.exportInProgress
+                    })
+            else { return }
+            let review = try requireValue(window.attachedSheet?.contentView, "063 final review")
+            let controls = descendants(review)
+            let choices = try requireValue(controls.compactMap { $0 as? NSTableView }.first, "063 choices")
+            let send = try requireValue(button("reminders.previous.send", in: controls), "063 explicit send")
+            let cancel = try requireValue(button("reminders.previous.cancel", in: controls), "063 cancel")
+            check(
+                picked && choices.numberOfRows == (attempt >= 3 ? 1 : 3) && store.saves == prior,
+                "063 list choice leads to review before any additional save")
+            if attempt == 0 || attempt >= 3 {
+                cancel.performClick(nil)
+            } else {
+                if attempt == 2 {
+                    check(!send.isEnabled, "063 previously sent occurrences initially skipped on repeat")
+                    let repeatOne = try requireValue(
+                        choices.view(atColumn: 0, row: 2, makeIfNecessary: true) as? NSButton,
+                        "063 last repeat")
+                    repeatOne.performClick(nil)
+                }
+                try require(send.isEnabled, "063 explicit selection ready")
+                send.performClick(nil)
+            }
+            guard spinUntil("063 release export lock", { !controller.exportInProgress }) else { return }
+            if markdown || prose {
+                check(
+                    store.saves == prior && editor.revision == originalRevision
+                        && editor.selectionSnapshot == selection,
+                    markdown
+                        ? "063 Markdown reaches final review and cancels with the source intact"
+                        : "063 suggested task reaches final review and cancels with the source intact")
+            }
+            if attempt == 2 {
+                check(
+                    editor.revision == revision && editor.text.utf8.elementsEqual(text.utf8) && !editor.modified,
+                    "063 sending and skipping preserve the source revision and savepoint")
+            }
+            if attempt == 0 {
+                check(
+                    try Data(contentsOf: path) == before && !FileManager.default.fileExists(atPath: folder.path)
+                        && store.saves == 0, "063 final Cancel leaves workflow, history and store unchanged")
+            }
+        }
+        let journals = try connector.storedBatches()
+        let library = try AutomationLibrary.decode(Data(contentsOf: path))
+        check(
+            store.saves == 4 && journals.count == 2 && journals.contains { $0.rows.map(\.title) == ["Tea"] }
+                && journals.contains { $0.rows.map(\.title) == ["Tea", "Coffee", "Tea"] }
+                && library.workflows.first { $0.id == AutomationDefinition.remindersExample.id }?.destinationID
+                    == "list-a",
+            "063 only the chosen repeat reaches a new journal and the injected store")
+        try controller.persistLibrary(saved)
+    }
+
+    static func previousExportReviewChecks() throws {
+        let title = "Send the cafe\u{301} notes to שלום 🌿"
+        let notes = "First line\r\nSecond line"
+        let link = try requireValue(
+            TextOpenRequest.link(to: URL(fileURLWithPath: "/tmp/Review File.md"), line: 12, column: 1),
+            "063 fixture disclosure link")
+        let detail = ReminderDetails(
+            due: DateComponents(calendar: Calendar(identifier: .gregorian), year: 2028, month: 5, day: 20),
+            priority: 1, notes: notes, link: URL(string: link))
+        let match = ReminderExportHistory.Match(
+            exact: .init(confirmed: 2, failed: 1, uncertain: 3), similar: .init(pending: 4))
+        let other = ReminderExportHistory.Match(similar: .init(uncertain: 1))
+        for incomplete in [true, false] {
+            let rows =
+                incomplete ? [title, title, "Call Nina", "Reserve the room"] : (1...10000).map { "Reminder \($0)" }
+            let history = ReminderExportHistory(
+                matches: incomplete ? [match, match, other, .init()] : Array(repeating: .init(), count: rows.count),
+                incomplete: incomplete)
+            let details: [ReminderDetails?] =
+                incomplete ? [detail, detail, nil, nil] : Array(repeating: nil, count: rows.count)
+            let destination = "Work — Local (2 of 2 with this name)"
+            let start = ProcessInfo.processInfo.systemUptime
+            let review = PreviousExportReview(rows: rows, details: details, history: history, destination: destination)
+            defer { review.form.close() }
+            let window = review.form.window
+            var result: IndexSet?, finished = false
+            Task { @MainActor in
+                result = await review.present(parent: nil)
+                finished = true
+            }
+            guard spinUntil("063 previous exports opens", { window.isVisible }) else { return }
+            window.layoutIfNeeded()
+            print(
+                "063 review \(rows.count) rows to visible layout (ms)",
+                (ProcessInfo.processInfo.systemUptime - start) * 1000)
+            window.setContentSize(window.contentMinSize)
+            window.layoutIfNeeded()
+            let content = try requireValue(window.contentView, "063 previous exports content")
+            let views = descendants(content)
+            let table = try requireValue(views.compactMap { $0 as? NSTableView }.first, "063 export choices")
+            let summary = try requireValue(textView("Previous exports and reminder details", in: views), "063 details")
+            let list = try requireValue(field("reminders.previous.list", in: views), "063 destination")
+            let count = try requireValue(field("reminders.previous.count", in: views), "063 included count")
+            let send = try requireValue(button("reminders.previous.send", in: views), "063 Send")
+            let cancel = try requireValue(button("reminders.previous.cancel", in: views), "063 Cancel")
+            let ack = button("reminders.previous.acknowledge", in: views)
+            let tableBox = try requireValue(table.enclosingScrollView, "063 choices viewport")
+            let detailBox = try requireValue(summary.enclosingScrollView, "063 detail viewport")
+            var controls: [NSView] = [list, count, tableBox, detailBox, send, cancel]
+            if let ack { controls.append(ack) }
+            func fits() -> Bool {
+                window.layoutIfNeeded()
+                content.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                return content.bounds.size == window.contentMinSize
+                    && controls.allSatisfy {
+                        !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty && $0.visibleRect.contains($0.bounds)
+                            && content.bounds.contains($0.convert($0.bounds, to: content))
+                    } && [table, summary].allSatisfy { !$0.visibleRect.intersection($0.bounds).isEmpty }
+            }
+            guard spinUntil(timeout: 2, "063 previous exports fits the minimum", { fits() }) else { return }
+            check(
+                window.initialFirstResponder === table && table.selectedRow == 0 && table.numberOfRows == rows.count
+                    && table.accessibilityLabel() == "Reminders and previous exports"
+                    && summary.isSelectable && !summary.isEditable && list.stringValue.contains(destination)
+                    && cancel.keyEquivalent == "\u{1b}" && send.keyEquivalent.isEmpty,
+                "063 list label, accessible choices, safe focus and explicit Send at minimum size")
+            func choice(_ index: Int) throws -> NSButton {
+                try requireValue(
+                    table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSButton,
+                    "063 inclusion checkbox for \(index)")
+            }
+            try require(window.makeFirstResponder(table), "063 focus table")
+            if !incomplete {
+                check(
+                    try ack == nil && send.isEnabled && choice(0).state == .on
+                        && count.stringValue.hasPrefix(
+                            "\(Strings.number(rows.count)) of \(Strings.number(rows.count)) selected.")
+                        && summary.string.contains("No match found"),
+                    "063 no matches selects every occurrence without an acknowledgment")
+                try recordReviewAppearances(window, as: "063-new")
+                table.selectRowIndexes([9999], byExtendingSelection: false)
+                table.scrollRowToVisible(9999)
+                typeKeys(" ", in: window)
+                check(
+                    try summary.string.contains("Reminder 10000") && choice(9999).state == .off
+                        && count.stringValue.hasPrefix(Strings.number(9999)), "063 last row independently skipped")
+                try require(window.performKeyEquivalent(with: reviewKey("\u{1b}", 53, in: window)), "063 Escape")
+                guard spinUntil("063 Escape returns", { finished }) else { return }
+                check(result == nil, "063 cancellation returns no approvals")
+                continue
+            }
+            let acknowledge = try requireValue(ack, "063 incomplete history acknowledgment")
+            check(
+                try !send.isEnabled && acknowledge.state == .off && count.stringValue.hasPrefix("1 of 4 selected.")
+                    && choice(0).title == "Send Again" && choice(0).state == .off && choice(1).state == .off
+                    && choice(2).state == .off && choice(3).state == .on,
+                "063 exact and title-only matches default to Skip even next to an unreadable record")
+            check(
+                [
+                    "Exact match — 3 uncertain, 2 confirmed, 1 failed", "Title only — 4 pending", "Due ",
+                    "High priority", link
+                ]
+                .allSatisfy { summary.string.contains($0) }
+                    && summary.string.range(of: title, options: .literal) != nil
+                    && summary.string.range(of: notes, options: .literal) != nil,
+                "063 all outcomes and intact selected title, due date, priority, link and notes")
+            try recordReviewAppearances(window, as: "063-incomplete")
+            try choice(3).performClick(nil)
+            check(
+                table.selectedRow == 3 && count.stringValue.hasPrefix("0 of 4 selected.")
+                    && summary.string.contains("Reserve the room") && !summary.string.contains(link),
+                "063 changing a checkbox follows its row and clears the previous details")
+            acknowledge.performClick(nil)
+            check(!send.isEnabled, "063 acknowledgment alone cannot approve an empty selection")
+            acknowledge.performClick(nil)
+            table.selectRowIndexes([2], byExtendingSelection: false)
+            check(
+                summary.string.contains("Title only — 1 uncertain") && !summary.string.contains("Exact match"),
+                "063 similar titles do not claim exact history")
+            table.selectRowIndexes([1], byExtendingSelection: false)
+            try require(window.makeFirstResponder(table), "063 focus second occurrence")
+            typeKeys(" ", in: window)
+            check(
+                try !send.isEnabled && choice(1).state == .on && choice(0).state == .off
+                    && count.stringValue.hasPrefix("1 of 4 selected.")
+                    && NativeFixtureEnvironment.announcements.last == count.stringValue,
+                "063 Space selects one duplicate, announces the count and still needs acknowledgment")
+            func tab(reverse: Bool = false) throws {
+                window.sendEvent(try reviewKey("\t", 48, in: window, reverse: reverse))
+            }
+            try tab()
+            check(window.firstResponder === summary, "063 Tab reaches the read-only details")
+            try tab()
+            check(window.firstResponder === acknowledge, "063 Tab reaches incomplete history acknowledgment")
+            window.sendEvent(try reviewKey(" ", 49, in: window))
+            check(acknowledge.state == .on && send.isEnabled, "063 deliberate acknowledgment enables Send")
+            try tab()
+            check(window.firstResponder === cancel, "063 Tab reaches Cancel")
+            try tab()
+            try require(window.firstResponder === send, "063 Tab reaches Send")
+            _ = window.performKeyEquivalent(with: try reviewKey("\r", 36, in: window))
+            window.sendEvent(try reviewKey("\r", 36, in: window))
+            window.sendEvent(try reviewKey("\u{3}", 76, in: window))
+            try require(!finished && window.isVisible, "063 Return and keypad Enter cannot send")
+            try tab()
+            check(window.firstResponder === table, "063 forward Tab wraps to choices")
+            try tab(reverse: true)
+            try require(window.firstResponder === send, "063 reverse Tab returns to Send")
+            try recordReviewAppearances(window, as: "063-selected")
+            window.sendEvent(try reviewKey(" ", 49, in: window))
+            guard spinUntil("063 explicit Send returns", { finished }) else { return }
+            check(result == IndexSet(integer: 1), "063 only the chosen duplicate occurrence is approved")
+        }
+    }
+
     /// Drive the private form directly. Its return value is inspected without opening any store.
     static func suggestedReminderChecks() throws {
         let original = "Please send the cafe\u{301} notes to שלום 🌿 before Friday."
@@ -2014,7 +2350,7 @@ final class Audit24RecoverySpy: NSObject {
                 review.choice.selectItem(at: 1)
                 check(
                     review.alert.routeReviewKey(tab) && modal.firstResponder === send,
-                    "150 destination Tab reaches Send")
+                    "150 destination Tab reaches Review Export")
                 check(
                     !modal.performKeyEquivalent(with: enter)
                         && modal.firstResponder === send && NSApp.modalWindow === modal,
@@ -2023,9 +2359,9 @@ final class Audit24RecoverySpy: NSObject {
                     review.alert.routeReviewKey(tab) && modal.firstResponder === cancel
                         && review.alert.routeReviewKey(backTab)
                         && modal.firstResponder === send,
-                    "150 Tab reaches Cancel and reverse Tab returns to Send")
+                    "150 Tab reaches Cancel and reverse Tab returns to Review Export")
                 let invoked = review.alert.routeReviewKey(space)
-                check(invoked, "150 Space activates focused Send in the isolated dialog")
+                check(invoked, "150 Space activates focused Review Export in the isolated dialog")
                 if !invoked { cancel.performClick(nil) }
                 return true
             }
@@ -2428,6 +2764,7 @@ final class Audit24RecoverySpy: NSObject {
             _ = NSApplication.shared
             Checks.section("143 local rule test cases") { try ruleCaseChecks() }
             Checks.section("editable reminder review") { reminderReviewChecks() }
+            Checks.section("063 previous exports") { try previousExportReviewChecks() }
             Checks.section("150 suggested reminder review") { try suggestedReminderChecks() }
             Checks.section("horizontal dialog actions") { try horizontalDialogChecks() }
             Checks.section("legacy automation close review") { try legacyManagerCloseChecks() }
@@ -2451,6 +2788,9 @@ final class Audit24RecoverySpy: NSObject {
             saved = AutomationLibrary(workflows: [.recipeFixture, .remindersExample])
             try controller.persistLibrary(saved)
             Checks.section("150 suggested task command") { try suggestedTaskCommandChecks(controller, editor, window) }
+            Checks.section("063 previous exports through the controller") {
+                try previousExportRoute(controller, editor, window, path: path, saved: saved)
+            }
             Checks.section("Markdown review command") {
                 let original = "- [ ] Tea 🍵\r\n- [x] Done\r\n"
                 editor.text = original
@@ -2844,43 +3184,66 @@ final class Audit24RecoverySpy: NSObject {
                     id: UUID(), destinationID: "list-a", destinationTitle: "Shopping", destinationSource: "Local",
                     rows: [ReminderRow(id: UUID(), title: "2 eggs", status: .uncertain)],
                     createdAt: now.addingTimeInterval(1))
-                check(
-                    AutomationController.matchingExport(
-                        rows: ["2 eggs"], destinationID: "list-a", batches: [confirmed, uncertain])?.id == uncertain.id,
-                    "repeated identical export resolves existing durable uncertain batch")
-                check(
-                    AutomationController.matchingExport(rows: ["3 eggs"], destinationID: "list-a", batches: [confirmed])
-                        == nil, "changed content is distinct export")
-                check(
-                    AutomationController.matchingExport(rows: ["2 eggs"], destinationID: "list-b", batches: [confirmed])
-                        == nil, "different destination is distinct export")
-                check(
-                    AutomationController.matchingExport(
-                        rows: ["2 eggs", "2 eggs"], destinationID: "list-a", batches: [confirmed]) == nil,
-                    "intentional duplicate rows retain identity")
-
-                // What a new export does about the recorded history, without the modal dialogs.
-                func precheck(_ rows: [String], _ batches: [ReminderBatch], _ issues: [ReminderJournalIssue]) -> String
+                // Exercise the same journal reader as the final export review. No live store.
+                @MainActor func scan(_ connector: RemindersConnector, _ rows: [String], _ list: String = "list-a")
+                    throws
+                    -> ReminderExportHistory
                 {
-                    switch AutomationController.exportPrecheck(
-                        rows: rows, destinationID: "list-a", batches: batches, issues: issues)
-                    {
-                    case .match(let batch): return "match \(batch.id)"
-                    case .needsConfirmation(let found): return "confirm \(found.map(\.url.lastPathComponent))"
-                    case .clear: return "clear"
+                    var result: ReminderExportHistory?, failure: Error?
+                    Task { @MainActor in
+                        do {
+                            result = try await connector.reviewHistory(
+                                rows: rows, details: Array(repeating: nil, count: rows.count), destinationID: list)
+                        } catch { failure = error }
                     }
+                    spinUntil("063 read fixture export history") { result != nil || failure != nil }
+                    if let failure { throw failure }
+                    return try requireValue(result, "063 completed journal review")
                 }
                 let issue = ReminderJournalIssue(url: URL(fileURLWithPath: "/tmp/notes.json"), message: "unreadable")
+                @MainActor func precheck(
+                    _ rows: [String], _ batches: [ReminderBatch], _ issues: [ReminderJournalIssue],
+                    list: String = "list-a"
+                ) throws -> ReminderExportHistory {
+                    let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                    defer { try? FileManager.default.removeItem(at: directory) }
+                    for batch in batches {
+                        try RemindersConnector.encodedJournal(batch).write(
+                            to: directory.appendingPathComponent(batch.id.uuidString + ".json"))
+                    }
+                    for unreadable in issues {
+                        try Data("invalid".utf8).write(
+                            to: directory.appendingPathComponent(unreadable.url.lastPathComponent))
+                    }
+                    return try scan(RemindersConnector(storageURL: directory, store: ClearCheckStore()), rows, list)
+                }
+                let repeats = try precheck(["2 eggs"], [confirmed, uncertain], [])
                 check(
-                    precheck(["3 eggs"], [confirmed], [issue]) == "confirm [\"notes.json\"]",
+                    !repeats.incomplete && repeats.matches == [.init(exact: .init(confirmed: 1, uncertain: 1))],
+                    "repeated identical export resolves existing durable uncertain batch")
+                check(
+                    try precheck(["3 eggs"], [confirmed], []).matches == [.init()], "changed content is distinct export"
+                )
+                check(
+                    try precheck(["2 eggs"], [confirmed], [], list: "list-b").matches == [.init()],
+                    "different destination is distinct export")
+                let twice = ReminderExportHistory.Match(exact: .init(confirmed: 1))
+                check(
+                    try precheck(["2 eggs", "2 eggs"], [confirmed], []).matches == [twice, twice],
+                    "intentional duplicate rows retain identity")
+                let unrelated = try precheck(["3 eggs"], [confirmed], [issue])
+                check(
+                    unrelated.incomplete && unrelated.matches == [.init()],
                     "an unreadable journal and no matching export needs confirmation before sending")
+                let partial = try precheck(["2 eggs"], [confirmed, uncertain], [issue])
                 check(
-                    precheck(["2 eggs"], [confirmed, uncertain], [issue]) == "match \(uncertain.id)",
+                    partial.incomplete && partial.matches == repeats.matches,
                     "a readable matching export is offered for review even beside an unreadable journal")
                 check(
-                    precheck(["3 eggs"], [confirmed], []) == "clear" && precheck(["3 eggs"], [], []) == "clear",
+                    try !precheck(["3 eggs"], [confirmed], []).incomplete && !precheck(["3 eggs"], [], []).incomplete,
                     "a readable history without a match lets the export proceed")
-                check(precheck(["2 eggs"], [], [issue]) == "confirm [\"notes.json\"]", "only unreadable history asks")
+                check(try precheck(["2 eggs"], [], [issue]).incomplete, "only unreadable history asks")
                 check(
                     AutomationController.overlapsExport(
                         rows: ["tea", "2 eggs"], destinationID: "list-a", batches: [uncertain])
@@ -2954,16 +3317,16 @@ final class Audit24RecoverySpy: NSObject {
                 let kept = try requireValue(retained, "fixture: uncertain export")
                 let removed = try connector.deleteConfirmedBatches(ids: [first.id, kept.id])
                 check(removed == [first.id] && store.saves == 2, "clear removes the confirmed batch and sends nothing")
+                let remaining = try scan(connector, ["2 eggs"])
                 check(
-                    AutomationController.matchingExport(
-                        rows: ["2 eggs"], destinationID: "list-a", batches: try connector.scanBatches().batches)?.id
-                        == kept.id,
+                    try !remaining.incomplete && remaining.matches == [.init(exact: .init(uncertain: 1))]
+                        && connector.scanBatches().batches.map(\.id) == [kept.id],
                     "after a clear the retained uncertain batch with the same rows is still matched")
                 check(
                     try connector.deleteConfirmedBatches(ids: [kept.id]).isEmpty
-                        && AutomationController.matchingExport(
-                            rows: ["2 eggs"], destinationID: "list-a",
-                            batches: try connector.scanBatches().batches.filter { $0.id != kept.id }) == nil,
+                        && scan(connector, ["2 eggs"]).matches == remaining.matches
+                        && precheck(["2 eggs"], connector.scanBatches().batches.filter { $0.id != kept.id }, []).matches
+                            == [.init()],
                     "an uncertain batch cannot be cleared; without it the cleared rows no longer match")
             }
             Checks.section("modal keyboard chain") {

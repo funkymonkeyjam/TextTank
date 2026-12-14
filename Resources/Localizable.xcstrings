@@ -2982,50 +2982,6 @@
         }
       }
     },
-    "reminders.send.one": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send %@ Item"
-          }
-        }
-      }
-    },
-    "reminders.send.other": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send %@ Items"
-          }
-        }
-      }
-    },
-    "reminders.send.title.one": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send %@ Reminder Item"
-          }
-        }
-      }
-    },
-    "reminders.send.title.other": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send %@ Reminder Items"
-          }
-        }
-      }
-    },
     "reminders.suggestions.count": {
       "extractionState": "manual",
       "localizations": {
@@ -3066,17 +3022,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Suggestions use English phrases and may miss or misread tasks. Check each one before choosing a list."
-          }
-        }
-      }
-    },
-    "reminders.suggestions.send": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a list for the reviewed suggestions. Send records the selected titles and details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
           }
         }
       }
@@ -14413,6 +14358,325 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stop recording the macro before inserting excerpts."
+          }
+        }
+      }
+    },
+    "reminders.list.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a List for %@ Reminder"
+          }
+        }
+      }
+    },
+    "reminders.list.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a List for %@ Reminders"
+          }
+        }
+      }
+    },
+    "reminders.list.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review previous exports to this list before sending. Send saves the selected titles and details in Export History on this Mac."
+          }
+        }
+      }
+    },
+    "reminders.list.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Export…"
+          }
+        }
+      }
+    },
+    "reminders.check.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Export History"
+          }
+        }
+      }
+    },
+    "reminders.check.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking previous attempts for this list…"
+          }
+        }
+      }
+    },
+    "reminders.check.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Checking"
+          }
+        }
+      }
+    },
+    "reminders.previous.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Previous Exports"
+          }
+        }
+      }
+    },
+    "reminders.previous.acknowledge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I understand that export history is incomplete and I may send duplicates."
+          }
+        }
+      }
+    },
+    "reminders.previous.list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders list — %@"
+          }
+        }
+      }
+    },
+    "reminders.previous.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export History on this Mac may differ from Reminders. Check uncertain results in Reminders before sending again. Editor Undo can’t remove reminders."
+          }
+        }
+      }
+    },
+    "reminders.previous.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        }
+      }
+    },
+    "reminders.previous.table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders and previous exports"
+          }
+        }
+      }
+    },
+    "reminders.previous.choice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send or Skip"
+          }
+        }
+      }
+    },
+    "reminders.previous.item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder"
+          }
+        }
+      }
+    },
+    "reminders.previous.results": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous Exports"
+          }
+        }
+      }
+    },
+    "reminders.previous.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous exports and reminder details"
+          }
+        }
+      }
+    },
+    "reminders.previous.again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send Again"
+          }
+        }
+      }
+    },
+    "reminders.previous.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, reminder %@"
+          }
+        }
+      }
+    },
+    "reminders.previous.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@ selected. Press Space to change a choice. Uncheck to skip."
+          }
+        }
+      }
+    },
+    "reminders.previous.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No match found"
+          }
+        }
+      }
+    },
+    "reminders.previous.uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ uncertain"
+          }
+        }
+      }
+    },
+    "reminders.previous.confirmed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ confirmed"
+          }
+        }
+      }
+    },
+    "reminders.previous.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ failed"
+          }
+        }
+      }
+    },
+    "reminders.previous.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pending"
+          }
+        }
+      }
+    },
+    "reminders.previous.exact": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exact match — %@"
+          }
+        }
+      }
+    },
+    "reminders.previous.similar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title only — %@"
+          }
+        }
+      }
+    },
+    "reminders.previous.due": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due %@"
+          }
+        }
+      }
+    },
+    "reminders.previous.notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes — %@"
           }
         }
       }

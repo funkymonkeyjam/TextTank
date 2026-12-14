@@ -105,6 +105,8 @@ private struct AutomationCheckboxEdits {
         }
         return true
     }
+    // The isolated fixture supplies a connector backed by its own journal and in-memory store.
+    var makeReminderConnector: (URL) -> RemindersConnector = { RemindersConnector(storageURL: $0) }
     private var preparingSuggestions = false
     private var exportTask: Task<Void, Never>?
     private lazy var automationMenu: NSMenu = {
@@ -1293,25 +1295,18 @@ private struct AutomationCheckboxEdits {
         let alert = TTAlert()
         alert.messageText = String(
             format: count == 1
-                ? Strings.text("reminders.send.title.one", "Send %@ Reminder Item")
-                : Strings.text("reminders.send.title.other", "Send %@ Reminder Items"),
+                ? Strings.text("reminders.list.one", "Choose a List for %@ Reminder")
+                : Strings.text("reminders.list.other", "Choose a List for %@ Reminders"),
             Strings.number(count))
-        alert.informativeText =
-            "Choose the Reminders list to add these items to. Send adds the selected items and records their details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
+        alert.informativeText = Strings.text(
+            "reminders.list.note",
+            "Review previous exports to this list before sending. Send saves the selected titles and details in Export History on this Mac."
+        )
         if suggestions {
-            alert.informativeText =
-                Strings.text(
-                    "reminders.suggestions.send",
-                    "Choose a list for the reviewed suggestions. Send records the selected titles and details in Export History. Editor Undo can’t remove reminders. Uncertain items are never retried automatically."
-                )
-            // Cancel first leaves Return unassigned. Sending requires a deliberate choice.
+            // Preserve the deliberate action and keyboard order for suggested tasks.
             alert.addButton(withTitle: "Cancel", role: .cancel)
         }
-        alert.addButton(
-            withTitle: String(
-                format: count == 1
-                    ? Strings.text("reminders.send.one", "Send %@ Item")
-                    : Strings.text("reminders.send.other", "Send %@ Items"), Strings.number(count)))
+        alert.addButton(withTitle: Strings.text("reminders.list.review", "Review Export…"))
         if !suggestions { alert.addButton(withTitle: "Cancel", role: .cancel) }
         let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 650, height: 28), pullsDown: false)
         choice.setAccessibilityLabel("Reminders destination list")
@@ -1332,10 +1327,10 @@ private struct AutomationCheckboxEdits {
             choice.addItem(withTitle: title)
             choice.lastItem?.representedObject = destination.id
         }
+        alert.keyboardOrder = [choice] + (suggestions ? Array(alert.buttons.reversed()) : alert.buttons)
         if suggestions {
-            alert.keyboardOrder = [choice] + alert.buttons.reversed()
             choice.select(nil)
-        } else if let saved, let index = writable.firstIndex(where: { $0.id == saved }) {
+        } else if let saved, let index = writable.firstIndex(where: { $0.id.utf8.elementsEqual(saved.utf8) }) {
             choice.selectItem(at: index)
         } else if saved != nil {
             alert.informativeText +=
@@ -1389,8 +1384,8 @@ private struct AutomationCheckboxEdits {
                 try Task.checkCancellation()
                 let rows = reviewed.map(\.title)
                 let details = reviewed.map(\.details)
-                let connector = RemindersConnector(
-                    storageURL: AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
+                let connector = self.makeReminderConnector(
+                    AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
                 try await connector.requestAccess()
                 try Task.checkCancellation()
                 try validate()
@@ -1399,83 +1394,53 @@ private struct AutomationCheckboxEdits {
                 guard !writable.isEmpty else {
                     throw AutomationError.invalid("No writable Reminders lists are available.")
                 }
-                let (alert, choice, send) = Self.reminderDestinationAlert(
+                let (alert, choice, review) = Self.reminderDestinationAlert(
                     writable: writable, count: rows.count, saved: workflow?.destinationID, suggestions: suggestions)
                 repeat {
-                    guard alert.runModal() == send else { return }
+                    guard alert.runModal() == review else { return }
                     if choice.selectedItem == nil {
                         alert.showValidation(
                             AutomationError.invalid("Choose a writable list before sending."), field: choice)
                     }
                 } while choice.selectedItem == nil
-                guard let destinationID = choice.selectedItem?.representedObject as? String,
-                    let reviewedDestination = writable.first(where: { $0.id == destinationID })
+                guard let item = choice.selectedItem, let destinationID = item.representedObject as? String,
+                    let destination = writable.first(where: { $0.id.utf8.elementsEqual(destinationID.utf8) })
                 else { return }
                 try validate()
-                // Read the history first: if the journal folder itself cannot be read, nothing is saved or sent.
-                let history = try connector.scanBatches()
-                // Persist chosen default only after explicit Send intent. Failure prevents send.
-                if let workflow, let index = self.library.workflows.firstIndex(where: { $0.id == workflow.id }) {
-                    var proposed = self.library
-                    proposed.workflows[index].destinationID = destinationID
-                    try self.persistLibrary(proposed)
-                }
-                switch Self.exportPrecheck(
-                    rows: rows, destinationID: destinationID, batches: history.batches, issues: history.issues)
-                {
-                case .clear:
-                    if Self.overlapsExport(rows: rows, destinationID: destinationID, batches: history.batches) {
-                        let overlap = TTAlert()
-                        overlap.messageText = "Some titles may already be in this list"
-                        overlap.informativeText =
-                            "A previous export confirmed these titles or couldn’t verify the result. Check Export History before sending possible duplicates."
-                        overlap.addButton(withTitle: "Cancel", role: .cancel)
-                        overlap.addButton(withTitle: "Send Anyway")
-                        if suggestions { overlap.keyboardOrder = Array(overlap.buttons.reversed()) }
-                        guard overlap.run() == .button(1) else { return }
-                    }
-                case .needsConfirmation(let issues):
-                    // An unreadable record may be an earlier export of these very items, so the
-                    // duplicate check cannot vouch for this send. Cancel is the default.
-                    let unreadable = TTAlert()
-                    unreadable.messageText = "Some export records could not be read"
-                    unreadable.informativeText =
-                        "A previous export of these items may be recorded in a file that cannot be read, so TextTank cannot tell whether they were already sent. Check Reminders before sending. The files are left unchanged in the ReminderExports folder:\n\n"
-                        + Self.issueSummary(issues)
-                    unreadable.addButton(withTitle: "Cancel", role: .cancel)
-                    unreadable.addButton(withTitle: "Send Anyway")
-                    if suggestions { unreadable.keyboardOrder = Array(unreadable.buttons.reversed()) }
-                    guard unreadable.runModal() == .alertSecondButtonReturn else { return }
-                case .match(let existing):
-                    let repeated = TTAlert()
-                    repeated.messageText = "These items have already been sent or attempted"
-                    repeated.informativeText =
-                        "An export with the same rows and destination already exists. Review its confirmed, failed and uncertain results to avoid duplicates. Send Another Copy intentionally creates another set."
-                    repeated.addButton(withTitle: "Review Existing Export")
-                    repeated.addButton(withTitle: "Cancel", role: .cancel)
-                    repeated.addButton(withTitle: "Send Another Copy")
-                    if suggestions { repeated.keyboardOrder = Array(repeated.buttons.reversed()) }
-                    enum RepeatedChoice { case review, cancel, sendCopy }
-                    guard let response = repeated.choice([RepeatedChoice.review, .cancel, .sendCopy]),
-                        response != .cancel
-                    else { return }
-                    if response == .review {
-                        self.showReminderResults(existing)
-                        return
-                    }
-                    guard response == .sendCopy else {
-                        return
-                    }
-                }
-                try validate()
+                let history = try await self.checkHistory(
+                    connector, parent: parent, rows: rows, details: details, destinationID: destinationID)
                 try Task.checkCancellation()
-                let progress = self.exportProgressPanel(total: rows.count)
-                defer { progress.panel.orderOut(nil) }
+                try validate()
+                // Pass the picker's disambiguated account/list label. Each checkmark refers to
+                // an occurrence in this immutable array, even when two payloads are identical.
+                let sheet = PreviousExportReview(
+                    rows: rows, details: details, history: history, destination: item.title)
+                guard let included = await sheet.present(parent: parent), !included.isEmpty else { return }
+                try Task.checkCancellation()
+                try validate()
+                let progress = self.exportProgressPanel(total: included.count, checking: true, source: parent)
+                defer { progress.finish() }
                 let batch = try await connector.export(
-                    rows: rows, destinationID: destinationID, batchID: UUID(), details: details,
-                    reviewedDestination: reviewedDestination,
-                    progress: progress.update)
+                    rows: included.map { rows[$0] }, destinationID: destinationID, batchID: UUID(),
+                    details: included.map { details[$0] }, reviewedDestination: destination,
+                    reviewedHistory: history,
+                    validateReview: {
+                        try validate()
+                        // Persist the list only after explicit Send and the locked history check.
+                        if let workflow {
+                            guard let index = self.library.workflows.firstIndex(where: { $0.id == workflow.id }),
+                                self.library.workflows[index] == workflow
+                            else { throw FormFailure.changed }
+                            var proposed = self.library
+                            proposed.workflows[index].destinationID = destinationID
+                            try self.persistLibrary(proposed)
+                        }
+                        // From this point cancellation may leave a resumable journal.
+                        progress.update(0, included.count)
+                    }, progress: progress.update)
                 self.showReminderResults(batch, quietOnSuccess: true)
+            } catch is CancellationError {
+                return
             } catch  where self.preparingSuggestions && Task.isCancelled {
                 return
             } catch ReminderConnectorError.journalFailed(let batch, let underlying) {
@@ -1484,29 +1449,95 @@ private struct AutomationCheckboxEdits {
         }
     }
     @objc private func cancelExport() { exportTask?.cancel() }
-    private func exportProgressPanel(total: Int) -> (panel: NSPanel, update: (Int, Int) -> Void) {
+    // DS-100, DS-107. Avoid flashing a progress panel for small histories. A slow
+    // scan can be stopped without moving keyboard focus away from the reviewed source.
+    private func checkHistory(
+        _ connector: RemindersConnector, parent: NSWindow?, rows: [String], details: [ReminderDetails?],
+        destinationID: String
+    ) async throws -> ReminderExportHistory {
+        var finish: (() -> Void)?
+        let display = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(200))
+            try Task.checkCancellation()
+            finish = self.exportProgressPanel(total: rows.count, checking: true, source: parent).finish
+        }
+        defer {
+            display.cancel()
+            finish?()
+        }
+        return try await connector.reviewHistory(rows: rows, details: details, destinationID: destinationID)
+    }
+
+    // The source must retain focus during validation. A non-key panel cannot
+    // receive its own Escape equivalent while events go to the source window.
+    static func monitorHistoryEscape(panel: NSPanel, source: NSWindow?, stop: @escaping () -> Void) -> () -> Void {
+        var token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak panel, weak source] event in
+            guard event.keyCode == 53, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                let source, event.window === source, source.attachedSheet == nil, NSApp.modalWindow == nil,
+                panel?.isVisible == true
+            else { return event }
+            stop()
+            return nil
+        }
+        return {
+            if let monitor = token {
+                NSEvent.removeMonitor(monitor)
+                token = nil
+            }
+        }
+    }
+
+    private func exportProgressPanel(total: Int, checking: Bool = false, source: NSWindow? = nil) -> (
+        finish: () -> Void, update: (Int, Int) -> Void
+    ) {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 130), styleMask: [.titled], backing: .buffered,
             defer: false)
-        panel.title = "Sending to Reminders"
+        panel.title =
+            checking ? Strings.text("reminders.check.title", "Checking Export History") : "Sending to Reminders"
         let label = NSTextField(labelWithString: "Preparing \(total) items…")
+        if checking {
+            label.stringValue = Strings.text("reminders.check.note", "Checking previous attempts for this list…")
+        }
         label.frame = NSRect(x: 20, y: 85, width: 400, height: 24)
         let indicator = NSProgressIndicator(frame: NSRect(x: 20, y: 60, width: 400, height: 16))
-        indicator.isIndeterminate = false
+        indicator.isIndeterminate = checking
+        if checking { indicator.startAnimation(nil) }
         indicator.maxValue = Double(total)
         let cancel = NSButton(title: "Stop Sending", target: self, action: #selector(cancelExport))
         // The panel has only this button; Escape presses it.
         cancel.keyEquivalent = "\u{1b}"
         cancel.identifier = NSUserInterfaceItemIdentifier("automation.export.stop")
+        if checking { cancel.title = Strings.text("reminders.check.stop", "Stop Checking") }
         cancel.frame = NSRect(x: 280, y: 15, width: 140, height: 30)
         panel.contentView?.addSubview(label)
         panel.contentView?.addSubview(indicator)
         panel.contentView?.addSubview(cancel)
         panel.center()
-        panel.makeKeyAndOrderFront(nil)
+        let removeMonitor: () -> Void
+        if checking {
+            removeMonitor = Self.monitorHistoryEscape(panel: panel, source: source ?? NSApp.keyWindow) {
+                [weak self] in self?.cancelExport()
+            }
+            panel.orderFront(nil)
+        } else {
+            removeMonitor = {}
+            panel.makeKeyAndOrderFront(nil)
+        }
         return (
-            panel,
+            {
+                removeMonitor()
+                panel.orderOut(nil)
+            },
             { completed, total in
+                if indicator.isIndeterminate {
+                    removeMonitor()
+                    indicator.stopAnimation(nil)
+                    indicator.isIndeterminate = false
+                    panel.title = "Sending to Reminders"
+                    cancel.title = "Stop Sending"
+                    panel.makeKeyAndOrderFront(nil)
+                }
                 label.stringValue = "Processed \(completed) of \(total). Sent items remain in Reminders."
                 indicator.doubleValue = Double(completed)
             }
@@ -1522,27 +1553,6 @@ private struct AutomationCheckboxEdits {
         }
     }
 
-    nonisolated static func matchingExport(rows: [String], destinationID: String, batches: [ReminderBatch])
-        -> ReminderBatch?
-    {
-        batches.filter { $0.destinationID == destinationID && $0.rows.map(\.title) == rows }
-            .max { $0.createdAt < $1.createdAt }
-    }
-    /// What a new export must do about the recorded history: review a readable batch with the same
-    /// rows and destination, ask before sending because part of the history is unreadable, or proceed.
-    enum ReminderExportPrecheck {
-        case match(ReminderBatch)
-        case needsConfirmation([ReminderJournalIssue])
-        case clear
-    }
-    nonisolated static func exportPrecheck(
-        rows: [String], destinationID: String, batches: [ReminderBatch], issues: [ReminderJournalIssue]
-    ) -> ReminderExportPrecheck {
-        if let existing = matchingExport(rows: rows, destinationID: destinationID, batches: batches) {
-            return .match(existing)
-        }
-        return issues.isEmpty ? .clear : .needsConfirmation(issues)
-    }
     /// The batches Clear Confirmed History removes: those with nothing left to resume or reconcile.
     nonisolated static func clearableBatches(_ batches: [ReminderBatch]) -> [ReminderBatch] {
         batches.filter { !$0.rows.isEmpty && $0.rows.allSatisfy { $0.status == .confirmed } }
@@ -1659,8 +1669,8 @@ private struct AutomationCheckboxEdits {
                 self.exportTask = nil
             }
             do {
-                let connector = RemindersConnector(
-                    storageURL: AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
+                let connector = self.makeReminderConnector(
+                    AppStorage.url(.reminders, under: self.storage.deletingLastPathComponent()))
                 let history = try connector.scanBatches()
                 let batches = Self.historyOrder(history.batches)
                 guard !batches.isEmpty || !history.issues.isEmpty else {
@@ -1757,7 +1767,7 @@ private struct AutomationCheckboxEdits {
                         guard change.run() == .button(1) else { return }
                     }
                     let progress = self.exportProgressPanel(total: batch.rows.count)
-                    defer { progress.panel.orderOut(nil) }
+                    defer { progress.finish() }
                     let retried = try await connector.export(
                         rows: batch.rows.map(\.title), destinationID: batch.destinationID, batchID: batch.id,
                         details: batch.rows.map(\.details), retryFailed: true, reviewedBatch: batch,

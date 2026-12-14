@@ -178,3 +178,7 @@ Run scripts/build.sh and scripts/test-automation-ui.sh with an isolated support 
 ## Suggest tasks from prose (150)
 
 After scripts/build.sh run scripts/test-preview.sh, scripts/test-automation-ui.sh, scripts/test-documents.sh and scripts/test-build-pipeline.sh. ProseTasks checks cover UTF-8 scope, exclusions, safety limits, cancellation and representative timings. The native checks exercise synthetic selections, inclusion, row editing, keyboard behavior and injected lists without requesting real access. Keep isolated support storage. Review signed light and dark captures, denial, stale selection, recovery and unchanged Undo before delivery.
+
+## Review previous exports (063)
+
+After scripts/build.sh, scripts/test-automation-ui.sh checks the native final review, list picker, saved automation and per-occurrence selection with a private journal and injected store. Set TEXTTANK_DS107_EVIDENCE to a private output directory for synthetic captures. scripts/test.sh also runs ReminderChecks, including mixed outcomes, interrupted journals, stale approvals, destination changes and 10,000-row history timings. Run scripts/test-performance.sh afterward. Do not grant live Reminders access for these tests.

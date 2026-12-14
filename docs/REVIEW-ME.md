@@ -272,3 +272,7 @@ Check Cancel at both draft levels, then save and reopen. Change the rules and re
 ## Suggest tasks from prose (150)
 
 Select “Please send the notes.” and “Sam will reserve a room.” in Source. Use Tools → Automations → Suggest Tasks from Selection…. Check that the source sentence follows the highlighted row and remains unchanged after editing the title. Both suggestions begin unchecked. Press Space to include one, Tab through the details and confirm that Return does not advance. Cancel and verify unchanged bytes, selection and Undo. Review a saved and an unsaved draft at minimum size in both appearances. A link is optional and discloses the full path. Use isolated fixtures for access denial, destination selection and confirmation. Avoid personal lists and live reminders.
+
+## Review previous exports (063)
+
+Use the isolated fixtures and check both appearances at minimum size. Choose a list and review two reminders with the same title but different notes. Select each row to see all exact and title-only outcomes, including prior failures alongside confirmations. Check Send Again on just one. Verify that the count follows Space and that Tab and reverse Tab reach details and actions. An incomplete scan also needs explicit acknowledgment. Return must never send from this sheet. Escape leaves the saved list, source, clipboard and receipts untouched. Check that an intervening export blocks stale approval. Resume must continue to exclude uncertain and confirmed rows. A real service test requires separate authorization.

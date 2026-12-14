@@ -21,7 +21,11 @@ import EventKit
         permissionRequests += 1
         permission = .authorized
     }
-    func destinations() throws -> [ReminderDestination] { lists }
+    var beforeListing: (() -> Void)?
+    func destinations() throws -> [ReminderDestination] {
+        beforeListing?()
+        return lists
+    }
     func save(title: String, destinationID: String) throws -> String {
         try save(title: title, destinationID: destinationID, details: nil)
     }
@@ -73,6 +77,15 @@ import EventKit
             let cancelFake = FakeReminderStore(), cancelID = UUID()
             let cancelConnector = RemindersConnector(
                 storageURL: root.appendingPathComponent("cancelled"), store: cancelFake)
+            await Checks.section("063 previous export review") {
+                try await checkHistory(root)
+            }
+            await Checks.section("063 same-title review") {
+                try await checkSameTitleHistory(root)
+            }
+            await Checks.section("063 history sampling limits") {
+                try await checkHistoryLimits(root)
+            }
             await Checks.section("permissions and idempotent export") {
                 check(
                     ReminderAccess.classify(.notDetermined) == .notRequested
@@ -1025,6 +1038,17 @@ import EventKit
                         && bigStored.rows.allSatisfy { $0.status == .confirmed },
                     "10,000-row journal on disk matches the returned batch")
 
+                let historyStart = ProcessInfo.processInfo.systemUptime
+                let review = try await bigConnector.reviewHistory(
+                    rows: bigRows.reversed(), details: Array(repeating: nil, count: bigRows.count), destinationID: "a")
+                let historyElapsed = ProcessInfo.processInfo.systemUptime - historyStart
+                print(String(format: "NOTE 063 10,000 proposed and 10,000 recorded rows took %.3f s", historyElapsed))
+                check(
+                    !review.incomplete && review.matches.count == 10000
+                        && review.matches.allSatisfy { $0 == .init(exact: .init(confirmed: 1)) },
+                    "063 large reversed review preserves every exact outcome")
+                check(historyElapsed < 5 * scale, "063 indexed history scan finishes inside its time budget")
+
                 // Stop Sending is another main-actor task; it must get a turn between rows.
                 let stopFake = FakeReminderStore(), stopID = UUID()
                 let stopConnector = RemindersConnector(
@@ -1052,5 +1076,302 @@ import EventKit
                 "PASS ReminderChecks: \(Checks.count) assertions; injected stores only, no EventKit access"
             }
         }
+    }
+
+    @MainActor private static func checkHistory(_ root: URL) async throws {
+        let directory = root.appendingPathComponent("prior-exports")
+        let store = FakeReminderStore(), connector = RemindersConnector(storageURL: directory, store: store)
+        let composed = "café", decomposed = "cafe\u{301}"
+        let date = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2028, month: 2, day: 29)
+        let textLink = try requireValue(
+            TextOpenRequest.link(to: root.appendingPathComponent("📎.md"), line: 7, column: 1), "063 local link")
+        let full = ReminderDetails(
+            due: date, priority: 1, notes: decomposed, link: try requireValue(URL(string: textLink), "063 URL"))
+        var changed = full
+        changed.notes = composed
+        let titles = [composed, "new", composed, decomposed, composed]
+        let details: [ReminderDetails?] = [full, nil, full, full, changed]
+        func review() async throws -> ReminderExportHistory {
+            try await connector.reviewHistory(rows: titles, details: details, destinationID: "a")
+        }
+        let initial = try await review()
+        check(
+            !initial.incomplete && initial.matches.count == titles.count
+                && !initial.matches.contains(where: \.hasHistory)
+                && !FileManager.default.fileExists(atPath: directory.path) && store.permissionRequests == 0,
+            "063 an empty review does not create storage or request access")
+        let cancelled = Task { @MainActor in try await review() }
+        cancelled.cancel()
+        await rejects("063 cancelled review does not publish results", where: { $0 is CancellationError }) {
+            _ = try await cancelled.value
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let previous = ReminderBatch(
+            id: UUID(), destinationID: "a", destinationTitle: "Earlier name", destinationSource: "Local",
+            rows: [
+                .init(id: UUID(), title: composed, details: full, status: .confirmed, reminderID: "one"),
+                .init(id: UUID(), title: composed, details: full, status: .failed),
+                .init(id: UUID(), title: decomposed, details: full, status: .pending),
+                .init(id: UUID(), title: composed, details: changed, status: .pending),
+                .init(id: UUID(), title: composed, status: .confirmed, reminderID: "two")
+            ], createdAt: Date())
+        let file = directory.appendingPathComponent(previous.id.uuidString + ".json")
+        let priorBytes = try ReminderJournal.layout(previous, intent: .init(range: 2..<3, retryingFailed: false)).data
+        try priorBytes.write(to: file)
+        let other = ReminderBatch(
+            id: UUID(), destinationID: "b", destinationTitle: "Shopping", destinationSource: "Work",
+            rows: [.init(id: UUID(), title: "new", status: .confirmed, reminderID: "other")], createdAt: Date())
+        try RemindersConnector.encodedJournal(other).write(
+            to: directory.appendingPathComponent(other.id.uuidString + ".json"))
+        let old = try await review()
+        let matched = ReminderExportHistory.Match(
+            exact: .init(confirmed: 1, failed: 1), similar: .init(confirmed: 1, uncertain: 1, pending: 1))
+        check(
+            !old.incomplete && old.matches.count == titles.count && old.matches[0] == matched
+                && old.matches[2] == matched && !old.matches[1].hasHistory,
+            "063 same-list mixed outcomes are visible for both duplicate occurrences and never cross lists")
+        check(
+            old.matches[3].exact == .init(uncertain: 1) && old.matches[4].exact == .init(pending: 1),
+            "063 exact title and notes compare bytes, separating armed uncertainty from unsent pending")
+        var withoutDate = full, withoutLink = full, anotherPriority = full
+        withoutDate.due = nil
+        withoutLink.link = nil
+        anotherPriority.priority = 9
+        let variants = try await connector.reviewHistory(
+            rows: Array(repeating: composed, count: 3), details: [withoutDate, withoutLink, anotherPriority],
+            destinationID: "a")
+        check(
+            variants.matches.allSatisfy {
+                $0.exact == .init() && $0.similar == .init(confirmed: 2, failed: 1, uncertain: 1, pending: 1)
+            },
+            "063 date, link and priority changes retain title warnings without claiming identical content")
+        let damaged = directory.appendingPathComponent(UUID().uuidString + ".json")
+        try Data("{bad".utf8).write(to: damaged)
+        let partial = try await review()
+        check(
+            partial.incomplete && partial.matches == old.matches,
+            "063 unreadable history and readable exact results are disclosed together")
+        let stale: (Error) -> Bool = {
+            if case ReminderConnectorError.historyChanged = $0 { return true }
+            return false
+        }
+        let invalid: (Error) -> Bool = {
+            if case ReminderConnectorError.invalidBatch = $0 { return true }
+            return false
+        }
+        var validations = 0
+        let selected = store.lists[0]
+        func submit(_ history: ReminderExportHistory) async throws -> ReminderBatch {
+            try await connector.export(
+                rows: [composed, composed], destinationID: "a", batchID: UUID(), details: [full, full],
+                reviewedDestination: selected, reviewedHistory: history, validateReview: { validations += 1 })
+        }
+        await rejects("063 a new unreadable record invalidates approval", where: stale) { _ = try await submit(old) }
+        try Data("{new".utf8).write(to: damaged)
+        await rejects("063 a same-size unreadable rewrite invalidates approval", where: stale) {
+            _ = try await submit(partial)
+        }
+        let changedDamage = try await review()
+        try FileManager.default.removeItem(at: damaged)
+        await rejects("063 a removed record invalidates approval", where: stale) { _ = try await submit(changedDamage) }
+        let beforeRewrite = try await review()
+        var replacement = previous
+        replacement.rows[1].status = .uncertain
+        try RemindersConnector.encodedJournal(replacement).write(to: file)
+        await rejects("063 changed outcomes require a fresh review", where: stale) {
+            _ = try await submit(beforeRewrite)
+        }
+        try priorBytes.write(to: file)
+        let current = try await review()
+        await rejects("063 a presentation-only fixture cannot authorize a send", where: invalid) {
+            _ = try await submit(.init(matches: current.matches, incomplete: false))
+        }
+        await rejects("063 repeated occurrences cannot be invented", where: invalid) {
+            _ = try await connector.export(
+                rows: Array(repeating: composed, count: 3), destinationID: "a", batchID: UUID(),
+                details: [full, full, full], reviewedHistory: current)
+        }
+        await rejects("063 changed order is rejected", where: invalid) {
+            _ = try await connector.export(
+                rows: [decomposed, "new"], destinationID: "a", batchID: UUID(), details: [full, nil],
+                reviewedHistory: current)
+        }
+        await rejects("063 the reviewed list cannot be exchanged", where: invalid) {
+            _ = try await connector.export(rows: ["new"], destinationID: "b", batchID: UUID(), reviewedHistory: current)
+        }
+        await rejects("063 a stale source stops before journal publication", where: { $0 is CancellationError }) {
+            _ = try await connector.export(
+                rows: ["new"], destinationID: "a", batchID: UUID(), reviewedHistory: current,
+                validateReview: { throw CancellationError() })
+        }
+        var listings = 0
+        store.beforeListing = {
+            listings += 1
+            if listings == 2 { store.lists.removeFirst() }
+        }
+        await rejects(
+            "063 destination is checked again after history reads",
+            where: {
+                if case ReminderConnectorError.destinationUnavailable = $0 { return true }
+                return false
+            }
+        ) { _ = try await submit(current) }
+        store.beforeListing = nil
+        store.lists.insert(selected, at: 0)
+        let unicodeList = ReminderDestination(id: composed, title: composed, source: composed, writable: true)
+        let unicodeReview = try await connector.reviewHistory(rows: ["new"], details: [nil], destinationID: composed)
+        for replacement in [
+            ReminderDestination(id: decomposed, title: composed, source: composed, writable: true),
+            ReminderDestination(id: composed, title: decomposed, source: composed, writable: true),
+            ReminderDestination(id: composed, title: composed, source: decomposed, writable: true)
+        ] {
+            listings = 0
+            store.lists = [unicodeList]
+            store.beforeListing = {
+                listings += 1
+                if listings == 2 { store.lists = [replacement] }
+            }
+            await rejects(
+                "063 the locked recheck compares exact destination, list name and account bytes",
+                where: {
+                    if case ReminderConnectorError.destinationUnavailable = $0 { return true }
+                    return false
+                }
+            ) {
+                _ = try await connector.export(
+                    rows: ["new"], destinationID: composed, batchID: UUID(),
+                    reviewedDestination: unicodeList, reviewedHistory: unicodeReview,
+                    validateReview: { validations += 1 })
+            }
+        }
+        store.lists = [selected]
+        store.beforeListing = { withUnsafeCurrentTask { $0?.cancel() } }
+        let stopped = Task { @MainActor in try await submit(current) }
+        await rejects(
+            "063 Stop while checking history leaves the final choice untouched", where: { $0 is CancellationError }
+        ) {
+            _ = try await stopped.value
+        }
+        store.beforeListing = nil
+        check(
+            try connector.storedBatches().count == 2 && store.saves.isEmpty && validations == 0
+                && Data(contentsOf: file) == priorBytes,
+            "063 rejected approvals leave prior journals, saved choices and the external store untouched")
+        let sent = try await submit(current)
+        check(
+            sent.rows.map(\.details) == [full, full] && store.saves.map(\.0) == [composed, composed]
+                && validations == 1,
+            "063 deliberate resends retain duplicate occurrences and exact details")
+        await rejects("063 an intervening export invalidates another review", where: stale) {
+            _ = try await submit(current)
+        }
+        check(store.saves.count == 2 && validations == 1, "063 stale review cannot repeat an external send")
+    }
+
+    @MainActor private static func checkSameTitleHistory(_ root: URL) async throws {
+        let folder = root.appendingPathComponent("same-title")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let title = String(repeating: "Follow up 📋 ", count: 16)
+        let rows = (0..<10000).map {
+            ReminderRow(id: UUID(), title: title, details: .init(notes: "Occurrence \($0)"), status: .failed)
+        }
+        let earlier = ReminderBatch(
+            id: UUID(), destinationID: "a", destinationTitle: "Shopping", destinationSource: "Local",
+            rows: rows, createdAt: Date())
+        try RemindersConnector.encodedJournal(earlier).write(
+            to: folder.appendingPathComponent(earlier.id.uuidString + ".json"))
+        let connector = RemindersConnector(storageURL: folder, store: FakeReminderStore())
+        let titles = rows.map(\.title), details = rows.map(\.details)
+        let start = ProcessInfo.processInfo.systemUptime
+        let review = try await connector.reviewHistory(rows: titles, details: details, destinationID: "a")
+        let seconds = ProcessInfo.processInfo.systemUptime - start
+        print(
+            String(
+                format: "NOTE 063 10,000 equal %d-byte titles with distinct notes took %.3f s", title.utf8.count,
+                seconds))
+        check(
+            !review.incomplete && review.matches.count == 10000
+                && review.matches.allSatisfy {
+                    $0 == .init(exact: .init(failed: 1), similar: .init(failed: 9999))
+                }, "063 a common long title with 10,000 distinct notes preserves separate history counts")
+    }
+
+    @MainActor private static func checkHistoryLimits(_ root: URL) async throws {
+        let files = root.appendingPathComponent("history-count")
+        let bytes = root.appendingPathComponent("history-bytes")
+        let entries = root.appendingPathComponent("history-entries")
+        for folder in [files, bytes, entries] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        let fake = FakeReminderStore()
+        @MainActor func review(_ folder: URL) async throws -> ReminderExportHistory {
+            try await RemindersConnector(storageURL: folder, store: fake).reviewHistory(
+                rows: ["Buy tea"], details: [nil], destinationID: "a")
+        }
+        // Give the oldest file a distinct outcome and explicit timestamp so neither filesystem
+        // enumeration order nor a coarse modification clock can decide which receipt is omitted.
+        func write(_ folder: URL, oldest: Bool = false, padded: Bool = false) throws {
+            let row = ReminderRow(id: UUID(), title: "Buy tea", status: oldest ? .uncertain : .failed)
+            let batch = ReminderBatch(
+                id: UUID(), destinationID: "a", destinationTitle: "Shopping", destinationSource: "Local",
+                rows: [row], createdAt: Date())
+            let file = folder.appendingPathComponent(batch.id.uuidString + ".json")
+            var data = try JSONEncoder().encode(batch)
+            if padded {
+                // Trailing JSON whitespace keeps the receipt valid at exactly 32 MiB.
+                data.append(Data(repeating: 0x20, count: 32 * 1024 * 1024 - data.count))
+            }
+            try data.write(to: file)
+            if oldest {
+                try FileManager.default.setAttributes(
+                    [.modificationDate: Date(timeIntervalSince1970: 1000000)], ofItemAtPath: file.path)
+            }
+        }
+        try write(files, oldest: true)
+        for _ in 1..<1024 { try write(files) }
+        let full = try await review(files)
+        check(
+            !full.incomplete && full.matches == [.init(exact: .init(failed: 1023, uncertain: 1))],
+            "063 all 1,024 valid journals are included at the count limit")
+        try write(files)
+        let sampled = try await review(files)
+        check(
+            sampled.incomplete && sampled.matches == [.init(exact: .init(failed: 1024))],
+            "063 the newest 1,024 of 1,025 valid journals are counted with an incomplete warning")
+
+        try write(bytes, padded: true)
+        try write(bytes, padded: true)
+        let exact = try await review(bytes)
+        check(
+            !exact.incomplete && exact.matches == [.init(exact: .init(failed: 2))],
+            "063 two 32 MiB receipts fit the 64 MiB scan budget exactly")
+        try write(bytes, oldest: true)
+        let over = try await review(bytes)
+        check(
+            over.incomplete && over.matches == exact.matches,
+            "063 an older valid receipt over the byte budget marks coverage incomplete")
+
+        // Empty non-journal files exercise the directory walk independently of the read budget.
+        let fd = open(entries.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { close(fd) }
+        func addEntry(_ number: Int) throws {
+            let file = openat(fd, String(number), O_WRONLY | O_CREAT | O_EXCL, mode_t(0o600))
+            guard file >= 0, close(file) == 0 else { throw POSIXError(.EIO) }
+        }
+        for number in 0..<16384 { try addEntry(number) }
+        let atLimit = try await review(entries)
+        check(
+            !atLimit.incomplete && atLimit.matches == [.init()],
+            "063 16,384 non-journal entries are admitted without inventing history")
+        try addEntry(16384)
+        await rejects(
+            "063 a directory above 16,384 entries fails closed",
+            where: {
+                if case ReminderConnectorError.historyTooLarge = $0 { return true }
+                return false
+            }
+        ) { _ = try await review(entries) }
+        check(fake.saves.isEmpty && fake.permissionRequests == 0, "063 history sampling never touches Reminders")
     }
 }

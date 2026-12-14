@@ -11,6 +11,11 @@ struct ReminderDestination: Identifiable, Equatable {
     let title: String
     let source: String
     let writable: Bool
+
+    fileprivate func sameSelection(as other: Self) -> Bool {
+        id.utf8.elementsEqual(other.id.utf8) && title.utf8.elementsEqual(other.title.utf8)
+            && source.utf8.elementsEqual(other.source.utf8) && writable == other.writable
+    }
 }
 enum ReminderPermission { case notDetermined, denied, authorized }
 /// A status read for Settings must never construct a store, enumerate lists or request access.
@@ -37,7 +42,7 @@ enum ReminderAccess: Equatable {
 enum ReminderRowStatus: String, Codable { case pending, confirmed, failed, uncertain }
 /// Only reviewed fields go to EventKit. A missing hour and minute mean all day.
 /// A local return link is an explicit disclosure of the document path.
-struct ReminderDetails: Codable, Equatable, Sendable {
+package struct ReminderDetails: Codable, Equatable, Sendable {
     var due: DateComponents? = nil
     var priority: Int = 0
     var notes: String? = nil
@@ -65,7 +70,7 @@ struct ReminderDetails: Codable, Equatable, Sendable {
         return due.isValidDate
     }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.due == rhs.due && lhs.priority == rhs.priority && lhs.link == rhs.link
             && (lhs.notes == nil) == (rhs.notes == nil)
             && (lhs.notes ?? "").utf8.elementsEqual((rhs.notes ?? "").utf8)
@@ -95,6 +100,7 @@ enum ReminderConnectorError: Error, LocalizedError {
     case permissionRequired, destinationUnavailable, invalidBatch, busy, knownFailure(String), uncertain(String)
     case noRows, tooManyRows(limit: Int), invalidRow(number: Int), journalTooLarge(limit: Int), unsafeLock
     case invalidDetails(number: Int)
+    case historyChanged, historyTooLarge
 
     /// The journal could not be updated after at least one item of this export had been handed to
     /// Reminders. The batch is the in-memory outcome; the file on disk was not touched again and
@@ -108,6 +114,11 @@ enum ReminderConnectorError: Error, LocalizedError {
         case .destinationUnavailable:
             return
                 "The selected Reminders list changed or is unavailable. Review the list and try again. No items were sent."
+        case .historyChanged:
+            return "Export History changed. Review the items again before sending. No items were sent."
+        case .historyTooLarge:
+            return
+                "TextTank can’t check this much Export History. No items were sent. Review the history and clear confirmed exports you no longer need."
         case .invalidBatch:
             return "The export journal is invalid, unsupported, or does not match this batch. It was preserved."
         case .unsafeLock: return "The export lock is not a regular file. No items were sent."
@@ -291,7 +302,12 @@ enum ReminderJournal {
         { throw ReminderConnectorError.invalidBatch } catch PrivateFileError.tooLarge {
             throw ReminderConnectorError.invalidBatch
         }
-        let data = sample.data, info = sample.before
+        let info = sample.before
+        let decoded = try decode(sample.data, id: id)
+        return (decoded.batch, Identity(device: info.st_dev, inode: info.st_ino), decoded.wasArmed)
+    }
+
+    fileprivate static func decode(_ data: Data, id: UUID) throws -> (batch: ReminderBatch, wasArmed: Bool) {
         var batch = try JSONDecoder().decode(ReminderBatch.self, from: data)
         // Preserve the reader's concrete DecodingError for malformed journals; the envelope
         // gate still runs before a decoded batch can be accepted or used.
@@ -331,7 +347,7 @@ enum ReminderJournal {
         guard batch.id == id, Set(batch.rows.map(\.id)).count == batch.rows.count,
             batch.rows.allSatisfy({ $0.status == .confirmed ? !($0.reminderID ?? "").isEmpty : $0.reminderID == nil })
         else { throw ReminderConnectorError.invalidBatch }
-        return (batch, Identity(device: info.st_dev, inode: info.st_ino), wasArmed)
+        return (batch, wasArmed)
     }
 
     /// The mutable part of a row as JSON members: `"status":…` and, when present, the reminder
@@ -595,14 +611,243 @@ actor ReminderJournalFile {
     }
 }
 
+/// DS-52, DS-97, DS-100, DS-107. The counts describe recorded attempts, never live Reminders state.
+/// A match belongs to each proposed occurrence. Equal titles never collapse rows in the review.
+package struct ReminderExportHistory: Sendable {
+    struct Outcomes: Sendable, Equatable {
+        var confirmed = 0, failed = 0, uncertain = 0, pending = 0
+
+        fileprivate mutating func add(_ status: ReminderRowStatus) {
+            switch status {
+            case .confirmed: confirmed += 1
+            case .failed: failed += 1
+            case .uncertain: uncertain += 1
+            case .pending: pending += 1
+            }
+        }
+
+        fileprivate func excluding(_ other: Self) -> Self {
+            Self(
+                confirmed: confirmed - other.confirmed, failed: failed - other.failed,
+                uncertain: uncertain - other.uncertain, pending: pending - other.pending)
+        }
+    }
+    struct Match: Sendable, Equatable {
+        var exact = Outcomes(), similar = Outcomes()
+        var hasHistory: Bool { exact != Outcomes() || similar != Outcomes() }
+    }
+
+    let matches: [Match]
+    let incomplete: Bool
+    fileprivate private(set) var review: Review?
+
+    // A presentation fixture carries no journal evidence and cannot authorize an export.
+    init(matches: [Match], incomplete: Bool) {
+        self.matches = matches
+        self.incomplete = incomplete
+    }
+
+    fileprivate struct Key: Hashable, Sendable {
+        let title: [UInt8]
+        let priority: Int?
+        let due: DateComponents?
+        let notes: [UInt8]?
+        let link: [UInt8]?
+
+        init(_ title: String, _ details: ReminderDetails?) {
+            self.title = Array(title.utf8)
+            priority = details?.priority
+            due = details?.due
+            notes = details?.notes.map { Array($0.utf8) }
+            link = details?.link.map { Array($0.absoluteString.utf8) }
+        }
+    }
+
+    fileprivate struct Record: Sendable, Equatable {
+        let name: String
+        let signature: FileSignature
+        var digest: String?
+    }
+    fileprivate struct Review: Sendable {
+        let directory: URL
+        let identity: ReminderJournal.Identity?
+        let destinationID: String
+        let rows: [Key]
+        let records: [Record]
+    }
+
+    /// One worker per scan. Cancellation propagates across the actor hop. Only the requested
+    /// keys survive decoding, regardless of how many other lists or old titles were found.
+    fileprivate actor Reader {
+        private let byteLimit = 64 * 1024 * 1024
+        private var totals = [String: Outcomes]()
+        private var exact = [Key: Outcomes]()
+        private var incomplete = false
+
+        func read(directory: URL, rows: [String], details: [ReminderDetails?], destinationID: String) throws
+            -> ReminderExportHistory
+        {
+            try Task.checkCancellation()
+            guard !rows.isEmpty else { throw ReminderConnectorError.noRows }
+            guard rows.count <= 10000 else { throw ReminderConnectorError.tooManyRows(limit: 10000) }
+            guard rows.count == details.count else { throw ReminderConnectorError.invalidBatch }
+            var keys = [Key](), remaining = byteLimit
+            for (title, detail) in zip(rows, details) {
+                try Task.checkCancellation()
+                remaining -=
+                    title.utf8.count + (detail?.notes?.utf8.count ?? 0) + (detail?.link?.absoluteString.utf8.count ?? 0)
+                guard remaining >= 0 else { throw ReminderConnectorError.journalTooLarge(limit: byteLimit) }
+                let key = Key(title, detail)
+                keys.append(key)
+                exact[key] = Outcomes()
+                totals[title] = Outcomes()
+            }
+            let (identity, records) = try scan(directory, destinationID: destinationID)
+            let matches = zip(rows, keys).map { title, key in
+                let matched = exact[key] ?? Outcomes()
+                return Match(exact: matched, similar: (totals[title] ?? Outcomes()).excluding(matched))
+            }
+            var history = ReminderExportHistory(matches: matches, incomplete: incomplete)
+            history.review = Review(
+                directory: directory, identity: identity, destinationID: destinationID, rows: keys, records: records)
+            try Task.checkCancellation()
+            return history
+        }
+
+        /// The original review covered every row. A new send may only remove occurrences in place.
+        /// Re-read the same files under the export lock, including damaged and skipped records.
+        func revalidate(
+            _ history: ReminderExportHistory, directory: URL, rows: [String], details: [ReminderDetails?]?,
+            destinationID: String
+        ) throws -> ReminderJournal.Identity {
+            guard let review = history.review, review.directory == directory,
+                review.destinationID.utf8.elementsEqual(destinationID.utf8)
+            else { throw ReminderConnectorError.invalidBatch }
+            var index = 0
+            for row in rows.indices {
+                try Task.checkCancellation()
+                let key = Key(rows[row], details?[row])
+                while index < review.rows.count && review.rows[index] != key { index += 1 }
+                guard index < review.rows.count else { throw ReminderConnectorError.invalidBatch }
+                index += 1
+            }
+            let (identity, records) = try scan(directory, destinationID: destinationID, verifying: true)
+            guard let identity, review.identity == nil || review.identity == identity,
+                review.records == records
+            else { throw ReminderConnectorError.historyChanged }
+            return identity
+        }
+
+        private func scan(_ directory: URL, destinationID: String, verifying: Bool = false) throws -> (
+            ReminderJournal.Identity?, [Record]
+        ) {
+            try PrivateFileStore.validateLocalURL(directory)
+            let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            if fd < 0 && errno == ENOENT { return (nil, []) }
+            guard fd >= 0 else {
+                throw FileOperationFailure(errno, operation: "open export history", path: directory.path)
+            }
+            var before = stat()
+            guard fstat(fd, &before) == 0, before.st_flags & UInt32(SF_DATALESS) == 0,
+                let stream = fdopendir(fd)
+            else {
+                close(fd)
+                throw ReminderConnectorError.invalidBatch
+            }
+            defer { closedir(stream) }
+            let identity = ReminderJournal.Identity(device: before.st_dev, inode: before.st_ino)
+            var records = [Record](), visited = 0
+            while true {
+                try Task.checkCancellation()
+                errno = 0
+                guard let entry = readdir(stream) else {
+                    guard errno == 0 else {
+                        throw FileOperationFailure(errno, operation: "list export history", path: directory.path)
+                    }
+                    break
+                }
+                let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+                    pointer.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                        String(validatingCString: $0)
+                    }
+                }
+                if name == "." || name == ".." || name == ".export.lock" { continue }
+                visited += 1
+                guard visited <= 16384 else { throw ReminderConnectorError.historyTooLarge }
+                guard let name else { throw ReminderConnectorError.invalidBatch }
+                guard name.hasSuffix(".json") else { continue }
+                var info = stat()
+                guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    throw ReminderConnectorError.historyChanged
+                }
+                records.append(Record(name: name, signature: FileSignature(info)))
+            }
+            records.sort {
+                let a = $0.signature, b = $1.signature
+                if a.modifiedSeconds != b.modifiedSeconds { return a.modifiedSeconds > b.modifiedSeconds }
+                if a.modifiedNanoseconds != b.modifiedNanoseconds {
+                    return a.modifiedNanoseconds > b.modifiedNanoseconds
+                }
+                return $0.name.utf8.lexicographicallyPrecedes($1.name.utf8)
+            }
+            var remaining = byteLimit
+            for index in records.indices {
+                try Task.checkCancellation()
+                let record = records[index]
+                let url = directory.appendingPathComponent(record.name, isDirectory: false)
+                var info = stat()
+                guard index < 1024, record.signature.size >= 0,
+                    record.signature.size <= min(remaining, ReminderJournal.maximumActiveBytes),
+                    let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                    fstatat(fd, record.name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG,
+                    info.st_flags & UInt32(SF_DATALESS) == 0
+                else {
+                    incomplete = true
+                    continue
+                }
+                let size = Int(record.signature.size)
+                remaining -= size
+                do {
+                    let sample = try PrivateFileStore.readSample(
+                        url, maximumBytes: size, isCancelled: { Task.isCancelled })
+                    guard let after = sample.after, FileSignature(sample.before) == record.signature,
+                        FileSignature(after) == record.signature
+                    else { throw ReminderConnectorError.historyChanged }
+                    records[index].digest = WorkspaceStore.fingerprint(sample.data)
+                    // The locked check compares both file metadata and raw bytes. No second
+                    // decode is needed, including for previously malformed records.
+                    if verifying { continue }
+                    try Task.checkCancellation()
+                    let batch = try ReminderJournal.decode(sample.data, id: id).batch
+                    guard batch.destinationID.utf8.elementsEqual(destinationID.utf8) else { continue }
+                    for row in batch.rows {
+                        try Task.checkCancellation()
+                        guard totals[row.title] != nil else { continue }
+                        totals[row.title]?.add(row.status)
+                        exact[Key(row.title, row.details)]?.add(row.status)
+                    }
+                } catch is CancellationError { throw CancellationError() } catch ReminderConnectorError.historyChanged {
+                    throw ReminderConnectorError.historyChanged
+                } catch { incomplete = true }
+            }
+            var after = stat()
+            guard fstat(fd, &after) == 0, FileSignature(before) == FileSignature(after),
+                try ReminderJournal.identity(atPath: directory.path) == identity
+            else { throw ReminderConnectorError.historyChanged }
+            try Task.checkCancellation()
+            return (identity, records)
+        }
+    }
+}
+
 /// One durable batch identity spans invocation/retry/restart. Names and titles are data.
 /// A journal row becomes uncertain before touching EventKit. Only confirmed writes become
 /// confirmed; uncertain rows require manual reconciliation and are never automatically resent.
-@MainActor final class RemindersConnector {
+@MainActor package final class RemindersConnector {
     private let store: ReminderStore
     private let storageURL: URL
     private var busy = false
-    init(storageURL: URL) {
+    package init(storageURL: URL) {
         self.storageURL = storageURL
         self.store = AppStorage.permitsLegacyDefaults ? EventKitReminderStore() : UnavailableReminderStore()
     }
@@ -621,6 +866,13 @@ actor ReminderJournalFile {
         guard store.permission == .authorized else { throw ReminderConnectorError.permissionRequired }
         return try store.destinations()
     }
+    package func reviewHistory(rows: [String], details: [ReminderDetails?], destinationID: String) async throws
+        -> ReminderExportHistory
+    {
+        try await ReminderExportHistory.Reader().read(
+            directory: storageURL, rows: rows, details: details, destinationID: destinationID)
+    }
+
     /// Strict listing: any journal file that cannot be read fails the whole call. `scanBatches`
     /// is the tolerant sibling.
     func storedBatches() throws -> [ReminderBatch] {
@@ -685,9 +937,11 @@ actor ReminderJournalFile {
     func export(
         rows: [String], destinationID: String, batchID: UUID, details: [ReminderDetails?]? = nil,
         retryFailed: Bool = false, reviewedBatch: ReminderBatch? = nil, reviewedDestination: ReminderDestination? = nil,
+        reviewedHistory: ReminderExportHistory? = nil, validateReview: (() throws -> Void)? = nil,
         progress: ((Int, Int) -> Void)? = nil
     ) async throws -> ReminderBatch {
         guard !busy else { throw ReminderConnectorError.busy }
+        if reviewedHistory != nil { try Task.checkCancellation() }
         guard !rows.isEmpty else { throw ReminderConnectorError.noRows }
         guard rows.count <= 10000 else { throw ReminderConnectorError.tooManyRows(limit: 10000) }
         guard details == nil || details?.count == rows.count else { throw ReminderConnectorError.invalidBatch }
@@ -712,10 +966,12 @@ actor ReminderJournalFile {
             flock(descriptor, LOCK_UN)
             close(descriptor)
         }
-        let selected = try destinations().first { $0.id == destinationID && $0.writable }
+        let selected = try destinations().first { $0.id.utf8.elementsEqual(destinationID.utf8) && $0.writable }
         guard let selected else { throw ReminderConnectorError.destinationUnavailable }
         if let reviewedDestination {
-            guard selected == reviewedDestination else { throw ReminderConnectorError.destinationUnavailable }
+            guard selected.sameSelection(as: reviewedDestination) else {
+                throw ReminderConnectorError.destinationUnavailable
+            }
         } else if let reviewedBatch {
             guard reviewedBatch.destinationTitle == selected.title, reviewedBatch.destinationSource == selected.source
             else {
@@ -727,6 +983,7 @@ actor ReminderJournalFile {
         let journal = ReminderJournalFile(directory: storageURL, id: batchID)
         var batch: ReminderBatch
         if let stored = try await journal.load() {
+            guard reviewedHistory == nil else { throw ReminderConnectorError.invalidBatch }
             // A history review authorizes those specific row identities and outcomes.
             // Recheck under the process lock after permission and confirmation prompts.
             if let reviewedBatch, reviewedBatch != stored { throw ReminderConnectorError.invalidBatch }
@@ -750,6 +1007,24 @@ actor ReminderJournalFile {
                     ReminderRow(id: UUID(), title: rows[$0], details: details?[$0])
                 },
                 createdAt: Date())
+            if let reviewedHistory {
+                let identity = try await ReminderExportHistory.Reader().revalidate(
+                    reviewedHistory, directory: storageURL, rows: rows, details: details, destinationID: destinationID)
+                try Task.checkCancellation()
+                guard try destinations().contains(where: { $0.sameSelection(as: selected) }) else {
+                    throw ReminderConnectorError.destinationUnavailable
+                }
+                guard try ReminderJournal.identity(atPath: storageURL.path) == identity,
+                    let lock = ReminderJournal.identity(of: descriptor),
+                    try ReminderJournal.identity(atPath: storageURL.appendingPathComponent(".export.lock").path) == lock
+                else { throw ReminderConnectorError.historyChanged }
+                try Task.checkCancellation()
+                // Last synchronous gate after the locked scan and list check. The controller
+                // revalidates its source before persisting an explicitly chosen workflow list.
+                // A failure here creates no journal and reaches no external store.
+                try validateReview?()
+                try Task.checkCancellation()
+            }
             try await journal.record(batch)
         }
         progress?(batch.rows.filter { $0.status != .pending }.count, batch.rows.count)
