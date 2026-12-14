@@ -262,3 +262,9 @@ In Source, paste the text produced by a synthetic fixture with a nonbreaking spa
 ## Collected excerpts (080)
 
 In Source, add repeated passages from different tabs with Edit → Copy Options → Add to Excerpts, then close a source tab. Open Collected Excerpts… in another tab. Check a read-only source, Unicode, mixed endings, move and remove, Clear All and Cancel, separator preview, the 64-item and 64 KiB limits, accessibility labels, Tab and Shift-Tab, Escape, focus and small windows in both appearances. Check a caret and a reversed selection. Confirm one Undo, unchanged clipboard and normal document recovery. Check that Done keeps only list changes and that quitting discards the collection. Apply DS-107.
+
+## Automation test cases (143)
+
+Use synthetic examples only. In Tools → Automations → Manage Automations, select an automation, choose Edit Rules and open Test Cases. Check empty, matching and different pairs, a composed accent versus its decomposed equivalent, an extra newline, an empty expected result and a missing parameter default. Check Tab, Shift-Tab, Escape, Stop, removal, changing cases and another run. Confirm Compare offers no apply destination. Check both appearances and small sizes, VoiceOver, larger text and increased contrast.
+
+Check Cancel at both draft levels, then save and reopen. Change the rules and rerun. Verify that renaming keeps the examples, duplication and exports omit them and no input source or destination runs. Verify ordinary Test Rules, the active document, Undo and the clipboard remain independent. Keep tests local and use disposable data. DS-107 applies.

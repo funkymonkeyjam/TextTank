@@ -1820,6 +1820,286 @@ final class Audit24RecoverySpy: NSObject {
         }
     }
 
+    /// 143 exercises both draft boundaries through the native manager, including the real Compare service.
+    static func ruleCaseChecks() throws {
+        let support = try IsolatedSupportDirectory("RuleCaseChecks")
+        defer { support.restore() }
+        let path = support.url.appendingPathComponent("Automations.json")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("Unrelated clipboard", forType: .string)
+        let generation = board.changeCount
+        let service = CompareService()
+        let priorForms = Set(FormPanel.visible.map(ObjectIdentifier.init))
+        defer {
+            service.windows.forEach { $0.window?.close() }
+            for form in FormPanel.visible.reversed() where !priorForms.contains(ObjectIdentifier(form)) {
+                form.close()
+            }
+        }
+        func controller() -> AutomationController {
+            let value = AutomationController(
+                editorProvider: { nil },
+                newDocument: { _ in
+                    check(false, "143 tests must never dispatch to New Document")
+                })
+            value.comparisonService = { service }
+            value.pasteboard = board
+            return value
+        }
+        func controls(_ window: NSWindow) throws -> [NSView] {
+            descendants(try requireValue(window.contentView, "143 form content"))
+        }
+        func action(_ name: String, _ window: NSWindow) throws -> NSButton {
+            let shown = try controls(window).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let item = try requireValue(button(name, in: shown), name)
+            try require(item.isEnabled, "143 available " + name)
+            return item
+        }
+        func dispatch(_ button: NSButton) throws {
+            let selector = try requireValue(button.action, "143 test action")
+            try require(NSApp.sendAction(selector, to: button.target, from: button), "143 dispatch " + button.title)
+        }
+        func manager(_ owner: AutomationController) throws -> NSWindow {
+            owner.manage()
+            return try requireValue(FormPanel.frontWindow, "143 Manage Automations")
+        }
+        func rules(_ parent: NSWindow) throws -> NSWindow {
+            try action("automation.rules", parent).performClick(nil)
+            return try requireValue(parent.attachedSheet, "143 Edit Rules sheet")
+        }
+        func picker(_ window: NSWindow) throws -> NSPopUpButton {
+            try requireValue(
+                controls(window).compactMap { $0 as? NSPopUpButton }.first {
+                    $0.identifier?.rawValue == "rules.casePicker"
+                },
+                "143 test picker")
+        }
+        func replace(_ text: NSTextView, _ value: String) {
+            text.insertText(value, replacementRange: NSRange(location: 0, length: text.string.utf16.count))
+        }
+        func use(_ sheet: NSWindow, in parent: NSWindow) throws {
+            try action("rules.back", sheet).performClick(nil)
+            try action("rules.use", sheet).performClick(nil)
+            spinUntil("143 Use These Rules updates only the working copy") { parent.attachedSheet == nil }
+        }
+
+        let owner = controller()
+        let rule = AutomationDefinition.Step(
+            kind: .replaceLiteral, find: "Tea", replacement: "Coffee", askForReplacement: true)
+        let definition = AutomationDefinition(
+            id: UUID(), name: "Drink names", input: .clipboard, steps: [rule], output: .newDocument)
+        try owner.persistLibrary(AutomationLibrary(workflows: [definition]))
+        let original = try Data(contentsOf: path)
+        let parent = try manager(owner)
+        let sheet = try rules(parent)
+        let sample = try requireValue(textView("Sample input", in: controls(sheet)), "143 ordinary sample")
+        replace(sample, "Independent sample")
+        try recordReviewAppearances(sheet, as: "143-rules")
+        let start = ProcessInfo.processInfo.systemUptime
+        try action("rules.cases", sheet).performClick(nil)
+        sheet.layoutIfNeeded()
+        print(
+            "143 open test cases including native click and layout (ms)",
+            (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        func press(_ key: UInt16, _ chars: String, in window: NSWindow, reverse: Bool = false) {
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: reverse ? [.shift] : [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: key)!
+            window.sendEvent(event)
+        }
+        let choices = try picker(sheet)
+        let views = try controls(sheet)
+        let run = try requireValue(button("rules.runCases", in: views), "143 Run All Tests")
+        let compare = try requireValue(button("rules.compareCase", in: views), "143 Compare")
+        let status = try requireValue(field("rules.caseStatus", in: views), "143 test status")
+        let add = try action("rules.addCase", sheet)
+        let input = try requireValue(textView("Test input", in: views), "143 test input")
+        let expected = try requireValue(textView("Expected output", in: views), "143 expected output")
+        check(choices.numberOfItems == 0 && !run.isEnabled && !compare.isEnabled, "143 no implicit sample or test")
+        press(48, "\t", in: sheet)
+        check(try sheet.firstResponder === action("rules.caseCancel", sheet), "143 Tab skips empty fields")
+        press(48, "\t", in: sheet, reverse: true)
+        check(sheet.firstResponder === add, "143 reverse Tab returns to Add Test")
+        add.performClick(nil)
+        press(48, "\t", in: sheet)
+        check(sheet.firstResponder === expected, "143 Tab from input to expectation")
+        press(48, "\t", in: sheet, reverse: true)
+        check(sheet.firstResponder === input, "143 reverse Tab to input")
+        let source = "Tea 🍵\r\nשלום\nCafe\u{301}"
+        let actual = "Coffee 🍵\r\nשלום\nCafe\u{301}"
+        let wrong = "Coffee 🍵\r\nשלום\nCafé"
+        check(
+            input.isEditable && expected.isEditable && !input.isRichText && !expected.isRichText,
+            "143 editable plain text panes")
+        replace(input, String(repeating: "a", count: 65537))
+        check(
+            input.string.isEmpty && status.stringValue.contains("64 KiB"), "143 oversized edit leaves input unchanged")
+        replace(input, source)
+        replace(expected, wrong)
+        sheet.setContentSize(sheet.contentMinSize)
+        sheet.layoutIfNeeded()
+        let visible: [NSView] = [choices, input, expected, run, compare, status]
+        check(
+            visible.allSatisfy {
+                !$0.isHiddenOrHasHiddenAncestor && $0.frame.width > 0 && $0.frame.height > 0
+            } && choices.accessibilityLabel() != nil && run.accessibilityLabel() != nil,
+            "143 visible and labelled test controls at minimum size")
+        try require(run.isEnabled && !compare.isEnabled, "143 authoring does not run a test")
+        // Stop in the same turn, before a tiny test can deliver its queued completion.
+        try dispatch(run)
+        let stop = try action("rules.stopCases", sheet)
+        try dispatch(stop)
+        check(
+            run.isEnabled && !stop.isEnabled && !compare.isEnabled && status.stringValue.contains("stopped"),
+            "143 Stop immediately retires the pending result")
+        let started = ProcessInfo.processInfo.systemUptime
+        run.performClick(nil)
+        guard
+            spinUntil(
+                "143 exact mismatch despite equivalent Unicode",
+                {
+                    compare.isEnabled && status.stringValue.contains("differs at byte")
+                })
+        else { return }
+        check(
+            status.stringValue.contains("differs at byte 26."),
+            "143 one-based UTF-8 offset includes emoji, mixed endings and Hebrew")
+        print(
+            "143 single test including click and UI result (ms)",
+            (ProcessInfo.processInfo.systemUptime - started) * 1000)
+        try recordReviewAppearances(sheet, as: "143-mismatch")
+        compare.performClick(nil)
+        guard spinUntil("143 Compare presents both sides", { service.windows.first?.projection != nil }) else { return }
+        let result = try requireValue(service.windows.first, "143 comparison")
+        check(
+            result.original?.snapshot.bytes == Data(wrong.utf8) && result.modified?.snapshot.bytes == Data(actual.utf8)
+                && result.original?.canRefresh == false && result.modified?.canRefresh == false
+                && !result.merge.canPerform(.chooseDestination) && !result.merge.canPerform(.applySelected),
+            "143 exact expected and actual bytes in a fixed comparison with no apply destination")
+        result.window?.close()
+        let mismatch = status.stringValue
+        replace(expected, actual)
+        check(
+            !compare.isEnabled && status.stringValue != mismatch,
+            "143 byte-only change invalidates the verdict and Compare")
+        add.performClick(nil)
+        check(
+            choices.numberOfItems == 2 && choices.indexOfSelectedItem == 1 && input.string.isEmpty
+                && expected.string.isEmpty,
+            "143 Add selects an independent blank pair")
+        try require(sheet.makeFirstResponder(input), "143 keyboard entry in test input")
+        typeKeys("Tea", in: sheet)
+        replace(expected, "Coffee")
+        choices.selectItem(at: 0)
+        let select = try requireValue(choices.action, "143 test selection action")
+        try require(NSApp.sendAction(select, to: choices.target, from: choices), "143 select first test")
+        check(
+            input.string.utf8.elementsEqual(source.utf8) && expected.string.utf8.elementsEqual(actual.utf8),
+            "143 switching restores exact mixed endings, combining characters and RTL text")
+        run.performClick(nil)
+        guard
+            spinUntil(
+                "143 rerun after correcting the expected bytes",
+                {
+                    run.isEnabled && status.stringValue.contains("2 of 2 passed") && !compare.isEnabled
+                })
+        else { return }
+        try recordReviewAppearances(sheet, as: "143-passed")
+        try use(sheet, in: parent)
+        check(
+            try parent.isDocumentEdited && Data(contentsOf: path) == original && sample.string == "Independent sample",
+            "143 Use stages the cases without writing or replacing the ordinary sample")
+        try action("automation.manager.save", parent).performClick(nil)
+        let saved = try Data(contentsOf: path)
+        let local = try requireValue(AutomationLibrary.readIfPresent(at: path), "143 saved library")
+        let pairs = [RuleTestCase(input: source, expected: actual), RuleTestCase(input: "Tea", expected: "Coffee")]
+        check(
+            !parent.isVisible && saved != original && local.workflows == [definition]
+                && local.ruleTests == [definition.id.uuidString: pairs],
+            "143 Save persists both exact pairs under the workflow ID without changing its rules")
+
+        let fresh = controller()
+        let reopened = try manager(fresh)
+        let restored = try rules(reopened)
+        try action("rules.cases", restored).performClick(nil)
+        let list = try picker(restored)
+        let fields = try controls(restored)
+        let left = try requireValue(textView("Test input", in: fields), "143 reopened input")
+        let right = try requireValue(textView("Expected output", in: fields), "143 reopened expectation")
+        check(
+            list.numberOfItems == 2 && left.string.utf8.elementsEqual(source.utf8)
+                && right.string.utf8.elementsEqual(actual.utf8)
+                && button("rules.compareCase", in: fields)?.isEnabled == false,
+            "143 fresh manager reopens the exact cases without a live test result")
+        try action("rules.removeCase", restored).performClick(nil)
+        check(
+            list.numberOfItems == 1 && left.string == "Tea" && right.string == "Coffee",
+            "143 removing the first pair keeps the keyboard-entered second pair")
+        let cancel = try action("rules.caseCancel", restored)
+        check(cancel.keyEquivalent == "\u{1b}", "143 Escape remains Cancel in test mode")
+        press(53, "\u{1b}", in: restored)
+        spinUntil("143 cancel rules") { reopened.attachedSheet == nil }
+        check(!reopened.isDocumentEdited, "143 editor Cancel discards the staged removal")
+        let again = try rules(reopened)
+        try action("rules.cases", again).performClick(nil)
+        check(try picker(again).numberOfItems == 2, "143 cancelled removal leaves both pairs")
+        try action("rules.removeCase", again).performClick(nil)
+        try use(again, in: reopened)
+        try action("automation.manager.cancel", reopened).performClick(nil)
+        check(
+            try !reopened.isVisible && Data(contentsOf: path) == saved && board.changeCount == generation,
+            "143 manager Cancel leaves the private library and isolated clipboard unchanged")
+
+        let managerAgain = try manager(fresh)
+        try action("automation.json", managerAgain).performClick(nil)
+        let json = try requireValue(managerAgain.attachedSheet, "143 advanced editor")
+        let field = try requireValue(textView("Automation library JSON", in: controls(json)), "143 advanced text")
+        check(
+            !field.string.contains("ruleTests") && !field.string.contains("🍵"),
+            "143 local cases stay out of Advanced JSON")
+        var proposed = local
+        proposed.workflows[0].id = UUID()
+        proposed.ruleTests = [:]
+        field.string = String(decoding: try proposed.encoded(), as: UTF8.self)
+        try action("automation.json.save", json).performClick(nil)
+        check(
+            json.isVisible && field.accessibilityHelp()?.contains("local tests") == true,
+            "143 same name with new identity cannot orphan hidden cases")
+        proposed.workflows[0].id = definition.id
+        proposed.workflows[0].name = "Morning drinks"
+        field.string = String(decoding: try proposed.encoded(), as: UTF8.self)
+        try action("automation.json.save", json).performClick(nil)
+        spinUntil("143 revised JSON accepted") { managerAgain.attachedSheet == nil }
+        try action("automation.duplicate", managerAgain).performClick(nil)
+        try action("automation.manager.save", managerAgain).performClick(nil)
+        let renamed = try requireValue(AutomationLibrary.readIfPresent(at: path), "143 renamed library")
+        check(
+            renamed.workflows.count == 2 && renamed.workflows.first?.name == "Morning drinks"
+                && renamed.ruleTests == local.ruleTests,
+            "143 rename retains tests and Duplicate leaves them with the original")
+
+        var staged: [RuleTestCase]?
+        AutomationStepEditor.present(definition, cases: [], comparisonService: service, availableBytes: 1) { _, tests in
+            staged = tests
+        }
+        let bounded = try requireValue(FormPanel.frontWindow, "143 bounded draft")
+        try action("rules.cases", bounded).performClick(nil)
+        try action("rules.addCase", bounded).performClick(nil)
+        let boundedInput = try requireValue(textView("Test input", in: controls(bounded)), "143 last byte")
+        replace(boundedInput, "ab")
+        try action("rules.back", bounded).performClick(nil)
+        check(
+            boundedInput.string == "ab" && !boundedInput.isHiddenOrHasHiddenAncestor && staged == nil,
+            "143 over-budget draft stays editable")
+        replace(boundedInput, "a")
+        try action("rules.back", bounded).performClick(nil)
+        try action("rules.use", bounded).performClick(nil)
+        check(staged == [.init(input: "a", expected: "")], "143 corrected pair fits the remaining byte")
+
+    }
+
     static func main() {
         Checks.run("AutomationControllerChecks") {
             let isolatedSupport = try IsolatedSupportDirectory("TextTankAutomationControllerChecks"),
@@ -1828,6 +2108,7 @@ final class Audit24RecoverySpy: NSObject {
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            Checks.section("143 local rule test cases") { try ruleCaseChecks() }
             Checks.section("editable reminder review") { reminderReviewChecks() }
             Checks.section("horizontal dialog actions") { try horizontalDialogChecks() }
             Checks.section("legacy automation close review") { try legacyManagerCloseChecks() }

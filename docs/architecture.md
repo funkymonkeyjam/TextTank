@@ -990,3 +990,9 @@ The bounded scan uses gap-preserving line copies. It stops at the 2 MiB prefix, 
 ## Collected excerpts (080)
 
 WorkspaceWindowController owns CollectedExcerpts, independent of tabs, clipboard, saved sessions and recovery. Its 64-item, 64 KiB UTF-8 limits bound explicit copies. SourceAction checks the initiating pane and selection. The sheet edits a value snapshot, checks the original generation and bounds the joined result including separators before allocation. Done publishes the list alone. Insertion uses the captured PasteInsertion to revalidate destination, encoding and selection before one Scintilla replacement. No macro payload is recorded. The inserted document text follows ordinary Undo and recovery. Cancel publishes nothing.
+
+## Automation test cases (143)
+
+RuleTestCase runs a validated step list on synthetic input with a shared cooperative two-second budget. Each result has the existing 1 MiB sample ceiling and the entire run allows 4 MiB of results. A single native operation may overrun before the next check. AutomationStepEditor invalidates worker identity on edits, Stop, exit and closure. Compare receives two fixed snapshots without a merge destination. Its display does not decide equality.
+
+The automation manager stages up to 12 pairs per workflow, 64 KiB per UTF-8 field and 4 MiB of examples across the library. Manager snapshots include byte-exact case arrays alongside the portable configuration. AutomationLibrary encodes tests as optional local metadata keyed by canonical workflow UUID within the existing private atomic save and 32 MiB encoded limit. Normal decoding of imported JSON ignores local metadata. Advanced edits must retain owners with tests. Explicit workflow deletion removes them. Duplicate and rule transfer omit examples. Treat older versions that rewrite the file as potentially lossy.

@@ -172,6 +172,15 @@ In Both, the two sides scroll together for Markdown, CSV, TSV and JSON: scroll t
 Automations and macros
 Tools → Automations lists saved automations. Read the input and destination before running one. A new installation includes one automation, Add to Reminders, which asks you to choose a Reminders list and sends nothing until you choose Send. Add your own in Tools → Automations → Manage Automations…; the Welcome document walks through a first one. Tools → Macros can record supported editing commands for replay. Stop recording before saving a macro. Edit → Undo reverses a change in the active document.
 
+Test an automation before using it
+In Manage Automations, select an automation and choose Edit Rules → Test Cases. Choose Add Test. Type sample text on the left and the exact output you expect on the right. Either field can be empty. Choose Run All Tests. The draft rules use their parameter defaults. Tests never read the configured input or send the result anywhere.
+
+Choose a test marked Different and click Compare to see the expected and actual text side by side. Spaces, line endings and even different ways of encoding the same accent count. The status gives the first different UTF-8 byte, counting from 1. Compare shows a snapshot. After changing rules or examples, run the tests again.
+
+Choose Back to Rules, Use These Rules and then Save in Manage Automations. Cancel in Test Cases discards the entire rule draft. Saved examples stay with that automation on this Mac. Renaming keeps them. Duplicating the automation or exporting rules leaves them out. Deleting the automation also removes its tests when you save. Use sample text without private information.
+
+Keep up to 12 tests per automation, 64 KiB per field and 4 MiB of examples in total. If testing takes too long or a result is too large, shorten the examples or simplify the rules.
+
 Reminders
 In the source editor, choose Tools → Automations → Send Unchecked Markdown Tasks to Reminders… and pick Selection, Current Section or Entire Document. Include the checkbox and its complete first line in a selection. Use a single selection or caret. Current Section includes subheadings, or just the introduction before the first heading. TextTank skips checked items, code blocks, quoted lists and blank titles. It keeps inline Markdown and leaves your document alone.
 

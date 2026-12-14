@@ -97,6 +97,128 @@ import Darwin
         }
         check(try Data(contentsOf: url) == Data("invalid".utf8), "failed read preserves stored bytes")
     }
+    static func ruleTestCases() throws {
+        let raw = "e\u{301}\r\n\0雪\r👩🏽‍🚀\n"
+        let example = RuleTestCase(input: raw, expected: "é\r\n\0雪\r👩🏽‍🚀\n")
+        let empty = RuleTestCase(input: "", expected: "")
+        check(
+            example != RuleTestCase(input: example.expected, expected: example.expected)
+                && example != RuleTestCase(input: raw, expected: raw), "143 both fields compare exact UTF-8")
+        let results = try RuleTestCase.run([empty, example, example], steps: [], control: AutomationRunControl())
+        check(
+            results.map { Data($0.utf8) } == [Data(), Data(raw.utf8), Data(raw.utf8)],
+            "143 empty, repeated, mixed endings, NUL and normalized mismatch return actual bytes in order")
+        let step = AutomationDefinition.Step(kind: .replaceLiteral, find: "x", replacement: "y", askForFind: true)
+        let pair = RuleTestCase(input: "xx", expected: "yy")
+        check(
+            try RuleTestCase.run([pair], steps: [step], control: AutomationRunControl()) == ["yy"],
+            "143 runs saved defaults without a prompt")
+        var missing = step
+        missing.find = nil
+        rejects("143 refuses missing defaults", message: "needs a value") {
+            _ = try RuleTestCase.run([pair], steps: [missing], control: AutomationRunControl())
+        }
+        let control = AutomationRunControl()
+        control.onProgress = { [weak control] _, _ in control?.cancel() }
+        rejects("143 cancellation at final checkpoint discards all results", message: "cancelled") {
+            _ = try RuleTestCase.run([pair], steps: [step], control: control)
+        }
+        rejects("143 cancellation before empty rules", message: "cancelled") {
+            _ = try RuleTestCase.run([empty], steps: [], control: control)
+        }
+        let full = String(repeating: "🧪", count: 16_384)
+        let maximum = RuleTestCase(input: full, expected: full)
+        let suite = Array(repeating: maximum, count: 12)
+        let started = ProcessInfo.processInfo.systemUptime
+        let outputs = try RuleTestCase.run(suite, steps: [step], control: AutomationRunControl())
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        check(
+            outputs.count == 12 && outputs.allSatisfy { $0.utf8.elementsEqual(full.utf8) },
+            "143 accepts twelve pairs of exact 64 KiB fields")
+        print("143 twelve 64 KiB samples, one literal rule, elapsed ms \(elapsed * 1000)")
+        rejects("143 identifies the failing case", message: "Test 2 failed") {
+            _ = try RuleTestCase.run(
+                [pair, .init(input: "a\rb\nc", expected: "")], steps: [.init(kind: .sortLines)],
+                control: AutomationRunControl())
+        }
+        rejects("143 rejects 13 cases", message: "1–12") { try RuleTestCase.validate(suite + [empty]) }
+        rejects("143 refuses input of 65537 bytes", message: "64 KiB") {
+            try RuleTestCase.validate([.init(input: full + "a", expected: "")])
+        }
+        rejects("143 refuses expectation of 65537 bytes", message: "64 KiB") {
+            try RuleTestCase.validate([.init(input: "", expected: full + "a")])
+        }
+        let hit = SearchHit(
+            range: NSRange(location: 0, length: 2), replacement: String(repeating: "z", count: 1_048_576))
+        let report = SearchReport(hits: [hit], truncated: false, purpose: .allMatches)
+        let search = AutomationRunControl { _, _, _, _ in (report, 0) }
+        let regex = AutomationDefinition.Step(kind: .replaceRegex, find: "xx", replacement: "z")
+        let batch = Array(repeating: pair, count: 4)
+        check(
+            try RuleTestCase.run(batch, steps: [regex], control: search).count == 4,
+            "143 four complete 1 MiB results fit the suite")
+        rejects("143 no partial results above total limit", message: "4 MiB") {
+            _ = try RuleTestCase.run(batch + [pair], steps: [regex], control: search)
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Automations.json")
+        let workflow = AutomationDefinition.insertableExample()
+        let key = workflow.id.uuidString
+        var library = AutomationLibrary(workflows: [workflow])
+        let portable = try library.encoded()
+        library.ruleTests[key] = [empty, example]
+        let bytes = try library.localBytes()
+        try bytes.write(to: url)
+        check(
+            try library.encoded() == portable && AutomationLibrary.decode(bytes).ruleTests.isEmpty,
+            "143 portable encoding and imports omit local test cases")
+        check(
+            try AutomationLibrary.readIfPresent(at: url)?.localBytes() == bytes,
+            "143 local bytes round trip deterministically")
+        var renamed = library
+        renamed.workflows[0].name = "New label"
+        let updated = try renamed.preservingShortcutNames(from: library).localBytes()
+        try updated.write(to: url)
+        let reopened = try AutomationLibrary.readIfPresent(at: url)
+        check(
+            try reopened?.ruleTests[key] == [empty, example]
+                && reopened?.legacyShortcut(workflow.name).id == workflow.id,
+            "143 saved cases and previous shortcut names survive rename together")
+        var malformed = try JSONSerialization.jsonObject(with: updated) as! [String: Any]
+        malformed["ruleTests"] = NSNull()
+        try JSONSerialization.data(withJSONObject: malformed).write(to: url)
+        rejects("143 invalid local metadata cannot silently erase cases") {
+            _ = try AutomationLibrary.readIfPresent(at: url)
+        }
+        library.workflows.append(RetiredFactoryAutomation.definitions[0])
+        check(
+            library.removingRetiredFactoryItems()?.ruleTests == library.ruleTests,
+            "143 retiring another automation preserves attached tests")
+        library.ruleTests[RetiredFactoryAutomation.id.uuidString] = [pair]
+        check(library.removingRetiredFactoryItems() == nil, "143 a factory automation with tests is user-owned")
+        library.ruleTests[key] = []
+        rejects("143 rejects an empty test list", message: "1–12") { _ = try library.localBytes() }
+        library.ruleTests = [UUID().uuidString: [pair]]
+        rejects("143 rejects detached tests", message: "unknown automation") { _ = try library.localBytes() }
+        library = AutomationLibrary(workflows: (0..<3).map { _ in .insertableExample() })
+        for item in library.workflows {
+            library.ruleTests[item.id.uuidString] = Array(repeating: maximum, count: 10)
+        }
+        let first = library.workflows[0].id.uuidString
+        library.ruleTests[first] = suite
+        check((try? library.validate()) != nil, "143 library accepts 4 MiB of local samples")
+        check(library.availableTestBytes(for: UUID()) == 0, "143 no room for new pairs beyond 4 MiB")
+        check(
+            library.availableTestBytes(for: library.workflows[0].id)
+                == library.ruleTests[library.workflows[0].id.uuidString]!.reduce(0) { $0 + $1.byteCount },
+            "143 editing a suite releases its own bytes")
+        library.ruleTests[library.workflows[1].id.uuidString]?.append(.init(input: "", expected: "x"))
+        rejects("143 library rejects one extra byte", message: "4 MiB") { _ = try library.localBytes() }
+    }
     /// The matcher and the pure migration. The launch-time write is in AutomationControllerChecks.
     static func retiredFactoryRecipe() throws {
         typealias Step = AutomationDefinition.Step
@@ -238,6 +360,7 @@ import Darwin
         }
         Checks.run("AutomationChecks") {
             try suppliedTextReader()
+            Checks.section("143 local rule test cases") { try ruleTestCases() }
             for mode in ["release", "invoke"] {
                 let child = Process(), output = Pipe()
                 child.executableURL = Checks.executable

@@ -105,7 +105,7 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     /// A saved definition may leave the text of an "ask when running" rule empty. A definition that
     /// is about to run or be tested must have every value; `requiringValues` checks that.
     package func validate() throws { try validate(requiringValues: false) }
-    private func validate(requiringValues: Bool) throws {
+    fileprivate func validate(requiringValues: Bool) throws {
         guard version == 1 else { throw AutomationError.invalid("Unsupported workflow version \(version).") }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 120 else {
             throw AutomationError.invalid("Each automation needs a name of 1–120 characters.")
@@ -409,12 +409,16 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     /// Draft-only test harness: never resolves inputs/parameters or invokes an output.
     package func testSample(_ input: String, control: AutomationRunControl? = nil) throws -> String {
         try validate(requiringValues: true)
+        return try runSample(input, control: control, started: ProcessInfo.processInfo.systemUptime)
+    }
+    /// The caller validates the draft once. All cases in a suite share the same start time.
+    fileprivate func runSample(_ input: String, control: AutomationRunControl?, started: TimeInterval) throws -> String
+    {
         guard input.utf8.count <= SizePolicy.standard.automationStepPreviewSample else {
             throw AutomationError.invalid(
                 "Use a sample of at most \(SizePolicy.describe(SizePolicy.standard.automationStepPreviewSample)).")
         }
         var text = input
-        let started = ProcessInfo.processInfo.systemUptime
         // One budget for every pattern rule, exactly as in a run.
         var regexTimeRemaining = Self.regexBudget
         for step in steps {
@@ -883,6 +887,58 @@ package struct RulePreviewState: Equatable {
     }
 }
 
+/// Local examples are compared by bytes, even when Swift considers two strings canonically equal.
+package struct RuleTestCase: Codable, Equatable, Sendable {
+    package let input: String
+    package let expected: String
+    package static let maximumCount = 12
+    package static let libraryLimit = 4 * 1024 * 1024
+    package var byteCount: Int { input.utf8.count + expected.utf8.count }
+    package init(input: String, expected: String) {
+        self.input = input
+        self.expected = expected
+    }
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.input.utf8.elementsEqual(rhs.input.utf8) && lhs.expected.utf8.elementsEqual(rhs.expected.utf8)
+    }
+    package static func validate(_ cases: [Self]) throws {
+        guard (1...maximumCount).contains(cases.count) else {
+            throw AutomationError.invalid("Use 1–12 test cases per automation.")
+        }
+        let limit = SizePolicy.standard.automationStepPreviewSample
+        guard cases.allSatisfy({ $0.input.utf8.count <= limit && $0.expected.utf8.count <= limit }) else {
+            throw AutomationError.invalid("Use at most 64 KiB each for the input and expected result.")
+        }
+    }
+    package static func run(
+        _ cases: [Self], steps: [AutomationDefinition.Step], control: AutomationRunControl
+    ) throws -> [String] {
+        let started = ProcessInfo.processInfo.systemUptime
+        try control.checkCancellation()
+        try validate(cases)
+        let draft = AutomationDefinition(id: UUID(), name: "Rule test", input: .document, steps: steps, output: .editor)
+        try draft.validate(requiringValues: true)
+        var remaining = 4 * 1024 * 1024
+        return try cases.enumerated().map { index, example in
+            let output: String
+            do {
+                output = try draft.runSample(example.input, control: control, started: started)
+            } catch {
+                try control.checkCancellation()
+                throw AutomationError.invalid("Test \(index + 1) failed. \(error.localizedDescription)")
+            }
+            guard ProcessInfo.processInfo.systemUptime - started < 2 else {
+                throw AutomationError.invalid("Testing exceeded two seconds. Use fewer or smaller cases.")
+            }
+            remaining -= output.utf8.count
+            guard remaining >= 0 else {
+                throw AutomationError.invalid("Test results exceed 4 MiB. Use fewer or smaller cases.")
+            }
+            return output
+        }
+    }
+}
+
 package enum AutomationError: LocalizedError {
     case invalid(String)
     package var errorDescription: String? {
@@ -946,21 +1002,29 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     // Advanced JSON, imports and exports contain only the portable configuration.
     private enum CodingKeys: CodingKey { case version, workflows }
     private var history = ShortcutNameHistory()
+    package var ruleTests: [String: [RuleTestCase]] = [:]
     private struct LocalMetadata: Codable {
         let shortcutNames: ShortcutNameHistory?
-        init(shortcutNames: ShortcutNameHistory) { self.shortcutNames = shortcutNames }
+        let ruleTests: [String: [RuleTestCase]]?
+        init(_ value: AutomationLibrary) {
+            shortcutNames = value.history.isEmpty ? nil : value.history
+            ruleTests = value.ruleTests.isEmpty ? nil : value.ruleTests
+        }
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             shortcutNames =
                 container.contains(.shortcutNames)
                 ? try container.decode(ShortcutNameHistory.self, forKey: .shortcutNames) : nil
+            ruleTests =
+                container.contains(.ruleTests)
+                ? try container.decode([String: [RuleTestCase]].self, forKey: .ruleTests) : nil
         }
     }
     private struct LocalLibrary: Encodable {
         let value: AutomationLibrary
         func encode(to encoder: Encoder) throws {
             try value.encode(to: encoder)
-            try LocalMetadata(shortcutNames: value.history).encode(to: encoder)
+            try LocalMetadata(value).encode(to: encoder)
         }
     }
 
@@ -974,9 +1038,14 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
         }
         let bytes = try AutomationFileInput.readData(url, limit: maximumBytes, parent: .strict)
         var value = try decode(bytes)
-        if let history = try JSONDecoder().decode(LocalMetadata.self, from: bytes).shortcutNames {
+        let metadata = try JSONDecoder().decode(LocalMetadata.self, from: bytes)
+        if let history = metadata.shortcutNames {
             try history.validate()
             value.history = history
+        }
+        if let cases = metadata.ruleTests {
+            value.ruleTests = cases
+            try value.validateRuleTests()
         }
         return value
     }
@@ -985,8 +1054,10 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     /// The result depends only on the content, so repeating it is harmless. Only the interactive
     /// manager applies it, at launch; every other automation and the order are kept.
     package func removingRetiredFactoryItems() -> Self? {
-        let kept = workflows.filter { !RetiredFactoryAutomation.isUntouched($0) }
-        return kept.count == workflows.count ? nil : Self(version: version, workflows: kept)
+        guard ruleTests[RetiredFactoryAutomation.id.uuidString] == nil else { return nil }
+        var result = self
+        result.workflows.removeAll(where: RetiredFactoryAutomation.isUntouched)
+        return result.workflows.count == workflows.count ? nil : result
     }
 
     /// External text consumers do not install the presets, create a configuration, or write back decoded data.
@@ -1017,7 +1088,7 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
     }
 
     package func localBytes() throws -> Data {
-        if history.isEmpty { return try encoded() }
+        if history.isEmpty && ruleTests.isEmpty { return try encoded() }
         try validate()
         let encoder = JSONEncoder()
         encoder.outputFormatting = Self.libraryEncodingOptions
@@ -1063,6 +1134,29 @@ package struct AutomationLibrary: VersionedLibrary, Equatable {
             }
             if let key = workflow.shortcut, !key.isEmpty, !keys.insert(key).inserted {
                 throw AutomationError.invalid("Two automations use Command-Option-\(key.uppercased()).")
+            }
+        }
+        try validateRuleTests()
+    }
+    package func availableTestBytes(for id: UUID) -> Int {
+        ruleTests.reduce(RuleTestCase.libraryLimit) { remaining, entry in
+            entry.key == id.uuidString ? remaining : entry.value.reduce(remaining) { $0 - $1.byteCount }
+        }
+    }
+    private func validateRuleTests() throws {
+        guard !ruleTests.isEmpty else { return }
+        let owners = Set(workflows.map { $0.id.uuidString })
+        var remaining = RuleTestCase.libraryLimit
+        for (key, cases) in ruleTests {
+            guard owners.contains(key) else {
+                throw AutomationError.invalid("Saved test cases refer to an unknown automation.")
+            }
+            try RuleTestCase.validate(cases)
+            for example in cases {
+                remaining -= example.byteCount
+            }
+            guard remaining >= 0 else {
+                throw AutomationError.invalid("Saved test cases exceed 4 MiB. Shorten or remove some examples.")
             }
         }
     }

@@ -170,3 +170,7 @@ The native bridge suite includes InvisibleCharacterChecks.inc. Set TEXTTANK_REVI
 ## Collected excerpts (080)
 
 After building, run scripts/test-preview-ui.sh and scripts/test-documents.sh. The isolated preview client exercises the collection in Source, its menu, staged review, capacity boundaries and editor Undo. Set TEXTTANK_REVIEW_CAPTURE_DIR to an empty directory for synthetic minimum-size captures. Check the full menu fixture and design budgets. Inspect the signed app with isolated data before claiming release coverage.
+
+## Automation test cases (143)
+
+Run scripts/build.sh and scripts/test-automation-ui.sh with an isolated support directory supplied by the fixture. Set TEXTTANK_DS107_EVIDENCE to a new, existing directory to retain review images. scripts/test.sh also runs AutomationChecks and the controller checks. Inspect the 143 labels for suite bounds, exact text, failure, cancellation, save and Compare. Timing includes native simulated clicks where indicated. The checks never require Reminders authorization.
