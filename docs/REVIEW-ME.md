@@ -306,3 +306,7 @@ Use File → Document → Open With… to choose a compatible recipient for the 
 ### Recognize Table (078)
 
 Use Edit → Typing → Recognize Table… to review a local photo, correct identified cells and insert Markdown or TSV in one Undo step. Follow [the walkthrough](PhotoTable.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Copy Comparison Link (019)
+
+Use Compare → Copy Comparison Link… to reopen two accessible saved files in order. Review full path exposure, changed versions and display options. Follow [the walkthrough](ComparisonLink.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

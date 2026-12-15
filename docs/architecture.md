@@ -1048,3 +1048,7 @@ OpenWithFiles validates document bytes and installed app identity. OpenWithRevie
 ### Recognize Table (078)
 
 PhotoTable uses Vision document cells with structured coordinates and the bounded screenshot decoder. PhotoTableReview keeps corrections local. PasteInsertion validates the original editor revision, selection, format and encoding before a single replacement.
+
+### Copy Comparison Link (019)
+
+ComparisonLink and ComparisonLinkSheet separate parsing, consent, version checks and read-only comparison. Links specify the five global display choices. No excerpt, access grant or merge destination is transferred.

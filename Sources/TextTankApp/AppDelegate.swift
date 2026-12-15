@@ -390,7 +390,10 @@ import AppKit
                 throw TextOpenRequest.invalidURL
             }
             let navigate: @MainActor () async throws -> Void
-            if SymbolLink.recognizes(raw) {
+            if ComparisonLink.recognizes(raw) {
+                try ComparisonLink(raw).review(in: self)
+                return
+            } else if SymbolLink.recognizes(raw) {
                 let link = try SymbolLink(raw)
                 navigate = {
                     if !MovedLinks.knows(link.file) {

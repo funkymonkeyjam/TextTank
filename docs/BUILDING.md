@@ -214,3 +214,7 @@ Use Tests/OpenWithChecks.swift via scripts/test-documents.sh after the Debug bui
 ## Recognize Table (078)
 
 Use Tests/PreviewNativeChecks.swift via scripts/test-preview-ui.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Copy Comparison Link (019)
+
+Use Tests/ComparisonLinkChecks.swift via scripts/test-compare.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.

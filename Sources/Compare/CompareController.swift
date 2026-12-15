@@ -30,7 +30,8 @@ extension CompareProjection {
 }
 
 @MainActor enum CompareCommand: String, CaseIterable {
-    case previous, next, summarizeChanges, sideBySide, unified, linked, collapse, expandAll, whitespace, wrap, refresh,
+    case previous, next, summarizeChanges, copyComparisonLink, sideBySide, unified, linked, collapse, expandAll,
+        whitespace, wrap, refresh,
         cancel
     case chooseDestination, selectChanges, selectAllChanges, clearChangeSelection, applySelected, showDestination,
         exportPatch, copyPatch, sharePatch, shareSummary
@@ -47,6 +48,7 @@ extension CompareProjection {
         switch self {
         case .previous: return "Previous Change"
         case .next: return "Next Change"
+        case .copyComparisonLink: return Strings.text("comparisonLink.command", "Copy Comparison Link…")
         case .summarizeChanges: return Strings.text("comparison.summary.command", "Summarize Changes…")
         case .sideBySide: return "Side by Side"
         case .unified: return "Unified"
@@ -80,6 +82,7 @@ extension CompareProjection {
         switch self {
         case .previous: return "chevron.up"
         case .next: return "chevron.down"
+        case .copyComparisonLink: return "link"
         case .summarizeChanges: return "text.magnifyingglass"
         case .sideBySide: return "rectangle.split.2x1"
         case .unified: return "list.bullet"
@@ -171,6 +174,19 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     private var changeTops: [Int: Int] = [:], changeTableRows: [Int: Int] = [:]
     // Unified emits both halves of a replacement separately, including continuation rows.
     private var replacementRows: [Int: Int] = [:]
+    var comparisonLinkSheet: ComparisonLinkSheet?
+    var comparisonLinkView: ComparisonLink.View {
+        get {
+            .init(unified: unifiedMode, linked: linked, collapsed: collapsed, whitespace: whitespace, wrapped: wrapped)
+        }
+        set {
+            unifiedMode = newValue.unified
+            linked = newValue.linked
+            collapsed = newValue.collapsed
+            whitespace = newValue.whitespace
+            wrapped = newValue.wrapped
+        }
+    }
     private(set) var summarySheet: ComparisonSummarySheet?
     private var geometryStamp = UUID()
     private var pending: (CompareSource, CompareSource)?
@@ -704,6 +720,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     func windowWillClose(_ notification: Notification) {
         guard !isClosed else { return }
         isClosed = true
+        comparisonLinkSheet?.close()
         cancel(nil)
         sourceTimer?.invalidate()
         sourceTimer = nil
@@ -1215,6 +1232,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             return
         }
         switch command {
+        case .copyComparisonLink: showComparisonLink()
         case .summarizeChanges: summarizeChanges()
         case .next:
             navigation.move(next: true)
@@ -1295,7 +1313,8 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     }
     private func enabled(_ command: CompareCommand) -> Bool {
         guard !isClosed else { return false }
-        guard summarySheet == nil else { return false }
+        guard summarySheet == nil, comparisonLinkSheet == nil else { return false }
+        if command == .copyComparisonLink { return canCopyComparisonLink }
         if command == .summarizeChanges { return window?.attachedSheet == nil && canSummarize }
         if command.isMergeCommand { return merge.canPerform(command) }
         if command == .cancel { return isBusy || arranging || merge.isBusy }

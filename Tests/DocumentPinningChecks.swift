@@ -1444,7 +1444,7 @@ extension DocumentChecks {
                 ]
             ])
             accounted += identities(
-                ["sharePatch", "shareSummary", "summarizeChanges"].map {
+                ["sharePatch", "shareSummary", "summarizeChanges", "copyComparisonLink"].map {
                     [
                         "action": "performCompareCommand:", "object": $0, "key": "", "modifiers": "1048576",
                         "target": "responder"
