@@ -1575,6 +1575,15 @@
     "title" : "Map an Address…"
   },
   {
+    "action" : "translateSelection:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.15",
+    "target" : "responder",
+    "title" : "Translate Selection…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

@@ -1402,7 +1402,8 @@ extension DocumentChecks {
                     "lookUpSource:", "speakSelection:", "pauseSelectionSpeech:", "resumeSelectionSpeech:",
                     "stopSelectionSpeech:",
                     "toggleSpeechHighlight:",
-                    "copyForThisMacOnly:", "detectInformation:", "mapAddress:", "collectExcerpt:", "reviewExcerpts:",
+                    "copyForThisMacOnly:", "detectInformation:", "mapAddress:", "translateSelection:",
+                    "collectExcerpt:", "reviewExcerpts:",
                     "copyLinkToThisLine:", "copyLinkToRange:", "copyLinkToSymbol:", "insertDocumentLink:",
                     "pasteWebLink:", "pasteWithPreview:", "chooseFileReference:", "extractScreenshotText:"
                 ].map {

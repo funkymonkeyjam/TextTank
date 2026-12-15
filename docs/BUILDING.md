@@ -226,3 +226,7 @@ Use Tests/DetectionChecks.swift via scripts/test-documents.sh after the Debug bu
 ## Map an Address (067)
 
 Use Tests/MapAddressChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Translate Selection (086)
+
+Use Tests/TranslationChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.

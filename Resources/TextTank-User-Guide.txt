@@ -501,3 +501,11 @@ Select just the address in Source and choose Edit → Selection → Map an Addre
 Correct the address, including any unit, city and country, and remove unrelated text. Confirm that only the address remains. Tab to Open in Maps to send only this field to the system Maps app. Maps may use the network. Escape cancels before sending. Corrections stay in the review and leave the document unchanged.
 
 Select up to 512 UTF-8 bytes for direct entry. Use up to six lines with a street and number, or a street and locality separated by a comma or line break. Omit links, email addresses and hidden controls. This local check cannot establish whether the address exists. Check the result in Maps. If the selection changes, cancel and start again.
+
+Translate Selection
+
+Select one passage in Source, then choose Edit → Selection → Translate Selection…. Choose the original language and the language you want, then click Translate. If a passage mixes languages, translate each part separately. Tab or Shift-Tab moves between the language choices, text and actions. Escape cancels the review, including work in progress.
+
+Compare both panes before using the result. Use the Up and Down arrows to scroll the focused pane. The review text can’t be selected. Choose Copy to copy the full translation after TextTank checks the original selection again. New Draft creates an edited untitled document with normal recovery and save prompts. Replace Selection is a separate approval and can be undone in one step. Read-only documents allow Copy and New Draft. If the original encoding cannot represent the translation, use New Draft.
+
+TextTank uses Apple Translation with installed languages. If the pair needs resources, choose both downloads yourself under System Settings → General → Language & Region → Translation Languages, then try again. Downloads require a connection. TextTank cannot request a download or switch to another service. Apple may collect usage metrics such as language choices. Available pairs depend on your Mac.

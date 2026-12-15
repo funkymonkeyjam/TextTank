@@ -1060,3 +1060,7 @@ DetectionSelection guards local results and checks the selected range again befo
 ### Map an Address (067)
 
 Reuse DetectionSelection with a user-editable query and an explicit system Maps handoff.
+
+### Translate Selection (086)
+
+Apple Translation resources are user-controlled. Revalidate before Copy, New Draft or an approved source edit.

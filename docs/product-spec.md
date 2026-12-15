@@ -287,3 +287,7 @@ Use Edit → Selection → Detect Useful Information… on selected prose. [Work
 ## Map an Address (067)
 
 Use Edit → Selection → Map an Address… and review the exact address before opening Apple Maps. [Workflow and limits](MapAddress.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Translate Selection (086)
+
+Use Edit → Selection → Translate Selection… to compare and act on a translation. [Workflow and limits](Translation.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
