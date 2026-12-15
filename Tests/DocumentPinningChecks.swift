@@ -1451,7 +1451,7 @@ extension DocumentChecks {
                     ]
                 })
             accounted += identities(
-                ["createBeside:", "showTabOverview:", "manageNamedBookmarkSets:"].map {
+                ["createBeside:", "showTabOverview:", "manageNamedBookmarkSets:", "manageReviewAnnotations:"].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
                 })
             // Added with Batch 11 (031): one review list for files changed on disk.

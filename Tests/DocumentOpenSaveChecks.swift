@@ -944,6 +944,7 @@ extension DocumentChecks {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try checkTextURL(in: folder, delegate: AppDelegate())
             try checkRangeLink(in: folder)
+            try checkReviewAnnotations(in: folder)
             try checkNamedBookmarkSets(in: folder)
         }
         section("invalid editor bytes preserve saved files and recovery", #line) {

@@ -364,6 +364,9 @@ extension AppDelegate {
             title: "Find in Folder…", action: #selector(FolderSearchController.showSearch(_:)), keyEquivalent: "F",
             target: folderSearch)
         find.addItem(
+            title: Strings.text("annotations.command", "Review Annotations…"),
+            action: #selector(manageReviewAnnotations(_:)), target: self)
+        find.addItem(
             title: Strings.text("links.find", "Find Backlinks…"),
             action: #selector(EditorWindowController.findBacklinks(_:)))
         find.addItem(

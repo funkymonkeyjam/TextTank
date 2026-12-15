@@ -202,3 +202,7 @@ After a Debug build run scripts/test-compare.sh with TEXTTANK_DS107_EVIDENCE set
 ## Daily Tasks (070)
 
 After the Debug build, run scripts/test-documents.sh and scripts/test-preview.sh. Tests/DailyTasksChecks.swift exercises the date grammar, bounded selection, editor overlays, stale navigation, keyboard and appearance. Set TEXTTANK_REVIEW_CAPTURE_DIR to a fresh private directory for captures. Use synthetic files only.
+
+## Review Annotations (119)
+
+Use Tests/ReviewAnnotationsChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.

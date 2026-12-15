@@ -87,7 +87,7 @@ import AppKit
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
         case #selector(showSmartCollections(_:)), #selector(manageNamedWorkspaces(_:)),
-            #selector(manageNamedBookmarkSets(_:)):
+            #selector(manageReviewAnnotations(_:)), #selector(manageNamedBookmarkSets(_:)):
             return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
@@ -913,6 +913,11 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if ReviewAnnotationsPanel.blocksQuit() {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
+            return .terminateCancel
+        }
         if initializedAutomations?.publishingTools == true {
             releaseQuitHolds()
             automaticSession?.cancelReview()
@@ -984,6 +989,7 @@ import AppKit
         if didReviewAll, !(renewQuitHolds() && !hasUnkeptDocument) {
             didReviewAll = false
         }
+        if didReviewAll && ReviewAnnotationsPanel.blocksQuit() { didReviewAll = false }
         if didReviewAll && !commitSession() { didReviewAll = false }
         if didReviewAll {
             closeAllForTermination()
