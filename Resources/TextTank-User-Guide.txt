@@ -485,3 +485,11 @@ The comparison starts in Side by Side or Unified with the linked scrolling, coll
 Limits
 
 Both inputs must be distinct, readable, downloaded local text files. Symbolic links, aliases and hard-linked files are excluded. Missing files, ambiguous paths, incompatible encodings and binary controls can prevent a comparison. TextTank reads up to 16 MiB per side and requires decoded UTF-8 to fit that limit as well. Normal comparison work and window limits apply. The path must fit the local filesystem limit and avoid line breaks and control characters. A link may contain at most 8,192 UTF-8 bytes. A link does not move files or follow renames.
+
+Detect Useful Information
+
+Select one passage of prose in Source and choose Edit › Selection › Detect Useful Information…. Choose an item from the pop-up menu. Review the exact value below it. Check possible dates and times carefully, especially if the day and month could be reversed. Use the item’s Copy button to copy the original text for this Mac only. Other apps here can read the clipboard. Copying a phone number does not dial it.
+
+For a complete, unchanged HTTP or HTTPS link, Open Link sends that exact address to your browser. Only open links you trust. Other detected web addresses can be copied for inspection. Tab and Shift-Tab move among the controls. In the review area, use the arrow keys to scroll. Escape cancels and returns to Source. These actions leave the document unchanged.
+
+Use plain text or Markdown up to 128 KiB and select up to 32 KiB. The Mac checks selected prose only when you ask. Results depend on the format and language. It can miss details or misread numbers as dates. Select a shorter passage if there are more than 64 results or the passage is too complex. Code, quoted examples, structured rows and link destinations may be skipped. Select an entire link with its protocol and any path or query. Avoid splitting links at markup or a selection edge.

@@ -1052,3 +1052,7 @@ PhotoTable uses Vision document cells with structured coordinates and the bounde
 ### Copy Comparison Link (019)
 
 ComparisonLink and ComparisonLinkSheet separate parsing, consent, version checks and read-only comparison. Links specify the five global display choices. No excerpt, access grant or merge destination is transferred.
+
+### Detect Useful Information (066)
+
+DetectionSelection guards local results and checks the selected range again before acting.

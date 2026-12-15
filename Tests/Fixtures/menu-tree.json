@@ -1557,6 +1557,15 @@
     "title" : "Look Up"
   },
   {
+    "action" : "detectInformation:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.13",
+    "target" : "responder",
+    "title" : "Detect Useful Information…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

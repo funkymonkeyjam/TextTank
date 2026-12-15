@@ -310,3 +310,7 @@ Use Edit → Typing → Recognize Table… to review a local photo, correct iden
 ### Copy Comparison Link (019)
 
 Use Compare → Copy Comparison Link… to reopen two accessible saved files in order. Review full path exposure, changed versions and display options. Follow [the walkthrough](ComparisonLink.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Detect Useful Information (066)
+
+Use Edit → Selection → Detect Useful Information… on selected prose. Follow [the walkthrough](Detection.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

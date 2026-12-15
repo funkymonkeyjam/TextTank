@@ -213,7 +213,7 @@ package enum ProseRanges {
     enum Failure: Error { case uncertain, limit }
 
     package static func collect(
-        _ source: Data, markdown: Bool, comments: [Range<Int>]? = nil
+        _ source: Data, markdown: Bool, comments: [Range<Int>]? = nil, detecting selection: Range<Int>? = nil
     ) throws -> [Range<Int>] {
         try Task.checkCancellation()
         guard source.count <= 128 * 1024 else { throw Failure.limit }
@@ -272,7 +272,12 @@ package enum ProseRanges {
         }
         var lines = MarkdownText.lines(of: projected, stoppingAfter: 32_768)
         guard lines.count <= 32_768 else { throw Failure.limit }
-        let prose = MarkdownProse(lines: lines, bytes: projected, scope: bytes.indices)
+        if let selection {
+            guard comments == nil, selection.lowerBound >= 0, selection.upperBound <= source.count else {
+                throw Failure.uncertain
+            }
+        }
+        let prose = MarkdownProse(lines: lines, bytes: projected, scope: selection ?? bytes.indices)
         prose.proofreading = true
         if comments != nil {
             var cursor = 0
@@ -317,6 +322,7 @@ package enum ProseRanges {
             let examples = try MarkdownText.rawExamples(in: lines, codeLines: code).touched
             for index in code.union(examples) { prose.omitLine(index) }
             try prose.removeInlineMarkup(references: parser.references, poll: poll)
+            if let selection { return try prose.detectableRanges(in: selection) }
             try prose.excludeAddressTokens()
             try Task.checkCancellation()
             return try prose.sourceRanges(in: text)
@@ -325,6 +331,35 @@ package enum ProseRanges {
 }
 
 extension MarkdownProse {
+    /// Keep URL punctuation and numerals only for explicit detection. Never join
+    /// fragments across a literal or send unselected context to a data detector.
+    fileprivate func detectableRanges(in selection: Range<Int>) throws -> [Range<Int>] {
+        var spans: [Range<Int>] = []
+        for row in lines where selection.overlaps(row.indices) {
+            try Task.checkCancellation()
+            // Skip apparent data rows, tags and assignments even in plain text.
+            let text = String(decoding: row, as: UTF8.self)
+            guard !text.contains(where: { "\t|{}<>".contains($0) }),
+                text.range(
+                    of: #"^\s*(?:[\[\]]|//|(?:let |var |const )?[\w.-]+\s*=|["'][^"']+["']\s*:)"#,
+                    options: .regularExpression) == nil
+            else { continue }
+            let part = row.indices.clamped(to: selection)
+            var cursor = part.lowerBound
+            while cursor < part.upperBound {
+                if projection[cursor] != .source {
+                    cursor += 1
+                    continue
+                }
+                let start = cursor
+                while cursor < part.upperBound && projection[cursor] == .source { cursor += 1 }
+                guard spans.count < 512 else { throw ProseRanges.Failure.limit }
+                spans.append(start..<cursor)
+            }
+        }
+        return spans
+    }
+
     /// Inspect entire original tokens before splitting at markup. For example, a URL
     /// can contain emphasis or an entity that would expose part of its path as prose.
     /// Delimiters in an already omitted link destination do not hide its visible label.
