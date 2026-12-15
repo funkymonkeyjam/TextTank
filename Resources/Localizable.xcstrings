@@ -17122,6 +17122,369 @@
           }
         }
       }
+    },
+    "openWith.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the saved file or a private copy of current edits in another app"
+          }
+        }
+      }
+    },
+    "openWith.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open With…"
+          }
+        }
+      }
+    },
+    "openWith.recipientChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app is no longer available for this file. Choose Open With again."
+          }
+        }
+      }
+    },
+    "openWith.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved file changed or isn’t available locally. Check it in Finder and review the document again."
+          }
+        }
+      }
+    },
+    "openWith.copyFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t verify the copy. Check the copies folder and the document encoding before trying again."
+          }
+        }
+      }
+    },
+    "openWith.folderFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copies folder isn’t available. Check the local TextTank support folder."
+          }
+        }
+      }
+    },
+    "openWith.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document changed. Choose Open With again."
+          }
+        }
+      }
+    },
+    "openWith.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copies folder is full. Show the copies in Finder and move any you want to keep before trying again."
+          }
+        }
+      }
+    },
+    "openWith.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open With"
+          }
+        }
+      }
+    },
+    "openWith.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved File"
+          }
+        }
+      }
+    },
+    "openWith.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Copy of Current Text"
+          }
+        }
+      }
+    },
+    "openWith.version": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "openWith.application": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application"
+          }
+        }
+      }
+    },
+    "openWith.path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application location"
+          }
+        }
+      }
+    },
+    "openWith.trust": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an app you trust. It can read, change or share the file and may keep it in its recent items."
+          }
+        }
+      }
+    },
+    "openWith.show": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Copies in Finder"
+          }
+        }
+      }
+    },
+    "openWith.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Saved File"
+          }
+        }
+      }
+    },
+    "openWith.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an App"
+          }
+        }
+      }
+    },
+    "openWith.dirty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the original file without your unsaved edits. Changes in the other app can overwrite the saved file."
+          }
+        }
+      }
+    },
+    "openWith.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the original file. Changes in the other app can overwrite the saved file."
+          }
+        }
+      }
+    },
+    "openWith.private": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Includes unsaved edits without saving the original. Copies stay in TextTank’s Open With Copies folder after Quit, Stop or a failed request. Remove them in Finder after closing them."
+          }
+        }
+      }
+    },
+    "openWith.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create and Open Copy"
+          }
+        }
+      }
+    },
+    "openWith.finding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for compatible apps…"
+          }
+        }
+      }
+    },
+    "openWith.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No compatible app found. Check that the file and app are available on this Mac."
+          }
+        }
+      }
+    },
+    "openWith.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an app and check its location before opening."
+          }
+        }
+      }
+    },
+    "openWith.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "openWith.checkingFolder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the copies folder…"
+          }
+        }
+      }
+    },
+    "openWith.noCopies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copies folder is missing or unavailable. Create a copy first."
+          }
+        }
+      }
+    },
+    "openWith.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the file and app…"
+          }
+        }
+      }
+    },
+    "openWith.copySent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requested opening the private copy. Use Open With to show copies in Finder."
+          }
+        }
+      }
+    },
+    "openWith.sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requested opening the saved file in the selected app."
+          }
+        }
+      }
+    },
+    "openWith.copyNotSent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t confirm opening. The copy remains available in Open With."
+          }
+        }
+      }
+    },
+    "openWith.notSent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t confirm opening. Check the selected app before trying again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

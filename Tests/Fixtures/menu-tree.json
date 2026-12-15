@@ -225,11 +225,20 @@
     "title" : "Duplicate Document"
   },
   {
-    "action" : "showFileInformation:",
+    "action" : "openWith:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8.3",
+    "target" : "responder",
+    "title" : "Open With…"
+  },
+  {
+    "action" : "showFileInformation:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.4",
     "target" : "responder",
     "title" : "File Information"
   },
@@ -238,7 +247,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.4",
+    "position" : "1.8.5",
     "target" : "responder",
     "title" : "Finder Tags…"
   },
@@ -247,7 +256,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.5",
+    "position" : "1.8.6",
     "target" : "responder",
     "title" : "Reading Statistics…"
   },
@@ -256,7 +265,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.6",
+    "position" : "1.8.7",
     "target" : "responder",
     "title" : "Publish PDF…"
   },
@@ -265,7 +274,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.7",
+    "position" : "1.8.8",
     "target" : "responder",
     "title" : "Export Standalone HTML…"
   },

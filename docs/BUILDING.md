@@ -206,3 +206,7 @@ After the Debug build, run scripts/test-documents.sh and scripts/test-preview.sh
 ## Review Annotations (119)
 
 Use Tests/ReviewAnnotationsChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Open With (028)
+
+Use Tests/OpenWithChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
