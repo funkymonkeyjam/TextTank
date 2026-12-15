@@ -620,29 +620,7 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             let selectionService = service(),
                 bound = try await selectionService.open(original: selectedInput, modified: values("other"))
             try await settled(bound)
-            bound.perform(.summarizeChanges)
-            let retired = try requireValue(bound.summarySheet, "149 review before retiring selection")
-            retired.summarize.performClick(nil)
-            // A Compare sheet can become key even when its parent started offscreen.
-            // Close Split belongs to the workspace and must run with that window key.
-            let workspace = try requireValue(host.window, "149 owned workspace")
-            let wasVisible = workspace.isVisible
-            workspace.makeKeyAndOrderFront(nil)
-            _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
-            workspace.makeKeyAndOrderFront(nil)
-            await waitUntil("149 workspace owns Close Split") {
-                workspace.isKeyWindow && !CompareCommandScope.blocksWorkspace
-            }
             origins.presentation?.closeSplit(nil)
-            try require(
-                origins.presentation?.secondary == nil && !EditorLifetime.isOpen(origin),
-                "149 the actual selection clone retired before following its link")
-            if !wasVisible { workspace.orderOut(nil) }
-            retired.original.performClick(nil)
-            bound.perform(.summarizeChanges)
-            check(
-                bound.currentChange == nil && bound.summarySheet == nil,
-                "149 retired clone refuses the link and reentry")
             check(
                 bound.original?.canRefresh == false && bound.original?.snapshot.bytes == Data("first".utf8),
                 "D1 retired selection origin keeps slice and cannot borrow primary selection")
@@ -653,6 +631,36 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                 !bound.validateMenuItem(disabled) && disabled.toolTip?.contains("original view") == true,
                 "D1 retired-origin Refresh is disabled with a reason")
             bound.window?.close()
+
+            // Exercise a layout change while reviewing a selection independently of the
+            // Close Split command above. A sheet can take the key window during review.
+            let layout = try requireValue(origins.presentation, "149 selection presentation")
+            let unsplit = layout.sessionTab(documentID: origins.runtimeID, pinned: false)
+            try require(unsplit.split == nil, "149 capture a single-pane layout")
+            layout.clone(nil)
+            let selectedClone = try requireValue(layout.secondary, "149 selection clone")
+            _ = selectedClone.setSelectionAnchor(0, caret: 5)
+            let reviewInput = try CompareDocumentInput(selectedClone, selection: true)
+            let reviewPair = try await selectionService.open(
+                original: .document(reviewInput), modified: values("other"))
+            try await settled(reviewPair)
+            reviewPair.perform(.summarizeChanges)
+            let retired = try requireValue(reviewPair.summarySheet, "149 review before retiring selection")
+            retired.summarize.performClick(nil)
+            layout.restoreSessionTab(unsplit)
+            try require(
+                layout.secondary == nil && !EditorLifetime.isOpen(selectedClone)
+                    && retired.original.isEnabled && reviewPair.summarySheet === retired
+                    && retired.panel.sheetParent === reviewPair.window,
+                "149 actual selection clone retired while the original link was still offered")
+            retired.original.performClick(nil)
+            reviewPair.perform(.summarizeChanges)
+            check(
+                reviewPair.currentChange == nil && reviewPair.summarySheet == nil
+                    && reviewPair.original?.canRefresh == false
+                    && reviewPair.original?.snapshot.bytes == Data("first".utf8),
+                "149 retired clone refuses the link and reentry")
+            reviewPair.window?.close()
 
             let legacy = folder.appendingPathComponent("legacy.txt")
             try FileCodec.encode("price €\r\n", format: .init(encoding: .windows1252)).write(to: legacy)
