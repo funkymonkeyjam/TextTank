@@ -259,3 +259,7 @@ Edit → Typing → Extract Screenshot Text… accepts one explicitly chosen loc
 ## Summarize Changes (149)
 
 Compare → Summarize Changes… lets people select 1–100 differences in a complete, current comparison and inspect each change locally. Both inputs may be read-only. Show Original and Show Modified navigate to the captured lines in Compare. Each action requires lines on that side. Changes to a live source, its selection view lifetime or the presentation invalidate navigation. Keep merge selection, approval and external sharing separate. The seven display commands are grouped under Comparison View. DS-20–26, DS-30, DS-41–45, DS-60–67, DS-70–74, DS-80–85, DS-90–92, DS-97, DS-100–101 and DS-107 apply.
+
+## Daily Tasks (070)
+
+Find → Daily Tasks… reads only explicitly selected local Markdown paths, using open edits when present. Group unchecked first lines by civil day, with unclear and undated groups, visible skips, Stop and verified occurrence navigation. See [syntax and limits](DailyTasks.md). Preserve Reminders, source bytes, Undo and recovery. DS-20–26, 41–45, 51, 60–67, 70–74, 80–85, 90–92, 97, 100–101, 107.

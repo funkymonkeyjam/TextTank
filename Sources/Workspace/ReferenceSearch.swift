@@ -31,8 +31,26 @@ struct ReferenceSearch: Sendable {
         let digest: String
         var file: URL { source.url }
 
+        var location: Location {
+            Location(root: root, source: source, range: link.use, live: live, format: format, digest: digest)
+        }
+
+        @MainActor func existing() throws -> TextDocument? { try location.existing() }
+    }
+
+    /// Shared by backlink and task navigation. A byte range is meaningful only
+    /// in this captured version, under this exact parent directory.
+    struct Location: Sendable {
+        let root: NavigationFavorite
+        let source: MovedLinks.Target
+        let range: Range<Int>
+        let live: Version?
+        let format: FileFormat
+        let digest: String
+        var file: URL { source.url }
+
         @MainActor func existing() throws -> TextDocument? {
-            let document = try source.existing()
+            let document = try FileResidency.withoutDownloads { try source.existing() }
             guard document.map(Version.init) == live else { throw FormFailure.documentChanged }
             return document
         }
@@ -119,14 +137,14 @@ struct ReferenceSearch: Sendable {
         else { throw WorkspaceError.unsafeLocation }
     }
 
-    private static func directory(_ url: URL) throws -> NavigationFavorite {
+    static func directory(_ url: URL) throws -> NavigationFavorite {
         let folder = try NavigationFavorite(at: url)
         guard folder.directory, try url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true
         else { throw WorkspaceError.unsafeLocation }
         return folder
     }
 
-    private static func read(
+    static func read(
         _ file: URL, under root: NavigationFavorite, expected: FileSignature? = nil,
         remaining: Int, deadline: TimeInterval, cancellation: FolderSearchCancellation, charge: (Int) -> Void
     ) throws -> (MovedLinks.Target, Data) {
@@ -152,12 +170,12 @@ struct ReferenceSearch: Sendable {
         }
     }
 
-    @MainActor private static func overlay(_ source: MovedLinks.Target) throws -> (Version, Data)? {
+    @MainActor static func overlay(_ source: MovedLinks.Target) throws -> (Version, Data, Bool)? {
         guard let document = try source.existing() else { return nil }
         guard document.editor.byteLength <= perFile, let bytes = document.editor.checkedUTF8Data else {
             throw FormFailure.documentChanged
         }
-        return (Version(document), bytes)
+        return (Version(document), bytes, document.hasUnsavedState)
     }
 
     @MainActor static func scan(
@@ -329,6 +347,12 @@ struct ReferenceSearch: Sendable {
     @MainActor static func materialize(_ hit: Hit, target: MovedLinks.Target? = nil, validate: @MainActor () -> Bool)
         async throws -> TextDocument
     {
+        try await materialize(hit.location, target: target, validate: validate)
+    }
+
+    @MainActor private static func materialize(
+        _ hit: Location, target: MovedLinks.Target?, validate: @MainActor () -> Bool
+    ) async throws -> TextDocument {
         guard validate() else { throw FormFailure.documentChanged }
         let cancellation = FolderSearchCancellation()
         let worker = Task.detached(priority: .userInitiated) {
@@ -350,7 +374,7 @@ struct ReferenceSearch: Sendable {
         func verify(_ document: TextDocument) throws {
             guard document.format == hit.format, document.editor.byteLength <= perFile,
                 let bytes = document.editor.checkedUTF8Data, WorkspaceStore.fingerprint(bytes) == hit.digest,
-                !hit.link.use.isEmpty, hit.link.use.lowerBound >= 0, hit.link.use.upperBound <= bytes.count
+                !hit.range.isEmpty, hit.range.lowerBound >= 0, hit.range.upperBound <= bytes.count
             else { throw FormFailure.documentChanged }
         }
         if let document = try hit.existing() {
@@ -368,6 +392,12 @@ struct ReferenceSearch: Sendable {
     @MainActor static func open(
         _ hit: Hit, target: MovedLinks.Target? = nil, validate: @MainActor () -> Bool = { true }
     ) async throws -> TextDocument {
+        try await openLocation(hit.location, target: target, validate: validate)
+    }
+
+    @MainActor static func openLocation(
+        _ hit: Location, target: MovedLinks.Target? = nil, validate: @MainActor () -> Bool = { true }
+    ) async throws -> TextDocument {
         let current = ExactLocation.navigationStillCurrent()
         let document = try await materialize(hit, target: target) { current() && validate() }
         document.showWindows()
@@ -375,7 +405,7 @@ struct ReferenceSearch: Sendable {
             if pane.viewMode == .preview { pane.revealSource() }
             let editor = pane.activeEditor
             let jump = {
-                editor.revealLocation(anchor: hit.link.use.lowerBound, caret: hit.link.use.upperBound)
+                editor.revealLocation(anchor: hit.range.lowerBound, caret: hit.range.upperBound)
                 return true
             }
             _ =

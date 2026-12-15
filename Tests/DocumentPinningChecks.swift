@@ -1459,6 +1459,7 @@ extension DocumentChecks {
                 ["action": "reviewConflicts:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"]
             ])
             accounted += identities([
+                ["action": "showDailyTasks:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
                 ["action": "findBacklinks:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
                 [
                     "action": "repairMarkdownLinks:", "object": "", "key": "", "modifiers": "1048576",

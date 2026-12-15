@@ -290,3 +290,7 @@ With a synthetic error message in a local PNG, focus a writable Source editor an
 ### Review selected changes (149)
 
 Compare two files with one added line, a removal and a replacement. Switch to Compare → Comparison View → Unified. Open Compare → Summarize Changes…, select several rows and press Return. Move among the results with the arrow keys. Check the two sides of a replacement in separate passes. An insertion offers only Show Modified, and a deletion offers only Show Original. Try Back and Escape. Confirm earlier merge choices are intact. A summary can show only an excerpt. Check the actual lines before deciding what to apply.
+
+### Daily Tasks (070)
+
+Use [the examples](DailyTasks.md) twice in a local file. Edit one occurrence without saving. Choose Find → Daily Tasks… and include another saved file. Check dates and origins, move with arrows, press Return on the second occurrence and verify exact selection and unchanged Undo. Repeat after replacement and confirm a stale row cannot open the replacement. Check Stop, Refresh, Escape and the narrowest sheet in both appearances.
