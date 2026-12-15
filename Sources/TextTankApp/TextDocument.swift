@@ -356,8 +356,11 @@ import UniformTypeIdentifiers
     private var adoptingLocation: URL?
     var hasPendingRelocation: Bool { relocation != nil }
     var canChangeLocation: Bool {
-        isOpen && fileURL?.isFileURL == true && diskURL != nil && diskReadIdentity != nil && diskDigest != nil
-            && !isHeldForQuit && !quitCloseDeferred && !Self.quitIsCertain && !tabClosePending
+        canBeginFileOperation && fileURL?.isFileURL == true && diskURL != nil && diskReadIdentity != nil
+            && diskDigest != nil
+    }
+    var canBeginFileOperation: Bool {
+        isOpen && !isHeldForQuit && !quitCloseDeferred && !Self.quitIsCertain && !tabClosePending
             && EditorServices.current?.reviewingTermination() != true
             && preparingSave == nil && savePayload == nil && relocation == nil
             && (NSDocumentController.shared as? TextDocumentController)?.isReviewingOpenDocuments != true

@@ -492,6 +492,11 @@ struct CommandRecents: Equatable {
         case "shareDocumentCopy:": return ("Shares a current or saved copy without saving", nil)
         case "editFinderTags:":
             return (Strings.text("tags.help", "Review and change Finder tags on the saved file"), nil)
+        case "openWith:":
+            return (
+                Strings.text("openWith.scope", "Open the saved file or a private copy of current edits in another app"),
+                nil
+            )
         case "showFileInformation:": return ("Shows the saved file and current editor details", nil)
         case "moveOpenDocument:": return ("Moves the saved file without saving edits", nil)
         case "renameOpenDocument:": return ("Renames the saved file without saving edits", nil)

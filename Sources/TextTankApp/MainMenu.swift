@@ -64,6 +64,9 @@ extension AppDelegate {
         document.addItem(title: "Rename…", action: #selector(EditorWindowController.renameOpenDocument(_:)))
         document.addItem(title: "Move To…", action: #selector(EditorWindowController.moveOpenDocument(_:)))
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
+        document.addItem(
+            title: Strings.text("openWith.command", "Open With…"),
+            action: #selector(EditorWindowController.openWith(_:)))
         document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
         document.addItem(
             title: Strings.text("tags.command", "Finder Tags…"),

@@ -2429,6 +2429,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(renameOpenDocument(_:)), #selector(moveOpenDocument(_:)): return canRelocateDocument
         case #selector(editFinderTags(_:)):
             return canRelocateDocument && (document as? TextDocument)?.checkingFileLocation == false
+        case #selector(openWith(_:)): return canOpenWith
         case #selector(showFileInformation(_:)): return canShowFileInformation
         case #selector(duplicateAsUntitled(_:)): return canDuplicateDocument
         case #selector(appendSelectionToFile(_:)): return canAppendSelection

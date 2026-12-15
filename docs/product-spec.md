@@ -267,3 +267,7 @@ Find → Daily Tasks… reads only explicitly selected local Markdown paths, usi
 ## Review Annotations (119)
 
 Use Find → Review Annotations… to save local private comments on exact Source ranges, resolve them and explicitly relocate detached notes. [Workflow and limits](ReviewAnnotations.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Open With (028)
+
+Use File → Document → Open With… to choose a compatible recipient for the saved file or a separate copy of current edits. Check the path before handing it off. [Workflow and limits](OpenWith.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

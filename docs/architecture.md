@@ -1040,3 +1040,7 @@ DailyTasks.scan uses ReferenceSearch reads, immutable editor overlays and the Re
 ### Review Annotations (119)
 
 ReviewAnnotationsPanel and ReviewAnnotationStore share the range-link validator and private atomic storage. A draft or pending publication prevents termination. The editor’s text and Undo remain independent.
+
+### Open With (028)
+
+OpenWithFiles validates document bytes and installed app identity. OpenWithReview revalidates the capture. No automatic deletion after launch or Quit. Show Copies in Finder allows manual management after outside editing ends.

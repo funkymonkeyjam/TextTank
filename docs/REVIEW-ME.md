@@ -298,3 +298,7 @@ Use [the examples](DailyTasks.md) twice in a local file. Edit one occurrence wit
 ### Review Annotations (119)
 
 Use Find → Review Annotations… to save local private comments on exact Source ranges, resolve them and explicitly relocate detached notes. Follow [the walkthrough](ReviewAnnotations.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Open With (028)
+
+Use File → Document → Open With… to choose a compatible recipient for the saved file or a separate copy of current edits. Check the path before handing it off. Follow [the walkthrough](OpenWith.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
