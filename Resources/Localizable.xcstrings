@@ -17738,6 +17738,292 @@
           }
         }
       }
+    },
+    "comparisonLink.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Comparison Link…"
+          }
+        }
+      }
+    },
+    "comparisonLink.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This comparison link is invalid. Ask for a new link."
+          }
+        }
+      }
+    },
+    "comparisonLink.same": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches link · %@"
+          }
+        }
+      }
+    },
+    "comparisonLink.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed since link · %@"
+          }
+        }
+      }
+    },
+    "comparisonLink.copyTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Comparison Link"
+          }
+        }
+      }
+    },
+    "comparisonLink.openTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Comparison Link"
+          }
+        }
+      }
+    },
+    "comparisonLink.side": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@"
+          }
+        }
+      }
+    },
+    "comparisonLink.disclosure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link reveals both full paths, version fingerprints and view settings. Other apps on this Mac can read the clipboard. The link includes no file text or access permissions."
+          }
+        }
+      }
+    },
+    "comparisonLink.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link"
+          }
+        }
+      }
+    },
+    "comparisonLink.warning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check both paths before reading. Only continue if you trust them. TextTank compares saved files, including any replacements, without opening editable tabs."
+          }
+        }
+      }
+    },
+    "comparisonLink.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Files"
+          }
+        }
+      }
+    },
+    "comparisonLink.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
+          }
+        }
+      }
+    },
+    "comparisonLink.modified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified"
+          }
+        }
+      }
+    },
+    "comparisonLink.status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison link status"
+          }
+        }
+      }
+    },
+    "comparisonLink.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links reopen read-only comparisons. They can’t apply changes."
+          }
+        }
+      }
+    },
+    "comparisonLink.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare Files"
+          }
+        }
+      }
+    },
+    "comparisonLink.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "comparisonLink.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking both saved files…"
+          }
+        }
+      }
+    },
+    "comparisonLink.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied a link with both full file paths for this Mac."
+          }
+        }
+      }
+    },
+    "comparisonLink.both": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both versions changed. Compare the current files?"
+          }
+        }
+      }
+    },
+    "comparisonLink.left": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original changed. Modified matches the link. Compare the current files?"
+          }
+        }
+      }
+    },
+    "comparisonLink.right": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modified changed. Original matches the link. Compare the current files?"
+          }
+        }
+      }
+    },
+    "comparisonLink.match": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both versions match the link. Choose Compare Files to continue."
+          }
+        }
+      }
+    },
+    "comparisonLink.clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t copy the link. Try again."
+          }
+        }
+      }
+    },
+    "comparisonLink.failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for changes and choose two different, readable local text files without aliases. Try again."
+          }
+        }
+      }
+    },
+    "comparisonLink.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review both paths before copying a link to the saved files"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

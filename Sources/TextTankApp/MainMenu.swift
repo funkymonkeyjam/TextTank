@@ -491,7 +491,7 @@ extension AppDelegate {
         menu.addItem(title: "Clear Local History…", action: #selector(clearLocalHistory(_:)), target: self)
         // DS-23. Keep review beside navigation and the seven display commands together.
         for (group, commands) in [
-            (nil as String?, [CompareCommand.previous, .next, .summarizeChanges]),
+            (nil as String?, [CompareCommand.previous, .next, .summarizeChanges, .copyComparisonLink]),
             (
                 Strings.text("comparison.summary.view", "Comparison View"),
                 CompareCommand.viewCommands

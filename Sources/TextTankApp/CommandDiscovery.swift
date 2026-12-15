@@ -360,7 +360,9 @@ struct CommandRecents: Equatable {
                     scope =
                         "\(ObjectIdentifier(view)):\(doc.loadEpoch):\(view.revision):\(view.selectionAnchor):\(view.selectionCaret):\(doc.proofreading.generation)"
                 }
-                if enabled, selector == "performCompareCommand:", object == CompareCommand.summarizeChanges.rawValue,
+                if enabled, selector == "performCompareCommand:",
+                    [CompareCommand.summarizeChanges.rawValue, CompareCommand.copyComparisonLink.rawValue].contains(
+                        object),
                     let owner = target as? CompareController ?? CompareController.key
                 {
                     scope = owner.comparisonStamp.uuidString
@@ -413,6 +415,11 @@ struct CommandRecents: Equatable {
         {
             switch command {
             case .applySelected: return ("Reads selected differences • Changes the destination editor", nil)
+            case .copyComparisonLink:
+                return (
+                    Strings.text("comparisonLink.scope", "Review both paths before copying a link to the saved files"),
+                    nil
+                )
             case .summarizeChanges:
                 return (
                     Strings.text(
