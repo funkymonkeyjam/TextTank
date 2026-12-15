@@ -1566,6 +1566,15 @@
     "title" : "Detect Useful Information…"
   },
   {
+    "action" : "mapAddress:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.14.14",
+    "target" : "responder",
+    "title" : "Map an Address…"
+  },
+  {
     "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",

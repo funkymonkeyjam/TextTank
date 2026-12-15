@@ -258,7 +258,8 @@ import EditorBridge
                 "Copy Link to Selection",
                 "Check Spelling in Selection…",
                 "Check Spelling in Document…",
-                "Detect Useful Information…"
+                "Detect Useful Information…",
+                "Map an Address…"
             ]
                 && !caretMenu.contains(where: plainTab.validateMenuItem),
             "changing the selection invalidates an open context menu and a fresh one targets the new passage")

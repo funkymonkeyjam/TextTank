@@ -283,3 +283,7 @@ Use Compare → Copy Comparison Link… to reopen two accessible saved files in 
 ## Detect Useful Information (066)
 
 Use Edit → Selection → Detect Useful Information… on selected prose. [Workflow and limits](Detection.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Map an Address (067)
+
+Use Edit → Selection → Map an Address… and review the exact address before opening Apple Maps. [Workflow and limits](MapAddress.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

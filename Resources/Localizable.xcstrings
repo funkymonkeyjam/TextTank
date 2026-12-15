@@ -18354,6 +18354,127 @@
           }
         }
       }
+    },
+    "mapAddress.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the selected address before sending it to Apple Maps."
+          }
+        }
+      }
+    },
+    "mapAddress.addressHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the street, apartment and postal code. Map an Address lets you correct this result."
+          }
+        }
+      }
+    },
+    "mapAddress.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map an Address…"
+          }
+        }
+      }
+    },
+    "mapAddress.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This field contains only the address I want to send"
+          }
+        }
+      }
+    },
+    "mapAddress.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map an Address"
+          }
+        }
+      }
+    },
+    "mapAddress.notice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the address and remove any extra text. Open in Maps sends this field to Apple Maps, which may use the network."
+          }
+        }
+      }
+    },
+    "mapAddress.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address, including apartment and city"
+          }
+        }
+      }
+    },
+    "mapAddress.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Maps"
+          }
+        }
+      }
+    },
+    "mapAddress.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a street and number or city. Remove links, hidden characters and extra lines. Use up to 512 UTF-8 bytes."
+          }
+        }
+      }
+    },
+    "mapAddress.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the address and confirm that it contains no other text."
+          }
+        }
+      }
+    },
+    "mapAddress.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Maps couldn’t open this address. Check that Maps is available and try again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

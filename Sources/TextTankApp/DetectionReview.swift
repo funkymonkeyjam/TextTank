@@ -57,7 +57,9 @@ private extension DetectedInformation.Kind {
                     "One possible reading on this Mac is %@. The date or time may be inferred. Check both before use."),
                 date.formatted(date: .long, time: .shortened))
         case .address:
-            Strings.text("detection.addressHint", "Check the street, apartment and postal code before copying.")
+            Strings.text(
+                "mapAddress.addressHint",
+                "Check the street, apartment and postal code. Map an Address lets you correct this result.")
         case .phone:
             Strings.text("detection.phoneHint", "Check the country code and number. Copying won’t make a call.")
         case .web(nil):
@@ -90,6 +92,7 @@ private extension DetectedInformation.Kind {
     private var job: Task<Void, Never>?
     private var displayed: Int?
     private var summary = ""
+    private weak var mapButton: NSButton?
     private weak var openButton: NSButton?
     private weak var copyButton: NSButton?
 
@@ -147,18 +150,25 @@ private extension DetectedInformation.Kind {
             [weak self] in self?.form.close()
         }
         let copyButton = form.button(Strings.text("detection.copy", "Copy Value"), identifier: "detection.copy") {
-            [weak self] in self?.act(launch: false)
+            [weak self] in self?.act(.copy)
         }
         let openButton = form.button(Strings.text("detection.open", "Open Link"), identifier: "detection.open") {
-            [weak self] in self?.act(launch: true)
+            [weak self] in self?.act(.web)
         }
+        let mapButton = form.button(Strings.text("mapAddress.command", "Map an Address…"), identifier: "detection.map")
+        {
+            [weak self] in self?.act(.address)
+        }
+        self.mapButton = mapButton
+        mapButton.isHidden = true
+        mapButton.isEnabled = false
         self.copyButton = copyButton
         self.openButton = openButton
         copyButton.isEnabled = false
         openButton.isHidden = true
         openButton.isEnabled = false
         form.window.initialFirstResponder = close
-        form.cycleTab(through: [choices, value, close, copyButton, openButton])
+        form.cycleTab(through: [choices, value, close, copyButton, openButton, mapButton])
         form.onClose = { [weak self, weak parent, weak focus = parent.firstResponder] in
             self?.job?.cancel()
             guard let parent, let tab = self?.tab, tab.isPresented, tab.isActiveTab, parent.attachedSheet == nil,
@@ -196,6 +206,7 @@ private extension DetectedInformation.Kind {
         openButton?.isEnabled = false
         value.string = ""
         hint.stringValue = ""
+        mapButton?.isEnabled = false
         choices.removeAllItems()
         say(Strings.text("detection.changed", "The selection changed. Cancel and check the passage again."))
     }
@@ -250,18 +261,30 @@ private extension DetectedInformation.Kind {
         if case .web(.some) = item.kind { canOpen = true } else { canOpen = false }
         openButton?.isEnabled = canOpen
         openButton?.isHidden = !canOpen
+        let canMap: Bool
+        if case .address = item.kind { canMap = true } else { canMap = false }
+        mapButton?.isHidden = !canMap
+        mapButton?.isEnabled = canMap
         say(summary)
         Announce.say(item.kind.hint, from: form.window)
     }
 
-    private func act(launch: Bool) {
+    private enum Action { case copy, web, address }
+    private func act(_ action: Action) {
         guard let parent = tab?.hostWindow, form.acceptsActions, parent.attachedSheet === form.window,
             form.window.sheetParent === parent, form.window.attachedSheet == nil, NSApp.modalWindow == nil,
             let index = displayed, index == choices.indexOfSelectedItem, items.indices.contains(index),
             items[index].value.utf8.elementsEqual(value.string.utf8), selection.isCurrent()
         else { return stale() }
         let item = items[index]
-        if launch {
+        if action == .address {
+            guard case .address = item.kind, let tab else { return }
+            let target = selection
+            form.close()
+            tab.reviewAddress(item.value, target: target)
+            return
+        }
+        if action == .web {
             guard case .web(let url?) = item.kind else { return }
             guard open(url) else {
                 say(

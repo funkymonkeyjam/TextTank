@@ -262,6 +262,7 @@ extension AppDelegate {
             title: EditorWindowController.lookupTitle, action: #selector(EditorWindowController.lookUpSource(_:))
         ).toolTip = EditorWindowController.lookupHelp
         selection.addItem(SourceAction.detection.item())
+        selection.addItem(SourceAction.mapAddress.item())
         let deletion = edit.addSubmenu(titled: "Delete")
         for value: EditorCommand in [.deleteWordLeft, .deleteWordRight, .deleteLineLeft, .deleteLineRight] {
             deletion.addCommand(value)
@@ -675,6 +676,8 @@ extension NSMenu {
 
     case detection
 
+    case mapAddress
+
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
         switch self {
@@ -704,6 +707,10 @@ extension NSMenu {
             action = #selector(EditorWindowController.detectInformation(_:))
             help = Strings.text(
                 "detection.scope", "Review dates, phone numbers, addresses and links in selected prose.")
+        case .mapAddress:
+            title = Strings.text("mapAddress.command", "Map an Address…")
+            action = #selector(EditorWindowController.mapAddress(_:))
+            help = Strings.text("mapAddress.scope", "Check the selected address before sending it to Apple Maps.")
         case .spellSelection:
             title = "Check Spelling in Selection…"
             action = #selector(EditorWindowController.checkSelectionSpelling(_:))

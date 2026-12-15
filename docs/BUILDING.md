@@ -222,3 +222,7 @@ Use Tests/ComparisonLinkChecks.swift via scripts/test-compare.sh after the Debug
 ## Detect Useful Information (066)
 
 Use Tests/DetectionChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Map an Address (067)
+
+Use Tests/MapAddressChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
