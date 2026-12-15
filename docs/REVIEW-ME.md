@@ -314,3 +314,7 @@ Use Compare → Copy Comparison Link… to reopen two accessible saved files in 
 ### Detect Useful Information (066)
 
 Use Edit → Selection → Detect Useful Information… on selected prose. Follow [the walkthrough](Detection.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Map an Address (067)
+
+Use Edit → Selection → Map an Address… and review the exact address before opening Apple Maps. Follow [the walkthrough](MapAddress.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

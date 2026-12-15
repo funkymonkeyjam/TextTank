@@ -1056,3 +1056,7 @@ ComparisonLink and ComparisonLinkSheet separate parsing, consent, version checks
 ### Detect Useful Information (066)
 
 DetectionSelection guards local results and checks the selected range again before acting.
+
+### Map an Address (067)
+
+Reuse DetectionSelection with a user-editable query and an explicit system Maps handoff.

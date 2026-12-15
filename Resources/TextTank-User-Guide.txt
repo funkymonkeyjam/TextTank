@@ -493,3 +493,11 @@ Select one passage of prose in Source and choose Edit › Selection › Detect U
 For a complete, unchanged HTTP or HTTPS link, Open Link sends that exact address to your browser. Only open links you trust. Other detected web addresses can be copied for inspection. Tab and Shift-Tab move among the controls. In the review area, use the arrow keys to scroll. Escape cancels and returns to Source. These actions leave the document unchanged.
 
 Use plain text or Markdown up to 128 KiB and select up to 32 KiB. The Mac checks selected prose only when you ask. Results depend on the format and language. It can miss details or misread numbers as dates. Select a shorter passage if there are more than 64 results or the passage is too complex. Code, quoted examples, structured rows and link destinations may be skipped. Select an entire link with its protocol and any path or query. Avoid splitting links at markup or a selection edge.
+
+Map an Address
+
+Select just the address in Source and choose Edit → Selection → Map an Address… or use the contextual menu. For a longer passage, choose Detect Useful Information… and review an address result.
+
+Correct the address, including any unit, city and country, and remove unrelated text. Confirm that only the address remains. Tab to Open in Maps to send only this field to the system Maps app. Maps may use the network. Escape cancels before sending. Corrections stay in the review and leave the document unchanged.
+
+Select up to 512 UTF-8 bytes for direct entry. Use up to six lines with a street and number, or a street and locality separated by a comma or line break. Omit links, email addresses and hidden controls. This local check cannot establish whether the address exists. Check the result in Maps. If the selection changes, cancel and start again.
