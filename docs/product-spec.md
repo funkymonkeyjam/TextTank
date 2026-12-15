@@ -279,3 +279,7 @@ Use Edit → Typing → Recognize Table… to review a local photo, correct iden
 ## Copy Comparison Link (019)
 
 Use Compare → Copy Comparison Link… to reopen two accessible saved files in order. Review full path exposure, changed versions and display options. [Workflow and limits](ComparisonLink.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Detect Useful Information (066)
+
+Use Edit → Selection → Detect Useful Information… on selected prose. [Workflow and limits](Detection.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

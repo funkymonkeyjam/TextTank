@@ -261,6 +261,7 @@ extension AppDelegate {
         selection.addItem(
             title: EditorWindowController.lookupTitle, action: #selector(EditorWindowController.lookUpSource(_:))
         ).toolTip = EditorWindowController.lookupHelp
+        selection.addItem(SourceAction.detection.item())
         let deletion = edit.addSubmenu(titled: "Delete")
         for value: EditorCommand in [.deleteWordLeft, .deleteWordRight, .deleteLineLeft, .deleteLineRight] {
             deletion.addCommand(value)
@@ -672,6 +673,8 @@ extension NSMenu {
     case share, dragExcerpt, localCopy, collect, excerpts, lineLink, rangeLink, symbolLink, spellSelection,
         spellDocument
 
+    case detection
+
     func item() -> NSMenuItem {
         let title: String, action: Selector, help: String
         switch self {
@@ -696,6 +699,11 @@ extension NSMenu {
             title = "Copy for This Mac Only"
             action = #selector(EditorWindowController.copyForThisMacOnly(_:))
             help = "Other apps on this Mac can still read the clipboard."
+        case .detection:
+            title = Strings.text("detection.command", "Detect Useful Information…")
+            action = #selector(EditorWindowController.detectInformation(_:))
+            help = Strings.text(
+                "detection.scope", "Review dates, phone numbers, addresses and links in selected prose.")
         case .spellSelection:
             title = "Check Spelling in Selection…"
             action = #selector(EditorWindowController.checkSelectionSpelling(_:))

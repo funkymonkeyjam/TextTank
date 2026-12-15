@@ -349,7 +349,8 @@ struct CommandRecents: Equatable {
                 if enabled,
                     [
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
-                        "collectExcerpt:", "reviewExcerpts:", "extractScreenshotText:", "recognizePhotoTable:"
+                        "detectInformation:", "collectExcerpt:", "reviewExcerpts:", "extractScreenshotText:",
+                        "recognizePhotoTable:"
                     ]
                     .contains(selector),
                     let tab = target as? EditorWindowController,
@@ -463,6 +464,11 @@ struct CommandRecents: Equatable {
         case "toggleSpeechHighlight:":
             return (Strings.text("speech.followHelp", "Underline the sentence being read in this tab"), nil)
         case "stopSpelling:": return ("Stops the current spelling check", nil)
+        case "detectInformation:":
+            return (
+                Strings.text("detection.scope", "Review dates, phone numbers, addresses and links in selected prose."),
+                nil
+            )
         case "collectExcerpt:": return ("Keeps one selection in memory until removed or you quit", nil)
         case "reviewExcerpts:": return ("Reorders, removes or inserts collected text in one edit", nil)
         case "copyForThisMacOnly:": return ("Copies selection • Other apps on this Mac can read it", nil)

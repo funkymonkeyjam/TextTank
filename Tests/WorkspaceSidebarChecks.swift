@@ -257,7 +257,8 @@ import EditorBridge
                 "Share Selection…", "Drag Excerpt…", "Copy for This Mac Only", "Add to Excerpts", lineTitle,
                 "Copy Link to Selection",
                 "Check Spelling in Selection…",
-                "Check Spelling in Document…"
+                "Check Spelling in Document…",
+                "Detect Useful Information…"
             ]
                 && !caretMenu.contains(where: plainTab.validateMenuItem),
             "changing the selection invalidates an open context menu and a fresh one targets the new passage")

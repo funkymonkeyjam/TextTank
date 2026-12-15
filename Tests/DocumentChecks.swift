@@ -1862,6 +1862,7 @@ import PDFKit
                 check(doc.editor.revision == revision, "the print warning does not touch the document")
                 doc.close()
             }
+            section("Detect Useful Information") { try detectionChecks() }
             section("Open With") { try openWithChecks(root: root) }
             section("Finder tags on saved files") { try finderTagChecks(root: root) }
             pinning(root: root, app: app, sessionDelegate: sessionDelegate) { name, line, body in
