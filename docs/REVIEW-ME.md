@@ -286,3 +286,7 @@ Use only synthetic data in an isolated test profile. Open a read-only document, 
 ## Extract screenshot text (076)
 
 With a synthetic error message in a local PNG, focus a writable Source editor and choose Edit → Typing → Extract Screenshot Text…. Try Stop during first use. Check orientation, the full image and previous and next crops. Review uncertain lines, then edit the text and verify that changing crops preserves the edit. Try Tab and Shift-Tab, Escape, local Undo, resizing, both appearances, contrast and spoken feedback. Verify Cancel preserves the original selection. With a reversed selection confirm Replace Selection, Undo, Redo and save and reopen. Check stale edits from a clone, a read-only tab, unsupported encoding, an active macro and a malformed image. Verify ordinary Paste is unaffected. Use only isolated synthetic fixtures. DS-D4, DS-20–26, DS-41–45, DS-50–52, DS-60–74, DS-80–84, DS-90–92, DS-95–97, DS-100–101 and DS-107 apply.
+
+### Review selected changes (149)
+
+Compare two files with one added line, a removal and a replacement. Switch to Compare → Comparison View → Unified. Open Compare → Summarize Changes…, select several rows and press Return. Move among the results with the arrow keys. Check the two sides of a replacement in separate passes. An insertion offers only Show Modified, and a deletion offers only Show Original. Try Back and Escape. Confirm earlier merge choices are intact. A summary can show only an excerpt. Check the actual lines before deciding what to apply.

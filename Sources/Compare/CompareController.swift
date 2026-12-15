@@ -4,7 +4,7 @@ import TextTankCore
 import EditorBridge
 
 extension CompareProjection {
-    func lineDescription(_ range: ReviewByteRange, side: CompareSide) -> String {
+    func lineDescription(_ range: ReviewByteRange, side: CompareSide, compact: Bool = false) -> String {
         let values = lines(side), name = side == .original ? "Original" : "Modified"
         func index(_ offset: Int) -> Int {
             var lo = 0, hi = values.count
@@ -21,14 +21,22 @@ extension CompareProjection {
                 ? String(format: "%@: before line %d.", name, at + 1)
                 : String(format: "%@: after line %d.", name, values.count)
         }
-        return String(format: "%@: lines %d to %d.", name, index(range.lower) + 1, index(range.upper))
+        let start = index(range.lower) + 1, end = index(range.upper)
+        if compact, start == end {
+            return String(format: Strings.text("comparison.summary.line", "%@: line %d."), name, start)
+        }
+        return String(format: "%@: lines %d to %d.", name, start, end)
     }
 }
 
 @MainActor enum CompareCommand: String, CaseIterable {
-    case previous, next, sideBySide, unified, linked, collapse, expandAll, whitespace, wrap, refresh, cancel
+    case previous, next, summarizeChanges, sideBySide, unified, linked, collapse, expandAll, whitespace, wrap, refresh,
+        cancel
     case chooseDestination, selectChanges, selectAllChanges, clearChangeSelection, applySelected, showDestination,
         exportPatch, copyPatch, sharePatch, shareSummary
+    static var viewCommands: [CompareCommand] {
+        [.sideBySide, .unified, .linked, .collapse, .expandAll, .whitespace, .wrap]
+    }
     static var mergeCommands: [CompareCommand] {
         [.chooseDestination, .selectChanges, .selectAllChanges, .clearChangeSelection, .applySelected, .showDestination]
     }
@@ -39,6 +47,7 @@ extension CompareProjection {
         switch self {
         case .previous: return "Previous Change"
         case .next: return "Next Change"
+        case .summarizeChanges: return Strings.text("comparison.summary.command", "Summarize Changes…")
         case .sideBySide: return "Side by Side"
         case .unified: return "Unified"
         case .linked: return "Linked Scrolling"
@@ -71,6 +80,7 @@ extension CompareProjection {
         switch self {
         case .previous: return "chevron.up"
         case .next: return "chevron.down"
+        case .summarizeChanges: return "text.magnifyingglass"
         case .sideBySide: return "rectangle.split.2x1"
         case .unified: return "list.bullet"
         case .linked: return "link"
@@ -159,6 +169,9 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     private enum TableRow { case segment(Int), fold(Int) }
     private var unifiedRows: [TableRow] = []
     private var changeTops: [Int: Int] = [:], changeTableRows: [Int: Int] = [:]
+    // Unified emits both halves of a replacement separately, including continuation rows.
+    private var replacementRows: [Int: Int] = [:]
+    private(set) var summarySheet: ComparisonSummarySheet?
     private var geometryStamp = UUID()
     private var pending: (CompareSource, CompareSource)?
     private var refreshing = false
@@ -640,6 +653,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         if a?.isStale == true || b?.isStale == true {
             clearRetry()
             outOfDate = true
+            summarySheet?.cancel()
             merge.sourceInvalidated()
             if isBusy {
                 cancel(nil)
@@ -654,6 +668,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     @objc func cancel(_ sender: Any?) {
         clearRetry()
         nextAllowance = .standard
+        summarySheet?.cancel()
         merge.cancelWork()
         token.cancel()
         worker?.cancel()
@@ -706,6 +721,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         rowIndices = []
         changeTops = [:]
         changeTableRows = [:]
+        replacementRows = [:]
         left.releaseContent()
         right.releaseContent()
         service?.closed(self)
@@ -960,6 +976,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         // Segments are bounded off-thread by CompareProjection. Fold lookup is binary;
         // no rows*folds scan and no multi-megabyte text layout on MainActor.
         var result: [TableRow] = [], emitted = Set<Int>(), tableChanges: [Int: Int] = [:], maxBytes = 0
+        var replacements: [Int: Int] = [:]
         for (index, segment) in p.segments.enumerated() {
             try valid()
             let row = p.unified[segment.unifiedRow]
@@ -974,6 +991,11 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
                 if emitted.insert(lo).inserted { result.append(.fold(lo)) }
             } else {
                 if let change = row.change, tableChanges[change] == nil { tableChanges[change] = result.count }
+                if let change = row.change, row.side == .modified, p.changes.blocks[change].kind == .modify,
+                    replacements[change] == nil
+                {
+                    replacements[change] = result.count
+                }
                 result.append(.segment(index))
                 maxBytes = max(maxBytes, segment.range.upper - segment.range.lower)
             }
@@ -985,6 +1007,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         try valid()
         unifiedRows = result
         changeTableRows = tableChanges
+        replacementRows = replacements
         let font = commonFont
         table.tableColumns.first?.width = max(
             1000, CGFloat(maxBytes + 120) * ("M" as NSString).size(withAttributes: [.font: font]).width)
@@ -1085,7 +1108,70 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
         navigation.select(change)
         announcePosition()
     }
-    private func announcePosition() {
+    private func summarizeChanges() {
+        guard let window, let projection else { return }
+        let stamp = generation, layout = geometryStamp
+        let sheet = ComparisonSummarySheet(projection: projection, current: navigation.current) {
+            [weak self] change, side in
+            guard let self else { return }
+            self.summarySheet = nil
+            guard !self.isClosed, let change, let side else { return }
+            guard self.generation == stamp, self.geometryStamp == layout, self.canSummarize,
+                self.revealSummary(change, side: side)
+            else {
+                self.showStatus(
+                    Strings.text(
+                        "comparison.summary.stale",
+                        "The comparison changed. Review the current comparison before following a link."))
+                return
+            }
+        }
+        summarySheet = sheet
+        sheet.present(on: window)
+    }
+
+    private var canSummarize: Bool {
+        // The document may survive after the view that supplied a selection has closed.
+        for source in [original, modified] {
+            if case .document(let input) = source?.input, input.selection != nil, !input.canRefresh { return false }
+        }
+        guard readyForMerge, merge.rawComparison, !merge.isBusy, merge.sheet == nil,
+            let p = projection, p.changes.completeness == .complete, !p.changes.blocks.isEmpty,
+            p.original.id == original?.snapshot.id, p.modified.id == modified?.snapshot.id
+        else { return false }
+        return true
+    }
+
+    private func revealSummary(_ index: Int, side: CompareSide) -> Bool {
+        guard let p = projection, p.changes.blocks.indices.contains(index), let top = changeTops[index]
+        else { return false }
+        let block = p.changes.blocks[index]
+        let span = side == .original ? block.original : block.modified
+        guard span.lower < span.upper, span.snapshot == p.snapshot(side).id else { return false }
+        let target = side == .modified && block.kind == .modify ? replacementRows[index] : changeTableRows[index]
+        guard let target, unifiedRows.indices.contains(target), case .segment(let segment) = unifiedRows[target]
+        else { return false }
+        let row = p.unified[p.segments[segment].unifiedRow]
+        guard row.change == index, row.side == side, p.lines(side)[row.line].range.lower == span.lower,
+            p.segments[segment].range.lower == span.lower
+        else { return false }
+        navigation.select(index)
+        if unifiedMode {
+            table.scrollColumnToVisible(0)
+            table.scroll(NSPoint(x: 0, y: table.visibleRect.minY))
+            window?.makeFirstResponder(table)
+        } else {
+            let pane = side == .original ? left : right
+            pane.setTop(top)
+            pane.setHorizontalOffset(0)
+            pane.layoutSubtreeIfNeeded()
+            window?.makeFirstResponder(pane.editor)
+        }
+        announcePosition(unifiedTarget: target)
+        return true
+    }
+
+    private func announcePosition(unifiedTarget: Int? = nil) {
         guard let current = navigation.current, let projection else { return }
         let block = projection.changes.blocks[current]
         let kind: String
@@ -1110,7 +1196,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             left.setTop(top)
             right.setTop(top)
         }
-        if unifiedMode, let row = changeTableRows[current] {
+        if unifiedMode, let row = unifiedTarget ?? changeTableRows[current] {
             table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             table.scrollRowToVisible(row)
         }
@@ -1129,6 +1215,7 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
             return
         }
         switch command {
+        case .summarizeChanges: summarizeChanges()
         case .next:
             navigation.move(next: true)
             announcePosition()
@@ -1208,6 +1295,8 @@ final class CompareController: NSWindowController, CompareWindowScope, NSWindowD
     }
     private func enabled(_ command: CompareCommand) -> Bool {
         guard !isClosed else { return false }
+        guard summarySheet == nil else { return false }
+        if command == .summarizeChanges { return window?.attachedSheet == nil && canSummarize }
         if command.isMergeCommand { return merge.canPerform(command) }
         if command == .cancel { return isBusy || arranging || merge.isBusy }
         guard !merge.isBusy, merge.sheet == nil else { return false }

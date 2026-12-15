@@ -632,6 +632,36 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                 "D1 retired-origin Refresh is disabled with a reason")
             bound.window?.close()
 
+            // Exercise a layout change while reviewing a selection independently of the
+            // Close Split command above. A sheet can take the key window during review.
+            let layout = try requireValue(origins.presentation, "149 selection presentation")
+            let unsplit = layout.sessionTab(documentID: origins.runtimeID, pinned: false)
+            try require(unsplit.split == nil, "149 capture a single-pane layout")
+            layout.clone(nil)
+            let selectedClone = try requireValue(layout.secondary, "149 selection clone")
+            _ = selectedClone.setSelectionAnchor(0, caret: 5)
+            let reviewInput = try CompareDocumentInput(selectedClone, selection: true)
+            let reviewPair = try await selectionService.open(
+                original: .document(reviewInput), modified: values("other"))
+            try await settled(reviewPair)
+            reviewPair.perform(.summarizeChanges)
+            let retired = try requireValue(reviewPair.summarySheet, "149 review before retiring selection")
+            retired.summarize.performClick(nil)
+            layout.restoreSessionTab(unsplit)
+            try require(
+                layout.secondary == nil && !EditorLifetime.isOpen(selectedClone)
+                    && retired.original.isEnabled && reviewPair.summarySheet === retired
+                    && retired.panel.sheetParent === reviewPair.window,
+                "149 actual selection clone retired while the original link was still offered")
+            retired.original.performClick(nil)
+            reviewPair.perform(.summarizeChanges)
+            check(
+                reviewPair.currentChange == nil && reviewPair.summarySheet == nil
+                    && reviewPair.original?.canRefresh == false
+                    && reviewPair.original?.snapshot.bytes == Data("first".utf8),
+                "149 retired clone refuses the link and reentry")
+            reviewPair.window?.close()
+
             let legacy = folder.appendingPathComponent("legacy.txt")
             try FileCodec.encode("price €\r\n", format: .init(encoding: .windows1252)).write(to: legacy)
             let encodings = service(),
@@ -1065,6 +1095,254 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
                 "D1 comparison has no document or main-window lifecycle")
             _ = NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil)
             check(routed.isClosed && route.isOpen, "D1 Command-W path closes comparison, preserving source document")
+            try await comparisonSummary()
         }
+    }
+
+    /// Catalog 149. Drive the owned sheet and real comparison renderers, including
+    /// the distinct Original and Modified segments of a single Unified change.
+    @MainActor private static func comparisonSummary() async throws {
+        let service = CompareService()
+        defer { service.windows.forEach { $0.window?.close() } }
+        let command = CompareCommand.summarizeChanges
+        let item = NSMenuItem(
+            title: command.title, action: #selector(CompareController.performCompareCommand(_:)), keyEquivalent: "")
+        item.representedObject = command.rawValue
+        let toolbar = NSToolbarItem(itemIdentifier: .init(command.rawValue))
+        @MainActor func snapshot(_ text: String) throws -> CompareInput {
+            .snapshot(try TextSnapshot(bytes: Data(text.utf8), source: .freeText(UUID()), label: "Review fixture"))
+        }
+        @MainActor func ready(_ owner: CompareController) async {
+            await waitUntil("149 current presentation") {
+                owner.window?.displayIfNeeded()
+                return owner.readyForMerge && owner.window?.attachedSheet == nil
+            }
+        }
+        @MainActor func key(_ text: String, _ code: UInt16, in panel: NSWindow, shift: Bool = false) throws -> NSEvent {
+            try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                    characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code),
+                "149 key event")
+        }
+        @MainActor func open(_ owner: CompareController) async throws -> ComparisonSummarySheet {
+            await ready(owner)
+            try require(owner.validateMenuItem(item) && owner.validateToolbarItem(toolbar), "149 command enabled")
+            owner.performCompareCommand(item)
+            let sheet = try requireValue(owner.summarySheet, "149 native summary sheet")
+            await waitUntil("149 focus the change list") {
+                owner.window?.attachedSheet === sheet.panel && sheet.panel.firstResponder === sheet.table
+            }
+            check(!owner.validateMenuItem(item) && !owner.validateToolbarItem(toolbar), "149 prevents reentry")
+            return sheet
+        }
+        @MainActor func choose(_ indices: IndexSet, in sheet: ComparisonSummarySheet) throws {
+            sheet.table.selectRowIndexes(indices, byExtendingSelection: false)
+            try require(
+                sheet.summarize.isEnabled && sheet.panel.performKeyEquivalent(with: key("\r", 36, in: sheet.panel)),
+                "149 Return reviews changes")
+            check(
+                sheet.table.numberOfRows == indices.count && !sheet.table.allowsMultipleSelection
+                    && sheet.table.selectedRow == 0 && sheet.table.accessibilityLabel() == "Selected changes",
+                "149 results contain only selected blocks and announce the new table scope")
+        }
+        let palette = CommandDiscovery()
+        let equal = try await service.open(original: snapshot("same"), modified: snapshot("same"))
+        await ready(equal)
+        check(
+            !equal.validateMenuItem(item) && !equal.validateToolbarItem(toolbar),
+            "149 identical captures disable summaries")
+        equal.window?.close()
+
+        let prefix = String(repeating: "a", count: 55)
+        let sample = try await service.open(original: snapshot(""), modified: snapshot(prefix + "e\u{301}end"))
+        await ready(sample)
+        let local = NSMenu()
+        item.target = sample
+        local.addItem(item)
+        let entry = try requireValue(palette.commands(in: local).first, "149 palette command")
+        try require(palette.perform(entry, in: local), "149 palette opens summary")
+        let added = try requireValue(sample.summarySheet, "149 sheet via palette")
+        local.removeItem(item)
+        item.target = nil
+        try choose(IndexSet(integer: 0), in: added)
+        check(
+            !added.original.isEnabled && added.detail.stringValue.contains(prefix)
+                && !added.detail.stringValue.contains(prefix + "e") && added.detail.stringValue.contains("…"),
+            "149 an excerpt ends before a composed character and disables the empty side")
+        added.modified.performClick(nil)
+        await ready(sample)
+        check(sample.currentChange == 0, "149 addition navigates with an entirely empty original")
+        sample.window?.close()
+        let shared = String(repeating: "abc", count: 50)
+        let later = try await service.open(original: snapshot(shared + "1"), modified: snapshot(shared + "2"))
+        await ready(later)
+        check(
+            later.projection?.summaryText(at: 0).contains("excerpts look the same") == true,
+            "149 identical prefixes disclose an unseen difference")
+        later.window?.close()
+
+        // A fold before a replacement, a repeated line, a continuation segment and a one-sided change at each end.
+        let common = String(repeating: "unchanged\r\n", count: 12)
+        var original = "retired\r\n" + common, modified = common
+        for n in 1...100 {
+            let anchor = "anchor \(n)\n"
+            original += anchor + (n == 100 ? String(repeating: "long ", count: 1024) : "before \(n)") + "\r\n"
+            modified += anchor + (n == 100 ? "cafe\u{301} 👩🏽‍💻\t\u{202E}text" : "after \(n)") + "\n"
+        }
+        original += "end\n"
+        modified += "end\nadded"
+        let pair = try await service.open(original: snapshot(original), modified: snapshot(modified))
+        await ready(pair)
+        let p = try requireValue(pair.projection, "149 read-only inputs")
+        try require(p.changes.blocks.count == 102, "149 bounded choice fixture")
+        check(
+            !pair.merge.canPerform(.selectChanges) && pair.merge.destination == nil,
+            "149 two read-only inputs without a merge target")
+        pair.perform(.collapse)
+        await ready(pair)
+        pair.perform(.unified)
+        let start = ProcessInfo.processInfo.systemUptime
+        let sheet = try await open(pair)
+        print("149 open to focused change list (ms)", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        check(
+            sheet.table.allowsMultipleSelection && sheet.table.accessibilityLabel() == "Changes"
+                && sheet.table.numberOfRows == 102 && sheet.table.selectedRow == 0, "149 initial accessible change list"
+        )
+        sheet.panel.sendEvent(try key("\t", 48, in: sheet.panel))
+        check(sheet.panel.firstResponder === sheet.cancelButton, "149 Tab reaches Cancel")
+        sheet.panel.sendEvent(try key("\t", 48, in: sheet.panel, shift: true))
+        check(sheet.panel.firstResponder === sheet.table, "149 reverse Tab returns to list")
+        sheet.table.deselectAll(nil)
+        check(!sheet.summarize.isEnabled, "149 no selection cannot produce a summary")
+        sheet.table.selectRowIndexes(IndexSet(integersIn: 0..<101), byExtendingSelection: false)
+        check(!sheet.summarize.isEnabled, "149 rejects 101 changes")
+        sheet.table.selectRowIndexes(IndexSet(integersIn: 1...100), byExtendingSelection: false)
+        check(sheet.summarize.isEnabled, "149 accepts 100 changes including one beyond the first 100")
+        let clock = ProcessInfo.processInfo.systemUptime
+        let total = (1...100).reduce(0) { $0 + p.summaryText(at: $1).utf8.count }
+        print(
+            "149 describe 100 selected changes (ms)", (ProcessInfo.processInfo.systemUptime - clock) * 1000,
+            "UTF8 bytes", total)
+        let chosen = IndexSet([0, 100, 101])
+        sheet.table.selectRowIndexes(chosen, byExtendingSelection: false)
+        try recordReviewAppearances(sheet.panel, as: "149-selection")
+        try choose(chosen, in: sheet)
+        check(
+            sheet.detail.stringValue.hasPrefix("Removed") && sheet.original.isEnabled && !sheet.modified.isEnabled,
+            "149 removal links only to Original")
+        sheet.panel.sendEvent(try key("\u{f701}", 125, in: sheet.panel))
+        check(
+            sheet.table.selectedRow == 1 && NativeFixtureEnvironment.announcements.last == sheet.detail.stringValue,
+            "149 Down Arrow updates the result and announces its description")
+        sheet.table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        check(
+            sheet.detail.stringValue.hasPrefix("Added") && !sheet.original.isEnabled && sheet.modified.isEnabled,
+            "149 addition links only to Modified")
+        sheet.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let detail = sheet.detail.stringValue
+        check(
+            detail == p.summaryText(at: 100) && detail.hasPrefix("Replaced") && detail.contains("213")
+                && detail.contains("212")
+                && detail.contains("…") && detail.contains("\\u{202E}") && detail.contains("\\t")
+                && !detail.contains("\u{202E}") && !detail.contains("\t") && detail.utf8.count < 4096
+                && sheet.original.isEnabled && sheet.modified.isEnabled,
+            "149 replacement shows both actual ranges and bounded, escaped samples")
+        try recordReviewAppearances(sheet.panel, as: "149-summary")
+        sheet.back.performClick(nil)
+        check(sheet.table.selectedRowIndexes == chosen, "149 Back retains the reviewed subset")
+        try choose(IndexSet(integer: 100), in: sheet)
+        sheet.modified.performClick(nil)
+        await ready(pair)
+        @MainActor func verifyJump(_ expected: String) throws {
+            let table = pair.unifiedTableView
+            try require(table.selectedRow >= 0, "149 Unified selects a source segment")
+            let cell = try requireValue(
+                table.view(atColumn: 0, row: table.selectedRow, makeIfNecessary: true), "149 selected source row")
+            check(
+                pair.currentChange == 100 && cell.accessibilityLabel()?.contains(expected) == true
+                    && cell.accessibilityLabel()?.contains("(continued)") == false,
+                "149 Unified reveals first segment on \(expected)")
+        }
+        try verifyJump("Modified line 212")
+        let other = try await open(pair)
+        try choose(IndexSet(integer: 100), in: other)
+        other.original.performClick(nil)
+        await ready(pair)
+        try verifyJump("Original line 213")
+        pair.perform(.sideBySide)
+        pair.perform(.wrap)
+        for side in [CompareSide.original, .modified] {
+            let picker = try await open(pair)
+            try choose(IndexSet(integer: 50), in: picker)
+            let pane = side == .original ? pair.left : pair.right
+            (side == .original ? picker.original : picker.modified).performClick(nil)
+            await ready(pair)
+            await waitUntil("149 focus requested comparison pane") {
+                (pair.window?.firstResponder as? NSView)?.isDescendant(of: pane.editor) == true
+            }
+            check(pair.currentChange == 50 && pane.top > 0, "149 wrapped side-by-side jump reveals the selected change")
+        }
+        check(
+            pair.left.editor.utf8Data == Data(original.utf8) && pair.right.editor.utf8Data == Data(modified.utf8)
+                && pair.merge.selectedBlocks.isEmpty && pair.merge.destination == nil,
+            "149 navigation keeps exact bytes and merge state")
+        let resized = try await open(pair)
+        try choose(IndexSet(integer: 1), in: resized)
+        pair.requestGeometry()
+        resized.modified.performClick(nil)
+        await ready(pair)
+        check(pair.currentChange == 50, "149 rejects a link after layout invalidation")
+        pair.window?.close()
+
+        let doc = DocumentFactory.makeUntitled(display: false, populate: { $0.editor.text = "one\nkeep\ntwo\n" })
+        defer { doc.close() }
+        let editor = doc.editor
+        editor.resetUndoHistory()
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        editor.replaceSelection("edit ")
+        let before = editor.utf8Data, revision = editor.revision, selection = editor.selectionSnapshot
+        let live = try await service.open(
+            original: .document(CompareDocumentInput(editor)), modified: snapshot("first\nkeep\nsecond\n"))
+        await ready(live)
+        try require(
+            live.merge.chooseDestination(.original) && live.merge.setSelection([0]), "149 existing merge choice")
+        let selectionRevision = live.merge.selectionRevision
+        let review = try await open(live)
+        try choose(IndexSet(integer: 1), in: review)
+        _ = review.panel.performKeyEquivalent(with: try key("\r", 36, in: review.panel))
+        check(
+            live.summarySheet === review && !live.merge.canPerform(.applySelected),
+            "149 Return cannot merge from a summary")
+        let stop = ProcessInfo.processInfo.systemUptime
+        try require(
+            review.panel.performKeyEquivalent(with: key("\u{1b}", 53, in: review.panel)), "149 Escape cancels review")
+        await ready(live)
+        print("149 Escape to detached sheet (ms)", (ProcessInfo.processInfo.systemUptime - stop) * 1000)
+        check(
+            live.summarySheet == nil && live.merge.selectedBlocks == [0]
+                && live.merge.selectionRevision == selectionRevision
+                && live.merge.canPerform(.applySelected) && editor.utf8Data == before && editor.revision == revision
+                && editor.selectionSnapshot == selection,
+            "149 Cancel preserves an independent merge intent, document and editor selection")
+        let stale = try await open(live)
+        try choose(IndexSet(integer: 1), in: stale)
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(editor.text == "one\nkeep\ntwo\n", "149 earlier edit is still the next Undo")
+        live.pollSources()
+        await waitUntil("149 stale review dismissed") { live.summarySheet == nil && live.window?.attachedSheet == nil }
+        check(live.outOfDate && !live.validateMenuItem(item), "149 edit disables stale review")
+        live.perform(.refresh)
+        await ready(live)
+        stale.modified.performClick(nil)
+        check(
+            live.projection?.changes.blocks.count == 2 && live.currentChange == nil,
+            "149 retained link cannot navigate a fresh comparison with the same block count")
+        let closing = try await open(live)
+        live.window?.close()
+        check(
+            live.isClosed && live.summarySheet == nil && closing.panel.sheetParent == nil,
+            "149 closing a comparison releases its summary")
     }
 }

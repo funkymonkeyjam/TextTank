@@ -329,6 +329,10 @@ struct CommandRecents: Equatable {
                 let identity: [String]
                 if route.starts(with: ["File", "External Changes"]) || selector == "duplicateAsUntitled:" {
                     identity = ["File", item.title]
+                } else if selector == "performCompareCommand:", route.first == "Compare",
+                    let command = CompareCommand(rawValue: object), CompareCommand.viewCommands.contains(command)
+                {
+                    identity = ["Compare", item.title]
                 } else if selector == "complete" {
                     identity = ["Edit", item.title]
                 } else if route.starts(with: ["Edit", "Copy Options"]) {
@@ -355,6 +359,11 @@ struct CommandRecents: Equatable {
                     let view = tab.activeEditor
                     scope =
                         "\(ObjectIdentifier(view)):\(doc.loadEpoch):\(view.revision):\(view.selectionAnchor):\(view.selectionCaret):\(doc.proofreading.generation)"
+                }
+                if enabled, selector == "performCompareCommand:", object == CompareCommand.summarizeChanges.rawValue,
+                    let owner = target as? CompareController ?? CompareController.key
+                {
+                    scope = owner.comparisonStamp.uuidString
                 }
                 // DS-20: the key shown is the one the menu item has now, including a shortcut
                 // assigned in Settings. The menu that holds the command is the secondary text.
@@ -404,6 +413,12 @@ struct CommandRecents: Equatable {
         {
             switch command {
             case .applySelected: return ("Reads selected differences • Changes the destination editor", nil)
+            case .summarizeChanges:
+                return (
+                    Strings.text(
+                        "comparison.summary.discovery",
+                        "Review selected differences locally and go to the captured lines"), nil
+                )
             case .sharePatch, .shareSummary:
                 return ("Reviews the full comparison before choosing a sharing destination", nil)
             case .copyPatch: return ("Reads comparison • Writes clipboard", nil)

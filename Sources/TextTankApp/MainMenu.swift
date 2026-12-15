@@ -477,13 +477,23 @@ extension AppDelegate {
             title: "Compare with Earlier Version…", action: #selector(TextDocument.compareWithEarlierVersion(_:)))
         compare.addMainItems(to: menu)
         menu.addItem(title: "Clear Local History…", action: #selector(clearLocalHistory(_:)), target: self)
-        for command in CompareCommand.allCases where !command.isMergeCommand {
-            // Moving between changes, the view choices, then the comparison itself.
-            if [.previous, .sideBySide, .refresh].contains(command) { menu.addItem(.separator()) }
-            menu.addItem(
-                title: command.title, action: #selector(CompareController.performCompareCommand(_:)),
-                fallback: command.defaultMenuShortcut, target: command.defaultMenuShortcut == nil ? nil : self,
-                representedObject: command.rawValue)
+        // DS-23. Keep review beside navigation and the seven display commands together.
+        for (group, commands) in [
+            (nil as String?, [CompareCommand.previous, .next, .summarizeChanges]),
+            (
+                Strings.text("comparison.summary.view", "Comparison View"),
+                CompareCommand.viewCommands
+            ),
+            (nil, [.refresh, .cancel])
+        ] {
+            menu.addItem(.separator())
+            let destination = group.map { menu.addSubmenu(titled: $0) } ?? menu
+            for command in commands {
+                destination.addItem(
+                    title: command.title, action: #selector(CompareController.performCompareCommand(_:)),
+                    fallback: command.defaultMenuShortcut, target: command.defaultMenuShortcut == nil ? nil : self,
+                    representedObject: command.rawValue)
+            }
         }
         menu.addItem(.separator())
         for (title, commands) in [

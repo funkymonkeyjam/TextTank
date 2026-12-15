@@ -125,7 +125,7 @@ import EditorBridge
             parentByteLength: parent.bytes.count, selected: selectedBlocks)
     }
     func canPerform(_ command: CompareCommand) -> Bool {
-        guard let comparison, !comparison.isClosed else { return false }
+        guard let comparison, !comparison.isClosed, comparison.summarySheet == nil else { return false }
         if command == .showDestination {
             guard !isBusy, let side = destination, let input = input(side),
                 let (doc, _) = try? input.capture.resolve()
