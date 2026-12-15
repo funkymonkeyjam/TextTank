@@ -302,3 +302,7 @@ Use Find → Review Annotations… to save local private comments on exact Sourc
 ### Open With (028)
 
 Use File → Document → Open With… to choose a compatible recipient for the saved file or a separate copy of current edits. Check the path before handing it off. Follow [the walkthrough](OpenWith.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Recognize Table (078)
+
+Use Edit → Typing → Recognize Table… to review a local photo, correct identified cells and insert Markdown or TSV in one Undo step. Follow [the walkthrough](PhotoTable.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

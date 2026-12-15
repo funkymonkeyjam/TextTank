@@ -349,7 +349,7 @@ struct CommandRecents: Equatable {
                 if enabled,
                     [
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
-                        "collectExcerpt:", "reviewExcerpts:", "extractScreenshotText:"
+                        "collectExcerpt:", "reviewExcerpts:", "extractScreenshotText:", "recognizePhotoTable:"
                     ]
                     .contains(selector),
                     let tab = target as? EditorWindowController,
@@ -504,6 +504,10 @@ struct CommandRecents: Equatable {
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)
         case "copy:": return ("Reads selection • Writes clipboard", nil)
         case "paste:": return ("Reads clipboard • Changes editor text", nil)
+        case "recognizePhotoTable:":
+            return (
+                Strings.text("photoTable.scope", "Review a local table image before inserting Markdown or TSV"), nil
+            )
         case "extractScreenshotText:":
             return (
                 Strings.text(

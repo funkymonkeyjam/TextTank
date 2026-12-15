@@ -1044,3 +1044,7 @@ ReviewAnnotationsPanel and ReviewAnnotationStore share the range-link validator 
 ### Open With (028)
 
 OpenWithFiles validates document bytes and installed app identity. OpenWithReview revalidates the capture. No automatic deletion after launch or Quit. Show Copies in Finder allows manual management after outside editing ends.
+
+### Recognize Table (078)
+
+PhotoTable uses Vision document cells with structured coordinates and the bounded screenshot decoder. PhotoTableReview keeps corrections local. PasteInsertion validates the original editor revision, selection, format and encoding before a single replacement.

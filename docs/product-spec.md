@@ -271,3 +271,7 @@ Use Find → Review Annotations… to save local private comments on exact Sourc
 ## Open With (028)
 
 Use File → Document → Open With… to choose a compatible recipient for the saved file or a separate copy of current edits. Check the path before handing it off. [Workflow and limits](OpenWith.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Recognize Table (078)
+
+Use Edit → Typing → Recognize Table… to review a local photo, correct identified cells and insert Markdown or TSV in one Undo step. [Workflow and limits](PhotoTable.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

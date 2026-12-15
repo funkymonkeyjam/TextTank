@@ -17485,6 +17485,259 @@
           }
         }
       }
+    },
+    "photoTable.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review a local table image before inserting Markdown or TSV"
+          }
+        }
+      }
+    },
+    "photoTable.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognize Table…"
+          }
+        }
+      }
+    },
+    "photoTable.structure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a clear photo of one table with 2–12 columns, 2–40 rows and no merged cells."
+          }
+        }
+      }
+    },
+    "photoTable.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use one line per cell without tabs. Keep each cell within 1,024 bytes and the table within 64 KiB."
+          }
+        }
+      }
+    },
+    "photoTable.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognize Table"
+          }
+        }
+      }
+    },
+    "photoTable.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local PNG or JPEG of one table to review on this Mac."
+          }
+        }
+      }
+    },
+    "photoTable.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognize Table"
+          }
+        }
+      }
+    },
+    "photoTable.header": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use First Row as Header"
+          }
+        }
+      }
+    },
+    "photoTable.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the table on this Mac…"
+          }
+        }
+      }
+    },
+    "photoTable.status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table recognition"
+          }
+        }
+      }
+    },
+    "photoTable.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original table photo"
+          }
+        }
+      }
+    },
+    "photoTable.grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized rows. Choose a row and column to edit a cell."
+          }
+        }
+      }
+    },
+    "photoTable.chooseColumn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Column to edit"
+          }
+        }
+      }
+    },
+    "photoTable.output": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output format"
+          }
+        }
+      }
+    },
+    "photoTable.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cell value"
+          }
+        }
+      }
+    },
+    "photoTable.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Check” flags blank, numeric or uncertain cells. Verify all cells. TSV keeps every row and spreadsheet apps may run formulas."
+          }
+        }
+      }
+    },
+    "photoTable.column": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Column %ld"
+          }
+        }
+      }
+    },
+    "photoTable.coordinate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Row %ld, column %ld"
+          }
+        }
+      }
+    },
+    "photoTable.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Original reading: %@"
+          }
+        }
+      }
+    },
+    "photoTable.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty"
+          }
+        }
+      }
+    },
+    "photoTable.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check · %@"
+          }
+        }
+      }
+    },
+    "photoTable.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Row %ld, column %ld, %@"
+          }
+        }
+      }
+    },
+    "photoTable.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Recognized Table"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
