@@ -623,7 +623,21 @@ private final class CompareFailingEngine: ReviewDiffing, @unchecked Sendable {
             bound.perform(.summarizeChanges)
             let retired = try requireValue(bound.summarySheet, "149 review before retiring selection")
             retired.summarize.performClick(nil)
+            // A Compare sheet can become key even when its parent started offscreen.
+            // Close Split belongs to the workspace and must run with that window key.
+            let workspace = try requireValue(host.window, "149 owned workspace")
+            let wasVisible = workspace.isVisible
+            workspace.makeKeyAndOrderFront(nil)
+            _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+            workspace.makeKeyAndOrderFront(nil)
+            await waitUntil("149 workspace owns Close Split") {
+                workspace.isKeyWindow && !CompareCommandScope.blocksWorkspace
+            }
             origins.presentation?.closeSplit(nil)
+            try require(
+                origins.presentation?.secondary == nil && !EditorLifetime.isOpen(origin),
+                "149 the actual selection clone retired before following its link")
+            if !wasVisible { workspace.orderOut(nil) }
             retired.original.performClick(nil)
             bound.perform(.summarizeChanges)
             check(
