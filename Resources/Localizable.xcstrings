@@ -18091,17 +18091,6 @@
         }
       }
     },
-    "detection.addressHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check the street, apartment and postal code before copying."
-          }
-        }
-      }
-    },
     "detection.phoneHint": {
       "extractionState": "manual",
       "localizations": {
