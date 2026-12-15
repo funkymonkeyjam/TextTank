@@ -345,7 +345,7 @@ struct CommandRecents: Equatable {
                 if enabled,
                     [
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
-                        "collectExcerpt:", "reviewExcerpts:"
+                        "collectExcerpt:", "reviewExcerpts:", "extractScreenshotText:"
                     ]
                     .contains(selector),
                     let tab = target as? EditorWindowController,
@@ -482,6 +482,11 @@ struct CommandRecents: Equatable {
         case "cut:": return ("Reads selection • Changes editor text and clipboard", nil)
         case "copy:": return ("Reads selection • Writes clipboard", nil)
         case "paste:": return ("Reads clipboard • Changes editor text", nil)
+        case "extractScreenshotText:":
+            return (
+                Strings.text(
+                    "screenshot.scope", "Reviews text recognized on this Mac from a chosen image before insertion"), nil
+            )
         case "pasteWebLink:": return ("Reads a clipboard web URL • Inserts a Markdown link", nil)
         case "pasteWithPreview:": return ("Reviews a clipboard format before inserting its converted text", nil)
         case "undo:", "redo:": return ("Reads edit history • Changes active text", nil)

@@ -17,6 +17,15 @@ Stop any macro recording, then place the caret in a writable document or select 
 
 Choose Insert or Replace Selection to apply the text in one edit and keep the revised list. Command-Z undoes the document edit. Done keeps list changes without inserting. Cancel or Escape abandons the list changes. To empty the list, choose Clear All and then Done. Quitting also clears the list. Inserted text stays in its document and follows the usual save and recovery settings.
 
+Extracting text from a screenshot
+In writable Source, place the caret or select one passage to replace. Stop any macro recording. Choose Edit → Typing → Extract Screenshot Text… and choose a PNG or JPEG already on this Mac. TextTank uses Vision on your Mac. First use may take a moment. Stop leaves the document untouched.
+
+Use Previous and Next to compare image lines with the original reading. “Check line” flags lower confidence for a whole line or any quick reading. For a wide line, scroll sideways or Tab to the image and use the Left and Right Arrow keys. Full Image shows the layout. Text can be missed, read incorrectly or appear out of order, especially in columns. Check every number, name and command, even when no line is flagged. Language support varies. If accurate recognition cannot run, TextTank tries quick recognition and labels the result. It supports fewer languages and can drop spaces.
+
+Correct the recognized text in the lower field. Changes there have their own Undo. Choose Insert or Replace Selection to apply one edit using the document’s line endings. Cancel or Escape leaves Source unchanged. If Source changes, cancel and try again.
+
+Use a single still image up to 16 MiB and 16 million pixels, with each side at most 8,192 pixels. Crop larger images before choosing them. Keep the text within 256 lines and 64 KiB in UTF-8 including line endings. TextTank keeps no screenshot history. Inserted text becomes part of the document and its usual recovery and save history.
+
 Collecting passages in a file
 Select a passage and choose File → Append Selection to File…. Pick an existing text file, such as Research Notes.md. TextTank adds the passage on a new line at the end and keeps your place in the source. A clean destination is saved immediately. If its tab already has unsaved edits, the passage joins those edits. Use Command-S in that tab when you are ready. Undo in the destination removes the append in one step. Select Keep as a favorite in the file picker to keep up to eight destinations. On the next append, check the path and choose Append. Choose Other File lets you browse again. Remove Favorite removes the shortcut from the list.
 

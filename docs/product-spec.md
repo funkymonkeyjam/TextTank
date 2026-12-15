@@ -251,3 +251,7 @@ For a new Reminders export from an automation, Markdown or suggested prose, choo
 ## Portable snippets and rules (128)
 
 Tools → Automations → Export Snippets and Automations… transfers selected saved snippets and declarative workflows to a new plain JSON file. Import Snippets and Automations… offers a comparison and adds only deliberately included copies. All choices begin off. Never replace a local item, run a tool, infer a Reminders destination, carry over a key assignment, send data, synchronize or include local examples. Preserve byte-exact text, prompts, input and output. New workflows use preview and fresh IDs. Even one writable list requires a deliberate first choice. DS-20–26, DS-41–45, DS-52, DS-70–74, DS-90–97, DS-100–101 and DS-107 apply.
+
+## Extract screenshot text (076)
+
+Edit → Typing → Extract Screenshot Text… accepts one explicitly chosen local still PNG or JPEG. Review the recognized text beside the image, compare individual lines, correct it and explicitly insert or replace one selection. The command palette uses the captured Source scope. One Undo reverses the edit. Stop and Cancel preserve the original. No capture, automatic sharing, clipboard monitoring, camera or table reconstruction. Ordinary Paste stays unchanged.
