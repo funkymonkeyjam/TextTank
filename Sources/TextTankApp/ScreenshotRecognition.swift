@@ -157,7 +157,7 @@ enum ScreenshotRecognition {
 
     /// DS-97. Suppress materialization throughout the synchronous read. Check the descriptor and
     /// name again and compare actual bytes for recent writes on filesystems with coarse timestamps.
-    private static func load(_ url: URL) throws -> Data {
+    static func load(_ url: URL) throws -> Data {
         try WorkspaceStore.validateLocalURL(url)
         let path = FileResidency.noFollowPath(url.path)
         guard FileResidency.onLocalMount(path) else { throw Failure.unavailable }

@@ -1461,6 +1461,10 @@ extension DocumentChecks {
             accounted += identities([
                 ["action": "showDailyTasks:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
                 ["action": "openWith:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
+                [
+                    "action": "recognizePhotoTable:", "object": "", "key": "", "modifiers": "1048576",
+                    "target": "responder"
+                ],
                 ["action": "findBacklinks:", "object": "", "key": "", "modifiers": "1048576", "target": "responder"],
                 [
                     "action": "repairMarkdownLinks:", "object": "", "key": "", "modifiers": "1048576",

@@ -2124,11 +2124,20 @@
     "title" : "Extract Screenshot Text…"
   },
   {
-    "action" : "manageSnippets:",
+    "action" : "recognizePhotoTable:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "2.23.8",
+    "target" : "responder",
+    "title" : "Recognize Table…"
+  },
+  {
+    "action" : "manageSnippets:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "2.23.9",
     "target" : "explicit",
     "title" : "Manage Snippets…"
   },
@@ -2137,7 +2146,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "2.23.9",
+    "position" : "2.23.10",
     "target" : "explicit",
     "title" : "Emoji & Symbols"
   },

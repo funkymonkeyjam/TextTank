@@ -64,7 +64,9 @@ import AppKit
     }
     func note(_ text: String) { add(NSTextField(wrappingLabelWithString: text)) }
     @discardableResult func field(_ title: String, value: String, identifier: String) -> NSTextField {
-        let field = NSTextField(string: value)
+        field(title, control: NSTextField(string: value), identifier: identifier)
+    }
+    @discardableResult func field(_ title: String, control field: NSTextField, identifier: String) -> NSTextField {
         field.identifier = NSUserInterfaceItemIdentifier(identifier)
         let caption = NSTextField(labelWithString: title)
         ControlPresentation.label(Strings.formAction(title, scope: window.title), control: field, caption: caption)

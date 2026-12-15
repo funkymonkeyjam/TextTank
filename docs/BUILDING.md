@@ -210,3 +210,7 @@ Use Tests/ReviewAnnotationsChecks.swift via scripts/test-documents.sh after the 
 ## Open With (028)
 
 Use Tests/OpenWithChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Recognize Table (078)
+
+Use Tests/PreviewNativeChecks.swift via scripts/test-preview-ui.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.

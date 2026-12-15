@@ -385,6 +385,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Paste Web Link") { try pasteWebLink(root: root) }
         Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
         Checks.section("Screenshot recognition") { try ScreenshotRecognitionChecks.run(root: root) }
+        Checks.section("Photo table review") { try photoTableReview(root: root) }
         Checks.section("Screenshot review") { try screenshotReview(root: root) }
         Checks.section("Collect and review excerpts") { try collectExcerpts(root: root) }
         Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
@@ -1077,6 +1078,142 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         cancel?.performClick(nil)
         wait("preview review canceled") { window.attachedSheet == nil }
         check(editor.revision == revision && editor.text == "before after\r\n", "Cancel preserves document bytes")
+    }
+
+    private static func photoTableReview(root: URL) throws {
+        let original = "ABC old\r\n"
+        let (doc, tab) = try open("grid.txt", original, in: root.appendingPathComponent("table-photo"))
+        let parent = try requireValue(tab.hostWindow, "078 parent")
+        let editor = tab.activeEditor
+        defer {
+            FormPanel.visible.first { $0.window === parent.attachedSheet }?.close()
+            doc.close()
+        }
+        let bitmap = try requireValue(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 5, pixelsHigh: 5, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32)?.cgImage,
+            "078 image")
+        let titles = ["Code", "Qty", "Price"]
+        let grid = try PhotoTable.extract(bitmap, height: 2, width: 3) { r, c in
+            if r == 0 { return (titles[c], 1) }
+            if c == 1 { return nil }
+            return (c == 0 ? "0012" : "19,50", 0.5)
+        }
+        check(grid.rows[1].allSatisfy(\.uncertain), "078 uncertainty includes blanks, numbers and low confidence")
+        check(
+            try grid.output(markdown: false, header: false, newline: "\r\n") == "Code\tQty\tPrice\r\n0012\t\t19,50",
+            "078 empty middle, decimal comma and leading zeros")
+        check(
+            try grid.output(markdown: true, header: true, newline: "\n").hasPrefix("| Code | Qty | Price |\n| --- |"),
+            "078 Markdown first row")
+        check(
+            try grid.output(markdown: true, header: false, newline: "\n").hasPrefix("|  |  |  |\n| --- |"),
+            "078 data under empty header")
+        do {
+            _ = try PhotoTable.extract(bitmap, height: 41, width: 2) { _, _ in nil }
+            check(false, "078 oversize")
+        } catch PhotoTable.Failure.structure { check(true, "078 bounded grid") }
+        do {
+            try PhotoTable.validate("A\tB")
+            check(false, "078 tab")
+        } catch PhotoTable.Failure.text { check(true, "078 cannot move columns with tabs") }
+        var composed = grid
+        try composed.correct(row: 1, column: 0, value: "\"\u{301}A")
+        let tsv = try composed.output(markdown: false, header: true, newline: "\n")
+        check(
+            tsv.utf8.elementsEqual("Code\tQty\tPrice\n\"\"\"\u{301}A\"\t\t19,50".utf8),
+            "078 composed quote uses literal TSV bytes")
+        let pipes = try composed.output(markdown: true, header: true, newline: "\n")
+        check(pipes.hasSuffix("| \"\u{301}A |  | 19,50 |"), "078 composed quote preserves Markdown columns")
+        let quoted = try PhotoTable.extract(bitmap, height: 32, width: 2) { _, _ in
+            (String(repeating: "\"", count: 1023), 1)
+        }
+        do {
+            _ = try quoted.output(markdown: false, header: false, newline: "\r\n")
+            check(false, "078 quote expansion")
+        } catch PhotoTable.Failure.text { check(true, "078 rejects expanded output beyond limit") }
+        var corrected = grid
+        do {
+            try corrected.correct(row: 1, column: 0, value: String(repeating: "x", count: 1025))
+            check(false, "078 long correction")
+        } catch PhotoTable.Failure.text {
+            check(corrected.rows[1][0].value == "0012", "078 invalid correction keeps prior value")
+        }
+        func start(_ delay: Bool = false) throws -> PhotoTableReview {
+            _ = parent.makeFirstResponder(editor.rotorTextView)
+            try require(editor.setSelectionAnchor(7, caret: 4), "078 reversed selection")
+            let target = try requireValue(PasteInsertion(tab, markdown: false), "078 insertion")
+            let pane = PhotoTableReview(tab, target)
+            pane.show(in: parent) {
+                if delay { try? await Task.sleep(nanoseconds: 150_000_000) }
+                return grid
+            }
+            if !delay { try require(wait("078 table") { pane.result != nil }, "078 editable grid") }
+            return pane
+        }
+        func press(_ pane: PhotoTableReview, _ name: String) throws {
+            let content = try requireValue(pane.form.window.contentView, "078 content")
+            func buttons(_ view: NSView) -> [NSButton] {
+                [view as? NSButton].compactMap { $0 } + view.subviews.flatMap(buttons)
+            }
+            let button = try requireValue(
+                buttons(content).first { $0.identifier?.rawValue == "photoTable." + name }, "078 " + name)
+            try require(button.isEnabled, "078 enabled " + name)
+            button.performClick(nil)
+        }
+        let stopped = try start(true)
+        try press(stopped, "cancel")
+        try require(wait("078 Stop") { parent.attachedSheet == nil }, "078 Stop closed")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        check(stopped.result == nil && editor.utf8Data == Data(original.utf8), "078 late reading discarded")
+        let stale = try start()
+        _ = editor.setSelectionAnchor(0, caret: 0)
+        try press(stale, "insert")
+        check(
+            editor.utf8Data == Data(original.utf8) && parent.attachedSheet === stale.form.window,
+            "078 stale target refused")
+        try press(stale, "cancel")
+        try require(wait("078 stale") { parent.attachedSheet == nil }, "078 stale canceled")
+        let pane = try start()
+        let sheet = pane.form.window
+        func key(_ code: UInt16, _ value: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            sheet.sendEvent(
+                try requireValue(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags,
+                        timestamp: 0, windowNumber: sheet.windowNumber, context: nil, characters: value,
+                        charactersIgnoringModifiers: value, isARepeat: false, keyCode: code), "image key"))
+        }
+        try recordReviewAppearances(sheet, as: "078-table")
+        _ = sheet.makeFirstResponder(pane.table)
+        try key(48, "\t")
+        check(sheet.firstResponder === pane.column, "078 Tab to column")
+        try key(48, "\t", .shift)
+        check(sheet.firstResponder === pane.table, "078 reverse Tab to grid")
+        pane.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try require(pane.form.window.makeFirstResponder(pane.correction), "078 keyboard correction")
+        let field = try requireValue(pane.correction.currentEditor() as? NSTextView, "078 editor")
+        check(pane.correction.accessibilityLabel()?.contains("Row 2, column 1") == true, "078 spoken coordinate")
+        check(
+            !field.isAutomaticQuoteSubstitutionEnabled && !field.isAutomaticTextReplacementEnabled,
+            "078 literal corrections")
+        field.insertText("\"--", replacementRange: NSRange(location: 0, length: 4))
+        check(field.string == "\"--" && pane.result?.rows[1][0].value == "\"--", "078 first edit stays literal")
+        field.insertText("0012", replacementRange: NSRange(location: 0, length: 3))
+        field.insertText(String(repeating: "X", count: 1025), replacementRange: NSRange(location: 0, length: 4))
+        check(
+            pane.result?.rows[1][0].value == "0012" && field.string == "0012",
+            "078 reject oversized field text without losing original")
+        field.insertText("0007", replacementRange: NSRange(location: 0, length: 4))
+        check(
+            pane.result?.rows[1][0].value == "0007" && pane.result?.rows[1][0].original == "0012",
+            "078 review separate from original")
+        try press(pane, "insert")
+        try require(wait("078 insert") { parent.attachedSheet == nil }, "078 insert completed")
+        check(editor.utf8Data == Data("ABC Code\tQty\tPrice\r\n0007\t\t19,50\r\n".utf8), "078 edited TSV inserted")
+        editor.executeCommand(undo)
+        check(editor.utf8Data == Data(original.utf8), "078 one Undo restores selection bytes")
     }
 
     private static func screenshotReview(root: URL) throws {
