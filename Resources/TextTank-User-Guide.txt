@@ -326,6 +326,12 @@ To drag an excerpt, select up to 32 KiB of source and choose File → Share → 
 
 To create a file from one Source selection up to 32 KiB, choose File → Share → Drag Selection as File…. Choose Plain Text (.txt) or Markdown (.md). Check the suggested filename, which can include the first selected heading. Drag the file icon to a folder in Finder, or choose Save… and enter a new name. Both formats keep the selected UTF-8 text and line endings.
 
+To review a few differences, choose Compare → Summarize Changes…. Select up to 100 changes with Shift or Command-click, then choose Summarize. Use the arrow keys to read each result. Back keeps your choices. Escape closes the review.
+
+Show Original or Show Modified takes you to the first affected line on that side. An addition has only modified lines and a removal has only original lines. Line numbers refer to the captured comparison, including when you compared selections. Use Refresh Comparison if the source changed. The commands for Unified, Side by Side and other display options are under Compare → Comparison View.
+
+Check the lines themselves. An ellipsis after a quote means more text follows. The summary shows tabs as \t and line endings as \r or \n. Two excerpts can look alike even when their source bytes differ. The review stays on this Mac and never selects, applies or sends changes for you.
+
 In a comparison, choose Compare → Patch → Share Unified Patch… or Share Change Summary…. Review the contents before choosing a destination. Both cover all changes, including unchecked blocks. The patch can include three unchanged lines on either side of each change. The summary counts all changes and lists locations for the first 100. A patch above the 256 KiB sharing limit can still be exported using Export Unified Patch… within the existing export limits.
 
 Working with folders, tabs and bookmarks

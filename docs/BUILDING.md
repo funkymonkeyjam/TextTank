@@ -194,3 +194,7 @@ For 122 Availability status, run `scripts/test-documents.sh` after the Debug bui
 ## Extract screenshot text (076)
 
 Run scripts/test-preview-ui.sh and scripts/test-documents.sh after a Debug build. ScreenshotRecognitionChecks generates local synthetic images and measures a real Vision request. A new isolated home may need time to initialize the framework. Inspect the reported recognition mode. If the accurate request cannot run, the same synthetic image still has to yield a real reading through the fast request. PreviewNativeChecks separately supplies deterministic readings to test the review, late results, correction limits, stale destinations, recording, termination, encoding and Undo. DocumentPinningChecks and the menu fixture cover command placement. These checks do not establish recognition quality across fonts, scripts and layouts or physical accessibility.
+
+## Selected comparison summaries (149)
+
+After a Debug build run scripts/test-compare.sh with TEXTTANK_DS107_EVIDENCE set to an existing empty directory to collect minimum-size selection and summary captures. CompareControllerChecks exercises the actual AppKit controls, merge isolation, cancellation, changed or retired sources, Unicode, wrapping and folded Unified links. Check the timing lines for opening the sheet, describing 100 changes and cancelling. The document and merge suites retain command discovery, menu length, exact menu identities and full-comparison sharing checks.

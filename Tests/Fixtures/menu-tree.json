@@ -1324,7 +1324,7 @@
   },
   {
     "action" : "comment:",
-    "key" : "\/",
+    "key" : "/",
     "modifiers" : "1048576",
     "object" : "toggleLine",
     "position" : "2.13.0",
@@ -1464,7 +1464,7 @@
     "object" : "",
     "position" : "2.14.9",
     "target" : "responder",
-    "title" : "Column Insert \/ Number…"
+    "title" : "Column Insert / Number…"
   },
   {
     "action" : "",
@@ -4104,20 +4104,38 @@
     "title" : "Next Change"
   },
   {
+    "action" : "performCompareCommand:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "summarizeChanges",
+    "position" : "5.10",
+    "target" : "responder",
+    "title" : "Summarize Changes…"
+  },
+  {
     "action" : "",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "5.10",
+    "position" : "5.11",
     "target" : "responder",
     "title" : ""
+  },
+  {
+    "action" : "submenuAction:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "5.12",
+    "target" : "explicit",
+    "title" : "Comparison View"
   },
   {
     "action" : "performCompareCommand:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "sideBySide",
-    "position" : "5.11",
+    "position" : "5.12.0",
     "target" : "responder",
     "title" : "Side by Side"
   },
@@ -4126,7 +4144,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "unified",
-    "position" : "5.12",
+    "position" : "5.12.1",
     "target" : "responder",
     "title" : "Unified"
   },
@@ -4135,7 +4153,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "linked",
-    "position" : "5.13",
+    "position" : "5.12.2",
     "target" : "responder",
     "title" : "Linked Scrolling"
   },
@@ -4144,7 +4162,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "collapse",
-    "position" : "5.14",
+    "position" : "5.12.3",
     "target" : "responder",
     "title" : "Collapse Unchanged"
   },
@@ -4153,7 +4171,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "expandAll",
-    "position" : "5.15",
+    "position" : "5.12.4",
     "target" : "responder",
     "title" : "Expand All Unchanged Lines"
   },
@@ -4162,7 +4180,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "whitespace",
-    "position" : "5.16",
+    "position" : "5.12.5",
     "target" : "responder",
     "title" : "Show Whitespace"
   },
@@ -4171,7 +4189,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "wrap",
-    "position" : "5.17",
+    "position" : "5.12.6",
     "target" : "responder",
     "title" : "Wrap Lines"
   },
@@ -4180,7 +4198,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "5.18",
+    "position" : "5.13",
     "target" : "responder",
     "title" : ""
   },
@@ -4189,7 +4207,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "refresh",
-    "position" : "5.19",
+    "position" : "5.14",
     "target" : "responder",
     "title" : "Refresh Comparison"
   },
@@ -4198,7 +4216,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "cancel",
-    "position" : "5.20",
+    "position" : "5.15",
     "target" : "responder",
     "title" : "Cancel Comparison"
   },
@@ -4207,7 +4225,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "5.21",
+    "position" : "5.16",
     "target" : "responder",
     "title" : ""
   },
@@ -4216,7 +4234,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "5.22",
+    "position" : "5.17",
     "target" : "explicit",
     "title" : "Merge Changes"
   },
@@ -4225,7 +4243,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "chooseDestination",
-    "position" : "5.22.0",
+    "position" : "5.17.0",
     "target" : "responder",
     "title" : "Choose Destination…"
   },
@@ -4234,7 +4252,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "selectChanges",
-    "position" : "5.22.1",
+    "position" : "5.17.1",
     "target" : "responder",
     "title" : "Select Changes…"
   },
@@ -4243,7 +4261,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "selectAllChanges",
-    "position" : "5.22.2",
+    "position" : "5.17.2",
     "target" : "responder",
     "title" : "Select All Changes"
   },
@@ -4252,7 +4270,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "clearChangeSelection",
-    "position" : "5.22.3",
+    "position" : "5.17.3",
     "target" : "responder",
     "title" : "Clear Selection"
   },
@@ -4261,7 +4279,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "applySelected",
-    "position" : "5.22.4",
+    "position" : "5.17.4",
     "target" : "responder",
     "title" : "Apply Selected Changes"
   },
@@ -4270,7 +4288,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "showDestination",
-    "position" : "5.22.5",
+    "position" : "5.17.5",
     "target" : "responder",
     "title" : "Show Destination"
   },
@@ -4279,7 +4297,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "5.23",
+    "position" : "5.18",
     "target" : "explicit",
     "title" : "Patch"
   },
@@ -4288,7 +4306,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "exportPatch",
-    "position" : "5.23.0",
+    "position" : "5.18.0",
     "target" : "responder",
     "title" : "Export Unified Patch…"
   },
@@ -4297,7 +4315,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "copyPatch",
-    "position" : "5.23.1",
+    "position" : "5.18.1",
     "target" : "responder",
     "title" : "Copy Patch"
   },
@@ -4306,7 +4324,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "sharePatch",
-    "position" : "5.23.2",
+    "position" : "5.18.2",
     "target" : "responder",
     "title" : "Share Unified Patch…"
   },
@@ -4315,7 +4333,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "shareSummary",
-    "position" : "5.23.3",
+    "position" : "5.18.3",
     "target" : "responder",
     "title" : "Share Change Summary…"
   },

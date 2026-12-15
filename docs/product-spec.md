@@ -255,3 +255,7 @@ Tools → Automations → Export Snippets and Automations… transfers selected 
 ## Extract screenshot text (076)
 
 Edit → Typing → Extract Screenshot Text… accepts one explicitly chosen local still PNG or JPEG. Review the recognized text beside the image, compare individual lines, correct it and explicitly insert or replace one selection. The command palette uses the captured Source scope. One Undo reverses the edit. Stop and Cancel preserve the original. No capture, automatic sharing, clipboard monitoring, camera or table reconstruction. Ordinary Paste stays unchanged.
+
+## Summarize Changes (149)
+
+Compare → Summarize Changes… lets people select 1–100 differences in a complete, current comparison and inspect each change locally. Both inputs may be read-only. Show Original and Show Modified navigate to the captured lines in Compare. Each action requires lines on that side. Changes to a live source, its selection view lifetime or the presentation invalidate navigation. Keep merge selection, approval and external sharing separate. The seven display commands are grouped under Comparison View. DS-20–26, DS-30, DS-41–45, DS-60–67, DS-70–74, DS-80–85, DS-90–92, DS-97, DS-100–101 and DS-107 apply.

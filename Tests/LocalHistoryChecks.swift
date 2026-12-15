@@ -133,6 +133,18 @@ import EditorBridge
                 && menu.items.filter { !$0.isSeparatorItem }.count <= 20,
             "V10 both commands are in the Compare menu, which stays within DS-23")
 
+        let bar = try requireValue(NSApp.mainMenu, "149 menu bar")
+        let display = CommandDiscovery().commands(in: bar).filter { $0.path.hasPrefix("Compare › Comparison View › ") }
+        check(
+            display.count == 7
+                && display.allSatisfy { entry in
+                    guard let command = entry.item.representedObject as? String else { return false }
+                    let fields = [
+                        "Compare", entry.item.title, "performCompareCommand:", command, String(entry.item.tag)
+                    ]
+                    return entry.row.id == fields.map { "\($0.utf8.count):\($0)" }.joined()
+                }, "149 Comparison View retains the seven original recent command identities")
+
         let url = folder.appendingPathComponent("notes.txt")
         let doc = DocumentFactory.makeUntitled(display: false)
         defer { doc.close() }

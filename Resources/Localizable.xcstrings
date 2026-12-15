@@ -15868,6 +15868,292 @@
           }
         }
       }
+    },
+    "comparison.summary.line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: line %d."
+          }
+        }
+      }
+    },
+    "comparison.summary.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize Changes…"
+          }
+        }
+      }
+    },
+    "comparison.summary.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The comparison changed. Review the current comparison before following a link."
+          }
+        }
+      }
+    },
+    "comparison.summary.summarize": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize"
+          }
+        }
+      }
+    },
+    "comparison.summary.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Original"
+          }
+        }
+      }
+    },
+    "comparison.summary.modified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Modified"
+          }
+        }
+      }
+    },
+    "comparison.summary.back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "comparison.summary.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "comparison.summary.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize Changes"
+          }
+        }
+      }
+    },
+    "comparison.summary.rowAdded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change %@ • Added text"
+          }
+        }
+      }
+    },
+    "comparison.summary.rowRemoved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change %@ • Removed text"
+          }
+        }
+      }
+    },
+    "comparison.summary.rowModified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change %@ • Modified text"
+          }
+        }
+      }
+    },
+    "comparison.summary.noOriginal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No original lines."
+          }
+        }
+      }
+    },
+    "comparison.summary.noModified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No modified lines."
+          }
+        }
+      }
+    },
+    "comparison.summary.selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected changes"
+          }
+        }
+      }
+    },
+    "comparison.summary.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes"
+          }
+        }
+      }
+    },
+    "comparison.summary.position": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary %@ of %@"
+          }
+        }
+      }
+    },
+    "comparison.summary.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select up to 100 changes • %@ selected"
+          }
+        }
+      }
+    },
+    "comparison.summary.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select fewer changes to continue. You can review up to 100 at a time."
+          }
+        }
+      }
+    },
+    "comparison.summary.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Shift to select a range or Command-click individual changes. Summaries stay on this Mac and leave your merge selection unchanged."
+          }
+        }
+      }
+    },
+    "comparison.summary.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %@."
+          }
+        }
+      }
+    },
+    "comparison.summary.removed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed %@."
+          }
+        }
+      }
+    },
+    "comparison.summary.similar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced text. The excerpts look the same. Check both lines for the difference."
+          }
+        }
+      }
+    },
+    "comparison.summary.replaced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced %@ with %@."
+          }
+        }
+      }
+    },
+    "comparison.summary.discovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review selected differences locally and go to the captured lines"
+          }
+        }
+      }
+    },
+    "comparison.summary.view": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison View"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

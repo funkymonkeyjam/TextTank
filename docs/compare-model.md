@@ -72,3 +72,7 @@ other windows and final post-await guards still invalidate. Interrupted postcomm
 stale and says applied changes remain. Native auxiliary jobs share the one service computation slot.
 
 While the Compare Text… source picker is open, Option-Command-L selects Last Commit and Tab. This shortcut only changes the source selection. Return starts the comparison.
+
+## Reviewing selected changes
+
+Compare → Summarize Changes… uses the exact captured changes, even with two read-only inputs. Choose up to 100 changes and press Return. Browse the results with the arrow keys. Show Original or Show Modified closes the sheet and reveals the first line on that side. For a selection, line numbers start at the beginning of the captured text. Reopen the sheet to start at the current change. Escape cancels. Merge choices and the full Share Change Summary remain separate. Side by Side, Unified, Linked Scrolling, Collapse Unchanged, Expand All Unchanged Lines, Show Whitespace and Wrap Lines are in Compare → Comparison View.
