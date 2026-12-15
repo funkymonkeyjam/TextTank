@@ -959,6 +959,8 @@ package struct MarkdownTaskSource: Equatable, Sendable {
 /// unindented prose as a lazy continuation. Never include it in a proposed external action.
 package enum ReminderTasks {
     package struct Item: Sendable {
+        /// UTF-8 from the opening bracket through the trimmed first-line label.
+        package let range: Range<Int>
         package let title: String
         package let line: Int
     }
@@ -1051,7 +1053,7 @@ package enum ReminderTasks {
                         }
                         let title = String(decoding: label, as: UTF8.self)
                         if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            items.append(Item(title: title, line: line + 1))
+                            items.append(Item(range: (task.marker - 1)..<label.endIndex, title: title, line: line + 1))
                         }
                     }
                 }

@@ -1909,6 +1909,7 @@ extension DocumentChecks {
             check(try WorkspaceStore.load(from: renamed) == session, "a snapshot saved under any name still loads")
         }
         section("workspace links search", #line) {
+            try DailyTasksChecks.run(area.appendingPathComponent("daily-tasks", isDirectory: true))
             try ReferenceSearchChecks.run(area.appendingPathComponent("reference-search", isDirectory: true))
         }
         section("workspace links panel", #line) {

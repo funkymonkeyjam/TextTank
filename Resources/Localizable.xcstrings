@@ -16154,6 +16154,413 @@
           }
         }
       }
+    },
+    "dailyTasks.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review open tasks in chosen Markdown files by due date"
+          }
+        }
+      }
+    },
+    "dailyTasks.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily Tasks…"
+          }
+        }
+      }
+    },
+    "dailyTasks.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search limit reached. Choose fewer or smaller files."
+          }
+        }
+      }
+    },
+    "dailyTasks.repeat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file was already checked."
+          }
+        }
+      }
+    },
+    "dailyTasks.cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that the file is downloaded in Finder, then refresh."
+          }
+        }
+      }
+    },
+    "dailyTasks.skip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for changes and choose readable local Markdown files up to 2 MiB. Avoid aliases and hidden files."
+          }
+        }
+      }
+    },
+    "dailyTasks.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Tasks"
+          }
+        }
+      }
+    },
+    "dailyTasks.pick": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose up to 32 local Markdown files. Open tabs include unsaved edits."
+          }
+        }
+      }
+    },
+    "dailyTasks.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose up to 32 Markdown files and try again."
+          }
+        }
+      }
+    },
+    "dailyTasks.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily Tasks"
+          }
+        }
+      }
+    },
+    "dailyTasks.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End the first task line with @due(2027-01-15) to set a date. Refresh to check the same paths again."
+          }
+        }
+      }
+    },
+    "dailyTasks.status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily task results"
+          }
+        }
+      }
+    },
+    "dailyTasks.list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open tasks by due date and skipped files"
+          }
+        }
+      }
+    },
+    "dailyTasks.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected task and source"
+          }
+        }
+      }
+    },
+    "dailyTasks.refresh": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        }
+      }
+    },
+    "dailyTasks.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "dailyTasks.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Task"
+          }
+        }
+      }
+    },
+    "dailyTasks.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "dailyTasks.stopping": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping…"
+          }
+        }
+      }
+    },
+    "dailyTasks.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Markdown files…"
+          }
+        }
+      }
+    },
+    "dailyTasks.stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results shown. Refresh to try again."
+          }
+        }
+      }
+    },
+    "dailyTasks.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit reached. As of %@ · Tasks shown %ld · Files skipped %ld"
+          }
+        }
+      }
+    },
+    "dailyTasks.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As of %@ · Open tasks %ld · Files skipped %ld"
+          }
+        }
+      }
+    },
+    "dailyTasks.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No open tasks found. Add a line like “- [ ] Call Alex” and try again."
+          }
+        }
+      }
+    },
+    "dailyTasks.undated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undated"
+          }
+        }
+      }
+    },
+    "dailyTasks.unclear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check date"
+          }
+        }
+      }
+    },
+    "dailyTasks.past": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overdue · %@"
+          }
+        }
+      }
+    },
+    "dailyTasks.today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today · %@"
+          }
+        }
+      }
+    },
+    "dailyTasks.future": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upcoming · %@"
+          }
+        }
+      }
+    },
+    "dailyTasks.disk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On disk"
+          }
+        }
+      }
+    },
+    "dailyTasks.tab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open tab"
+          }
+        }
+      }
+    },
+    "dailyTasks.edits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved edits"
+          }
+        }
+      }
+    },
+    "dailyTasks.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Line %ld\n%@\n%@"
+          }
+        }
+      }
+    },
+    "dailyTasks.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · Line %ld · %@ · %@"
+          }
+        }
+      }
+    },
+    "dailyTasks.omission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped · %@ · %@"
+          }
+        }
+      }
+    },
+    "dailyTasks.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source changed or is unavailable. Refresh and choose the task again."
+          }
+        }
+      }
+    },
+    "dailyTasks.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source or view changed. Open Daily Tasks again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

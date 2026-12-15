@@ -198,3 +198,7 @@ Run scripts/test-preview-ui.sh and scripts/test-documents.sh after a Debug build
 ## Selected comparison summaries (149)
 
 After a Debug build run scripts/test-compare.sh with TEXTTANK_DS107_EVIDENCE set to an existing empty directory to collect minimum-size selection and summary captures. CompareControllerChecks exercises the actual AppKit controls, merge isolation, cancellation, changed or retired sources, Unicode, wrapping and folded Unified links. Check the timing lines for opening the sheet, describing 100 changes and cancelling. The document and merge suites retain command discovery, menu length, exact menu identities and full-comparison sharing checks.
+
+## Daily Tasks (070)
+
+After the Debug build, run scripts/test-documents.sh and scripts/test-preview.sh. Tests/DailyTasksChecks.swift exercises the date grammar, bounded selection, editor overlays, stale navigation, keyboard and appearance. Set TEXTTANK_REVIEW_CAPTURE_DIR to a fresh private directory for captures. Use synthetic files only.

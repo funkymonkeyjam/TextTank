@@ -367,6 +367,9 @@ extension AppDelegate {
             title: Strings.text("links.find", "Find Backlinks…"),
             action: #selector(EditorWindowController.findBacklinks(_:)))
         find.addItem(
+            title: Strings.text("dailyTasks.command", "Daily Tasks…"),
+            action: #selector(EditorWindowController.showDailyTasks(_:)))
+        find.addItem(
             title: Strings.text("repair.command", "Repair Markdown Links…"),
             action: #selector(EditorWindowController.repairMarkdownLinks(_:)))
         find.addItem(.separator())
