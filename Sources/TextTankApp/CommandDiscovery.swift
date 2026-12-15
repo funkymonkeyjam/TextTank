@@ -466,6 +466,8 @@ struct CommandRecents: Equatable {
         case "chooseFileReference:": return ("Reviews a local file path or relative Markdown link", nil)
         case "copyLinkToThisLine:": return ("Copies a link containing the full local file path", nil)
         case "quickLookSelected:": return ("Previews the selected file on disk without unsaved edits", nil)
+        case "manageReviewAnnotations:":
+            return (Strings.text("annotations.scope", "Review private comments on saved documents"), nil)
         case "manageNamedBookmarkSets:":
             return (Strings.text("bookmarks.sets.discovery", "Organize and revisit saved lines across files"), nil)
         case "showTabOverview:":

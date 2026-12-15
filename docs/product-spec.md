@@ -263,3 +263,7 @@ Compare → Summarize Changes… lets people select 1–100 differences in a com
 ## Daily Tasks (070)
 
 Find → Daily Tasks… reads only explicitly selected local Markdown paths, using open edits when present. Group unchecked first lines by civil day, with unclear and undated groups, visible skips, Stop and verified occurrence navigation. See [syntax and limits](DailyTasks.md). Preserve Reminders, source bytes, Undo and recovery. DS-20–26, 41–45, 51, 60–67, 70–74, 80–85, 90–92, 97, 100–101, 107.
+
+## Review Annotations (119)
+
+Use Find → Review Annotations… to save local private comments on exact Source ranges, resolve them and explicitly relocate detached notes. [Workflow and limits](ReviewAnnotations.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

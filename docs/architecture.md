@@ -1036,3 +1036,7 @@ CompareController checks the generation, layout identity, current projection and
 ### Daily Tasks (070)
 
 DailyTasks.scan uses ReferenceSearch reads, immutable editor overlays and the ReminderTasks parser on a cancellable worker. The reusable ReferenceSearch.Location binds a physical UTF-8 range to a parent directory, file identity, digest, format and optional live document version. Backlinks supply the link use range. Tasks supply the checkbox and first trimmed label. No title lookup, persisted index or Reminders operation. See [Daily Tasks](DailyTasks.md).
+
+### Review Annotations (119)
+
+ReviewAnnotationsPanel and ReviewAnnotationStore share the range-link validator and private atomic storage. A draft or pending publication prevents termination. The editor’s text and Undo remain independent.

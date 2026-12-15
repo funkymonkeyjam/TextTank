@@ -294,3 +294,7 @@ Compare two files with one added line, a removal and a replacement. Switch to Co
 ### Daily Tasks (070)
 
 Use [the examples](DailyTasks.md) twice in a local file. Edit one occurrence without saving. Choose Find → Daily Tasks… and include another saved file. Check dates and origins, move with arrows, press Return on the second occurrence and verify exact selection and unchanged Undo. Repeat after replacement and confirm a stale row cannot open the replacement. Check Stop, Refresh, Escape and the narrowest sheet in both appearances.
+
+### Review Annotations (119)
+
+Use Find → Review Annotations… to save local private comments on exact Source ranges, resolve them and explicitly relocate detached notes. Follow [the walkthrough](ReviewAnnotations.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

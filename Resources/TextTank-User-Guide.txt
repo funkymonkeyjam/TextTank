@@ -408,3 +408,21 @@ If TextTank cannot read the saved workspace, it hides recent suggestions. Cancel
 DAILY TASKS
 Choose Find → Daily Tasks… and select up to 32 local Markdown files. Finish an unchecked task’s first line with a space and @due(2027-01-15) for a Gregorian date. Overdue, today and upcoming dates use the local day at scan time. Check date includes invalid or conflicting markers. Undated includes unmarked tasks. Use Refresh after edits or a change of day. An open tab supplies its current text, including unsaved edits. Other files use disk contents. Press Return on a task to select its checkbox and first line. A stale source requires another scan. Stop cancels, and Escape closes the sheet. Nothing goes to Reminders.
 Check for skipped files and partial results. Choose smaller groups for the 2 MiB per file, 16 MiB combined, 500 task and ten second scan limits. Download online-only files separately in Finder.
+
+Review annotations
+
+Select a passage in Source in a saved file. Choose Find → Review Annotations…, then Add…. Check the path and both endpoints, type one line of text and choose Save Comment. You can also annotate a read-only document or an edited file. The document, its recovery copy and its Undo history stay separate from the comment.
+
+Use the arrow keys to review the list. Tab moves through the full comment and actions. Shift-Tab moves back. Return in the list or Show Passage selects the exact passage in the editor, including the original selection direction. To return to the panel, choose the same Find command. Resolve and Reopen change a comment’s state. Unresolved Only hides resolved comments. Press Escape to cancel a draft or close the panel. If you try to quit while a draft is open or a write is in progress, TextTank asks you to finish or cancel the draft or wait for the save, then try Quit again. Saving a comment, editing it and changing its state each take effect immediately when confirmed.
+
+When a comment becomes detached
+
+TextTank checks the exact file version before showing a passage. Editing anywhere in the document, saving a changed version, replacing a file or moving it can detach a comment. A comment made on unsaved edits is tied to that open revision. The list checks the open document on selection or when you return to the panel. For a closed file, Show Passage verifies the saved copy on demand. TextTank won’t guess which repeated passage you meant.
+
+To repair a location, open the intended document, select the passage in Source, return to the panel, choose the comment and select Relocate Here…. Review both locations and choose Relocate. This replaces the old location and keeps the comment and its resolution. Cancel leaves the old location intact. You can edit, resolve, reopen or delete a detached comment.
+
+Privacy and limits
+
+TextTank stores comments, their states, paths, endpoints, tab widths, encodings and version fingerprints in ReviewAnnotations.json in its local Application Support folder. It saves no automatic excerpts or surrounding text. The records are plain text with owner-only file permissions. Other programs running as you and backups may have access. The list is separate from the annotated files, shared comparisons, exports and reminders. Delete… asks before removing one comment from the list. Editor Undo cannot recover it or reverse a relocation. Deletion does not erase backups.
+
+Select one continuous, nonempty passage. Use a downloaded local file up to 8 MiB without aliases or linked paths. Keep both endpoints within the first 64 KiB of their lines. A comment can contain up to 2,048 UTF-8 bytes on one line. The private list holds up to 500 comments and 1 MiB including locations and formatting. If another writer changes the list, keep a copy of your draft before closing and reopening the panel.
