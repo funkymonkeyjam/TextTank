@@ -18464,6 +18464,358 @@
           }
         }
       }
+    },
+    "translation.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review a translation before copying, creating a draft or replacing selected text."
+          }
+        }
+      }
+    },
+    "translation.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate Selection…"
+          }
+        }
+      }
+    },
+    "translation.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Translation is unavailable. Nothing changed. Check Translation Languages in System Settings."
+          }
+        }
+      }
+    },
+    "translation.unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Translation doesn’t support this pair. Choose different languages."
+          }
+        }
+      }
+    },
+    "translation.resources": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download both languages in System Settings → General → Language & Region → Translation Languages, then try again. TextTank won’t download them."
+          }
+        }
+      }
+    },
+    "translation.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation failed. Nothing changed. Check the selected languages or try a shorter passage."
+          }
+        }
+      }
+    },
+    "translation.input": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select text up to 16 KB and 128 nonblank lines in Source. Exclude null characters."
+          }
+        }
+      }
+    },
+    "translation.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate Selection"
+          }
+        }
+      }
+    },
+    "translation.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Translation uses languages installed on this Mac. For mixed text, select one language at a time."
+          }
+        }
+      }
+    },
+    "translation.source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original language"
+          }
+        }
+      }
+    },
+    "translation.original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original selection"
+          }
+        }
+      }
+    },
+    "translation.target": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate to"
+          }
+        }
+      }
+    },
+    "translation.output": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation"
+          }
+        }
+      }
+    },
+    "translation.status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation status"
+          }
+        }
+      }
+    },
+    "translation.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking available languages…"
+          }
+        }
+      }
+    },
+    "translation.run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        }
+      }
+    },
+    "translation.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "translation.draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Draft"
+          }
+        }
+      }
+    },
+    "translation.inputLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original selection in %@"
+          }
+        }
+      }
+    },
+    "translation.outputLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation in %@"
+          }
+        }
+      }
+    },
+    "translation.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check both languages, then choose Translate."
+          }
+        }
+      }
+    },
+    "translation.same": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose two different languages."
+          }
+        }
+      }
+    },
+    "translation.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection or document changed. Cancel and select the passage again."
+          }
+        }
+      }
+    },
+    "translation.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking installed languages…"
+          }
+        }
+      }
+    },
+    "translation.progress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translating line %ld of %ld…"
+          }
+        }
+      }
+    },
+    "translation.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review the translation. Replace Selection changes the document in one Undo step."
+          }
+        }
+      }
+    },
+    "translation.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document can’t be edited. Copy the translation or create a draft."
+          }
+        }
+      }
+    },
+    "translation.noClipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard is unavailable. Try New Draft."
+          }
+        }
+      }
+    },
+    "translation.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied the translation."
+          }
+        }
+      }
+    },
+    "translation.copyFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t copy the translation. Try New Draft."
+          }
+        }
+      }
+    },
+    "translation.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate Selection"
+          }
+        }
+      }
+    },
+    "translation.encoding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The translation can’t replace this selection. Check the document’s encoding or use New Draft."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

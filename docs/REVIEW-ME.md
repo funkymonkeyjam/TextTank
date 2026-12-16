@@ -318,3 +318,7 @@ Use Edit → Selection → Detect Useful Information… on selected prose. Follo
 ### Map an Address (067)
 
 Use Edit → Selection → Map an Address… and review the exact address before opening Apple Maps. Follow [the walkthrough](MapAddress.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Translate Selection (086)
+
+Use Edit → Selection → Translate Selection… to compare and act on a translation. Follow [the walkthrough](Translation.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

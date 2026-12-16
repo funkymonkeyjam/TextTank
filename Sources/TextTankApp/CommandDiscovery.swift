@@ -349,7 +349,8 @@ struct CommandRecents: Equatable {
                 if enabled,
                     [
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
-                        "detectInformation:", "mapAddress:", "collectExcerpt:", "reviewExcerpts:",
+                        "detectInformation:", "mapAddress:", "translateSelection:", "collectExcerpt:",
+                        "reviewExcerpts:",
                         "extractScreenshotText:",
                         "recognizePhotoTable:"
                     ]
@@ -473,6 +474,12 @@ struct CommandRecents: Equatable {
         case "mapAddress:":
             return (
                 Strings.text("mapAddress.scope", "Check the selected address before sending it to Apple Maps."), nil
+            )
+        case "translateSelection:":
+            return (
+                Strings.text(
+                    "translation.scope",
+                    "Review a translation before copying, creating a draft or replacing selected text."), nil
             )
         case "collectExcerpt:": return ("Keeps one selection in memory until removed or you quit", nil)
         case "reviewExcerpts:": return ("Reorders, removes or inserts collected text in one edit", nil)
