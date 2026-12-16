@@ -299,3 +299,7 @@ Enable TextTank → Capture → Show Capture in Menu Bar to start notes while an
 ## Reusable Automation Steps (142)
 
 Reuse a named automation’s rules and review dependent automations before changes. [Workflow and limits](ReusableSteps.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Quotations, email drafts and received copies (006, 068, 009)
+
+A separate Service captures one supplied quotation. Show optional editable source fields and the exact effect of tracking removal before creating an independent draft. Never infer the active webpage. File → Share → Draft Email from Selection… reviews the selected body and a separate optional subject. Only explicit approval may request an unaddressed draft from the system composer. Never send. Receive one promised attachment or choose File → Document → Open as Copy… for a local file. After review create a recoverable edited untitled copy. Never adopt a transfer path as a save target. Preserve ordinary file and text drops, clipboard behavior and editor Undo.

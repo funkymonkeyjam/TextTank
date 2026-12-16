@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Audit package 6: document open, save and recovery correctness. These sections run inside
 // document-checks after the sections in DocumentChecks.swift and share its support directory
-// and document controller. Nothing here presents a panel: every chooser is an injected closure.
+// and document controller. The quotation Service review uses only owned, synthetic inputs.
 import AppKit
 @testable import TextTankRuntime
 import EditorBridge
@@ -815,6 +815,8 @@ extension DocumentChecks {
             ])
             check(request() == nil, "disjoint selections are unavailable")
         }
+
+        section("Quotation Service", #line) { try quotationChecks(documents) }
 
         section("macOS Services selected text", #line) {
             let originalProvider = NSApp.servicesProvider
@@ -2453,5 +2455,167 @@ private final class FileURLObservation: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return stored
+    }
+}
+
+extension DocumentChecks {
+    @MainActor private static func quotationChecks(_ documents: TextDocumentController) throws {
+        let board = NSPasteboard(name: .init("org.texttank.tests.quotation." + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let original = DocumentFactory.makeUntitled()
+        defer { original.close() }
+        _ = original.editor.replaceSelection("Private text")
+        let parent = try requireValue(original.presentation?.hostWindow, "006 parent")
+        parent.makeFirstResponder(original.editor.rotorTextView)
+        let focus = parent.firstResponder, revision = original.editor.revision
+        let before = documents.documents.count
+        var allowed = true
+        var created: [TextDocument] = []
+        defer { for doc in created { doc.close() } }
+        let service = TextServices(
+            newDocument: { input in
+                created.append(DocumentFactory.makeUntitled(populate: { $0.editor.text = input }))
+            }, permitsQuotation: { allowed })
+        func invoke() -> NSString? {
+            var error: NSString?
+            service.captureTextTankQuotation(board, userData: nil, error: &error)
+            return error
+        }
+        let quote = "Café e\u{301}\r\nשלום 👩🏽‍💻\t\n"
+        let url = "https://example.org/p?x=%2b&UtM_source=one&x=+&fbclid=two#s"
+        let trimmed = "https://example.org/p?x=%2b&x=+#s"
+        func item(_ text: String) -> NSPasteboardItem {
+            let value = NSPasteboardItem()
+            value.setString(text, forType: .string)
+            return value
+        }
+        func supply(_ items: [NSPasteboardItem]) throws {
+            board.clearContents()
+            try require(board.writeObjects(items), "006 supply")
+        }
+        try supply([item(quote), item("wrong source")])
+        check(invoke() != nil && service.quotation == nil, "006 mixed items refused")
+        let bad = NSPasteboardItem()
+        bad.setData(Data([0xff]), forType: .string)
+        try supply([bad])
+        check(invoke() != nil, "006 malformed UTF-8 refused")
+        for value in [" ", "a\0b", String(repeating: "x", count: 32769)] {
+            try supply([item(value)])
+            check(invoke() != nil, "006 invalid or oversize selection refused")
+        }
+        let hidden = item(quote)
+        hidden.setString("A\u{202e}B", forType: .init("public.url-name"))
+        try supply([hidden])
+        check(invoke() != nil, "006 hidden direction override refused")
+        try supply([item(String(repeating: "x", count: 32768))])
+        let start = Date()
+        for _ in 0..<20 { _ = try Quotation(board) }
+        print("TIMING 006 twenty 32 KiB invocation reads ms", Date().timeIntervalSince(start) * 1000)
+        try supply([item(quote)])
+        allowed = false
+        check(invoke() != nil && service.quotation == nil, "006 launch or Quit review guard")
+        allowed = true
+        try require(invoke() == nil, "006 plain selection")
+        let blank = try requireValue(service.quotation, "006 plain review")
+        defer { blank.form.close() }
+        check(blank.attribution.string.isEmpty && !blank.tracking.isEnabled, "006 no invented metadata")
+        check(invoke() != nil && service.quotation === blank, "006 no overlapping requests")
+        let panel = blank.form.window
+        func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: chars,
+                    charactersIgnoringModifiers: chars,
+                    isARepeat: false, keyCode: code), "006 key")
+        }
+        check((panel.firstResponder as? NSTextView)?.identifier?.rawValue == "quotation.passage", "006 initial focus")
+        panel.sendEvent(try key(48, "\t"))
+        check(blank.titleField.currentEditor() === panel.firstResponder, "006 Tab to title")
+        panel.sendEvent(try key(48, "\t", .shift))
+        check((panel.firstResponder as? NSTextView)?.identifier?.rawValue == "quotation.passage", "006 reverse Tab")
+        let escape = try key(53, "\u{1b}")
+        try require(panel.performKeyEquivalent(with: escape), "006 Escape")
+        try require(
+            spinUntil("006 close") { parent.attachedSheet == nil && parent.firstResponder === focus },
+            "006 focus restored")
+        check(created.isEmpty && documents.documents.count == before, "006 cancellation creates nothing")
+        check(
+            Quotation.removingTracking(from: url) == trimmed, "006 preserve duplicate fields, plus and percent escapes")
+        check(
+            Quotation.removingTracking(from: "https://x.org/?gclid=t#q?x") == "https://x.org/#q?x",
+            "006 preserve fragment")
+        check(
+            Quotation.removingTracking(from: "https://x.org/?utm_source=a&&keep&gclid=1&") == "https://x.org/?&keep&",
+            "006 preserve empty fields")
+        let attributed = item(quote)
+        attributed.setString("Étude", forType: .init("public.url-name"))
+        attributed.setString("2026-12-16", forType: .init("app.texttank.source-date"))
+        attributed.setString(url, forType: .URL)
+        try supply([attributed])
+        let generation = board.changeCount
+        try require(invoke() == nil, "006 attributed selection")
+        let review = try requireValue(service.quotation, "006 review")
+        defer { review.form.close() }
+        let window = review.form.window
+        let root = try requireValue(window.contentView, "006 body")
+        let button = try requireValue(
+            descendants(root).first { $0.identifier?.rawValue == "quotation.create" } as? NSButton, "006 create")
+        window.setContentSize(window.contentMinSize)
+        root.layoutSubtreeIfNeeded()
+        check(
+            !button.visibleRect.isEmpty && button.keyEquivalent.isEmpty
+                && review.attribution.accessibilityLabel()?.isEmpty == false
+                && review.sourceField.accessibilityLabel()?.isEmpty == false,
+            "006 minimum review and accessible controls")
+        check(
+            review.attribution.string == "Étude\n2026-12-16\n" + url && review.tracking.state == .off,
+            "006 original URL by default")
+        review.tracking.performClick(nil)
+        check(
+            review.sourceField.stringValue == url && review.attribution.string.hasSuffix(trimmed),
+            "006 compare original and cleaned link")
+        try recordReviewAppearances(window, as: "006-quotation")
+        func edit(_ field: NSTextField, _ value: String) {
+            field.stringValue = value
+            review.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+        edit(review.sourceField, "https://user:pass@example.org/")
+        review.submit()
+        check(
+            created.isEmpty && !review.form.validation.isHidden && review.tracking.state == .off,
+            "006 credentials refused and link edit resets removal")
+        _ = window.makeFirstResponder(review.attribution)
+        edit(review.sourceField, url)
+        review.tracking.performClick(nil)
+        review.titleField.stringValue = "Unreviewed"
+        review.submit()
+        check(created.isEmpty && !review.form.validation.isHidden, "006 stale preview cannot publish changed fields")
+        edit(review.titleField, "Revised")
+        allowed = false
+        review.submit()
+        check(created.isEmpty && review.form.acceptsActions, "006 Quit preflight blocks pending creation")
+        allowed = true
+        check(board.changeCount == generation && created.isEmpty, "006 no invocation write or automatic creation")
+        try supply([item("late input")])
+        button.performClick(nil)
+        review.submit()
+        let draft = try requireValue(created.first, "006 resulting document")
+        let expected = "“" + quote + "”\n\nRevised\n2026-12-16\n" + trimmed
+        check(
+            created.count == 1 && draft.isEditedUntitled && draft.recoveryID != original.recoveryID,
+            "006 exactly one independent edited tab")
+        check(
+            draft.editor.checkedUTF8Data == Data(expected.utf8),
+            "006 exact reviewed Unicode and mixed line endings from captured item")
+        try require(draft.holdForQuit(), "006 recovery hold")
+        defer { draft.releaseQuitHold() }
+        let recovered = try TextDocument.recovery.load(id: draft.recoveryID)
+        check(recovered.text.utf8.elementsEqual(expected.utf8), "006 exact recoverable quotation")
+        check(
+            original.editor.revision == revision && original.editor.text == "Private text",
+            "006 previous document unchanged")
+        original.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(original.editor.byteLength == 0, "006 previous Undo intact")
     }
 }

@@ -588,7 +588,193 @@ import EditorBridge
         check(!tab.validateMenuItem(command), "multiple selections cannot be exported as one file")
     }
 
+    @MainActor private final class TestComposer: MessageDraftComposer {
+        var subject: String?
+        var replaceSettings = false
+        var recipients: [String]? = ["old@example.invalid"] {
+            didSet { if replaceSettings { recipients = ["unexpected@example.invalid"] } }
+        }
+        var eligible = true
+        var onCheck: (() -> Void)?
+        var checks = 0
+        var openings = [[String]]()
+        func canPerform(withItems items: [Any]?) -> Bool {
+            checks += 1
+            onCheck?()
+            return eligible && (items as? [String])?.count == 1
+        }
+        func perform(withItems items: [Any]) { openings.append(items as? [String] ?? []) }
+    }
+
+    private static func messageDraft(in folder: URL) throws {
+        let start = Date()
+        let title = "Café 🧭"
+        let section = "## " + title + "\r\nשלום\nMixed e\u{301} endings\r"
+        let prefix = "# Private notes\n"
+        let offset = prefix.utf8.count
+        let end = offset + section.utf8.count
+        let text = prefix + section + "## Private tail"
+        for value in [
+            "A\r\nBcc: example", "A\nB", "A\u{2028}B", "A\u{85}B", "A\u{202e}B", "A\0", "A\t",
+            String(repeating: "é", count: 129)
+        ] {
+            check(!MessageDraftReview.validSubject(value), "068 unsafe or oversized subject refused")
+        }
+        check(
+            MessageDraftReview.validSubject("") && MessageDraftReview.validSubject(String(repeating: "é", count: 128)),
+            "068 optional subject and inclusive UTF-8 limit")
+        check(MessageDraftReview.suggestion("plain\n# A later heading").isEmpty, "068 no later heading borrowed")
+        check(MessageDraftReview.suggestion("Title\r\n=====\r\nBody") == "Title", "068 selected Setext heading")
+        check(
+            MessageDraftReview.suggestion("# Hidden\u{202e}suffix\ntext").isEmpty,
+            "068 unsafe heading leaves subject blank")
+        for _ in 0..<100 { _ = MessageDraftReview.suggestion(section) }
+        print("TIMING 068 subject and bounds checks including 100 headings ms", Date().timeIntervalSince(start) * 1000)
+
+        let (doc, tab) = try open("Message.txt", "saved", in: folder)
+        defer { doc.close() }
+        let editor = tab.activeEditor
+        let parent = try requireValue(tab.hostWindow, "068 parent")
+        let command = try item(["File", "Share", "Draft Email from Selection…"])
+        try require(editor.setSelectionAnchor(0, caret: editor.byteLength), "068 setup")
+        editor.replaceSelection(text)
+        let recovery = doc.recoveryID
+        let revision = editor.revision
+        let mail = TestComposer()
+        func focus() throws {
+            tab.host.activate(tab, focus: false)
+            try require(parent.makeFirstResponder(editor.rotorTextView), "068 focus Source")
+        }
+        try focus()
+        check(!tab.validateMenuItem(command), "068 empty selection is unavailable")
+        try require(
+            editor.setSelectionRanges([
+                TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: offset, caret: end)
+            ]), "068 multiple selections")
+        check(!tab.canDraftMessage, "068 multiple selections are unavailable")
+        try require(editor.setSelectionAnchor(offset, caret: offset + 6), "068 partial heading")
+        check(MessageDraftReview(tab)?.subject.string.isEmpty == true, "068 partial heading never borrows its ending")
+        func present() throws -> MessageDraftReview {
+            try focus()
+            try require(editor.setSelectionAnchor(end, caret: offset), "068 reverse selection")
+            try require(tab.validateMenuItem(command), "068 menu command eligible")
+            let review = try requireValue(MessageDraftReview(tab), "068 create review")
+            review.composer = { mail }
+            review.show()
+            try require(parent.attachedSheet === review.form.window, "068 attached sheet")
+            return review
+        }
+        func dismissed() throws {
+            try require(
+                spinUntil(timeout: 3, "068 focus returned") {
+                    parent.attachedSheet == nil && parent.firstResponder === editor.rotorTextView
+                }, "068 dismissed to Source")
+        }
+        do {
+            let review = try present()
+            defer { review.form.close() }
+            let window = review.form.window
+            let controls = descendants(try requireValue(window.contentView, "068 content"))
+            let cancel = try requireValue(
+                controls.first { $0.identifier?.rawValue == "messageDraft.cancel" } as? NSButton, "068 cancel")
+            let open = try requireValue(
+                controls.first { $0.identifier?.rawValue == "messageDraft.open" } as? NSButton, "068 open")
+            check(
+                review.body.string.utf8.elementsEqual(section.utf8) && !review.body.isEditable,
+                "068 exact mixed-ending message including heading and no adjacent notes")
+            check(
+                review.subject.string == title && review.subject.isEditable,
+                "068 editable subject from selected heading")
+            check(open.keyEquivalent.isEmpty && cancel.keyEquivalent == "\u{1b}", "068 explicit handoff and Escape")
+            let chain: [NSView] = [review.subject, review.body, cancel, open]
+            check(chain.allSatisfy { $0.accessibilityLabel()?.isEmpty == false }, "068 named controls")
+            for reverse in [false, true] {
+                let order = reverse ? Array(chain.dropFirst().reversed()) : Array(chain.dropFirst())
+                for view in order + [review.subject] {
+                    window.sendEvent(try key(48, "\t", reverse ? .shift : [], in: window))
+                    try require(window.firstResponder === view, "068 Tab order")
+                }
+            }
+            check(window.firstResponder === review.subject, "068 Tab and reverse Tab reach every control")
+            try recordReviewAppearances(window, as: "068-email")
+            review.subject.string = "Draft\r\nCc: fake@example.invalid"
+            review.submit()
+            check(
+                !review.form.validation.isHidden && mail.checks == 0 && review.subject.string.contains("Cc:"),
+                "068 invalid subject remains for correction without service contact")
+            try recordReviewAppearances(window, as: "068-invalid")
+            try require(window.performKeyEquivalent(with: try key(53, "\u{1b}", in: window)), "068 Escape")
+            try dismissed()
+            review.submit()
+            check(mail.checks == 0 && mail.openings.isEmpty, "068 no contact on cancellation or late approval")
+        }
+        do {
+            let review = try present()
+            defer { review.form.close() }
+            review.composer = { nil }
+            review.submit()
+            check(
+                !review.form.validation.isHidden && review.form.acceptsActions && mail.checks == 0,
+                "068 unavailable mail keeps review open")
+            let changed = TestComposer()
+            changed.replaceSettings = true
+            review.composer = { changed }
+            review.submit()
+            check(
+                changed.checks == 1 && changed.openings.isEmpty && review.form.acceptsActions,
+                "068 altered recipients refuse handoff")
+            review.composer = { mail }
+            mail.eligible = false
+            review.submit()
+            check(
+                mail.checks == 1 && mail.openings.isEmpty && review.form.acceptsActions,
+                "068 unsupported body refuses handoff")
+            mail.eligible = true
+            mail.onCheck = { _ = editor.setSelectionAnchor(0, caret: 0) }
+            review.submit()
+            mail.onCheck = nil
+            check(mail.checks == 2 && mail.openings.isEmpty, "068 rechecks source after service validation")
+            review.submit()
+            check(mail.checks == 2 && mail.openings.isEmpty, "068 stale selection never reaches composer again")
+            review.form.close()
+            try dismissed()
+        }
+        editor.readOnly = true
+        do {
+            let review = try present()
+            defer { review.form.close() }
+            let subject = "Réunion 👩🏽‍💻 · שלום"
+            review.subject.string = subject
+            mail.onCheck = { [weak review] in review?.submit() }
+            review.submit()
+            mail.onCheck = nil
+            review.submit()
+            try dismissed()
+            check(
+                mail.checks == 3 && mail.openings.count == 1 && mail.openings.first?.count == 1
+                    && mail.openings.first?.first?.utf8.elementsEqual(section.utf8) == true,
+                "068 exactly one plain body on explicit approval")
+            check(
+                mail.subject?.utf8.elementsEqual(subject.utf8) == true && mail.recipients == [],
+                "068 exact edited subject with empty recipients")
+            check(
+                editor.checkedUTF8Data == Data(text.utf8) && editor.selectionAnchor == end
+                    && editor.selectionCaret == offset && editor.revision == revision && doc.recoveryID == recovery
+                    && doc.isDocumentEdited, "068 read-only selection and edited document intact")
+        }
+        editor.readOnly = false
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text == "saved", "068 editor Undo still targets the original edit")
+        editor.text = String(repeating: "x", count: DetectionSelection.maximumBytes + 1)
+        try focus()
+        _ = editor.setSelectionAnchor(0, caret: editor.byteLength)
+        check(!tab.canDraftMessage, "068 over-limit selection refused")
+        _ = editor.setSelectionAnchor(0, caret: DetectionSelection.maximumBytes)
+        check(tab.canDraftMessage, "068 exact selection limit accepted")
+    }
+
     static func sharing(in folder: URL) throws {
+        try messageDraft(in: folder.appendingPathComponent("email"))
         try dragExcerpt(in: folder.appendingPathComponent("excerpt"))
         try selectionFile(in: folder.appendingPathComponent("selection-file"))
 
@@ -2362,7 +2548,8 @@ import EditorBridge
             previewView.superview?.subviews.last as? PreviewFileDropView,
             "a separate native file destination is above the rendered content")
         check(
-            dropSibling.registeredDraggedTypes == [.fileURL] && dropSibling.frame == previewView.frame,
+            Set(dropSibling.registeredDraggedTypes) == Set(PromisedFiles.types + [.fileURL])
+                && dropSibling.frame == previewView.frame,
             "the file-only destination covers the preview without changing its content")
         try drop(existing[4], onto: previewView, fileReceiver: dropSibling)
         check(

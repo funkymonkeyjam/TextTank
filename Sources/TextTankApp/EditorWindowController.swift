@@ -2408,6 +2408,7 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
         case #selector(collectExcerpt(_:)): return matchesSourceContext(item) && canCollectExcerpt
         case #selector(reviewExcerpts(_:)): return matchesSourceContext(item) && canReviewExcerpts
         case #selector(dragExcerpt(_:)): return matchesSourceContext(item) && canDragExcerpt
+        case #selector(draftMessage(_:)): return matchesSourceContext(item) && canDraftMessage
         case #selector(reviewSelectionForSharing(_:)): return matchesSourceContext(item) && canReviewSelectionForSharing
         case #selector(shareSelection(_:)): return matchesSourceContext(item) && canShareSelection
         case #selector(exportStandaloneHTML(_:)): return canExportStandaloneHTML

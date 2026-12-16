@@ -238,3 +238,7 @@ Use Tests/CaptureChecks.swift via scripts/test-documents.sh after the Debug buil
 ## Reusable Automation Steps (142)
 
 Use Tests/AutomationChecks.swift and Tests/AutomationControllerChecks.swift via scripts/test.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Quotations, email drafts and received copies (006, 068, 009)
+
+Run scripts/test-documents.sh for Quotation Service and attachment arrival, cancellation and recovery. Run scripts/test-preview-ui.sh for synthetic email composition and ordinary drop routing. Use TEXTTANK_DS107_EVIDENCE with a fresh directory for minimum-size review captures. Test isolated Services and provider fixtures separately from live registration. No real recipients, accounts or personal documents are required.

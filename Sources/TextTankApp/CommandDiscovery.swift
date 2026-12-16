@@ -350,7 +350,7 @@ struct CommandRecents: Equatable {
                     [
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
                         "detectInformation:", "mapAddress:", "translateSelection:", "collectExcerpt:",
-                        "reviewExcerpts:",
+                        "reviewExcerpts:", "draftMessage:",
                         "extractScreenshotText:",
                         "recognizePhotoTable:"
                     ]
@@ -509,6 +509,13 @@ struct CommandRecents: Equatable {
         case "sendMarkdownTasks": return ("Reviews unchecked tasks before sending to Reminders", nil)
         case "dragSelectionFile:": return ("Drag or save selected text as a new text or Markdown file", nil)
         case "dragExcerpt:": return ("Prepares the selection as styled and plain text for dragging", nil)
+        case "draftMessage:":
+            return (
+                Strings.text("draftMessage.scope", "Review a subject and selected text before opening an unsent email"),
+                nil
+            )
+        case "openAsCopy:":
+            return (Strings.text("openCopy.scope", "Open a file as an independent untitled copy"), nil)
         case "reviewSelectionForSharing:":
             return ("Review and redact a local copy before choosing a sharing destination", nil)
         case "shareSelection:": return ("Choose where to share only the selected text", nil)

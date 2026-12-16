@@ -1072,3 +1072,11 @@ An optional status item uses ordinary untitled drafts and existing recovery.
 ### Reusable Automation Steps (142)
 
 Stable references expand within bounds. Only the outer automation chooses the destination.
+
+## Quotations, email drafts and received copies (006, 068, 009)
+
+TextServices reads a bounded invocation snapshot from one item. QuotationReview keeps optional metadata local and validates the displayed attribution before creating a document. Only explicit tracking removal strips common literal keys. Capture accepts up to 32 KiB of UTF-8 text. Title, literal source date and HTTP(S) address limits are 512, 128 and 2,047 bytes. The private date representation app.texttank.source-date is optional. AppKit can materialize data before size checks.
+
+MessageDraftReview uses DetectionSelection for one revision-bound Source range up to 32 KiB. Heading extraction sees only selected text. The editable subject has its own Undo and a 256-byte single-line limit. Recheck the target around service eligibility and configuration. Use the system email composer with empty recipients. The receiving client controls eventual formatting and delivery.
+
+WorkspaceFileDrop, TTEditor and Preview prefer a file promise to alternate representations. PromisedFiles owns one pending review. PromisedFolder keeps a directory descriptor for isolated receipt. Before publishing, check file identity, strict decoding, byte round-trip and workspace state. The 1 MiB read limit cannot constrain what another app writes. An unsaved snapshot starts an independent recovery history. The 60-second deadline prevents late publication. Cleanup is best effort, including on cancellation. The keyboard path shares the copy review with a local file chosen by the user.

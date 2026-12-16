@@ -7,26 +7,35 @@ import AppKit
 /// the declared file flavor; dragging selected text or a web link keeps its native behavior.
 @MainActor final class WorkspaceFileDrop {
     private var openAfterDrag: (@MainActor @Sendable () async -> Void)?
+    static func promised(_ drag: NSDraggingInfo) -> Bool {
+        drag.draggingPasteboard.availableType(from: PromisedFiles.types) != nil
+    }
     static func containsFiles(_ drag: NSDraggingInfo) -> Bool {
         drag.draggingPasteboard.types?.contains(.fileURL) == true
     }
     static func operation(_ drag: NSDraggingInfo, in view: NSView) -> NSDragOperation {
-        guard containsFiles(drag), drag.draggingSourceOperationMask.contains(.copy),
+        guard drag.draggingSourceOperationMask.contains(.copy),
             let host = view.window?.windowController as? WorkspaceWindowController,
             host.acceptsDocumentCreation, host.window?.attachedSheet == nil, NSApp.modalWindow == nil
         else { return [] }
-        return .copy
+        if promised(drag) { return PromisedFiles.accepts(drag.draggingPasteboard, in: host) ? .copy : [] }
+        return containsFiles(drag) ? .copy : []
     }
     func capture(_ drag: NSDraggingInfo, in view: NSView) -> Bool {
         guard Self.operation(drag, in: view) == .copy,
-            let host = view.window?.windowController as? WorkspaceWindowController,
+            let host = view.window?.windowController as? WorkspaceWindowController
+        else { return false }
+        // Prefer a promise over alternate URL or text representations of the same item.
+        let position = drag.draggingLocation
+        let group = host.groupSurfaces.values.first { $0.bounds.contains($0.convert(position, from: nil)) }?.slot
+        if Self.promised(drag) {
+            return PromisedFiles.receive(drag.draggingPasteboard, in: host, group: group ?? host.model.focusedGroup)
+        }
+        guard
             let urls = drag.draggingPasteboard.readObjects(
                 forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
             !urls.isEmpty
         else { return false }
-        // Capture the group under the pointer; the sidebar and other chrome use the focused group.
-        let position = drag.draggingLocation
-        let group = host.groupSurfaces.values.first { $0.bounds.contains($0.convert(position, from: nil)) }?.slot
         openAfterDrag = {
             if let group { host.focusGroup(group) }
             for url in urls {
@@ -59,7 +68,7 @@ class WorkspaceFileDropView: NSView {
     private let fileDrop = WorkspaceFileDrop()
     override init(frame: NSRect) {
         super.init(frame: frame)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes(PromisedFiles.types + [.fileURL])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

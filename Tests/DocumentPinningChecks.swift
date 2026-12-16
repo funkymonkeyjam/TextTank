@@ -1396,7 +1396,7 @@ extension DocumentChecks {
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
                     "exportStandaloneHTML:", "dragSelectionFile:", "shareDocumentCopy:", "sharePreviewPDF:",
                     "shareFormattedSelection:",
-                    "reviewSelectionForSharing:",
+                    "reviewSelectionForSharing:", "draftMessage:",
                     "dragExcerpt:", "showFileInformation:", "editFinderTags:",
                     "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
                     "lookUpSource:", "speakSelection:", "pauseSelectionSpeech:", "resumeSelectionSpeech:",
@@ -1454,7 +1454,7 @@ extension DocumentChecks {
             accounted += identities(
                 [
                     "createBeside:", "showTabOverview:", "manageNamedBookmarkSets:", "manageReviewAnnotations:",
-                    "toggleCapture:", "newCapture:", "finishCapture:", "cancelCapture:"
+                    "openAsCopy:", "toggleCapture:", "newCapture:", "finishCapture:", "cancelCapture:"
                 ].map {
                     ["action": $0, "object": "", "key": "", "modifiers": "1048576", "target": "explicit"]
                 })
