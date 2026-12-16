@@ -61,7 +61,7 @@ import TextTankCore
             importing
             ? Strings.text("portable.review.add", "Add Copies") : Strings.text("portable.review.save", "Export…")
         let accept = form.button(action, identifier: "portable.review.accept") { [weak self] in
-            guard let self, !self.included.isEmpty else { return }
+            guard let self, !self.included.isEmpty, self.missingRow == nil else { return }
             self.accepted = self.included
             self.form.close()
         }
@@ -230,7 +230,24 @@ import TextTankCore
         updateCount()
     }
 
+    private var missingRow: Int? {
+        for index in rows.indices where included.contains(index) {
+            if let missing = rows[index].requiredRows.first(where: { !included.contains($0) }) {
+                return missing
+            }
+        }
+        return nil
+    }
+
     private func updateCount() {
+        if let missing = missingRow {
+            count.stringValue = String(
+                format: Strings.text(
+                    "rules.missingRow", "Include linked row %@ or uncheck the automation that uses it."),
+                Strings.number(missing + 1))
+            form.setActionEnabled("portable.review.accept", false)
+            return
+        }
         count.stringValue = String(
             format: Strings.text(
                 "portable.review.count", "%@ of %@ included. Press Space to change a choice. Uncheck to skip."),

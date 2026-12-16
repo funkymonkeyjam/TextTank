@@ -234,3 +234,7 @@ Use Tests/TranslationChecks.swift via scripts/test-documents.sh after the Debug 
 ## Menu Bar Capture (079)
 
 Use Tests/CaptureChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Reusable Automation Steps (142)
+
+Use Tests/AutomationChecks.swift and Tests/AutomationControllerChecks.swift via scripts/test.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.

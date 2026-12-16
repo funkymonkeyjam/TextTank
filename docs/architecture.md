@@ -1068,3 +1068,7 @@ Apple Translation resources are user-controlled. Revalidate before Copy, New Dra
 ### Menu Bar Capture (079)
 
 An optional status item uses ordinary untitled drafts and existing recovery.
+
+### Reusable Automation Steps (142)
+
+Stable references expand within bounds. Only the outer automation chooses the destination.

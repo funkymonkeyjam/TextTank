@@ -15,11 +15,11 @@ The management commands are in Tools → Automations:
 
 ### Creating an automation
 
-Manage Automations → Create Automation opens the rule builder with the name My Automation. Use These Rules then opens the settings dialog, titled New Automation, with the name from the builder. There you choose input, output, shortcut, preview and favorite status. Nothing is saved until Save in that dialog; Cancel there, or in the builder, discards the new automation. Saving a new automation with no rules asks for confirmation first.
+In Manage Automations, choose Add…, enter a name and choose input and output. Use Changes returns to the manager. Select the new row and choose Edit Rules…. Choose Use These Rules, then Save in the manager. Saving a new automation with no rules asks for confirmation first.
 
 ### Editing an automation
 
-Manage Automations → Edit opens the settings dialog for the selected automation. Edit Rules & Test opens the rule builder on a draft; Use These Rules returns the draft's rules and name to the settings dialog, and Cancel in the builder discards them. Save writes the automation. If Save fails (an empty or over-long name, a shortcut that is not one lowercase letter or is already taken, a write error) the error is shown and the settings dialog opens again with every field and the rule edits intact. A blank Shortcut field stores no shortcut.
+Select an automation and choose Edit… to change settings or Edit Rules… to change its rules and tests. Save in the manager writes the whole working copy. Cancel discards the working copy. A blank Shortcut field stores no shortcut.
 
 The identifier, the Reminders destination and the rules of other automations are never changed by editing.
 
@@ -52,8 +52,13 @@ In Configure Rule the text field is called Text to match, or Pattern for the pat
 | Remove numbered note references | `removeNoteReferences` | none | Removes references such as `(Note 2)` or `see Notes 1 and 3`, and tidies the gap on that line only. |
 | Keep marked list rows (strict) | `keepMarkedListRows` | none | Keeps only rows that start with a bullet or checkbox. Any other non-blank row must be a `#` heading or a label ending in a colon, or the run stops with nothing changed. A list with no marked rows is left as it is. |
 | Sort lines in locale order | `sortLinesLocalized` | none | Sorts as Finder does in your language: case and accents come second and numbers inside a line sort by value. Needs uniform line endings. |
+| Reuse rules from an automation | `reuseRules` | `sourceAutomation` | Runs only the linked rules on the current text. The link uses the saved automation’s UUID. |
 
 The five Clear rules empty a line and keep its line ending, so the number of lines does not change. Follow them with Remove empty lines to drop the emptied lines. Their JSON names say `remove` for compatibility with saved files.
+
+### Reusing rules
+
+See [Reusable rules](ReusableSteps.md) for the workflow and limits. Load Rules and Export Rules copy a snapshot. To transfer live links, use Export Snippets and Automations and include each referenced automation.
 
 ### What the rules match
 

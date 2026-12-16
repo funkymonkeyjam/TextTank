@@ -2474,6 +2474,213 @@ final class Audit24RecoverySpy: NSObject {
             "150 the earlier edit remains the next Undo")
     }
 
+    static func reuseRuleChecks() throws {
+        let support = try IsolatedSupportDirectory("ReusableRules")
+        defer { support.restore() }
+        let path = support.url.appendingPathComponent("Automations.json")
+        let priorForms = Set(FormPanel.visible.map(ObjectIdentifier.init))
+        defer {
+            for form in FormPanel.visible.reversed() where !priorForms.contains(ObjectIdentifier(form)) {
+                form.close()
+            }
+        }
+        let editor = TTEditor(frame: NSRect(x: 0, y: 0, width: 680, height: 480))
+        let host = NSWindow(contentRect: editor.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        host.contentView = editor
+        host.makeKeyAndOrderFront(nil)
+        defer { host.orderOut(nil) }
+        let input = "  Snow  \r\n  Ice\r\n"
+        let output = "Snow\r\nIce\r\n"
+        let controller = AutomationController(
+            editorProvider: { editor },
+            newDocument: { _ in
+                check(false, "142 nested destination must never run")
+            }, linkedOutputLimit: output.utf8.count)
+        let base = AutomationDefinition(
+            id: UUID(), name: "Clean", input: .file, steps: [.init(kind: .trimWhitespace)], output: .newDocument)
+        let duplicate = AutomationDefinition(
+            id: UUID(), name: "Clean", input: .document, steps: [.init(kind: .sortLines)], output: .editor)
+        let root = AutomationDefinition(id: UUID(), name: "Notes", input: .document, steps: [], output: .editor)
+        var library = AutomationLibrary(workflows: [base, duplicate, root])
+        library.ruleTests[root.id.uuidString] = [.init(input: input, expected: output)]
+        try controller.persistLibrary(library)
+        let before = try Data(contentsOf: path)
+        func get<T: NSView>(_ window: NSWindow, _ id: String, _ type: T.Type) throws -> T {
+            let views = descendants(try requireValue(window.contentView, "142 form content"))
+            return try requireValue(
+                views.first { $0.identifier?.rawValue == id && !$0.isHiddenOrHasHiddenAncestor } as? T, "142 " + id)
+        }
+        func press(_ window: NSWindow, _ id: String) throws {
+            let b = try get(window, id, NSButton.self)
+            try require(b.isEnabled, "142 enabled " + id)
+            b.performClick(nil)
+        }
+        controller.manage()
+        let manager = try requireValue(FormPanel.frontWindow, "142 manager")
+        let table = try get(manager, "automation.manager.list", NSTableView.self)
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        try press(manager, "automation.rules")
+        let rules = try requireValue(manager.attachedSheet, "142 rules")
+        try press(rules, "rules.add")
+        let config = try requireValue(rules.attachedSheet, "142 configure")
+        let picker = try get(config, "rule.kind", NSPopUpButton.self)
+        picker.selectItem(withTitle: AutomationDefinition.Step.Kind.reuseRules.label)
+        try require(
+            NSApp.sendAction(try requireValue(picker.action, "142 picker action"), to: picker.target, from: picker),
+            "142 choose reuse")
+        let sources = try get(config, "rule.source", NSPopUpButton.self)
+        check(
+            sources.numberOfItems == 3 && sources.item(at: 1)?.title != sources.item(at: 2)?.title
+                && sources.accessibilityLabel()?.isEmpty == false, "142 picker distinguishes duplicates and omits self")
+        try require(config.makeFirstResponder(picker), "142 keyboard starts at rule type")
+        func tab(_ window: NSWindow, reverse: Bool) throws {
+            let key = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: reverse ? [.shift] : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48), "142 Tab event"
+            )
+            window.sendEvent(key)
+        }
+        try tab(config, reverse: false)
+        check(config.firstResponder === sources, "142 Tab reaches source picker")
+        try tab(config, reverse: true)
+        check(config.firstResponder === picker, "142 reverse Tab returns to rule type")
+        check(try get(config, "rule.cancel", NSButton.self).keyEquivalent == "\u{1b}", "142 Escape cancels rule choice")
+        try press(config, "rule.save")
+        check(config.isVisible && sources.accessibilityHelp() != nil, "142 missing source stays editable")
+        sources.selectItem(at: 1)
+        try require(
+            NSApp.sendAction(try requireValue(sources.action, "142 source action"), to: sources.target, from: sources),
+            "142 send source change")
+        check(
+            sources.accessibilityHelp() == nil && sources.toolTip == nil,
+            "142 valid source clears missing choice feedback")
+        try recordReviewAppearances(config, as: "142-configure")
+        try press(config, "rule.save")
+        spinUntil("142 configure dismisses") { rules.attachedSheet == nil }
+        try press(rules, "rules.cases")
+        try press(rules, "rules.runCases")
+        let status = try get(rules, "rules.caseStatus", NSTextField.self)
+        spinUntil("142 nested draft test passes") { status.stringValue.contains("1 of 1 passed") }
+        try press(rules, "rules.back")
+        try press(rules, "rules.use")
+        spinUntil("142 stage rules") { manager.attachedSheet == nil }
+        table.selectRowIndexes([0], byExtendingSelection: false)
+        let review = try get(manager, "automation.dependencies", NSTextView.self)
+        check(
+            review.string.contains("Notes") && review.isSelectable && !review.isEditable
+                && review.accessibilityLabel()?.isEmpty == false, "142 affected callers before changing a source")
+        try recordReviewAppearances(manager, as: "142-manager")
+        try press(manager, "automation.delete")
+        check(
+            try table.numberOfRows == 3 && manager.attachedSheet == nil && Data(contentsOf: path) == before,
+            "142 delete blocked and staged tests leave storage intact")
+        try require(
+            review.toolTip != nil && manager.makeFirstResponder(table), "142 return to table after blocked deletion")
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        check(
+            review.toolTip == nil && review.accessibilityHelp() == nil && review.isHiddenOrHasHiddenAncestor,
+            "142 changing rows clears blocked deletion feedback")
+        try press(manager, "automation.manager.save")
+        let saved = try requireValue(AutomationLibrary.readIfPresent(at: path), "142 read linked library")
+        check(
+            saved.workflows.last?.steps.first?.sourceAutomation == base.id && saved.ruleTests == library.ruleTests,
+            "142 saved reference and private tests round trip")
+        editor.text = input
+        editor.resetUndoHistory()
+        try controller.runSavedAutomation(id: root.id)
+        check(editor.text == output, "142 caller replaces editor text")
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(editor.utf8Data == Data(input.utf8), "142 one Undo restores bytes")
+        var nested = saved
+        for i in 1...16 {
+            nested.workflows.append(
+                AutomationDefinition(
+                    id: UUID(), name: "Caller \(i)", input: .file,
+                    steps: [.init(kind: .reuseRules, sourceAutomation: root.id)], output: .newDocument))
+        }
+        try controller.persistLibrary(nested)
+        controller.manage()
+        let renameManager = try requireValue(FormPanel.frontWindow, "142 rename manager")
+        let list = try get(renameManager, "automation.manager.list", NSTableView.self)
+        list.selectRowIndexes([1], byExtendingSelection: false)
+        let name = try requireValue(
+            list.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTextField,
+            "142 field outside selection")
+        name.selectText(nil)
+        typeKeys("Renamed", in: renameManager)
+        let long = try get(renameManager, "automation.dependencies", NSTextView.self)
+        check(
+            list.selectedRow == 0 && name.stringValue == "Renamed" && long.string.contains("Caller 16"),
+            "142 inline editing follows field identity and shows indirect callers")
+        try require(renameManager.makeFirstResponder(list), "142 focus manager table")
+        try tab(renameManager, reverse: false)
+        check(renameManager.firstResponder === long, "142 Tab reaches dependency list")
+        let event = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: renameManager.windowNumber, context: nil,
+                characters: "\u{F72B}", charactersIgnoringModifiers: "\u{F72B}", isARepeat: false, keyCode: 121),
+            "142 Page Down")
+        renameManager.sendEvent(event)
+        try require(
+            spinUntil("142 scroll to indirect callers") { long.visibleRect.minY > 0 },
+            "142 keyboard scrolls affected workflows")
+        try tab(renameManager, reverse: true)
+        check(renameManager.firstResponder === list, "142 reverse Tab returns to manager table")
+        try press(renameManager, "automation.manager.cancel")
+        check(
+            try AutomationLibrary.readIfPresent(at: path)?.workflows.first?.name == "Clean",
+            "142 cancelled inline rename preserves library")
+        var runs = 0
+        controller.onInvocation = { runs += 1 }
+        for accept in [false, true] {
+            controller.showPalette()
+            let palette = try requireValue(FormPanel.frontWindow, "142 palette")
+            let choices = try get(palette, "automation.palette.list", NSTableView.self)
+            choices.selectRowIndexes([2], byExtendingSelection: false)
+            try press(palette, accept ? "automation.palette.choose" : "automation.palette.cancel")
+            check(
+                !palette.isVisible && runs == (accept ? 1 : 0) && editor.text == (accept ? output : input),
+                accept ? "142 palette uses linked rules and caller destination" : "142 cancelled palette never invokes")
+        }
+        editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(editor.utf8Data == Data(input.utf8), "142 palette applies one Undo")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("untouched", forType: .string)
+        controller.pasteboard = board
+        let version = board.changeCount
+        nested.workflows[2].previewBeforeApply = true
+        for destination in [AutomationDefinition.Output.clipboard, .editor] {
+            nested.workflows[2].output = destination
+            try controller.persistLibrary(nested)
+            var failure: Error?
+            let driven = drivingModal(
+                timeout: 12,
+                { _, views in
+                    guard
+                        let preview = views.compactMap({ $0 as? NSTextView }).first(where: {
+                            $0.isEditable && $0.string == output
+                        }),
+                        let apply = views.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Apply" })
+                    else { return false }
+                    preview.string = output + "x"
+                    apply.performClick(nil)
+                    return true
+                }
+            ) {
+                do { try controller.runSavedAutomation(id: root.id) } catch { failure = error }
+            }
+            check(
+                driven.acted && !driven.timedOut && failure?.localizedDescription.contains("output limit") == true
+                    && board.changeCount == version && editor.utf8Data == Data(input.utf8),
+                "142 oversized edited preview preserves \(destination) and original document")
+        }
+    }
+
     /// 143 exercises both draft boundaries through the native manager, including the real Compare service.
     static func ruleCaseChecks() throws {
         let support = try IsolatedSupportDirectory("RuleCaseChecks")
@@ -2982,6 +3189,7 @@ final class Audit24RecoverySpy: NSObject {
             Checks.section("128 preparation") { try transferProgressChecks() }
             Checks.section("128 transfer commands") { try transferChecks() }
             Checks.section("128 transfer review") { try portableToolsReviewChecks() }
+            Checks.section("142 linked rules") { try reuseRuleChecks() }
             Checks.section("143 local rule test cases") { try ruleCaseChecks() }
             Checks.section("editable reminder review") { reminderReviewChecks() }
             Checks.section("063 previous exports") { try previousExportReviewChecks() }

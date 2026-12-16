@@ -18937,6 +18937,138 @@
           }
         }
       }
+    },
+    "rules.affected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automations affected by changes to these rules"
+          }
+        }
+      }
+    },
+    "rules.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review affected automations before editing."
+          }
+        }
+      }
+    },
+    "rules.effects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule changes affect these automations. Renaming keeps their links."
+          }
+        }
+      }
+    },
+    "rules.reference": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rule sources → affected rows before editing"
+          }
+        }
+      }
+    },
+    "rules.reuse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reuse rules from an automation"
+          }
+        }
+      }
+    },
+    "rules.reuse.missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an automation under Rules from before saving this rule."
+          }
+        }
+      }
+    },
+    "rules.reuse.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the linked rules process this text. This automation controls input and output. Later changes to those rules apply here too."
+          }
+        }
+      }
+    },
+    "rules.reuse.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an automation"
+          }
+        }
+      }
+    },
+    "rules.reuse.source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rules from"
+          }
+        }
+      }
+    },
+    "rules.reuse.sourceLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automation that supplies the rules"
+          }
+        }
+      }
+    },
+    "rules.reuse.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add another automation in Manage Automations first. Then choose it here to reuse its rules."
+          }
+        }
+      }
+    },
+    "rules.missingRow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include linked row %@ or uncheck the automation that uses it."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
