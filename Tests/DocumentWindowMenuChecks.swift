@@ -275,6 +275,7 @@ extension DocumentChecks {
                 ("Text Utilities Validate JSON", "Tools › Validate JSON"),
                 ("Run Configure", "Tools › Run Commands › Configure Command…"),
                 ("Import Snippets", "Tools › Automations › Import Snippets and Automations…"),
+                ("Review Many Files", "Tools › Automations › Review Many Files…"),
                 ("Export Snippets", "Tools › Automations › Export Snippets and Automations…"),
                 ("Automations Manage", "Tools › Automations › Manage Automations…"),
                 ("Language Function List", "Find › Function List…"),

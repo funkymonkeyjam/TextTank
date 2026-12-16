@@ -361,8 +361,7 @@ package enum FolderReplacement {
                 try budget.requireResident(url)
                 let file = try SelectedFile(root: root, prefix: prefix, url: url, privateRoot: privateRoot)
                 defer { file.closeDescriptors() }
-                let parent = file.parent, source = file.source, initial = file.info, name = file.parts.last!
-                let filtered = try FilteredSource(grouped[url]!, info: initial)
+                let filtered = try FilteredSource(grouped[url]!, info: file.info)
                 let projection = try file.project(
                     url: url, expected: expected, options: options, cancellation: cancellation, budget: &budget)
                 let original = projection.original, encoded = projection.encoded
@@ -370,62 +369,13 @@ package enum FolderReplacement {
                     results.append(.init(url: url, status: .unchanged, message: "No byte changes.", backup: nil))
                     continue
                 }
-                let stage = try StagingFile(for: url, parent: parent)
-                let temp = stage.file
-                try write(encoded, to: temp, path: url.path)
-                // Copy permissions, ownership, ACLs, extended attributes and flags
-                // from the still-open source descriptor, without copying its data.
-                // COPYFILE_METADATA also copies the source's timestamps. The content is new, so
-                // stamp the current time: build tools, backups and other editors detect changes
-                // by modification time. The creation date and all other metadata are kept.
-                guard fcopyfile(source, temp, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0, futimens(temp, nil) == 0,
-                    fsync(temp) == 0
-                else {
-                    throw FileOperationFailure(
-                        errno, operation: "update file metadata or replacement beside", path: url.path)
-                }
-                let entry = FolderReplacementBatch.Entry(
-                    id: UUID(), root: rootPath, path: url.path, originalSHA256: expected,
-                    replacementSHA256: sha(encoded), originalMode: UInt16(initial.st_mode & 0o7777))
-                _ = try budget.remaining(cancellation)
-                backup = try batch.prepare(source: source, original: original, entry: entry)
-                reportURL = batch.manifest
-                var renameAttempted = false
-                do {
-                    beforeCommit?(url)
-                    _ = try budget.remaining(cancellation)
-                    try verifyCurrent(
-                        parent: parent, name: name, initial: initial, bytes: original,
-                        cancellation: cancellation, path: url.path, budget: budget)
-                    try filtered?.verify()
-                    _ = try budget.remaining(cancellation)
-                    renameAttempted = true
-                    guard renameat(stage.folder, StagingFile.name, parent, name) == 0 else {
-                        throw FileOperationFailure(
-                            errno, operation: "update file metadata or replacement beside", path: url.path)
-                    }
-                } catch {
-                    if !renameAttempted {
-                        try batch.mark(entry, .abandoned)
-                        backup = nil
-                        reportURL = nil
-                    }
-                    throw error
-                }
-                // Once renamed the file is changed even if directory durability fails.
-                let durable = fsync(parent) == 0
-                var journalConfirmed = true
-                do { try batch.mark(entry, .replaced) } catch {
-                    journalConfirmed = false
-                }
                 results.append(
-                    .init(
-                        url: url, status: .replaced,
-                        message: "Replaced \(projection.count) match(es)."
-                            + (durable && journalConfirmed
-                                ? ""
-                                : " Completion journal/directory synchronization failed; private recovery evidence retained."),
-                        backup: backup, recoveryReport: reportURL))
+                    try publish(
+                        url: url, rootPath: rootPath, file: file, original: original, expected: expected,
+                        encoded: encoded,
+                        message: "Replaced \(projection.count) match(es).", reviewed: false, batch: batch,
+                        budget: budget, cancellation: cancellation, backup: &backup, reportURL: &reportURL,
+                        beforeCommit: beforeCommit, verifyTarget: { try filtered?.verify() }))
             } catch let pending as FolderReplacementBatch.UnconfirmedPreparation {
                 results.append(
                     .init(
@@ -442,6 +392,108 @@ package enum FolderReplacement {
         }
         return results
     }
+    // Never queue a second writer behind a reviewed write. It must recheck
+    // live state after the first operation completes before another attempt.
+    private static let commitLock = NSLock()
+    private static func beginCommit() throws {
+        guard commitLock.try() else {
+            throw FolderSearchError.invalidRequest("Another file change is in progress. Review this file again.")
+        }
+    }
+
+    /// Search replacements and explicitly reviewed automation outputs share the
+    /// same staging, private backup, conflict checks, commit and durability path.
+    private static func publish(
+        url: URL, rootPath: String, file: SelectedFile, original: Data, expected: String, encoded: Data,
+        message: String, reviewed: Bool, batch: FolderReplacementBatch,
+        budget: OperationBudget, cancellation: FolderSearchCancellation,
+        backup: inout URL?, reportURL: inout URL?, beforeCommit: ((URL) -> Void)?, verifyTarget: () throws -> Void
+    ) throws -> FolderReplacementOutcome {
+        let parent = file.parent, source = file.source, initial = file.info, name = file.parts.last!
+        let stage = try StagingFile(for: url, parent: parent)
+        let temp = stage.file
+        try write(encoded, to: temp, path: url.path)
+        // Copy permissions, ownership, ACLs, extended attributes and flags
+        // from the still-open source descriptor, without copying its data.
+        // COPYFILE_METADATA also copies the source's timestamps. The content is new, so
+        // stamp the current time: build tools, backups and other editors detect changes
+        // by modification time. The creation date and all other metadata are kept.
+        guard fcopyfile(source, temp, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0, futimens(temp, nil) == 0,
+            fsync(temp) == 0
+        else {
+            throw FileOperationFailure(
+                errno, operation: "update file metadata or replacement beside", path: url.path)
+        }
+        var entry = FolderReplacementBatch.Entry(
+            id: UUID(), root: rootPath, path: url.path, originalSHA256: expected,
+            replacementSHA256: sha(encoded), originalMode: UInt16(initial.st_mode & 0o7777))
+        var staged = stat()
+        if reviewed {
+            guard fstat(temp, &staged) == 0 else { throw Failure.unsafe }
+            entry.replacementStamp = .init(staged)
+        }
+        _ = try budget.remaining(cancellation)
+        backup = try batch.prepare(source: source, original: original, entry: entry)
+        reportURL = batch.manifest
+        var renameAttempted = false
+        do {
+            beforeCommit?(url)
+            if reviewed { try verifyTarget() }
+            _ = try budget.remaining(cancellation)
+            try beginCommit()
+            defer { commitLock.unlock() }
+            try verifyCurrent(
+                parent: parent, name: name, initial: initial, bytes: original,
+                cancellation: cancellation, path: url.path, budget: budget)
+            if !reviewed { try verifyTarget() }
+            if reviewed {
+                try stage.verify(bytes: encoded, cancellation: cancellation)
+                guard let backup,
+                    try PrivateFileStore.read(backup, maximumBytes: sideLimit) == original
+                else {
+                    throw FolderSearchError.invalidRequest(
+                        "The private backup could not be verified. The file was kept.")
+                }
+                try verifyReviewPath(url, initial: initial)
+            }
+            _ = try budget.remaining(cancellation)
+            renameAttempted = true
+            guard renameat(stage.folder, StagingFile.name, parent, name) == 0 else {
+                throw FileOperationFailure(
+                    errno, operation: "update file metadata or replacement beside", path: url.path)
+            }
+        } catch {
+            if !renameAttempted {
+                try batch.mark(entry, .abandoned)
+                backup = nil
+                reportURL = nil
+            }
+            throw error
+        }
+        // Once renamed the file is changed even if directory durability fails.
+        let durable = fsync(parent) == 0
+        var journalConfirmed = true
+        do {
+            if let stamp = entry.replacementStamp {
+                guard fstat(temp, &staged) == 0, stamp == FolderReplacementBatch.Stamp(staged) else {
+                    throw Failure.changed
+                }
+                try batch.mark(entry, .replaced, published: FileSignature(staged))
+            } else {
+                try batch.mark(entry, .replaced)
+            }
+        } catch {
+            journalConfirmed = false
+        }
+        return .init(
+            url: url, status: .replaced,
+            message: message
+                + (durable && journalConfirmed
+                    ? ""
+                    : " Completion journal/directory synchronization failed; private recovery evidence retained."),
+            backup: backup, recoveryReport: reportURL)
+    }
+
     package struct PatchPreview: Sendable {
         package let bytes: Data
         package let changedFiles: Int, skippedOpenFiles: Int, textConversions: Int
@@ -617,17 +669,19 @@ package enum FolderReplacement {
     }
     static package func undo(
         manifest: URL, reviewed: FolderReplacementBatch.Snapshot? = nil, excluding openFiles: Set<URL> = [],
-        cancellation: FolderSearchCancellation = FolderSearchCancellation(), beforeCommit: ((URL) -> Void)? = nil
+        cancellation: FolderSearchCancellation = FolderSearchCancellation(),
+        freshOpenFiles: (@Sendable () -> Set<URL>)? = nil, beforeCommit: ((URL) -> Void)? = nil
     ) throws -> [UndoOutcome] {
         try FileResidency.withoutDownloads {
             try undoLocal(
                 manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: cancellation,
-                beforeCommit: beforeCommit)
+                freshOpenFiles: freshOpenFiles, beforeCommit: beforeCommit)
         }
     }
     private static func undoLocal(
         manifest: URL, reviewed: FolderReplacementBatch.Snapshot?, excluding openFiles: Set<URL>,
-        cancellation: FolderSearchCancellation, beforeCommit: ((URL) -> Void)?
+        cancellation: FolderSearchCancellation, freshOpenFiles: (@Sendable () -> Set<URL>)?,
+        beforeCommit: ((URL) -> Void)?
     ) throws -> [UndoOutcome] {
         let batch = try FolderReplacementBatch(reopening: manifest)
         let snapshot = try batch.snapshotForUndo(reviewed: reviewed)
@@ -644,12 +698,17 @@ package enum FolderReplacement {
                 return .init(url: url, status: .skipped, message: "File is open in TextTank.")
             }
             do {
+                if entry.replacementStamp != nil { try requireReviewPath(url) }
                 try FileResidency.requireLocal(url)
-                return try restore(entry: entry, batch: batch, cancellation: cancellation, beforeCommit: beforeCommit)
+                return try restore(
+                    entry: entry, batch: batch, cancellation: cancellation, freshOpenFiles: freshOpenFiles,
+                    beforeCommit: beforeCommit)
             } catch  where FileResidency.blocked(error) {
                 return .init(
                     url: url, status: .skipped,
-                    message: "Download the file in Finder, then review Undo again.")
+                    message: entry.isAutomation
+                        ? "Download the file in Finder, then review the backup again."
+                        : "Download the file in Finder, then review Undo again.")
             } catch Failure.changed {
                 return .init(
                     url: url, status: .changed,
@@ -662,7 +721,8 @@ package enum FolderReplacement {
 
     private static func restore(
         entry: FolderReplacementBatch.Entry, batch: FolderReplacementBatch,
-        cancellation: FolderSearchCancellation, beforeCommit: ((URL) -> Void)?
+        cancellation: FolderSearchCancellation, freshOpenFiles: (@Sendable () -> Set<URL>)?,
+        beforeCommit: ((URL) -> Void)?
     ) throws -> UndoOutcome {
         let url = URL(fileURLWithPath: entry.path)
         let root = try FolderSearch.openCanonicalDirectory(URL(fileURLWithPath: entry.root))
@@ -705,6 +765,13 @@ package enum FolderReplacement {
             try batch.mark(entry, .restored)
             return .init(url: url, status: .alreadyOriginal, message: "File already contains its original bytes.")
         }
+        if let stamp = entry.replacementStamp {
+            let signature = FileSignature(initial)
+            guard stamp == FolderReplacementBatch.Stamp(initial),
+                entry.publishedChange == nil
+                    || entry.publishedChange == [signature.changedSeconds, signature.changedNanoseconds]
+            else { throw Failure.changed }
+        }
         let backup = batch.directory.appendingPathComponent(entry.backupName)
         let saved = try PrivateFileStore.openRegularFile(backup, maximumBytes: SizePolicy.standard.folderInput)
         defer { close(saved.descriptor) }
@@ -719,10 +786,20 @@ package enum FolderReplacement {
         }
         let stage = try StagingFile(for: url, parent: parent)
         try write(bytes, to: stage.file, path: url.path)
-        // Use the current file's creation date and ACL. Use only the saved original for xattrs and mode.
-        guard fcopyfile(current, stage.file, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0,
-            fcopyfile(saved.descriptor, stage.file, nil, copyfile_flags_t(COPYFILE_XATTR)) == 0,
-            fchmod(stage.file, mode_t(entry.originalMode)) == 0, futimens(stage.file, nil) == 0, fsync(stage.file) == 0
+        // A crash after rename may leave only the prepared record. The ctime
+        // after publishing is then unknown. Never replay old attributes over
+        // newer ones when restoring reviewed text. Search Undo retains its
+        // existing promise to restore the saved mode and extended attributes.
+        let copied: Bool
+        if entry.isAutomation {
+            copied = fcopyfile(current, stage.file, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0
+        } else {
+            copied =
+                fcopyfile(current, stage.file, nil, copyfile_flags_t(COPYFILE_STAT | COPYFILE_ACL)) == 0
+                && fcopyfile(saved.descriptor, stage.file, nil, copyfile_flags_t(COPYFILE_XATTR)) == 0
+                && fchmod(stage.file, mode_t(entry.originalMode)) == 0
+        }
+        guard copied, futimens(stage.file, nil) == 0, fsync(stage.file) == 0
         else {
             throw FileOperationFailure(errno, operation: "prepare original file for Undo", path: url.path)
         }
@@ -735,9 +812,19 @@ package enum FolderReplacement {
         guard liveTags.labelNumber == originalTags.labelNumber,
             liveTags.names.elementsEqual(originalTags.names, by: { $0.utf8.elementsEqual($1.utf8) })
         else { throw Failure.changed }
+        if let freshOpenFiles, OpenFiles(freshOpenFiles()).contains(url) {
+            return .init(url: url, status: .skipped, message: "File is open in TextTank.")
+        }
+        try beginCommit()
+        defer { commitLock.unlock() }
         try verifyCurrent(
             parent: parent, name: leaf, initial: initial, bytes: currentBytes, cancellation: cancellation,
             path: url.path)
+        if entry.isAutomation {
+            try stage.verify(bytes: bytes, cancellation: cancellation)
+            try verifyReviewPath(url, initial: initial)
+        }
+        if cancellation.isCancelled { throw Failure.cancelled }
         guard renameat(stage.folder, StagingFile.name, parent, leaf) == 0 else {
             throw FileOperationFailure(errno, operation: "restore original file", path: url.path)
         }
@@ -749,6 +836,10 @@ package enum FolderReplacement {
             return .init(
                 url: url, status: .restored,
                 message: "Original restored. The private manifest update could not be confirmed.")
+        }
+        if entry.isAutomation && durable {
+            return .init(
+                url: url, status: .restored, message: "Original bytes restored. Current file attributes retained.")
         }
         return .init(
             url: url, status: .restored,
@@ -786,6 +877,13 @@ package enum FolderReplacement {
                 _ = rmdir(directory.path)
                 throw failure
             }
+        }
+        func verify(bytes: Data, cancellation: FolderSearchCancellation) throws {
+            var info = stat()
+            guard fstat(file, &info) == 0, info.st_size == bytes.count else { throw Failure.changed }
+            try verifyCurrent(
+                parent: folder, name: Self.name, initial: info, bytes: bytes,
+                cancellation: cancellation, path: directory.appendingPathComponent(Self.name).path)
         }
         deinit {
             close(file)
@@ -868,6 +966,300 @@ package enum FolderReplacement {
                     throw FileOperationFailure(count < 0 ? errno : EIO, operation: "write", path: path)
                 }
                 offset += count
+            }
+        }
+    }
+}
+
+extension FolderReplacement {
+    package static let reviewFileLimit = 32
+    private static let sideLimit = 1_048_576
+    private static let retainedLimit = 32 * 1_048_576
+
+    /// Only this file can mint a writable plan. Apply never looks up the rule
+    /// again, re-runs it, or derives bytes from a displayed string or patch.
+    fileprivate struct ReviewedBytes: Sendable {
+        let signature: FileSignature
+        let stamp: FolderReplacementBatch.Stamp
+        let original: Data
+        let encoded: Data
+    }
+
+    package struct ReviewedFile: Sendable {
+        package let url: URL
+        package let before: String, after: String, patch: String, message: String
+        fileprivate let bytes: ReviewedBytes?
+        package var canApply: Bool { bytes != nil }
+
+        fileprivate static func skipped(_ url: URL, _ reason: String) -> Self {
+            .init(url: url, before: "", after: "", patch: "", message: reason, bytes: nil)
+        }
+    }
+
+    package static func eligible(_ rule: AutomationDefinition) -> Bool {
+        guard !rule.steps.isEmpty, !rule.steps.contains(where: { $0.kind == .sortLinesLocalized }) else { return false }
+        do {
+            try rule.requireSuppliedText()
+            // Filtering the menu must not compile patterns. transform validates on the worker.
+            return true
+        } catch { return false }
+    }
+
+    private enum ReviewFailure: LocalizedError {
+        case duplicate, open, size, total, encoding, stale, incomplete
+        var errorDescription: String? {
+            switch self {
+            case .duplicate: return "Duplicate file. Choose this file only once."
+            case .open: return "File is open in TextTank. Close it and review again."
+            case .size: return "The file and result must each fit in 1 MiB on disk and as UTF-8."
+            case .total: return "Review reached 32 MiB. Choose fewer files."
+            case .encoding:
+                return
+                    "Check for null characters or a changed byte-order mark. Use UTF-8 or UTF-16 with a byte-order mark."
+            case .stale: return "File changed. Review it again."
+            case .incomplete: return "The complete change could not be shown. Try a smaller file or change."
+            }
+        }
+    }
+
+    private static func requireReviewPath(_ url: URL) throws {
+        try WorkspaceStore.validateLocalURL(url)
+        let path = FileResidency.noFollowPath(url.path)
+        guard !url.hasDirectoryPath, FileResidency.onLocalMount(path),
+            !path.unicodeScalars.contains(where: { $0.properties.isBidiControl }),
+            path.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
+        else { throw Failure.unsafe }
+        let store = FolderReplacementBatch.canonicalPath(of: AppStorage.supportDirectory)
+        guard !FolderReplacementBatch.contains(path, in: store) else { throw Failure.unsafe }
+        let descriptor = open(path, O_EVTONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            if errno == EDEADLK { throw FileResidency.Failure.onlineOnly }
+            throw Failure.unsafe
+        }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1
+        else { throw Failure.unsafe }
+        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw FileResidency.Failure.onlineOnly }
+    }
+
+    /// A held parent descriptor can still point into a directory that has
+    /// since moved. Recheck the absolute path as well as the relative leaf.
+    private static func verifyReviewPath(_ url: URL, initial: stat) throws {
+        let fd = open(FileResidency.noFollowPath(url.path), O_EVTONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw Failure.changed }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_nlink == 1, info.st_uid == getuid(),
+            FileSignature(info) == FileSignature(initial),
+            FolderReplacementBatch.Stamp(info) == FolderReplacementBatch.Stamp(initial)
+        else { throw Failure.changed }
+    }
+
+    private static func withReviewSource<T>(_ selected: URL, _ work: (URL, String, SelectedFile) throws -> T) throws
+        -> T
+    {
+        try FileResidency.withoutDownloads {
+            try requireReviewPath(selected)
+            let url = URL(fileURLWithPath: FileResidency.noFollowPath(selected.path), isDirectory: false)
+            try FileResidency.requireLocal(url)
+            let parent = try FolderSearch.openCanonicalDirectory(url.deletingLastPathComponent())
+            defer { close(parent.fd) }
+            let prefix = parent.path == "/" ? "/" : parent.path + "/"
+            let file = try SelectedFile(
+                root: parent.fd, prefix: prefix, url: url,
+                privateRoot: FolderReplacementBatch.canonicalPath(of: AppStorage.supportDirectory))
+            defer { file.closeDescriptors() }
+            try verifyReviewPath(url, initial: file.info)
+            return try work(url, parent.path, file)
+        }
+    }
+
+    private static func duplicatePaths(_ urls: [URL]) -> Set<String> {
+        var seen = Set<String>(), duplicates = Set<String>()
+        for url in urls {
+            let key = FileResidency.noFollowPath(url.path).lowercased()
+            if !seen.insert(key).inserted { duplicates.insert(key) }
+        }
+        return duplicates
+    }
+
+    package static func reviewFiles(
+        _ urls: [URL], rule: AutomationDefinition, excluding: Set<URL>, cancellation: FolderSearchCancellation
+    ) async -> [ReviewedFile] {
+        guard urls.count <= reviewFileLimit else {
+            return urls.map { .skipped($0, "Choose up to \(reviewFileLimit) files.") }
+        }
+        guard eligible(rule) else { return urls.map { .skipped($0, "Choose an eligible editor automation.") } }
+        let budget = OperationBudget()
+        let duplicates = duplicatePaths(urls)
+        let excluded: OpenFiles
+        do { excluded = try FileResidency.withoutDownloads { OpenFiles(excluding) } } catch {
+            return urls.map { .skipped($0, error.localizedDescription) }
+        }
+        var remaining = retainedLimit
+        var results: [ReviewedFile] = []
+        for url in urls {
+            do {
+                _ = try budget.remaining(cancellation)
+                guard !duplicates.contains(FileResidency.noFollowPath(url.path).lowercased()) else {
+                    throw ReviewFailure.duplicate
+                }
+                let (original, signature, stamp) = try withReviewSource(url) { path, _, file in
+                    guard !excluded.contains(path) else { throw ReviewFailure.open }
+                    guard file.info.st_size >= 0, file.info.st_size <= sideLimit else { throw ReviewFailure.size }
+                    let data = try read(
+                        file.source, size: Int(file.info.st_size), cancellation: cancellation,
+                        path: path.path, budget: budget)
+                    try verifyReviewPath(path, initial: file.info)
+                    return (data, FileSignature(file.info), FolderReplacementBatch.Stamp(file.info))
+                }
+                guard original.count <= remaining else { throw ReviewFailure.total }
+                let decoded = try FileCodec.decode(original)
+                guard decoded.text.utf8.count <= sideLimit else { throw ReviewFailure.size }
+                guard !decoded.text.utf8.contains(0),
+                    try FileCodec.encode(decoded.text, format: decoded.format) == original
+                else { throw ReviewFailure.encoding }
+                let available = try budget.remaining(cancellation)
+                let control = AutomationRunControl(deadline: ProcessInfo.processInfo.systemUptime + min(available, 3))
+                control.onProgress = { [weak control] _, _ in
+                    if cancellation.isCancelled { control?.cancel() }
+                }
+                let after = try await withTaskCancellationHandler {
+                    try rule.transform(decoded.text, control: control, maximumBytes: sideLimit)
+                } onCancel: {
+                    control.cancel()
+                }
+                _ = try budget.remaining(cancellation)
+                guard after.utf8.count <= sideLimit else { throw ReviewFailure.size }
+                let encoded = try FileCodec.encode(after, format: decoded.format)
+                guard encoded.count <= sideLimit else { throw ReviewFailure.size }
+                guard encoded != original else {
+                    results.append(.skipped(url, "Unchanged. No byte changes."))
+                    continue
+                }
+                let reopened = try FileCodec.decode(encoded)
+                guard !after.utf8.contains(0), reopened.format == decoded.format,
+                    reopened.text.utf8.elementsEqual(after.utf8)
+                else { throw ReviewFailure.encoding }
+                let payload = original.count + encoded.count + decoded.text.utf8.count + after.utf8.count
+                guard payload < remaining else { throw ReviewFailure.total }
+                let patch = try await reviewPatch(
+                    url: url, before: decoded.text, after: after,
+                    remaining: remaining - payload, cancellation: cancellation, budget: budget)
+                remaining -= payload + patch.utf8.count
+                let format = FileFormat.Target(code: "", format: decoded.format)
+                let plan = ReviewedBytes(signature: signature, stamp: stamp, original: original, encoded: encoded)
+                results.append(
+                    .init(
+                        url: url, before: decoded.text, after: after, patch: patch,
+                        message: "\(format.title) · \(original.count) → \(encoded.count) bytes", bytes: plan))
+            } catch Failure.unsafe {
+                results.append(
+                    .skipped(
+                        url,
+                        "Choose a writable local file outside private storage, without links or control characters in its path."
+                    ))
+            } catch Failure.changed {
+                results.append(.skipped(url, ReviewFailure.stale.localizedDescription))
+            } catch {
+                results.append(.skipped(url, error.localizedDescription))
+            }
+            if cancellation.isCancelled || Task.isCancelled { return urls.map { .skipped($0, "Review cancelled.") } }
+        }
+        return results
+    }
+
+    private static func reviewPatch(
+        url: URL, before: String, after: String, remaining: Int, cancellation: FolderSearchCancellation,
+        budget: OperationBudget
+    ) async throws -> String {
+        let a = try TextSnapshot(bytes: Data(before.utf8), source: .file(UUID()), label: url.lastPathComponent)
+        let b = try TextSnapshot(bytes: Data(after.utf8), source: .file(UUID()), label: url.lastPathComponent)
+        let token = ReviewCancellation()
+        let hooks = ReviewDiffHooks(checkpoint: { _, _ in if cancellation.isCancelled { token.cancel() } })
+        var policy = ReviewDiffPolicy.default
+        policy.seconds = min(policy.seconds, try budget.remaining(cancellation))
+        let delta = await ReviewDiffEngine.compare(a, b, policy: policy, token: token, hooks: hooks)
+        _ = try budget.remaining(cancellation)
+        switch delta.completeness {
+        case .complete: break
+        case .cancelled: throw Failure.cancelled
+        case .budgetStopped(let reason): throw Limit.comparison(reason)
+        }
+        policy.seconds = min(CompareTimeAllowance.standard.patchPolicy.seconds, try budget.remaining(cancellation))
+        let data: Data
+        do {
+            data = try await UnifiedPatch.write(
+                original: a, modified: b, changes: delta, policy: policy, token: token, hooks: hooks,
+                maximumPatchBytes: min(remaining, 4 * sideLimit))
+        } catch let failure as MergeFailure {
+            if failure.budget == .output && remaining < 4 * sideLimit { throw ReviewFailure.total }
+            throw ReviewFailure.incomplete
+        }
+        _ = try budget.remaining(cancellation)
+        guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { throw ReviewFailure.incomplete }
+        return text
+    }
+
+    /// Run on a worker. Fetch live tabs once before preparing a backup and
+    /// again at the final commit boundary. Each file gets a separate journal.
+    package static func applyReviewed(
+        _ files: [ReviewedFile], cancellation: FolderSearchCancellation, openFiles: @Sendable () -> Set<URL>
+    ) -> [FolderReplacementOutcome] {
+        let budget = OperationBudget()
+        let duplicates = duplicatePaths(files.map(\.url))
+        return files.map { row in
+            let url = row.url
+            var backup: URL?, report: URL?
+            do {
+                _ = try budget.remaining(cancellation)
+                guard files.count <= reviewFileLimit, let bytes = row.bytes else {
+                    return .init(url: url, status: .skipped, message: "No eligible review.", backup: nil)
+                }
+                guard !duplicates.contains(FileResidency.noFollowPath(url.path).lowercased()) else {
+                    throw ReviewFailure.duplicate
+                }
+                return try withReviewSource(url) { path, root, file in
+                    guard !OpenFiles(openFiles()).contains(path) else { throw ReviewFailure.open }
+                    guard FileSignature(file.info) == bytes.signature,
+                        FolderReplacementBatch.Stamp(file.info) == bytes.stamp,
+                        try read(
+                            file.source, size: bytes.original.count, cancellation: cancellation, path: path.path,
+                            budget: budget) == bytes.original
+                    else { throw Failure.changed }
+                    return try publish(
+                        url: path, rootPath: root, file: file, original: bytes.original, expected: sha(bytes.original),
+                        encoded: bytes.encoded, message: "Replaced the file with the reviewed changes.", reviewed: true,
+                        batch: FolderReplacementBatch(), budget: budget, cancellation: cancellation,
+                        backup: &backup, reportURL: &report, beforeCommit: nil,
+                        verifyTarget: {
+                            guard !OpenFiles(openFiles()).contains(path) else { throw ReviewFailure.open }
+                        })
+                }
+            } catch let pending as FolderReplacementBatch.UnconfirmedPreparation {
+                return .init(
+                    url: url, status: .failed, message: pending.localizedDescription,
+                    backup: pending.backup, recoveryReport: pending.manifest)
+            } catch Failure.changed {
+                return .init(
+                    url: url, status: .conflict, message: ReviewFailure.stale.localizedDescription,
+                    backup: backup, recoveryReport: report)
+            } catch Failure.unsafe {
+                return .init(
+                    url: url, status: .skipped, message: "File is no longer available for writing. Review it again.",
+                    backup: backup, recoveryReport: report)
+            } catch  where FileResidency.blocked(error) {
+                return .init(
+                    url: url, status: .skipped,
+                    message: "Download the file in Finder, then review the file again.", backup: backup,
+                    recoveryReport: report)
+            } catch let error as ReviewFailure {
+                return .init(
+                    url: url, status: .skipped, message: error.localizedDescription,
+                    backup: backup, recoveryReport: report)
+            } catch {
+                return problem(error, url: url, backup: backup, report: report)
             }
         }
     }

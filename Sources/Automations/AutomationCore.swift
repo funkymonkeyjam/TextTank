@@ -176,19 +176,27 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
         }
     }
 
-    package func transform(_ input: String, control: AutomationRunControl? = nil) throws -> String {
+    package func transform(
+        _ input: String, control: AutomationRunControl? = nil, maximumBytes: Int = SizePolicy.standard.automationText
+    ) throws -> String {
+        let limit = min(maximumBytes, Self.maximumTransformBytes)
         try validate(requiringValues: true)
         try control?.checkCancellation()
-        guard input.utf8.count <= Self.maximumTransformBytes else {
+        guard input.utf8.count <= limit else {
             throw AutomationError.invalid(
-                "Automation input exceeds \(SizePolicy.describe(SizePolicy.standard.automationText)). Use a smaller document or selection."
+                "Automation input exceeds \(SizePolicy.describe(limit)). Use a smaller document or selection."
             )
         }
         var result = input
         var regexTimeRemaining = Self.regexBudget
         for (index, step) in steps.enumerated() {
             try control?.checkpoint(completed: index, total: steps.count)
-            result = try Self.apply(step, to: result, regexTimeRemaining: &regexTimeRemaining, control: control)
+            result = try Self.apply(
+                step, to: result, regexTimeRemaining: &regexTimeRemaining, control: control, maximumResultBytes: limit)
+            guard result.utf8.count <= limit else {
+                throw AutomationError.invalid(
+                    "Automation result exceeds \(SizePolicy.describe(limit)). Use a smaller input.")
+            }
         }
         try control?.checkpoint(completed: steps.count, total: steps.count)
         try control?.checkCancellation()
@@ -296,7 +304,8 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
             }
         case .replaceLiteral:
             result = try boundedReplacement(
-                result, find: step.find ?? "", replacement: step.replacement ?? "", control: control)
+                result, find: step.find ?? "", replacement: step.replacement ?? "", control: control,
+                limit: maximumResultBytes)
         case .removeListMarkers:
             result = try mapLines(result, control: control) { line in
                 // No numeric prefixes: "2 eggs" and "1. 5 cups" may be quantities.
@@ -400,16 +409,16 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     }
 
     private static func boundedReplacement(
-        _ input: String, find: String, replacement: String, control: AutomationRunControl?
+        _ input: String, find: String, replacement: String, control: AutomationRunControl?, limit: Int
     ) throws -> String {
         let source = input as NSString
         var cursor = 0, output = "", bytes = 0
         func append(_ part: String) throws {
             try control?.checkCancellation()
             let count = part.utf8.count
-            guard count <= maximumTransformBytes - bytes else {
+            guard count <= limit - bytes else {
                 throw AutomationError.invalid(
-                    "Automation result exceeds \(SizePolicy.describe(SizePolicy.standard.automationText)). Use a smaller input or shorten the replacement."
+                    "Automation result exceeds \(SizePolicy.describe(limit)). Use a smaller input or shorten the replacement."
                 )
             }
             bytes += count

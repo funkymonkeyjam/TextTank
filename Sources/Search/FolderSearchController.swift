@@ -725,6 +725,12 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         }
     }
 
+    /// Reordering open documents cannot change which paths are protected.
+    /// Compare the original path bytes, including normalization differences.
+    static func sameProtectedPaths(_ previous: [URL], _ current: [URL]) -> Bool {
+        Set(previous.map { Data($0.path.utf8) }) == Set(current.map { Data($0.path.utf8) })
+    }
+
     @objc func exportFolderPatch(_ sender: Any?) {
         guard workspaceRootsChanged(), cancellation == nil, let patch = activePatch, let window else { return }
         let token = UUID(), flag = FolderSearchCancellation()
@@ -775,7 +781,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                         throw CancellationError()
                     }
                     let current = self.protectedURLs
-                    guard urls.map({ Data($0.path.utf8) }) == current.map({ Data($0.path.utf8) }) else {
+                    guard Self.sameProtectedPaths(urls, current) else {
                         throw FolderSearchError.invalidRequest(
                             Strings.text("tokens.openChanged", "Open files changed. Review the patch again."))
                     }
@@ -866,9 +872,11 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 began = true
                 self.status.stringValue = "Restoring original files…"
                 let openFiles = Set(self.protectedURLs)
+                let live = liveFileExclusions { protectedDocumentURLs() }
                 let restored = try await Task.detached(priority: .userInitiated) {
                     try FolderReplacement.undo(
-                        manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: flag)
+                        manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: flag,
+                        freshOpenFiles: live)
                 }.value
                 guard self.generation == token else { return }
                 let count = restored.filter { $0.status == .restored }.count

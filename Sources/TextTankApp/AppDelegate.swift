@@ -947,6 +947,12 @@ import AppKit
             automaticSession?.cancelReview()
             return .terminateCancel
         }
+        if initializedAutomations?.fileReview?.cancelForQuit() == false || FolderReplacementHistoryPanel.restoringFile {
+            releaseQuitHolds()
+            automaticSession?.cancelReview()
+            knownWorkspace?.showTabMessage("Wait for the file operation to finish, then quit again.")
+            return .terminateCancel
+        }
         if initializedAutomations?.publishingTools == true {
             releaseQuitHolds()
             automaticSession?.cancelReview()

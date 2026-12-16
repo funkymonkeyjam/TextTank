@@ -303,3 +303,7 @@ Reuse a named automation’s rules and review dependent automations before chang
 ## Quotations, email drafts and received copies (006, 068, 009)
 
 A separate Service captures one supplied quotation. Show optional editable source fields and the exact effect of tracking removal before creating an independent draft. Never infer the active webpage. File → Share → Draft Email from Selection… reviews the selected body and a separate optional subject. Only explicit approval may request an unaddressed draft from the system composer. Never send. Receive one promised attachment or choose File → Document → Open as Copy… for a local file. After review create a recoverable edited untitled copy. Never adopt a transfer path as a save target. Preserve ordinary file and text drops, clipboard behavior and editor Undo.
+
+## Review many files (144)
+
+Tools → Automations → Review Many Files… applies only saved, fixed editor-text rules to chosen closed local files. Nothing is included by default. Offer keyboard inclusion, complete before/after content and patch, individual reasons for skips and a second confirmation of selected paths. Explicit replacement and Stop preserve all individual outcomes. Keep each original independently recoverable through Find in Folder → Review Backups → Restore File…. Never redirect editor Undo or Undo Last Folder Replace. DS-D1, DS-D6, DS-D9, DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–97 and 100–107.

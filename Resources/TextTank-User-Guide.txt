@@ -548,3 +548,13 @@ Open an attachment as a copy
 Drop one promised text file onto the workspace. Wait for it to arrive, check its name and choose Open Copy. Cancel creates no tab. The independent unsaved tab uses ordinary recovery. Choose Save and a destination to keep it. Temporary transfer files are separate from your edits. Cancelling stops the import but a sender may still finish writing.
 
 A normal file drop opens the original when the sender provides only a file URL. For a guaranteed copy or keyboard access, save the attachment locally, choose File → Document → Open as Copy…, select the file and choose Review Copy. Open Copy accepts local UTF-8 or byte-order-marked UTF-16 text up to 1 MiB. For larger files or a failed transfer, save separately and use File → Open.
+
+Review many files (144)
+
+Choose Tools → Automations → Review Many Files… to clean up several closed local files together. Choose a saved automation and click Choose Files. The rules run on each whole file. If the list is empty, save an automation in Manage Automations with Document or Selected text as input, Captured document as output and a fixed rule such as Trim spaces at line edges. Turn off parameter prompts and preview before applying. Linked rules, locale sorting and other destinations are unavailable here.
+
+Select a row to read the full path, result, original, proposed text and changes. Use Previous and Next for longer previews. Nothing is included at first. Press Space in the list or click Include This File to toggle a file. Choose Review Writes, check the paths, then explicitly replace the selected files or go back. A file can be skipped if you open it, change its contents or metadata, or move it after review. Check every result. Stop leaves completed writes in place.
+
+Review accepts up to 32 files. Each input and result must fit in 1 MiB both on disk and as UTF-8. Large changes, unsupported encodings, unsafe line-ending conversions and incomplete previews are skipped. Files must be available locally. Changes in synced folders may be published by your provider.
+
+To recover one file, choose Find → Find in Folder → Review Backups. Select its automation batch and check the path. Choose Restore File to restore the original bytes while keeping current file attributes. Close the file first. A changed replacement is protected. Each replacement keeps a private original under the existing backup retention policy. Delete Batch removes that recovery option. Editor Undo and Undo Last Folder Replace are separate.

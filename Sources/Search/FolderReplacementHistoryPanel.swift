@@ -2,7 +2,30 @@
 import AppKit
 import TextTankCore
 
+/// Include both the published URL and the disk identity retained by a moved or edited tab.
+@MainActor func protectedDocumentURLs() -> Set<URL> {
+    Set(
+        NSDocumentController.shared.documents.flatMap { document in
+            [document.fileURL, (document as? TextDocument)?.diskURL].compactMap { $0 }
+        })
+}
+
+/// Workers call this at each commit boundary. Only the document list is read
+/// on the main thread. Path resolution, file checks and all writes stay off it.
+@MainActor func liveFileExclusions(_ provider: @escaping @MainActor () -> Set<URL>) -> @Sendable () -> Set<URL> {
+    @MainActor final class Snapshot {
+        let read: @MainActor () -> Set<URL>
+        init(_ read: @escaping @MainActor () -> Set<URL>) { self.read = read }
+    }
+    let snapshot = Snapshot(provider)
+    return { DispatchQueue.main.sync { snapshot.read() } }
+}
+
 @MainActor final class FolderReplacementHistoryPanel: NSObject {
+    private(set) static var restoringFile = false
+    private var recovery: FolderSearchCancellation?
+    private var restoring: Bool { recovery != nil }
+    private weak var closeButton: NSButton?
     let form = FormPanel(
         title: "Folder Replacement Backups", identifier: "TextTank.FolderReplacementBackups",
         size: NSSize(width: 650, height: 440))
@@ -15,6 +38,7 @@ import TextTankCore
     private var cleanupNotice = ""
     override init() {
         super.init()
+        form.window.contentMinSize = NSSize(width: 580, height: 390)
         batches.target = self
         batches.action = #selector(selectBatch)
         age.target = self
@@ -38,14 +62,43 @@ import TextTankCore
         details.setAccessibilityLabel("Files and recovery states")
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
         form.add(scroll)
+        notice.maximumNumberOfLines = 3
+        notice.lineBreakMode = .byWordWrapping
         form.add(notice)
-        form.button("Refresh", identifier: "folder.backups.refresh") { [weak self] in self?.refresh() }
-        form.button("Delete Batch…", identifier: "folder.backups.delete") { [weak self] in self?.confirmDelete() }
-        form.button("Close", identifier: "folder.backups.close", cancel: true) { [weak self] in self?.form.close() }
+        let restore = form.button(
+            Strings.text("reviewedBackup.button", "Restore File…"), identifier: "folder.backups.restore"
+        ) { [weak self] in
+            self?.confirmRestore()
+        }
+        restore.isEnabled = false
+        let refreshButton = form.button("Refresh", identifier: "folder.backups.refresh") { [weak self] in
+            self?.refresh()
+        }
+        let delete = form.button("Delete Batch…", identifier: "folder.backups.delete") { [weak self] in
+            self?.confirmDelete()
+        }
+        let close = form.button(
+            Strings.text("reviewedBackup.close", "Close"), identifier: "folder.backups.close", cancel: true
+        ) { [weak self] in
+            guard let self else { return }
+            if let recovery {
+                recovery.cancel()
+                self.notice.stringValue = Strings.text("reviewedBackup.stopping", "Stopping recovery…")
+            } else {
+                self.form.close()
+            }
+        }
+        closeButton = close
+        form.cycleTab(through: [batches, age, details, restore, refreshButton, delete, close])
+        form.shouldCloseWindow = { [weak self] in self?.restoring != true }
         form.retainPresentationOwner(self)
         form.onClose = { [weak self] in self?.generation = UUID() }
     }
     func show() {
+        guard !restoring else {
+            form.window.makeKeyAndOrderFront(nil)
+            return
+        }
         form.show()
         refresh()
     }
@@ -53,11 +106,13 @@ import TextTankCore
         let stamp = UUID()
         generation = stamp
         reviewed = nil
+        form.setActionEnabled("folder.backups.restore", false)
         let selected = urls.indices.contains(batches.indexOfSelectedItem) ? urls[batches.indexOfSelectedItem] : nil
         form.setActionEnabled("folder.backups.delete", false)
         age.isEnabled = false
         batches.isEnabled = false
         details.string = ""
+        notice.toolTip = nil
         notice.stringValue = "Reading private batches…"
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
@@ -94,6 +149,7 @@ import TextTankCore
     }
     @objc private func selectBatch() {
         reviewed = nil
+        form.setActionEnabled("folder.backups.restore", false)
         form.setActionEnabled("folder.backups.delete", false)
         details.string = ""
         guard urls.indices.contains(batches.indexOfSelectedItem) else {
@@ -103,6 +159,7 @@ import TextTankCore
         }
         let url = urls[batches.indexOfSelectedItem], stamp = UUID()
         generation = stamp
+        notice.toolTip = nil
         notice.stringValue = "Reading batch…"
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
@@ -112,13 +169,113 @@ import TextTankCore
             do {
                 let snapshot = try result.get()
                 self.reviewed = snapshot
-                self.details.string = snapshot.entries.map { "\($0.1.rawValue)  \($0.0.path)" }.joined(separator: "\n")
+                self.details.string = snapshot.entries.map { entry, state in
+                    let label: String
+                    switch state {
+                    case .prepared: label = Strings.text("reviewedBackup.pending", "Completion unconfirmed")
+                    case .replaced: label = Strings.text("reviewedBackup.changed", "File replaced")
+                    case .restored: label = Strings.text("reviewedBackup.original", "Original restored")
+                    case .abandoned: label = Strings.text("reviewedBackup.kept", "File kept")
+                    }
+                    return label + "  " + WorkspaceReferencePresentation.singleLine(entry.path)
+                }.joined(separator: "\n")
                 self.notice.stringValue =
                     "\(snapshot.created.formatted()) · \(Strings.count(snapshot.entries.count, .file))"
                 self.form.setActionEnabled("folder.backups.delete", true)
+                if snapshot.entries.count == 1, let (entry, state) = snapshot.entries.first, entry.isAutomation {
+                    self.notice.stringValue = String(
+                        format: Strings.text("reviewedBackup.automation", "Automation · %@"), self.notice.stringValue)
+                    self.form.setActionEnabled("folder.backups.restore", state == .prepared || state == .replaced)
+                }
             } catch { self.notice.stringValue = error.localizedDescription }
         }
     }
+    // Each reviewed automation file has its own journal. Selecting a batch
+    // never grants permission to restore the newest or a different batch.
+    private func confirmRestore() {
+        guard !Self.restoringFile, form.window.attachedSheet == nil, let review = reviewed,
+            review.entries.count == 1, let (entry, state) = review.entries.first, entry.isAutomation,
+            state == .prepared || state == .replaced, urls.indices.contains(batches.indexOfSelectedItem)
+        else { return }
+        let manifest = urls[batches.indexOfSelectedItem], stamp = generation
+        let alert = TTAlert()
+        alert.messageText = Strings.text("reviewedBackup.title", "Restore This File?")
+        alert.informativeText =
+            Strings.text(
+                "reviewedBackup.help",
+                "Restore the original bytes and keep current file metadata. Open or changed files will be kept. Editor Undo does not apply."
+            )
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 90))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let path = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        path.isEditable = false
+        path.isVerticallyResizable = true
+        path.isRichText = false
+        path.writingToolsBehavior = .none
+        path.autoresizingMask = [.width]
+        path.textContainer?.widthTracksTextView = true
+        path.setAccessibilityLabel(Strings.text("reviewedBackup.path", "File to restore"))
+        path.string = WorkspaceReferencePresentation.singleLine(entry.path)
+        scroll.documentView = path
+        alert.accessoryView = scroll
+        let approve = alert.addButton(withTitle: Strings.text("reviewedBackup.approve", "Restore File"))
+        approve.identifier = .init("folder.backups.confirmRestore")
+        approve.hasDestructiveAction = true
+        let cancel = alert.addButton(withTitle: Strings.text("form.cancel", "Cancel"), role: .cancel)
+        alert.window.initialFirstResponder = path
+        alert.keyboardOrder = [path, cancel, approve]
+        alert.beginSheetModal(for: form.window) { [weak self] response in
+            guard let self, self.form.acceptsActions, self.generation == stamp, !Self.restoringFile,
+                response == .alertFirstButtonReturn
+            else { return }
+            self.restore(manifest, review)
+        }
+    }
+
+    private func restore(_ manifest: URL, _ review: FolderReplacementBatch.Snapshot) {
+        Self.restoringFile = true
+        let flag = FolderSearchCancellation()
+        recovery = flag
+        closeButton?.title = Strings.text("reviewedBackup.stop", "Stop")
+        closeButton?.setAccessibilityLabel(Strings.text("reviewedBackup.stopLabel", "Stop restoring this file"))
+        closeButton?.cell?.setAccessibilityLabel(Strings.text("reviewedBackup.stopLabel", "Stop restoring this file"))
+        generation = UUID()
+        age.isEnabled = false
+        batches.isEnabled = false
+        for action in ["delete", "refresh", "restore"] {
+            form.setActionEnabled("folder.backups." + action, false)
+        }
+        notice.stringValue = Strings.text("reviewedBackup.busy", "Restoring the selected file…")
+        let open = protectedDocumentURLs()
+        let live = liveFileExclusions { protectedDocumentURLs() }
+        Task {
+            let message = await Task.detached(priority: .userInitiated) {
+                do {
+                    let result = try FolderReplacement.undo(
+                        manifest: manifest, reviewed: review, excluding: open, cancellation: flag, freshOpenFiles: live)
+                    return result.first?.message ?? Strings.text("reviewedBackup.noResult", "No file was restored.")
+                } catch { return error.localizedDescription }
+            }.value
+            Self.restoringFile = false
+            recovery = nil
+            closeButton?.title = Strings.text("reviewedBackup.close", "Close")
+            closeButton?.setAccessibilityLabel(
+                Strings.text("reviewedBackup.closeLabel", "Close Folder Replacement Backups"))
+            closeButton?.cell?.setAccessibilityLabel(
+                Strings.text("reviewedBackup.closeLabel", "Close Folder Replacement Backups"))
+            guard form.acceptsActions else { return }
+            notice.stringValue = message
+            notice.toolTip = message
+            details.string = WorkspaceReferencePresentation.singleLine(review.entries[0].0.path) + "\n\n" + message
+            batches.isEnabled = true
+            age.isEnabled = policy != nil
+            form.setActionEnabled("folder.backups.close", true)
+            form.setActionEnabled("folder.backups.refresh", true)
+            form.window.makeFirstResponder(details)
+        }
+    }
+
     private func confirmDelete() {
         guard form.window.attachedSheet == nil, let review = reviewed,
             urls.indices.contains(batches.indexOfSelectedItem)

@@ -204,3 +204,7 @@ Apple 142 (15 December 2026) · Reusable Automation Steps · Stable references e
 | 009 | Promised attachment or File → Document → Open as Copy… | PromisedFiles.swift, DocumentTabs.swift, TTEditor.mm, PreviewWebPresenter.swift, TextDocument.swift | DocumentWindowMenuChecks.swift, WindowLayoutChecks.swift |
 
 DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json retain 457 prior actions and account for both File commands. Live third-party behavior requires separate evidence.
+
+## Review many files (144)
+
+Tools → Automations → Review Many Files… maps to AutomationController.swift, AutomationCore.swift, FileAutomationReview.swift, FolderReplacement.swift and FolderReplacementBatch.swift. Recovery uses FolderReplacementHistoryPanel.swift and live document exclusions shared with FolderSearchController.swift. SearchReplacementChecks.swift, FolderSearchControllerChecks.swift and AutomationControllerChecks.swift exercise file safety, recovery and keyboard review. DocumentWindowMenuChecks.swift, DocumentPinningChecks.swift, Audit29IntentChecks.swift and Tests/Fixtures/menu-tree.json cover discovery and ownership of the added action alongside 459 existing actions.

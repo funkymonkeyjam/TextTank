@@ -58,6 +58,7 @@ private struct AutomationCheckboxEdits {
     var transferPanel = PortableToolPanels()
     var canStartTransfer: () -> Bool = { true }
     private(set) var publishingTools = false
+    private(set) var fileReview: FileAutomationReview?
     weak var saveAllShortcutItem: NSMenuItem? { didSet { updateSaveAllShortcut() } }
     private func updateSaveAllShortcut() {
         let key = MenuShortcut.saveAll.key
@@ -375,7 +376,8 @@ private struct AutomationCheckboxEdits {
         automationMenu.addItem(manage)
         for (title, action) in [
             (Strings.text("portable.import", "Import Snippets and Automations…"), #selector(importTools)),
-            (Strings.text("portable.export", "Export Snippets and Automations…"), #selector(exportTools))
+            (Strings.text("portable.export", "Export Snippets and Automations…"), #selector(exportTools)),
+            (Strings.text("automation.files", "Review Many Files…"), #selector(reviewManyFiles(_:)))
         ] {
             let command = NSMenuItem(title: title, action: action, keyEquivalent: "")
             command.target = self
@@ -428,6 +430,9 @@ private struct AutomationCheckboxEdits {
     }
     @objc private func restoreDefaultsAction() { restoreDefaultAutomations() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(reviewManyFiles(_:)) {
+            return transferParent != nil && fileReview == nil
+        }
         if menuItem.action == #selector(importTools) || menuItem.action == #selector(exportTools) {
             return transferParent != nil
         }
@@ -457,6 +462,35 @@ private struct AutomationCheckboxEdits {
             let parent = editorProvider()?.window, parent.isVisible, parent.attachedSheet == nil
         else { return nil }
         return parent
+    }
+
+    // DS-107. Pin the in-memory library for this review. No normal automation
+    // invocation, editor mutation, clipboard read or configured output dispatch.
+    @objc private func reviewManyFiles(_ sender: Any?) {
+        guard let parent = transferParent, fileReview == nil else { return }
+        if let error = loadError ?? installError {
+            showError(error)
+            return
+        }
+        busy = true
+        let review = FileAutomationReview(
+            rules: library.workflows, openFiles: { protectedDocumentURLs() },
+            stillCurrent: { [weak self, weak parent] rule in
+                guard let self, let parent, parent.isVisible, self.canStartTransfer(),
+                    self.fileReview != nil, !self.exportInProgress,
+                    let current = self.library.workflows.first(where: { $0.id == rule.id })
+                else { return false }
+                // Swift String equality folds normalization differences. A literal
+                // replacement must preserve the exact spelling that was reviewed.
+                guard let pinned = try? SavedConfiguration.bytes(rule) else { return false }
+                return (try? SavedConfiguration.bytes(current)) == pinned
+            },
+            onClose: { [weak self] in
+                self?.fileReview = nil
+                self?.busy = false
+            })
+        fileReview = review
+        review.show(from: parent)
     }
 
     @objc private func importTools() { transfer(importing: true) }

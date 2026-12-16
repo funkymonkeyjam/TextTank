@@ -442,6 +442,82 @@ import NativeSearch
             "047 cleared filters restore all eligible files")
     }
 
+    @MainActor static func automationRestore() async throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(
+            UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent(String(repeating: "long-name-", count: 16) + "Revision.txt")
+        let original = Data("  Edited 🌱  \r\n".utf8)
+        try original.write(to: file)
+        let rule = AutomationDefinition(
+            id: UUID(), name: "Trim", input: .document, steps: [.init(kind: .trimWhitespace)], output: .editor)
+        let plan = await FolderReplacement.reviewFiles([file], rule: rule, excluding: [], cancellation: .init())
+        let result = await Task.detached {
+            FolderReplacement.applyReviewed(plan, cancellation: .init(), openFiles: { [] })
+        }.value
+        try require(result.first?.status == .replaced, "144 create automation backup for history review")
+        let panel = FolderReplacementHistoryPanel()
+        panel.show()
+        let window = panel.form.window
+        defer { panel.form.close() }
+        let controls = everyView(try requireValue(window.contentView, "144 backup window"))
+        let restore = try requireValue(
+            controls.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "folder.backups.restore" },
+            "144 restore button")
+        let text = try requireValue(
+            controls.compactMap { $0 as? NSTextView }.first { $0.accessibilityLabel() == "Files and recovery states" },
+            "144 backup detail")
+        await waitUntil("144 automation batch ready") { restore.isEnabled && text.string.contains("Revision.txt") }
+        try recordReviewAppearances(window, as: "144-history")
+        for accept in [false, true] {
+            restore.performClick(nil)
+            await waitUntil("144 restore prompt") { window.attachedSheet != nil }
+            let prompt = try requireValue(window.attachedSheet, "144 restore sheet")
+            let buttons = everyView(try requireValue(prompt.contentView, "144 restore content")).compactMap {
+                $0 as? NSButton
+            }
+            let path = try requireValue(
+                everyView(prompt.contentView!).compactMap { $0 as? NSTextView }.first {
+                    $0.accessibilityLabel() == "File to restore"
+                }, "144 restore path")
+            check(
+                path.string == FileResidency.noFollowPath(file.path) && path.enclosingScrollView?.bounds.width == 420
+                    && prompt.frame.width < 660,
+                "144 long path retained in bounded confirmation")
+            let approve = try requireValue(
+                buttons.first { $0.identifier?.rawValue == "folder.backups.confirmRestore" }, "144 confirm restore")
+            let cancel = try requireValue(buttons.first { $0.title == "Cancel" }, "144 dismiss restore")
+            check(
+                approve.hasDestructiveAction && approve.keyEquivalent.isEmpty, "144 recovery needs explicit permission")
+            let alert = try requireValue(prompt.delegate as? TTAlert, "144 restore keyboard owner")
+            func key(_ value: String, _ code: UInt16, _ reverse: Bool = false) throws -> Bool {
+                let event = try requireValue(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: reverse ? [.shift] : [], timestamp: 0,
+                        windowNumber: prompt.windowNumber, context: nil, characters: value,
+                        charactersIgnoringModifiers: value, isARepeat: false, keyCode: code), "144 restore key")
+                return alert.routeReviewKey(event)
+            }
+            check(
+                try prompt.initialFirstResponder === path && prompt.makeFirstResponder(path) && key("\t", 48)
+                    && prompt.firstResponder === cancel && key("\t", 48, true) && prompt.firstResponder === path,
+                "144 keyboard navigates recovery path and Cancel")
+            check(
+                try key("\t", 48, accept) && prompt.firstResponder === (accept ? approve : cancel) && key(" ", 49),
+                "144 Space activates only focused recovery choice")
+            await waitUntil("144 restore settled") {
+                window.attachedSheet == nil && !FolderReplacementHistoryPanel.restoringFile
+                    && (!accept || text.string.contains("restored"))
+            }
+            let bytes = try Data(contentsOf: file)
+            if accept && bytes != original { print("Unexpected restore outcome", text.string) }
+            check(
+                bytes == (accept ? original : Data("Edited 🌱\r\n".utf8)),
+                accept ? "144 history restores exact bytes" : "144 cancel preserves replacement")
+        }
+    }
+
     @MainActor static func main() {
         // An async CLI main can exit when AppKit's nested modal run loop stops, before
         // replacement continuations resume. Own the outer AppKit loop until Checks finishes.
@@ -923,10 +999,29 @@ import NativeSearch
                 try flow.status.stringValue.contains("Could not export")
                     && Data(contentsOf: closedFile) == Data("needle closed\n".utf8),
                 "ordinary export refuses a selected source")
+            // appendingPathComponent normalizes both spellings on macOS.
+            // Explicit URLs preserve the bytes for this in-memory comparison.
+            let composed = try requireValue(URL(string: "file:///tmp/Caf%C3%A9.txt"), "fixture: composed path")
+            let decomposed = try requireValue(URL(string: "file:///tmp/Cafe%CC%81.txt"), "fixture: decomposed path")
+            try require(
+                composed.path == decomposed.path && !composed.path.utf8.elementsEqual(decomposed.path.utf8),
+                "fixture: canonically equal paths expose different UTF-8 bytes")
+            check(
+                FolderSearchController.sameProtectedPaths([openFile, composed], [composed, openFile, openFile]),
+                "Export Preview ignores open path order and duplicates")
+            check(
+                !FolderSearchController.sameProtectedPaths([openFile, composed], [openFile, decomposed]),
+                "Export Preview detects a change in exact path bytes")
+            check(
+                !FolderSearchController.sameProtectedPaths([openFile], [openFile, closedFile]),
+                "Export Preview detects a newly opened path")
             let destination = support.appendingPathComponent("explicit-folder.patch")
             flow.choosePatchFile = { _ in destination }
             export.performClick(nil)
             await waitUntil("export the previewed bytes") { !flow.isSearching }
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                print("Unexpected Export Preview status", flow.status.stringValue)
+            }
             check(
                 try String(contentsOf: destination, encoding: .utf8) == flow.details.string
                     && Data(contentsOf: openFile) == Data("needle open\n".utf8)
@@ -1112,6 +1207,7 @@ import NativeSearch
                     flow.table.accessibilityLabel() == "Folder search results", "the result list has a VoiceOver label")
                 // DocumentWindowMenuChecks also covers opening a result from the keyboard and Escape.
             }
+            try await automationRestore()
             Checks.summary { "PASS FolderSearchControllerChecks: \(Checks.count) assertions" }
         }
     }
