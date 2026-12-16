@@ -192,3 +192,15 @@ Apple 086 (15 December 2026) · Translate Selection · Apple Translation resourc
 Apple 079 (15 December 2026) · Menu Bar Capture · An optional status item uses ordinary untitled drafts and existing recovery. Check Tests/CaptureChecks.swift via scripts/test-documents.sh. Menu coverage includes Tests/DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json. DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
 
 Apple 142 (15 December 2026) · Reusable Automation Steps · Stable references expand within bounds. Only the outer automation chooses the destination. Check Tests/AutomationChecks.swift and Tests/AutomationControllerChecks.swift via scripts/test.sh. Menu coverage includes Tests/DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json. DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Quotations, email drafts and received copies (006, 068, 009)
+
+16 December 2026 · Native additions. DS-20–26, 41–45, 52, 70–74, 90–97 and 107. No change to reference command identities.
+
+| ID | Workflow | Implementation | Synthetic checks |
+|---|---|---|---|
+| 006 | Services → Capture Quotation in TextTank… | TextServices.swift, Quotation.swift | DocumentOpenSaveChecks.swift |
+| 068 | File → Share → Draft Email from Selection… | MessageDraft.swift | WindowLayoutChecks.swift |
+| 009 | Promised attachment or File → Document → Open as Copy… | PromisedFiles.swift, DocumentTabs.swift, TTEditor.mm, PreviewWebPresenter.swift, TextDocument.swift | DocumentWindowMenuChecks.swift, WindowLayoutChecks.swift |
+
+DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json retain 457 prior actions and account for both File commands. Live third-party behavior requires separate evidence.

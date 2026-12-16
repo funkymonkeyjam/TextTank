@@ -1637,6 +1637,17 @@ import UniformTypeIdentifiers
         return copy
     }
 
+    /// A provider's temporary URL never becomes the save target. Loading the initial text
+    /// suppresses change callbacks, so start recovery explicitly as for Duplicate Document.
+    static func openReceivedCopy(text: String, format: FileFormat, name: String) throws -> TextDocument {
+        let copy = try DocumentFactory.makeUntitled(prepare: { document in
+            guard document.loadUnsavedSnapshot(text: text, format: format) else { throw CocoaError(.fileReadUnknown) }
+            document.displayName = name
+        })
+        copy.enqueueRecovery()
+        return copy
+    }
+
     /// Loads recovered or session text as a new unsaved document. Undo cannot cross this
     /// boundary (as for open and revert), and the document stays edited until a real save:
     /// the engine's save point is this text, which is not a disk state.

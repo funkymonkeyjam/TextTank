@@ -19069,6 +19069,534 @@
           }
         }
       }
+    },
+    "openCopy.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open as Copy…"
+          }
+        }
+      }
+    },
+    "draftMessage.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft Email from Selection…"
+          }
+        }
+      }
+    },
+    "quotation.selection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select one passage of plain text up to 32 KB and try again."
+          }
+        }
+      }
+    },
+    "quotation.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source details couldn’t be read. Try a plain text selection."
+          }
+        }
+      }
+    },
+    "quotation.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selection changed. Select the passage again."
+          }
+        }
+      }
+    },
+    "quotation.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank is busy. Finish the current review and try again."
+          }
+        }
+      }
+    },
+    "quotation.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Quotation"
+          }
+        }
+      }
+    },
+    "quotation.tracking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove common tracking parameters"
+          }
+        }
+      }
+    },
+    "quotation.passage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quotation"
+          }
+        }
+      }
+    },
+    "quotation.notice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source details are optional. Check for private information before creating a document. Changing a link can break it."
+          }
+        }
+      }
+    },
+    "quotation.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page title"
+          }
+        }
+      }
+    },
+    "quotation.date": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source date"
+          }
+        }
+      }
+    },
+    "quotation.url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web address"
+          }
+        }
+      }
+    },
+    "quotation.attribution": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source to include"
+          }
+        }
+      }
+    },
+    "quotation.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Document"
+          }
+        }
+      }
+    },
+    "quotation.updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the updated source below."
+          }
+        }
+      }
+    },
+    "quotation.line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shorten this field and keep it on one line, or clear it."
+          }
+        }
+      }
+    },
+    "quotation.address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a full http or https address without credentials or spaces, or clear the field."
+          }
+        }
+      }
+    },
+    "quotation.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source changed. Check the updated source before creating the document."
+          }
+        }
+      }
+    },
+    "messageDraft.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a section of plain text to draft an email."
+          }
+        }
+      }
+    },
+    "messageDraft.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The mail service reported a problem. Check your drafts before trying again."
+          }
+        }
+      }
+    },
+    "messageDraft.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft Email from Selection"
+          }
+        }
+      }
+    },
+    "messageDraft.largePaste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The subject is too long. Paste a shorter line."
+          }
+        }
+      }
+    },
+    "messageDraft.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your mail app may sync drafts to your account. TextTank won’t send email. Add recipients and review the message in your mail app before sending."
+          }
+        }
+      }
+    },
+    "messageDraft.subject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subject (optional)"
+          }
+        }
+      }
+    },
+    "messageDraft.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message from selection · Plain text"
+          }
+        }
+      }
+    },
+    "messageDraft.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Email Draft"
+          }
+        }
+      }
+    },
+    "messageDraft.badSubject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use one line of up to 256 UTF-8 bytes. Remove tabs, control characters and direction overrides."
+          }
+        }
+      }
+    },
+    "messageDraft.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email composition is unavailable. Check your mail app and try again."
+          }
+        }
+      }
+    },
+    "messageDraft.configuration": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The mail service changed the draft settings. Check your mail app and try again."
+          }
+        }
+      }
+    },
+    "draftMessage.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review a subject and selected text before opening an unsent email"
+          }
+        }
+      }
+    },
+    "openCopy.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a file as an independent untitled copy"
+          }
+        }
+      }
+    },
+    "receive.error": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read a complete local file. Save one attachment in Finder and choose File → Document → Open as Copy."
+          }
+        }
+      }
+    },
+    "receive.size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file exceeds 1 MiB. Save the attachment in Finder and use File → Open."
+          }
+        }
+      }
+    },
+    "receive.encoding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose UTF-8 text or UTF-16 text with a byte-order mark, without null characters."
+          }
+        }
+      }
+    },
+    "receive.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file didn’t arrive in time. Save it in Finder and choose File → Document → Open as Copy."
+          }
+        }
+      }
+    },
+    "receive.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace changed. Try opening the copy again."
+          }
+        }
+      }
+    },
+    "receive.attachment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachment"
+          }
+        }
+      }
+    },
+    "receive.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy of "
+          }
+        }
+      }
+    },
+    "receive.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open as Copy"
+          }
+        }
+      }
+    },
+    "receive.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the file…"
+          }
+        }
+      }
+    },
+    "receive.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving a text file"
+          }
+        }
+      }
+    },
+    "receive.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open one local text file up to 1 MiB. The copy stays in a new unsaved tab with normal recovery. Choose Save to keep it in a folder. The original stays unchanged."
+          }
+        }
+      }
+    },
+    "receive.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Copy"
+          }
+        }
+      }
+    },
+    "receive.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to open a copy of “%@”."
+          }
+        }
+      }
+    },
+    "receive.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved copy. Choose Save to keep it in a folder."
+          }
+        }
+      }
+    },
+    "receive.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Copy"
+          }
+        }
+      }
+    },
+    "receive.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local text file up to 1 MiB. The copy opens as an unsaved tab."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

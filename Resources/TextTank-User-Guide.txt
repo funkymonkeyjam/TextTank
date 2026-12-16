@@ -533,3 +533,18 @@ Reusable rules
 Select a rule source in the manager to see which automations use its rules, even through other links. Press Tab from the list of automations to read affected names, Page Down to see more and Shift-Tab to return. Editing those rules changes future runs of all the listed automations. Renaming keeps links intact. Remove the links in Edit Rules before deleting their source. Advanced JSON shows the affected row numbers before editing.
 
 Load Rules and Export Rules create independent copies of the current rules. To keep links, use Export Snippets and Automations… and check the rows listed in each link’s details. Include those rows again on import. Imported links point to fresh copies. Check all rule parameters for private text before sharing. Local examples, shortcuts and destination choices stay private.
+
+QUOTATIONS, EMAIL AND ATTACHMENTS
+
+Capture a quotation
+Select a passage in an app that supports Services. Choose Services → Capture Quotation in TextTank…. Check the passage and edit or clear the optional title, date and web address. Some apps supply only text. Compare the original link with Source to include before removing common tracking parameters. Changing a link can break it, and private information can remain. Choose Create Document for an untitled copy. TextTank never looks up the page. If recovery is still running, finish it and invoke the Service again.
+
+Draft an email
+Select the exact text in Source. Choose File → Share → Draft Email from Selection…. A complete leading Markdown heading can suggest a subject. Edit or clear it. The heading stays in the body. Check both fields for sensitive details. Open Email Draft hands them to the system mail composer, which may sync drafts with an account. Check the message and add recipients there. TextTank never sends mail. If the mail app reports a problem, check for an existing draft before retrying.
+
+Both commands accept one nonblank selection up to 32 KiB. Cancel or Escape discards the review.
+
+Open an attachment as a copy
+Drop one promised text file onto the workspace. Wait for it to arrive, check its name and choose Open Copy. Cancel creates no tab. The independent unsaved tab uses ordinary recovery. Choose Save and a destination to keep it. Temporary transfer files are separate from your edits. Cancelling stops the import but a sender may still finish writing.
+
+A normal file drop opens the original when the sender provides only a file URL. For a guaranteed copy or keyboard access, save the attachment locally, choose File → Document → Open as Copy…, select the file and choose Review Copy. Open Copy accepts local UTF-8 or byte-order-marked UTF-16 text up to 1 MiB. For larger files or a failed transfer, save separately and use File → Open.

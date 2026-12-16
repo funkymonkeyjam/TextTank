@@ -63,6 +63,14 @@
 			<key>NSSendTypes</key><array><string>public.utf8-plain-text</string></array>
 		</dict>
 		<dict>
+			<key>NSMenuItem</key><dict><key>default</key><string>Capture Quotation in TextTank…</string></dict>
+			<key>NSMessage</key><string>captureTextTankQuotation</string>
+			<key>NSPortName</key><string>TextTank</string>
+			<key>NSRequiredContext</key><dict/>
+			<key>NSServiceCategory</key><string>public.text</string>
+			<key>NSSendTypes</key><array><string>public.utf8-plain-text</string></array>
+		</dict>
+		<dict>
 			<key>NSMenuItem</key><dict><key>default</key><string>Run TextTank Automation…</string></dict>
 			<key>NSMessage</key><string>runTextTankAutomation</string>
 			<key>NSPortName</key><string>TextTank</string>

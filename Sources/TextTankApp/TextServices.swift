@@ -5,13 +5,18 @@ import TextTankCore
 /// Services supplies an invocation pasteboard. The general clipboard is independent of this exchange.
 @MainActor final class TextServices: NSObject {
     private let newDocument: @MainActor (String) -> Void
+    private let permitsQuotation: @MainActor () -> Bool
+    private var readingQuotation = false
+    private(set) weak var quotation: QuotationReview?
     private let choose: @MainActor ([AutomationDefinition]) -> AutomationDefinition?
 
     init(
         newDocument: @escaping @MainActor (String) -> Void,
+        permitsQuotation: @escaping @MainActor () -> Bool = { true },
         choose: (@MainActor ([AutomationDefinition]) -> AutomationDefinition?)? = nil
     ) {
         self.newDocument = newDocument
+        self.permitsQuotation = permitsQuotation
         self.choose = choose ?? Self.chooseAutomation
     }
 
@@ -54,6 +59,26 @@ import TextTankCore
         _ board: NSPasteboard, userData: String?, error failure: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         do { newDocument(try selection(board)) } catch { failure.pointee = error.localizedDescription as NSString }
+    }
+
+    @objc(captureTextTankQuotation:userData:error:)
+    func captureTextTankQuotation(
+        _ board: NSPasteboard, userData: String?, error failure: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        do {
+            guard !readingQuotation, quotation?.form.acceptsActions != true, permitsQuotation(),
+                QuotationReview.available()
+            else { throw QuotationReview.busy }
+            readingQuotation = true
+            defer { readingQuotation = false }
+            // Copy the invocation now. A send-only Service has no claim on the board after it returns.
+            let selection = try Quotation(board)
+            if AppStorage.permitsLegacyDefaults { NSApp.activate() }
+            guard permitsQuotation(), QuotationReview.available() else { throw QuotationReview.busy }
+            let review = QuotationReview(selection, permits: permitsQuotation, create: newDocument)
+            quotation = review
+            review.show()
+        } catch { failure.pointee = error.localizedDescription as NSString }
     }
 
     @objc(runTextTankAutomation:userData:error:)

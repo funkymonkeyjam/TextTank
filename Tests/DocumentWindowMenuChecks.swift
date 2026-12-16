@@ -2454,6 +2454,8 @@ extension DocumentChecks {
                 plain.editor.statusInfo.tabWidth == 8,
                 "a document still on the old default takes the new one")
         }
+        section("009 delayed file copies", #line) { try checkPromisedCopies(root: root, app: sessionDelegate) }
+
         section("122 Availability separates residency, transfer and access evidence", #line) {
             let missing = FileAvailability()
             check(
@@ -2984,5 +2986,223 @@ extension DocumentChecks {
             help.panel == nil && saved == owner.settings.value && before == owner.commandDiscovery.recentCommands
                 && NSDocumentController.shared.documents.count == documents,
             "108 Escape closes without writing preferences, dispatching commands or changing documents or recents")
+    }
+}
+
+extension DocumentChecks {
+    @MainActor private static func checkPromisedCopies(root: URL, app: AppDelegate) throws {
+        let original = DocumentFactory.makeUntitled()
+        defer { original.close() }
+        let pane = try requireValue(original.presentation, "009 original tab")
+        let host = pane.host
+        let parent = try requireValue(host.window, "009 workspace")
+        let count = NSDocumentController.shared.documents.count
+        let recent = NSDocumentController.shared.recentDocumentURLs
+        _ = original.editor.replaceSelection("Keep my edits")
+        let revision = original.editor.revision
+        defer { PromisedFiles.cancelPending() }
+        let text = "👩‍💻 שלום e\u{301}\r\n東京\rline\n"
+        let format = FileFormat(encoding: .utf16LE, bom: true)
+        let bytes = try FileCodec.encode(text, format: format)
+        let local = root.appendingPathComponent("original-009.txt")
+        try bytes.write(to: local)
+        let start = Date()
+        _ = try PromisedCopy(Data(repeating: 65, count: PromisedCopy.limit), name: "long.txt")
+        print("PERF 009 1 MiB decode and exact re-encode ms=\(Date().timeIntervalSince(start)*1000)")
+        check(try PromisedCopy(Data(), name: "blank").text.isEmpty, "009 empty file preserved")
+        check(
+            try PromisedCopy(bytes, name: "unsafe\u{202e}exe").name == "Attachment",
+            "009 suppress direction controls in names")
+        rejects("009 invalid bytes refused") { _ = try PromisedCopy(Data([0xfe]), name: "file") }
+        rejects("009 binary NUL refused") { _ = try PromisedCopy(Data([0]), name: "file") }
+        rejects("009 oversized copy refused") {
+            _ = try PromisedCopy(Data(repeating: 65, count: PromisedCopy.limit + 1), name: "file")
+        }
+        let alias = root.appendingPathComponent("009-link")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+        defer { try? FileManager.default.removeItem(at: alias) }
+        rejects("009 file picker route refuses linked ancestor") {
+            _ = try PromisedCopy.read(alias.appendingPathComponent(local.lastPathComponent))
+        }
+        let staging = try PromisedFolder()
+        defer { staging.retire() }
+        let first = staging.url.appendingPathComponent("a.txt")
+        rejects("009 outside URL refused") { _ = try staging.receive(local) }
+        try FileManager.default.createSymbolicLink(at: first, withDestinationURL: local)
+        rejects("009 symbolic link refused") { _ = try staging.receive(first) }
+        let second = staging.url.appendingPathComponent("b.txt")
+        try FileManager.default.linkItem(at: local, to: second)
+        rejects("009 multiple links refused") { _ = try staging.receive(second) }
+        staging.retire()
+        check(
+            try Data(contentsOf: local) == bytes && FileManager.default.fileExists(atPath: first.path)
+                && FileManager.default.fileExists(atPath: second.path),
+            "009 cleanup keeps original")
+        try FileManager.default.removeItem(at: first)
+        try FileManager.default.removeItem(at: second)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let provider = SelectionFile(data: Data("ordinary".utf8), stem: "Sample", markdown: false) {}
+        try require(board.writeObjects([provider.provider()]), "009 private drag board")
+        let receivers = try requireValue(
+            board.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver],
+            "009 real AppKit receiver")
+        check(
+            receivers.count == 1 && receivers.first?.fileTypes == [provider.type.identifier]
+                && receivers.first?.fileNames.isEmpty == true, "009 receiver names unavailable until called in")
+        let registered = original.editor.rotorTextView.registeredDraggedTypes
+        check(
+            registered.contains(.string) && registered.contains(.fileURL)
+                && PromisedFiles.types.allSatisfy(registered.contains),
+            "009 source accepts promises alongside ordinary text and URLs")
+        check(
+            PromisedFiles.types.allSatisfy(parent.contentView!.registeredDraggedTypes.contains)
+                && board.availableType(from: PromisedFiles.types) != nil
+                && PromisedFiles.accepts(board, in: host), "009 private provider negotiates workspace promise")
+        board.clearContents()
+        _ = board.writeObjects([provider.provider(), provider.provider()])
+        check(!PromisedFiles.accepts(board, in: host), "009 several promises rejected as one operation")
+        check(app.canOpenAsCopy, "009 keyboard alternative available")
+
+        func controls() throws -> (NSButton, NSButton, PromisedFiles) {
+            let owner = try requireValue(PromisedFiles.active, "009 pending operation")
+            try require(
+                spinUntil("009 receive sheet") { owner.form.window.sheetParent === parent }, "009 review sheet shown")
+            let buttons = descendants(owner.form.window.contentView!).compactMap { $0 as? NSButton }
+            let cancel = try requireValue(buttons.first { $0.identifier?.rawValue == "receive.cancel" }, "009 cancel")
+            let open = try requireValue(buttons.first { $0.identifier?.rawValue == "receive.open" }, "009 open")
+            return (cancel, open, owner)
+        }
+        var pending: (@Sendable (URL, Error?) -> Void)?
+        var folder: URL?
+        try require(
+            PromisedFiles.start(in: host, group: host.model.focusedGroup, names: { ["sample.txt"] }) {
+                destination, _, result in
+                pending = result
+                folder = destination
+            }, "009 synthetic sender accepted")
+        let (cancel, open, owner) = try controls()
+        check(
+            !open.isEnabled && !app.canOpenAsCopy && cancel.keyEquivalent == "\u{1b}"
+                && cancel.accessibilityLabel()?.contains("Cancel") == true,
+            "009 waiting permits only cancellation with accessible Escape")
+        try recordReviewAppearances(owner.form.window, as: "009-wait")
+        let destination = try requireValue(folder, "009 private destination")
+        let file = destination.appendingPathComponent("sample.txt")
+        try bytes.write(to: file)
+        let reply = try requireValue(pending, "009 provider callback")
+        DispatchQueue.global().async {
+            reply(file, nil)
+            reply(file, nil)
+        }
+        try require(
+            spinUntil("009 completed receipt") { open.isEnabled || owner.progress.isHidden }, "009 receive completed")
+        try require(
+            open.isEnabled && owner.status.stringValue.contains("sample.txt"), "009 reviews completed attachment once")
+        try recordReviewAppearances(owner.form.window, as: "009-ready")
+        check(
+            NSDocumentController.shared.documents.count == count
+                && !FileManager.default.fileExists(atPath: destination.path), "009 stage retired before publication")
+        open.performClick(nil)
+        try require(
+            spinUntil("009 approved copy") { NSDocumentController.shared.documents.count == count + 1 },
+            "009 one new tab")
+        let copy = try requireValue(host.active?.document as? TextDocument, "009 independent copy")
+        try require(copy !== original, "009 leaves prior tab alone")
+        defer { copy.close() }
+        check(
+            copy.isEditedUntitled && copy.fileURL == nil && copy.diskURL == nil
+                && copy.recoveryID != original.recoveryID
+                && NSDocumentController.shared.recentDocumentURLs == recent,
+            "009 independent unsaved copy without Recent or disk path")
+        check(
+            copy.editor.text.utf8.elementsEqual(text.utf8) && copy.format == format
+                && parent.firstResponder === copy.editor.rotorTextView, "009 multilingual mixed endings and focus")
+        check(
+            spinUntil("009 automatic recovery before Quit") {
+                guard let automatic = try? TextDocument.recovery.load(id: copy.recoveryID) else { return false }
+                return automatic.text.utf8.elementsEqual(text.utf8) && automatic.format == format
+                    && automatic.originalURL == nil
+            }, "009 automatic recovery before any edit or Quit")
+        check(copy.holdForQuit(), "009 Quit verifies independent recovery")
+        defer { copy.releaseQuitHold() }
+        let snapshot = try TextDocument.recovery.load(id: copy.recoveryID)
+        check(
+            snapshot.text.utf8.elementsEqual(text.utf8) && snapshot.format == format && snapshot.originalURL == nil,
+            "009 recovery retains exact copy without staging path")
+        copy.releaseQuitHold()
+        _ = copy.editor.replaceSelection("edit")
+        copy.editor.executeCommand(TTEditorCommandIdentifier(rawValue: "undo"))
+        check(
+            copy.editor.text.utf8.elementsEqual(text.utf8) && copy.isEditedUntitled,
+            "009 one Undo restores unsaved copy")
+        let saved = root.appendingPathComponent("saved-009.txt")
+        var finished = false, failure: Error?
+        copy.save(to: saved, ofType: TextDocument.plainTextType, for: .saveAsOperation) {
+            failure = $0
+            finished = true
+        }
+        try require(spinUntil("009 Save As") { finished }, "009 save finishes")
+        if let failure { throw failure }
+        check(
+            try Data(contentsOf: saved) == bytes && Data(contentsOf: local) == bytes,
+            "009 Save As preserves exact encoding BOM and original")
+        let reopened = try PromisedCopy.read(saved)
+        check(
+            reopened.text.utf8.elementsEqual(text.utf8) && reopened.format == format,
+            "009 reopen saved bytes without touching sender")
+        _ = parent.makeFirstResponder(copy.editor.rotorTextView)
+        PromisedFiles.open(local, in: host)
+        let (back, review, _) = try controls()
+        try require(spinUntil("009 File menu copy") { review.isEnabled }, "009 keyboard route shares validation")
+        back.performClick(nil)
+        check(
+            PromisedFiles.active == nil && NSDocumentController.shared.documents.count == count + 1,
+            "009 keyboard cancel creates no document")
+        check(parent.firstResponder === copy.editor.rotorTextView, "009 cancellation restores prior keyboard focus")
+        try require(
+            PromisedFiles.start(in: host, group: host.model.focusedGroup, names: { ["sample.txt", "second.txt"] }) {
+                destination, _, result in
+                pending = result
+                folder = destination
+            }, "009 legacy sender with several names")
+        let (stop, blocked, legacy) = try controls()
+        let legacyURL = try requireValue(folder, "009 legacy destination").appendingPathComponent("sample.txt")
+        try bytes.write(to: legacyURL)
+        pending?(legacyURL, nil)
+        try require(
+            spinUntil("009 rejects ambiguous delivery") { legacy.progress.isHidden }, "009 completes legacy review")
+        check(
+            !blocked.isEnabled && NSDocumentController.shared.documents.count == count + 1,
+            "009 legacy same-type batch never opens first callback")
+        stop.performClick(nil)
+        try require(
+            PromisedFiles.start(in: host, group: host.model.focusedGroup, names: { ["sample.txt"] }) {
+                destination, _, result in
+                pending = result
+                folder = destination
+            }, "009 second sender accepted")
+        let (_, _, late) = try controls()
+        PromisedFiles.cancelPending()
+        pending?(local, nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+        check(
+            !late.form.window.isVisible && PromisedFiles.active == nil
+                && NSDocumentController.shared.documents.count == count + 1,
+            "009 Quit cancellation prevents late delivery")
+        try require(
+            PromisedFiles.start(in: host, group: host.model.focusedGroup, names: { ["sample.txt"] }) { _, _, result in
+                result(local, CocoaError(.fileReadUnknown))
+            }, "009 failed sender accepted")
+        let (dismiss, retry, errorOwner) = try controls()
+        try require(spinUntil("009 error visible") { errorOwner.progress.isHidden }, "009 error reported")
+        check(
+            !retry.isEnabled && errorOwner.status.stringValue.contains("Finder"),
+            "009 provider failure refuses callback URL and offers fallback")
+        try recordReviewAppearances(errorOwner.form.window, as: "009-error")
+        dismiss.performClick(nil)
+        check(
+            try Data(contentsOf: local) == bytes && original.editor.revision == revision
+                && original.editor.text == "Keep my edits", "009 all outcomes preserve source and original editor")
     }
 }

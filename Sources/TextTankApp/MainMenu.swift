@@ -66,6 +66,8 @@ extension AppDelegate {
         document.addItem(title: "Move To…", action: #selector(EditorWindowController.moveOpenDocument(_:)))
         document.addItem(title: "Duplicate Document", action: #selector(EditorWindowController.duplicateAsUntitled(_:)))
         document.addItem(
+            title: Strings.text("openCopy.command", "Open as Copy…"), action: #selector(openAsCopy(_:)), target: self)
+        document.addItem(
             title: Strings.text("openWith.command", "Open With…"),
             action: #selector(EditorWindowController.openWith(_:)))
         document.addItem(title: "File Information", action: #selector(EditorWindowController.showFileInformation(_:)))
@@ -114,6 +116,9 @@ extension AppDelegate {
             title: Strings.text("share.review.command", "Review Selection Before Sharing…"),
             action: #selector(EditorWindowController.reviewSelectionForSharing(_:)))
         review.toolTip = "Review and redact a local copy of up to 256 KiB before sharing."
+        share.addItem(
+            title: Strings.text("draftMessage.command", "Draft Email from Selection…"),
+            action: #selector(EditorWindowController.draftMessage(_:)))
         share.addItem(SourceAction.dragExcerpt.item())
         share.addItem(title: EditorToolbarCommand.share.title, action: EditorToolbarCommand.share.action)
         share.addItem(

@@ -59,7 +59,8 @@ import NativeSearch
             (
                 composition,
                 [
-                    "toggleCapture:", "installCommandLine:", "findNextShared:", "findPreviousShared:", "actualSize:",
+                    "openAsCopy:", "toggleCapture:", "installCommandLine:", "findNextShared:", "findPreviousShared:",
+                    "actualSize:",
                     "performCompareCommand:", "nextDocumentTab:", "previousDocumentTab:", "performTabCommand:",
                     "clearLocalHistory:", "showWorkspaceSymbols:", "manageNamedWorkspaces:", "showSmartCollections:",
                     "manageNamedBookmarkSets:", "manageReviewAnnotations:",

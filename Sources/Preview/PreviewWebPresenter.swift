@@ -40,7 +40,7 @@ final class PreviewFileDropView: WorkspaceFileDropView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let workspace = window as? DocumentTabWindow, !workspace.dispatchingPointerEvent,
             NSEvent.pressedMouseButtons & 1 != 0,
-            NSPasteboard(name: .drag).availableType(from: [.fileURL]) != nil
+            NSPasteboard(name: .drag).availableType(from: PromisedFiles.types + [.fileURL]) != nil
         else { return nil }
         return super.hitTest(point)
     }

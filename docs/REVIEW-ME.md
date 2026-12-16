@@ -330,3 +330,7 @@ Enable TextTank → Capture → Show Capture in Menu Bar to start notes while an
 ### Reusable Automation Steps (142)
 
 Reuse a named automation’s rules and review dependent automations before changes. Follow [the walkthrough](ReusableSteps.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+## Quotations, email drafts and received copies (006, 068, 009)
+
+Use synthetic text. Inspect the three reviews at minimum size in light and dark. Tab through the fields and cancel with Escape. Confirm quotation capture with and without attribution. Try a repeated query key and a fragment. Select one Markdown section between private lines. Verify the subject and body exclude both neighbors, then cancel before handoff. With a synthetic attachment, verify arrival, cancellation, Save As, Undo and recovery without a temporary Recent entry. Check File → Document → Open as Copy… by keyboard. Live Services registration, sender behavior, mail dispatch and physical assistive input require separate validation.

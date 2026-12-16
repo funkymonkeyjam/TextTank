@@ -97,6 +97,7 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
+        case #selector(openAsCopy(_:)): return canOpenAsCopy
         case #selector(toggleCapture(_:)):
             item.state = capture.enabled ? .on : .off
             return true
@@ -381,7 +382,13 @@ import AppKit
             } catch { TTAlert.present(error) }
         }
     }
-    private lazy var textServices = TextServices(newDocument: Self.openAutomationOutput)
+    private lazy var textServices = TextServices(
+        newDocument: Self.openAutomationOutput,
+        permitsQuotation: { [weak self] in
+            guard let self else { return false }
+            return self.captureReady && !self.launchReviewSuspended && !self.reviewingTermination
+                && self.namedWorkspaceTask == nil
+        })
 
     func installTextServices() {
         NSApp.servicesProvider = textServices
@@ -753,6 +760,7 @@ import AppKit
             // AppKit reviews and closes the documents itself before it asks this delegate about
             // quitting, so the untitled documents are held here, before that review looks (DS-D9).
             controller.willReviewOpenDocuments = { [weak self] in
+                PromisedFiles.cancelPending()
                 self?.captureQuitFocus()
                 self?.initializedCompare?.cancelPendingSavedComparisons()
                 self?.holdDocumentsForQuit()
@@ -933,6 +941,7 @@ import AppKit
         DispatchQueue.main.async { [weak self] in self?.deliverLaunchInventory() }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        PromisedFiles.cancelPending()
         if ReviewAnnotationsPanel.blocksQuit() {
             releaseQuitHolds()
             automaticSession?.cancelReview()

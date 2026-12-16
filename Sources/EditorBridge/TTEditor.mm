@@ -803,10 +803,20 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
         && editor.reviewFileReferenceDrop && editor.allowsFileReferenceDrop && editor.allowsFileReferenceDrop()
         && [self fileReferenceByteAtLocation:sender.draggingLocation] != NSNotFound;
 }
+// A promised attachment has no stable file reference. Route it to the same workspace
+// receiver even if the source also offers file URLs or text. Comparison snapshots refuse it.
+- (BOOL)hasFilePromise:(id<NSDraggingInfo>)sender {
+    return [sender.draggingPasteboard availableTypeFromArray:NSFilePromiseReceiver.readableDraggedTypes] != nil;
+}
 - (NSDragOperation)updateDrag:(id<NSDraggingInfo>)sender entered:(BOOL)entered flags:(NSEventModifierFlags)flags {
     if ([self isComparisonDestination]) {
         [self clearFileReferenceCaret:sender];
         return NSDragOperationNone;
+    }
+    if ([self hasFilePromise:sender]) {
+        [self clearFileReferenceCaret:sender];
+        NSView *root = self.window.contentView;
+        return root && root != self ? [root draggingEntered:sender] : NSDragOperationNone;
     }
     NSArray<NSURL *> *files = [self droppedFileURLs:sender];
     if (files.count && [self wantsFileReferenceWithFlags:flags]) {
@@ -841,6 +851,10 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender flags:(NSEventModifierFlags)flags {
     [self clearFileReferenceCaret:sender];
     if ([self isComparisonDestination]) return NO;
+    if ([self hasFilePromise:sender]) {
+        NSView *root = self.window.contentView;
+        return root && root != self && [root performDragOperation:sender];
+    }
     NSArray<NSURL *> *files = [self droppedFileURLs:sender];
     if (files.count) {
         if ([self wantsFileReferenceWithFlags:flags]) {
@@ -1362,6 +1376,9 @@ struct TTLineNumberState { sptr_t lines, rows, top, rowHeight, margin; };
         _structureFolds = std::make_shared<TTStructureFoldState>();
         [_structureFolds->views addObject:self];
         _engine = [[TTScintillaView alloc] initWithFrame:NSZeroRect];
+        NSView *dropTarget = _engine.content;
+        [dropTarget registerForDraggedTypes:[dropTarget.registeredDraggedTypes
+            arrayByAddingObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes]];
         ((TTContentView *)_engine.content).editor = self;
         // A little breathing room in the ordinary layout; centered columns can grow the margins.
         _plainMarginLeft = 6;
