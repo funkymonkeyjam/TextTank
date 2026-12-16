@@ -242,3 +242,7 @@ Use Tests/AutomationChecks.swift and Tests/AutomationControllerChecks.swift via 
 ## Quotations, email drafts and received copies (006, 068, 009)
 
 Run scripts/test-documents.sh for Quotation Service and attachment arrival, cancellation and recovery. Run scripts/test-preview-ui.sh for synthetic email composition and ordinary drop routing. Use TEXTTANK_DS107_EVIDENCE with a fresh directory for minimum-size review captures. Test isolated Services and provider fixtures separately from live registration. No real recipients, accounts or personal documents are required.
+
+## Review many files (144)
+
+After scripts/build.sh use scripts/test-search.sh, scripts/test-folder-search.sh, scripts/test-automation-ui.sh and scripts/test-documents.sh, then the complete acceptance and performance checks. Set TEXTTANK_DS107_EVIDENCE to an existing private directory for minimum-size review and recovery captures. Use disposable local files outside the support directory. Never target personal files. Preserve the individual outcome and interruption checks.

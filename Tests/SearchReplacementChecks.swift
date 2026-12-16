@@ -475,11 +475,13 @@ import Darwin
         try setTags(new, at: added)
         try setTags([], at: removed)
         try setTags(new, at: edited)
-        let rows = try FolderReplacement.undo(manifest: manifest) { url in
-            if url.lastPathComponent == raced.lastPathComponent {
-                do { try setTags(new, at: url) } catch { check(false, "install concurrent Finder tags") }
-            }
-        }
+        let rows = try FolderReplacement.undo(
+            manifest: manifest,
+            beforeCommit: { url in
+                if url.lastPathComponent == raced.lastPathComponent {
+                    do { try setTags(new, at: url) } catch { check(false, "install concurrent Finder tags") }
+                }
+            })
         check(
             rows.count == files.count
                 && rows.allSatisfy {
@@ -1045,6 +1047,7 @@ import Darwin
                     && FolderReplacementBatch.read(interruptedManifest).entries.first?.1 == .restored
                     && Data(contentsOf: interruptedFile) == initialBytes,
                 "a newly launched Undo recognizes a prepared entry whose file was never changed")
+            try await reviewedAutomationCases(in: root)
             try await previewCases(in: root)
             try await aggregateDeadlineCases(in: root)
             try await undoCases(in: root)
@@ -1054,5 +1057,230 @@ import Darwin
             try await journalFailureCases(in: root)
             Checks.summary { "PASS SearchReplacementChecks: \(Checks.count) assertions" }
         }
+    }
+}
+
+extension SearchReplacementChecks {
+    static func reviewedAutomationCases(in root: URL) async throws {
+        let isolated = try IsolatedSupportDirectory("TextTankAutomationBackups")
+        defer { isolated.restore() }
+        let folder = root.appendingPathComponent("many", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let trim = AutomationDefinition(
+            id: UUID(), name: "Tidy", input: .document,
+            steps: [.init(kind: .trimWhitespace)], output: .editor)
+        var invalid = trim
+        invalid.steps = [.init(kind: .sortLinesLocalized)]
+        check(
+            !FolderReplacement.eligible(invalid) && FolderReplacement.eligible(trim),
+            "144 locale sorting excluded while deterministic editor rules qualify")
+        invalid.steps = [.init(kind: .reuseRules, sourceAutomation: trim.id)]
+        check(!FolderReplacement.eligible(invalid), "144 linked rules cannot acquire disk authority")
+        invalid.steps = [.init(kind: .replaceLiteral, find: "x", replacement: "z", askForFind: true)]
+        check(!FolderReplacement.eligible(invalid), "144 prompted rules refused")
+        invalid = trim
+        invalid.output = .file
+        check(!FolderReplacement.eligible(invalid), "144 external outputs refused")
+        func file(_ name: String, _ data: Data) throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            try data.write(to: url)
+            return url
+        }
+        let source = "  e\u{301}☀️\r\n  雪  \n  ب\r", result = "e\u{301}☀️\r\n雪\nب\r"
+        let utf8 = Data(source.utf8)
+        let format = FileFormat(encoding: .utf16BE, bom: true)
+        let wide = try FileCodec.encode(source, format: format)
+        let modified = try FileCodec.encode(result, format: format)
+        let a = try file("a.txt", utf8)
+        let b = try file("b.txt", wide)
+        let unchanged = try file("unchanged", Data(result.utf8))
+        let closed = try file("closed", utf8)
+        let stale = try file("stale", utf8)
+        let newer = try file("newer", utf8)
+        let metadata = try file("mode", utf8)
+        let link = folder.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: a)
+        let hard = try file("hard", utf8)
+        try FileManager.default.linkItem(at: hard, to: folder.appendingPathComponent("alias"))
+        let readOnly = try file("locked", utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: readOnly.path)
+        let privateFile = isolated.url.appendingPathComponent("private.txt")
+        try utf8.write(to: privateFile)
+        let excluded = [
+            link, hard, readOnly, privateFile, try file("invalid", Data([0x80])),
+            try file("binary", Data([32, 0])), try file("wrong\nname", utf8), folder, unchanged,
+            try file("large", Data(repeating: 32, count: 1_048_577))
+        ]
+        let urls = [a, b, closed, stale, newer, metadata] + excluded
+        let rows = await FolderReplacement.reviewFiles(urls, rule: trim, excluding: [closed], cancellation: .init())
+        try require(
+            rows.count == urls.count && rows.map(\.url) == urls,
+            "144 one ordered review per input including skips")
+        check(
+            rows.dropFirst(6).allSatisfy { !$0.canApply && $0.patch.isEmpty && !$0.message.isEmpty },
+            "144 unsafe paths, links, private files, invalid text, unchanged and oversized inputs excluded")
+        check(!rows[2].canApply && rows[2].message.contains("open"), "144 open file excluded from preview")
+        try require(
+            rows[0].canApply && rows[1].canApply && rows[0].before.utf8.elementsEqual(source.utf8)
+                && rows[1].after.utf8.elementsEqual(result.utf8)
+                && rows[0].patch.contains("@@") && rows[1].patch.contains("雪"),
+            "144 complete patch and exact mixed endings")
+        check(
+            try Data(contentsOf: a) == utf8 && Data(contentsOf: b) == wide
+                && FolderReplacementBatch.manifests().isEmpty,
+            "144 review created no backups and changed no source")
+        var sort = trim
+        sort.steps = [.init(kind: .sortLines)]
+        let mixed = await FolderReplacement.reviewFiles([a], rule: sort, excluding: [], cancellation: .init())
+        check(mixed.first?.canApply == false, "144 mixed endings refuse unsafe row sorting")
+        let duplicate = await FolderReplacement.reviewFiles([a, a], rule: trim, excluding: [], cancellation: .init())
+        check(
+            duplicate.count == 2 && !duplicate.contains(where: \.canApply),
+            "144 duplicate paths confer no write permission")
+        let tooMany = await FolderReplacement.reviewFiles(
+            Array(repeating: a, count: FolderReplacement.reviewFileLimit + 1),
+            rule: trim, excluding: [], cancellation: .init())
+        check(!tooMany.contains(where: \.canApply), "144 over-limit selection refused")
+        let cancelled = FolderSearchCancellation()
+        cancelled.cancel()
+        let stopped = await FolderReplacement.reviewFiles([a], rule: trim, excluding: [], cancellation: cancelled)
+        check(stopped.first?.canApply == false, "144 cancellation withholds all review authority")
+        check(
+            FolderReplacement.applyReviewed([rows[0]], cancellation: cancelled, openFiles: { [] }).first?.status
+                == .cancelled,
+            "144 cancelled apply does not start")
+        let live = Clock()
+        let lateOpen = FolderReplacement.applyReviewed([rows[0]], cancellation: .init()) {
+            if live.read() > 0 { return [a] }
+            live.expire()
+            return []
+        }
+        check(
+            try lateOpen.first?.status == .skipped && Data(contentsOf: a) == utf8
+                && FolderReplacementBatch.manifests().isEmpty,
+            "144 opened at commit skips file and retires unused backup")
+        let later = Data("later".utf8)
+        try utf8.write(to: stale, options: .atomic)
+        try later.write(to: newer)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: metadata.path)
+        let commits = FolderReplacement.applyReviewed(
+            [rows[0], rows[3], rows[4], rows[5], rows[1]], cancellation: .init()
+        ) { [] }
+        try require(
+            commits.map(\.status) == [.replaced, .conflict, .conflict, .conflict, .replaced],
+            "144 stale identity, content and mode refused without blocking other files")
+        check(
+            try Data(contentsOf: a) == Data(result.utf8) && Data(contentsOf: b) == modified
+                && Data(contentsOf: newer) == later && Data(contentsOf: closed) == utf8
+                && Data(contentsOf: metadata) == utf8,
+            "144 only approved bytes written with original UTF-16 BOM, Unicode and mixed separators")
+        let first = try requireValue(commits[0].recoveryReport, "144 first backup")
+        let second = try requireValue(commits[4].recoveryReport, "144 second backup")
+        check(
+            try first != second && FolderReplacementBatch.latestManifest() == nil
+                && FolderReplacementBatch.read(first).entries.count == 1
+                && FolderReplacementBatch.read(second).entries[0].0.isAutomation,
+            "144 one recovery journal per file without redirecting last folder Undo")
+        let reopened = try FolderReplacement.undo(manifest: first, freshOpenFiles: { [a] })
+        check(
+            try reopened.first?.status == .skipped && Data(contentsOf: a) == Data(result.utf8),
+            "144 current tabs checked again before restoring bytes")
+        let restored = try FolderReplacement.undo(manifest: first)
+        check(
+            try restored.first?.status == .restored && Data(contentsOf: a) == utf8 && Data(contentsOf: b) == modified,
+            "144 independent restore preserves the other approved result")
+        try modified.write(to: b, options: .atomic)
+        check(
+            try FolderReplacement.undo(manifest: second).first?.status == .changed && Data(contentsOf: b) == modified,
+            "144 equal bytes at a new identity cannot authorize restore")
+        // The picker can return the system spelling /tmp. Journal paths
+        // must remain relative to the same canonical parent after restart.
+        let alias = URL(fileURLWithPath: "/tmp").appendingPathComponent(UUID().uuidString)
+        let initial = Data("  original  ".utf8)
+        try initial.write(to: alias, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: alias) }
+        let plan = await FolderReplacement.reviewFiles([alias], rule: trim, excluding: [], cancellation: .init())
+        let aliasWrite = FolderReplacement.applyReviewed(plan, cancellation: .init()) { [] }
+        let receipt = try requireValue(aliasWrite.first?.recoveryReport, "144 system alias receipt")
+        check(
+            try FolderReplacement.undo(manifest: receipt).first?.status == .restored
+                && Data(contentsOf: alias) == initial, "144 canonical restore under a system path alias")
+        let race = await FolderReplacement.reviewFiles([alias], rule: trim, excluding: [], cancellation: .init())
+        let winners = await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<2 {
+                group.addTask {
+                    FolderReplacement.applyReviewed(race, cancellation: .init(), openFiles: { [] }).first?.status
+                        == .replaced
+                }
+            }
+            var count = 0
+            for await won in group where won { count += 1 }
+            return count
+        }
+        check(
+            try winners == 1 && Data(contentsOf: alias) == Data("original".utf8),
+            "144 competing workers can publish a reviewed file only once")
+        try await reviewedAutomationLimits(in: folder, trim: trim)
+    }
+
+    static func reviewedAutomationLimits(in folder: URL, trim: AutomationDefinition) async throws {
+        let one = folder.appendingPathComponent("one")
+        let two = folder.appendingPathComponent("two")
+        let initial = Data(" a".utf8)
+        try initial.write(to: one)
+        try initial.write(to: two)
+        let pair = await FolderReplacement.reviewFiles([one, two], rule: trim, excluding: [], cancellation: .init())
+        let stop = FolderSearchCancellation()
+        let stopped = FolderReplacement.applyReviewed(pair, cancellation: stop) {
+            if (try? Data(contentsOf: one)) == Data("a".utf8) { stop.cancel() }
+            return []
+        }
+        check(
+            try stopped.map(\.status) == [.replaced, .cancelled] && Data(contentsOf: two) == initial,
+            "144 Stop preserves completed writes and untouched remaining inputs")
+        let backup = try requireValue(stopped.first?.recoveryReport, "144 partial backup")
+        try Data("changed".utf8).write(to: one)
+        check(
+            try FolderReplacement.undo(manifest: backup).first?.status == .changed
+                && Data(contentsOf: one) == Data("changed".utf8), "144 later edits survive disk recovery")
+        let pending = FolderReplacement.applyReviewed([pair[1]], cancellation: .init()) { [] }
+        let manifest = try requireValue(pending.first?.recoveryReport, "144 staged backup")
+        // Model a successful rename followed by interruption before the final journal line.
+        let log = try Data(contentsOf: manifest)
+        let preparation = log.split(separator: 10).prefix(2).reduce(into: Data()) { line, segment in
+            line.append(segment)
+            line.append(10)
+        }
+        try preparation.write(to: manifest)
+        let attribute = "app.texttank.reviewed"
+        var value: UInt8 = 7
+        try require(setxattr(two.path, attribute, &value, 1, 0, 0) == 0, "144 install later attribute")
+        let retry = try FolderReplacement.undo(manifest: manifest)
+        value = 0
+        check(
+            try retry.first?.status == .restored && Data(contentsOf: two) == initial
+                && getxattr(two.path, attribute, &value, 1, 0, 0) == 1 && value == 7,
+            "144 interrupted publication restores original text while keeping newer attributes")
+        var expanding = trim
+        expanding.steps = [.init(kind: .replaceLiteral, find: "a", replacement: "aa"), .init(kind: .trimWhitespace)]
+        let exact = Data(("a" + String(repeating: " ", count: 1_048_575)).utf8)
+        try exact.write(to: two)
+        let over = await FolderReplacement.reviewFiles([two], rule: expanding, excluding: [], cancellation: .init())
+        check(
+            try over.first?.canApply == false && Data(contentsOf: two) == exact,
+            "144 intermediate result above 1 MiB refused before a shrinking step")
+        let started = ProcessInfo.processInfo.systemUptime
+        let near = await FolderReplacement.reviewFiles([two], rule: trim, excluding: [], cancellation: .init())
+        print("PERF 144 1 MiB full review ms=\((ProcessInfo.processInfo.systemUptime - started)*1000)")
+        check(
+            near.first?.canApply == true && near.first?.after == "a" && (near.first?.patch.utf8.count ?? 0) > 1_048_576,
+            "144 exact 1 MiB input receives full untruncated review")
+        var ambiguous = trim
+        ambiguous.steps = [.init(kind: .replaceLiteral, find: "a", replacement: "\u{FEFF}x")]
+        try Data("a".utf8).write(to: two)
+        let changedFormat = await FolderReplacement.reviewFiles(
+            [two], rule: ambiguous, excluding: [], cancellation: .init())
+        check(changedFormat.first?.canApply == false, "144 leading BOM ambiguity refused on round trip")
     }
 }

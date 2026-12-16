@@ -334,3 +334,9 @@ Reuse a named automation’s rules and review dependent automations before chang
 ## Quotations, email drafts and received copies (006, 068, 009)
 
 Use synthetic text. Inspect the three reviews at minimum size in light and dark. Tab through the fields and cancel with Escape. Confirm quotation capture with and without attribution. Try a repeated query key and a fragment. Select one Markdown section between private lines. Verify the subject and body exclude both neighbors, then cancel before handoff. With a synthetic attachment, verify arrival, cancellation, Save As, Undo and recovery without a temporary Recent entry. Check File → Document → Open as Copy… by keyboard. Live Services registration, sender behavior, mail dispatch and physical assistive input require separate validation.
+
+## Review many files (144)
+
+Save a Document → Captured document automation that replaces a literal. Choose Tools → Automations → Review Many Files… and select two disposable files with matches and a third open file. Inspect the original, proposed text and patch. Check keyboard navigation, paging, focus, minimum size and contrast in both appearances. Check that the open file stays protected. Include two matches with Space. Go back from Review Writes and verify unchanged disk bytes. Change one file independently and confirm again. Check each outcome and the untouched editor. Repeat with Stop.
+
+After reopening TextTank, choose Find → Find in Folder → Review Backups. Select the successful automation entry. Verify the complete path, cancel Restore File and then explicitly restore it. Inspect the original bytes and retained current metadata. Verify a subsequent edit or open tab prevents overwrite. Confirm Quit cannot abandon a running write or restore. Verify existing folder search Undo still finds its own history.

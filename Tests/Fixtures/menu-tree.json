@@ -4599,11 +4599,20 @@
     "title" : "Export Snippets and Automations…"
   },
   {
-    "action" : "sendMarkdownTasks",
+    "action" : "reviewManyFiles:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "6.1.4",
+    "target" : "explicit",
+    "title" : "Review Many Files…"
+  },
+  {
+    "action" : "sendMarkdownTasks",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "6.1.5",
     "target" : "explicit",
     "title" : "Send Unchecked Markdown Tasks to Reminders…"
   },
@@ -4612,7 +4621,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.5",
+    "position" : "6.1.6",
     "target" : "explicit",
     "title" : "Suggest Tasks from Selection…"
   },
@@ -4621,7 +4630,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.6",
+    "position" : "6.1.7",
     "target" : "explicit",
     "title" : "Review Reminder Export History…"
   },
@@ -4630,7 +4639,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.7",
+    "position" : "6.1.8",
     "target" : "explicit",
     "title" : "Restore Default Automations…"
   },
@@ -4639,7 +4648,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "6.1.8",
+    "position" : "6.1.9",
     "target" : "responder",
     "title" : ""
   },
@@ -4648,7 +4657,7 @@
     "key" : "",
     "modifiers" : "1572864",
     "object" : "AE932D35-4371-4D64-9091-95780DCD2441",
-    "position" : "6.1.9",
+    "position" : "6.1.10",
     "target" : "explicit",
     "title" : "Add to Reminders"
   },

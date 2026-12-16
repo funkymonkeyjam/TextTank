@@ -3186,6 +3186,7 @@ final class Audit24RecoverySpy: NSObject {
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            Checks.section("144 file review") { try fileReviewChecks() }
             Checks.section("128 preparation") { try transferProgressChecks() }
             Checks.section("128 transfer commands") { try transferChecks() }
             Checks.section("128 transfer review") { try portableToolsReviewChecks() }
@@ -4270,5 +4271,232 @@ final class Audit24RecoverySpy: NSObject {
         try press(" ", 49)
         guard spinUntil("128 confirmation detaches sheet", { finished && parent.attachedSheet == nil }) else { return }
         check(result == Set([0, last]), "128 confirmation returns only the two deliberately included rows")
+    }
+}
+
+extension AutomationControllerChecks {
+    /// Drive the native review and its actual worker on separate synthetic disk files.
+    static func fileReviewChecks() throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("FileReview-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 720), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.animationBehavior = .none
+        let editor = NSTextView(frame: parent.contentView!.bounds)
+        parent.contentView = editor
+        editor.string = "Untouched"
+        parent.center()
+        parent.makeKeyAndOrderFront(nil)
+        parent.makeFirstResponder(editor)
+        defer { parent.close() }
+        func control<T: NSView>(_ window: NSWindow, _ key: String) throws -> T {
+            try requireValue(
+                descendants(window.contentView!).first { $0.identifier?.rawValue == "fileAutomation." + key } as? T,
+                "144 control " + key)
+        }
+        let empty = FileAutomationReview(
+            rules: [.remindersExample], openFiles: { [] }, stillCurrent: { _ in true }, onClose: {})
+        empty.form.window.animationBehavior = .none
+        empty.show(from: parent)
+        let noFiles: NSButton = try control(empty.form.window, "choose")
+        let noRule: NSPopUpButton = try control(empty.form.window, "rule")
+        check(
+            !noFiles.isEnabled && !noRule.isEnabled,
+            "144 no external rule or chooser without eligible editor automation")
+        try recordReviewAppearances(empty.form.window, as: "144-empty")
+        check(empty.cancelForQuit(), "144 Quit closes an idle review")
+        guard spinUntil("144 empty closes", { parent.attachedSheet == nil }) else { return }
+
+        let rule = AutomationDefinition(
+            id: UUID(), name: "Update label", input: .document,
+            steps: [.init(kind: .replaceLiteral, find: "Old", replacement: "New")], output: .editor)
+        let paths = ["First.txt", "Long.txt", "Open.txt", "Changed.txt"].map { folder.appendingPathComponent($0) }
+        let source = "Café 🌿 שלום\r\nOld\r\n"
+        let firstPage = String(repeating: "A line of text\n", count: 546) + "X"
+        let secondPage = "e\u{301}" + String(repeating: "B", count: 8187)
+        let thirdPage = "👩‍💻" + String(repeating: "C", count: 8186)
+        let long = firstPage + secondPage + thirdPage + "\r\nOld\n"
+        var duplicate = rule
+        duplicate.id = UUID()
+        for (i, url) in paths.enumerated() {
+            try Data((i == 1 ? long : source).utf8).write(to: url, options: .withoutOverwriting)
+        }
+        var current = true, closed = false
+        var protected: Set<URL> = [paths[2]]
+        let review = FileAutomationReview(
+            rules: [.remindersExample, rule, duplicate], openFiles: { protected },
+            stillCurrent: { current && $0.id == rule.id },
+            onClose: { closed = true })
+        let window = review.form.window
+        window.animationBehavior = .none
+        review.show(from: parent)
+        defer { review.form.close() }
+        guard spinUntil("144 opens review", { parent.attachedSheet === window && window.isVisible }) else { return }
+        let picker: NSPopUpButton = try control(window, "rule")
+        let table: NSTableView = try control(window, "files")
+        let include: NSButton = try control(window, "include")
+        let approve: NSButton = try control(window, "review")
+        let cancel: NSButton = try control(window, "cancel")
+        let stop: NSButton = try control(window, "stop")
+        let status: NSTextField = try control(window, "status")
+        let detail: NSTextView = try control(window, "detail")
+        let left: NSTextView = try control(window, "before")
+        let right: NSTextView = try control(window, "after")
+        let patch: NSTextView = try control(window, "patch")
+        check(
+            picker.numberOfItems == 2 && picker.title == rule.ruleSourceName(in: [.remindersExample, rule, duplicate])
+                && picker.itemTitle(at: 1) != picker.title
+                && window.initialFirstResponder === picker,
+            "144 eligible rule and initial keyboard focus")
+        review.preview(Array(repeating: paths[0], count: FolderReplacement.reviewFileLimit + 1))
+        check(
+            table.numberOfRows == 0 && !approve.isEnabled && status.stringValue.contains("Nothing changed"),
+            "144 refuses an oversized selection")
+        review.preview(paths)
+        check(
+            stop.isEnabled && !cancel.isEnabled && !review.cancelForQuit() && !closed,
+            "144 active Quit requests Stop and blocks closing")
+        guard spinUntil("144 cancellation completes", { cancel.isEnabled && status.stringValue.contains("stopped") })
+        else { return }
+        check(
+            table.numberOfRows == 0 && !approve.isEnabled && !stop.isEnabled,
+            "144 stopped preview leaves no write authority")
+        let start = ProcessInfo.processInfo.systemUptime
+        review.preview(paths)
+        guard spinUntil("144 actual file previews", { table.numberOfRows == paths.count && cancel.isEnabled }) else {
+            return
+        }
+        window.setContentSize(window.contentMinSize)
+        let content = try requireValue(window.contentView, "144 sheet content")
+        func fits() -> Bool {
+            window.layoutIfNeeded()
+            content.layoutSubtreeIfNeeded()
+            return content.bounds.size == window.contentMinSize
+                && ([
+                    table.enclosingScrollView, detail.enclosingScrollView, left.enclosingScrollView,
+                    right.enclosingScrollView, patch.enclosingScrollView, approve, cancel, stop, include, status
+                ] as [NSView?]).allSatisfy { view in
+                    guard let view else { return false }
+                    return !view.bounds.isEmpty && content.bounds.contains(view.convert(view.bounds, to: content))
+                        && view.visibleRect.contains(view.bounds)
+                }
+        }
+        guard spinUntil(timeout: 2, "144 minimum review layout", { fits() }) else { return }
+        print("TIMING 144 four files through minimum layout ms", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        check(
+            table.selectedRow == 0 && window.firstResponder === table && include.state == .off && include.isEnabled
+                && !approve.isEnabled && cancel.keyEquivalent == "\u{1b}",
+            "144 starts with no included files and focus on list")
+        check(
+            left.string.utf8.elementsEqual(source.utf8)
+                && right.string == source.replacingOccurrences(of: "Old", with: "New") && patch.string.contains("Old")
+                && patch.string.contains("New"), "144 exact Unicode original, proposed text and complete patch")
+        check(
+            [left, right, patch, detail].allSatisfy {
+                $0.isSelectable && !$0.isEditable && $0.accessibilityLabel() != nil
+            } && table.accessibilityLabel() != nil && detail.string.contains(paths[0].path),
+            "144 labeled selectable review and full path")
+        try window.sendEvent(reviewKey("\t", 48, in: window))
+        check(window.firstResponder === detail, "144 Tab reaches selectable path")
+        try window.sendEvent(reviewKey("\t", 48, in: window, reverse: true))
+        try window.sendEvent(reviewKey(" ", 49, in: window))
+        check(
+            window.firstResponder === table && include.state == .on && approve.isEnabled,
+            "144 Shift Tab and Space include the reviewed file")
+        try recordReviewAppearances(window, as: "144-review")
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        let next: NSButton = try control(window, "before.next")
+        let first = left.string
+        check(
+            next.isEnabled && first.hasSuffix("X") && include.state == .off && fits(),
+            "144 long file has independent review pages")
+        try recordReviewAppearances(window, as: "144-paging")
+        next.performClick(nil)
+        let second = left.string
+        check(
+            second.utf8.elementsEqual(secondPage.utf8), "144 page keeps combining mark and ends before a joined emoji")
+        next.performClick(nil)
+        let third = left.string
+        check(third.utf8.elementsEqual(thirdPage.utf8), "144 page keeps joined emoji and ends before CRLF")
+        next.performClick(nil)
+        check(
+            (first + second + third + left.string).utf8.elementsEqual(long.utf8) && !next.isEnabled
+                && window.firstResponder === left,
+            "144 pages reconstruct text and return focus to the pane")
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        check(
+            !include.isEnabled && left.string.isEmpty && right.string.isEmpty && patch.string.isEmpty
+                && detail.string.contains("open"), "144 open file skipped with no stale preview")
+        table.selectRowIndexes([3], byExtendingSelection: false)
+        include.performClick(nil)
+        approve.performClick(nil)
+        let confirm = try requireValue(window.attachedSheet, "144 confirmation")
+        let back: NSButton = try control(confirm, "back")
+        let write: NSButton = try control(confirm, "write")
+        let targets: NSTextView = try control(confirm, "destinations")
+        check(
+            confirm.initialFirstResponder === back && back.keyEquivalent == "\u{1b}" && write.hasDestructiveAction
+                && write.keyEquivalent.isEmpty
+                && targets.string == [paths[0].path, paths[3].path].joined(separator: "\n"),
+            "144 approval lists only included files and defaults to safety")
+        try recordReviewAppearances(confirm, as: "144-confirm")
+        confirm.makeFirstResponder(write)
+        try confirm.sendEvent(reviewKey("\r", 36, in: confirm))
+        check(
+            try window.attachedSheet === confirm && Data(contentsOf: paths[0]) == Data(source.utf8),
+            "144 Return never writes")
+        confirm.cancelOperation(nil)
+        guard spinUntil("144 Escape backs out", { window.attachedSheet == nil }) else { return }
+        check(
+            try window.firstResponder === table && include.state == .on
+                && Data(contentsOf: paths[3]) == Data(source.utf8),
+            "144 cancellation keeps checks and restores list focus")
+        approve.performClick(nil)
+        let checkAgain: NSButton = try control(requireValue(window.attachedSheet, "144 stale confirmation"), "write")
+        current = false
+        checkAgain.performClick(nil)
+        check(
+            try table.numberOfRows == 0 && !approve.isEnabled && status.stringValue.contains("Automation changed")
+                && Data(contentsOf: paths[0]) == Data(source.utf8), "144 stale automation refuses final write")
+        current = true
+        guard spinUntil("144 stale confirmation closes", { window.attachedSheet == nil }) else { return }
+        review.preview(paths)
+        guard spinUntil("144 refreshed files", { table.numberOfRows == paths.count && cancel.isEnabled }) else {
+            return
+        }
+        for row in [0, 1, 3] {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            include.performClick(nil)
+        }
+        approve.performClick(nil)
+        let commit: NSButton = try control(requireValue(window.attachedSheet, "144 final confirmation"), "write")
+        try Data("External edit".utf8).write(to: paths[3])
+        protected.insert(paths[1])
+        commit.performClick(nil)
+        guard spinUntil("144 per-file results", { cancel.isEnabled && status.stringValue.contains("Replaced") }) else {
+            return
+        }
+        check(
+            try Data(contentsOf: paths[0]) == Data(source.replacingOccurrences(of: "Old", with: "New").utf8)
+                && Data(contentsOf: paths[1]) == Data(long.utf8) && Data(contentsOf: paths[2]) == Data(source.utf8)
+                && Data(contentsOf: paths[3]) == Data("External edit".utf8),
+            "144 explicit write leaves newly open, excluded and changed files intact")
+        check(
+            status.stringValue.contains("1 of 3") && status.stringValue.contains("Review Backups") && !approve.isEnabled
+                && !include.isEnabled && !picker.isEnabled, "144 mixed results identify recovery and prevent replay")
+        try recordReviewAppearances(window, as: "144-results")
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        check(
+            detail.string.contains("open") && detail.string.contains(paths[1].path),
+            "144 live open-file result shown separately")
+        cancel.performClick(nil)
+        guard spinUntil("144 done", { parent.attachedSheet == nil && closed }) else { return }
+        check(
+            parent.firstResponder === editor && editor.string == "Untouched",
+            "144 Done restores parent focus without editor mutation")
     }
 }

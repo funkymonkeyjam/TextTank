@@ -5,6 +5,23 @@ import Foundation
 /// Single-worker batch shared across the roots of one confirmed replacement.
 /// Each synced line records a transition. Interrupted final lines have no authority.
 package final class FolderReplacementBatch {
+    /// A reviewed automation may restore only its own newly published file.
+    /// Existing search journals predate this optional safeguard. A prepared
+    /// journal knows the staged inode, but rename can itself change ctime.
+    struct Stamp: Codable, Equatable, Sendable {
+        let device: Int64, inode: UInt64, mode: UInt16, group: UInt32, flags: UInt32
+        let modifiedSeconds: Int64, modifiedNanoseconds: Int64
+        init(_ info: stat) {
+            let value = FileSignature(info)
+            device = value.device
+            inode = value.inode
+            mode = info.st_mode
+            group = info.st_gid
+            flags = info.st_flags
+            modifiedSeconds = value.modifiedSeconds
+            modifiedNanoseconds = value.modifiedNanoseconds
+        }
+    }
     package struct Entry: Codable, Sendable {
         package let id: UUID
         package let root: String
@@ -12,6 +29,9 @@ package final class FolderReplacementBatch {
         package let originalSHA256: String
         package let replacementSHA256: String
         package let originalMode: UInt16
+        package var isAutomation: Bool { replacementStamp != nil }
+        var replacementStamp: Stamp?
+        var publishedChange: [Int64]?
         package var backupName: String { id.uuidString + ".original" }
     }
     struct UnconfirmedPreparation: LocalizedError {
@@ -33,6 +53,7 @@ package final class FolderReplacementBatch {
         let id: UUID
         let state: State
         let entry: Entry?
+        var publishedChange: [Int64]?
     }
     package struct Snapshot: Sendable {
         package let id: UUID
@@ -148,7 +169,13 @@ package final class FolderReplacementBatch {
         return fd
     }
     package static func latestManifest() throws -> URL? {
-        try manifests().first
+        // An incomplete or unreadable record must never silently redirect Undo.
+        // Only skip positively identified, independent automation backups.
+        for candidate in try manifests() {
+            let snapshot = try read(candidate)
+            if snapshot.entries.count != 1 || !snapshot.entries[0].0.isAutomation { return candidate }
+        }
+        return nil
     }
     package static func manifests() throws -> [URL] { try listing().map { $0.1 } }
     package static func listing() throws -> [(Date, URL)] {
@@ -272,8 +299,11 @@ package final class FolderReplacementBatch {
             throw error
         }
     }
-    func mark(_ entry: Entry, _ state: State) throws {
-        try append(.init(id: entry.id, state: state, entry: nil))
+    func mark(_ entry: Entry, _ state: State, published: FileSignature? = nil) throws {
+        try append(
+            .init(
+                id: entry.id, state: state, entry: nil,
+                publishedChange: published.map { [$0.changedSeconds, $0.changedNanoseconds] }))
         if state == .abandoned {
             try FileManager.default.removeItem(at: directory.appendingPathComponent(entry.backupName))
             retained -= 1
@@ -320,6 +350,9 @@ package final class FolderReplacementBatch {
                 (entries[index].1 == .prepared && [.abandoned, .replaced, .restored].contains(transition.state))
                     || (entries[index].1 == .replaced && transition.state == .restored)
             {
+                if transition.state == .replaced {
+                    entries[index].0.publishedChange = transition.publishedChange
+                }
                 entries[index].1 = transition.state
             } else {
                 throw FolderSearchError.invalidRequest(

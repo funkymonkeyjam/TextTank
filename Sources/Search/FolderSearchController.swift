@@ -80,9 +80,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     var displayTabWidth: () -> Int = { 4 }
     private let choose = NSButton(title: "Choose Folder…", target: nil, action: nil)
     private var protectedURLs: [URL] {
-        NSDocumentController.shared.documents.flatMap { document in
-            [document.fileURL, (document as? TextDocument)?.diskURL].compactMap { $0 }
-        }
+        Array(protectedDocumentURLs())
     }
     let scope = NSPopUpButton()
     var workspaceSearches: [NamedFolderSearch] = []
@@ -866,9 +864,11 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                 began = true
                 self.status.stringValue = "Restoring original files…"
                 let openFiles = Set(self.protectedURLs)
+                let live = liveFileExclusions { protectedDocumentURLs() }
                 let restored = try await Task.detached(priority: .userInitiated) {
                     try FolderReplacement.undo(
-                        manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: flag)
+                        manifest: manifest, reviewed: reviewed, excluding: openFiles, cancellation: flag,
+                        freshOpenFiles: live)
                 }.value
                 guard self.generation == token else { return }
                 let count = restored.filter { $0.status == .restored }.count
