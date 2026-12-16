@@ -999,10 +999,29 @@ import NativeSearch
                 try flow.status.stringValue.contains("Could not export")
                     && Data(contentsOf: closedFile) == Data("needle closed\n".utf8),
                 "ordinary export refuses a selected source")
+            // appendingPathComponent normalizes both spellings on macOS.
+            // Explicit URLs preserve the bytes for this in-memory comparison.
+            let composed = try requireValue(URL(string: "file:///tmp/Caf%C3%A9.txt"), "fixture: composed path")
+            let decomposed = try requireValue(URL(string: "file:///tmp/Cafe%CC%81.txt"), "fixture: decomposed path")
+            try require(
+                composed.path == decomposed.path && !composed.path.utf8.elementsEqual(decomposed.path.utf8),
+                "fixture: canonically equal paths expose different UTF-8 bytes")
+            check(
+                FolderSearchController.sameProtectedPaths([openFile, composed], [composed, openFile, openFile]),
+                "Export Preview ignores open path order and duplicates")
+            check(
+                !FolderSearchController.sameProtectedPaths([openFile, composed], [openFile, decomposed]),
+                "Export Preview detects a change in exact path bytes")
+            check(
+                !FolderSearchController.sameProtectedPaths([openFile], [openFile, closedFile]),
+                "Export Preview detects a newly opened path")
             let destination = support.appendingPathComponent("explicit-folder.patch")
             flow.choosePatchFile = { _ in destination }
             export.performClick(nil)
             await waitUntil("export the previewed bytes") { !flow.isSearching }
+            if !FileManager.default.fileExists(atPath: destination.path) {
+                print("Unexpected Export Preview status", flow.status.stringValue)
+            }
             check(
                 try String(contentsOf: destination, encoding: .utf8) == flow.details.string
                     && Data(contentsOf: openFile) == Data("needle open\n".utf8)

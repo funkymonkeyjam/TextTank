@@ -80,7 +80,9 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
     var displayTabWidth: () -> Int = { 4 }
     private let choose = NSButton(title: "Choose Folder…", target: nil, action: nil)
     private var protectedURLs: [URL] {
-        Array(protectedDocumentURLs())
+        NSDocumentController.shared.documents.flatMap { document in
+            [document.fileURL, (document as? TextDocument)?.diskURL].compactMap { $0 }
+        }
     }
     let scope = NSPopUpButton()
     var workspaceSearches: [NamedFolderSearch] = []
@@ -723,6 +725,12 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
         }
     }
 
+    /// Reordering open documents cannot change which paths are protected.
+    /// Compare the original path bytes, including normalization differences.
+    static func sameProtectedPaths(_ previous: [URL], _ current: [URL]) -> Bool {
+        Set(previous.map { Data($0.path.utf8) }) == Set(current.map { Data($0.path.utf8) })
+    }
+
     @objc func exportFolderPatch(_ sender: Any?) {
         guard workspaceRootsChanged(), cancellation == nil, let patch = activePatch, let window else { return }
         let token = UUID(), flag = FolderSearchCancellation()
@@ -773,7 +781,7 @@ final class FolderSearchController: NSWindowController, NSWindowDelegate, NSTabl
                         throw CancellationError()
                     }
                     let current = self.protectedURLs
-                    guard urls.map({ Data($0.path.utf8) }) == current.map({ Data($0.path.utf8) }) else {
+                    guard Self.sameProtectedPaths(urls, current) else {
                         throw FolderSearchError.invalidRequest(
                             Strings.text("tokens.openChanged", "Open files changed. Review the patch again."))
                     }
