@@ -1064,3 +1064,7 @@ Reuse DetectionSelection with a user-editable query and an explicit system Maps 
 ### Translate Selection (086)
 
 Apple Translation resources are user-controlled. Revalidate before Copy, New Draft or an approved source edit.
+
+### Menu Bar Capture (079)
+
+An optional status item uses ordinary untitled drafts and existing recovery.

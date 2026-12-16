@@ -18816,6 +18816,127 @@
           }
         }
       }
+    },
+    "capture.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture in TextTank"
+          }
+        }
+      }
+    },
+    "capture.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture"
+          }
+        }
+      }
+    },
+    "capture.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Capture in Menu Bar"
+          }
+        }
+      }
+    },
+    "capture.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create untitled TextTank drafts from the Mac menu bar."
+          }
+        }
+      }
+    },
+    "capture.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Capture"
+          }
+        }
+      }
+    },
+    "capture.newHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type or paste into a new untitled document."
+          }
+        }
+      }
+    },
+    "capture.finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish Capture"
+          }
+        }
+      }
+    },
+    "capture.finishHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this draft open and return to your previous work."
+          }
+        }
+      }
+    },
+    "capture.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel Empty Capture"
+          }
+        }
+      }
+    },
+    "capture.cancelHelp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close an untouched capture and return to your previous work."
+          }
+        }
+      }
+    },
+    "capture.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type or paste. Choose Finish Capture to keep this draft open and return."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

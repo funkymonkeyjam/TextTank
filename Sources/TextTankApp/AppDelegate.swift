@@ -4,6 +4,17 @@ import NativeSearch
 import AppKit
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
+    private var captureReady = false
+    lazy var capture = CaptureController(
+        settings: settings,
+        available: { [weak self] in
+            guard let self else { return false }
+            return self.captureReady && self.canManageWorkspaces && !self.launchReviewSuspended
+                && self.knownWorkspace?.tabCommands.isBusy != true
+                && self.knownWorkspace?.tabCommands.isReopening != true
+                && self.knownWorkspace?.tabCommands.isTerminating != true && NSApp.modalWindow == nil
+        })
+    @objc func toggleCapture(_ sender: Any?) { capture.toggle(sender) }
     var firstLaunchProfile = false
     var helpResourceDirectory = Bundle.main.resourceURL
     private var defaultDocumentLaunch = false
@@ -86,6 +97,9 @@ import AppKit
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard knownWorkspace?.isMutatingGroups != true else { return false }
         switch item.action {
+        case #selector(toggleCapture(_:)):
+            item.state = capture.enabled ? .on : .off
+            return true
         case #selector(showSmartCollections(_:)), #selector(manageNamedWorkspaces(_:)),
             #selector(manageReviewAnnotations(_:)), #selector(manageNamedBookmarkSets(_:)):
             return canManageWorkspaces
@@ -457,6 +471,7 @@ import AppKit
         guard launchInterface == .waitingForForeground else { return }
         launchInterface = .started
         buildMenus()
+        settings.onCaptureChange = { [weak self] in self?.capture.refresh() }
         settings.apply()
         searchController.onCommand = { [weak self] options, action, editor in
             self?.macros.recordSearch(.init(options: options, action: action), editor: editor)
@@ -541,6 +556,8 @@ import AppKit
             sessionNotices.append(contentsOf: $0)
         }
         showSessionNotices(sessionNotices)
+        captureReady = true
+        capture.refresh()
     }
     /// Restore and recovery review finish before reporting skipped paths in their workspace.
     func showSessionNotices(_ notices: [String]) {
@@ -972,6 +989,8 @@ import AppKit
     /// cancelled. A running Run command is a scoped job: its process group is stopped here, with
     /// a bounded wait, instead of being left to run on after TextTank has gone.
     func applicationWillTerminate(_ notification: Notification) {
+        captureReady = false
+        capture.stop()
         workspaceBrowser.languageTools.stopAll()
         _ = runner.cancelAndWait(timeout: 1.0)
     }

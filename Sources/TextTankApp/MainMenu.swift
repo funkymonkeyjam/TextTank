@@ -26,6 +26,7 @@ extension AppDelegate {
         app.addItem(
             title: "Settings…", action: #selector(SettingsController.showSettings(_:)), keyEquivalent: ",",
             target: settings)
+        app.addSubmenu(capture.menu(toggleTarget: self))
         app.addItem(
             title: "Install tt Command-Line Tool…", action: #selector(installCommandLine(_:)), keyEquivalent: "",
             target: self)

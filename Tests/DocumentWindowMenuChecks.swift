@@ -808,7 +808,8 @@ extension DocumentChecks {
                 "the application implements the standard items' actions")
             check(
                 bar.items.first?.submenu?.items.map(\.title) == [
-                    "About TextTank", "Settings…", "Install tt Command-Line Tool…", "", "Services", "", "Hide TextTank",
+                    "About TextTank", "Settings…", "Capture", "Install tt Command-Line Tool…", "", "Services", "",
+                    "Hide TextTank",
                     "Hide Others", "Show All", "",
                     "Quit TextTank"
                 ], "the application menu is in the standard order")
