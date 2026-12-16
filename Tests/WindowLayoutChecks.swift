@@ -606,6 +606,200 @@ import EditorBridge
         func perform(withItems items: [Any]) { openings.append(items as? [String] ?? []) }
     }
 
+    @MainActor private final class TitleReplyGate {
+        var reply: CheckedContinuation<DraftTitle.Result, Never>?
+        func delayed() async -> DraftTitle.Result { await withCheckedContinuation { reply = $0 } }
+        func finish() {
+            reply?.resume(returning: .title("Late"))
+            reply = nil
+        }
+    }
+
+    private static func titleSuggestion() throws {
+        check(
+            DraftTitle.generatedName(" Garden notes.\n") == "Garden notes" && !DraftTitle.valid("Garden notes."),
+            "148 remove sentence period from model output only")
+        check(!DraftTitle.valid(DraftTitle.generatedName("../Notes.")), "148 unsafe model path stays invalid")
+        let title = "Cafe\u{301} 👩🏽‍💻"
+        let section = "A passage.\r\n## " + title + "\nMore text.\r"
+        let start = Date()
+        for _ in 0..<100 { _ = DraftTitle.heading(section, startsLine: true, endsLine: true) }
+        print("TIMING 148 100 selected headings ms", Date().timeIntervalSince(start) * 1000)
+        for bad in [
+            "", " ", " name", ".hidden", "\u{200d}.hidden", "name\u{200d}", ".\u{301}budget", ".\u{FE0F}private",
+            "\u{2800}", "bad.", "x/y", "x:y", "x\\y",
+            "a\u{202e}b", "a\u{85}b", "\u{200d}", "a\u{0}b",
+            "a\n", String(repeating: "a", count: 201), String(repeating: "é", count: 100)
+        ] {
+            check(!DraftTitle.valid(bad), "148 unsafe or oversized name refused")
+        }
+        check(
+            DraftTitle.valid(title) && DraftTitle.valid("שלום") && DraftTitle.valid(String(repeating: "a", count: 200)),
+            "148 Unicode and inclusive length")
+        check(DraftTitle.collides("Café.txt", with: ["CAFE\u{301}.TXT"]), "148 equivalent name collision")
+        check(
+            DraftTitle.heading("partial\n# Last", startsLine: true, endsLine: false) == nil, "148 no partial last line")
+        check(
+            DraftTitle.heading("## False\nBody", startsLine: false, endsLine: true) == nil, "148 no partial first line")
+        check(DraftTitle.heading("Body\n\nTitle\n=====\n", startsLine: true, endsLine: true) == "Title", "148 Setext")
+        check(
+            DraftTitle.heading("~~~\n# Example\n~~~\n", startsLine: true, endsLine: true) == nil,
+            "148 no fenced heading")
+        let other = DocumentFactory.makeUntitled()
+        defer { other.close() }
+        other.pendingDraftName = "Taken.txt"
+        let doc = DocumentFactory.makeUntitled()
+        defer { doc.close() }
+        let tab = try requireValue(doc.presentation, "148 tab")
+        let editor = tab.activeEditor
+        let parent = try requireValue(tab.hostWindow, "148 parent")
+        let command = try item(["File", "Document", "Suggest a Title…"])
+        let prefix = "# Private\n", source = prefix + section + "Outside"
+        let low = prefix.utf8.count, high = low + section.utf8.count
+        editor.replaceSelection(source)
+        doc.flushRecovery()
+        let id = doc.recoveryID, revision = editor.revision
+        try require(
+            spinUntil(timeout: 3, "148 recovered") { (try? TextDocument.recovery.load(id: id).text) == source },
+            "148 baseline recovery")
+        let snapshot = try Data(contentsOf: TextDocument.recovery.fileURL(for: id))
+        tab.host.activate(tab, focus: false)
+        try require(parent.makeFirstResponder(editor.rotorTextView), "148 focus")
+        check(!tab.validateMenuItem(command), "148 no implicit document")
+        try require(
+            editor.setSelectionRanges([
+                TTSelectionRange(anchor: 0, caret: 1), TTSelectionRange(anchor: low, caret: high)
+            ]), "148 multiple")
+        check(!tab.validateMenuItem(command), "148 refuses multiple selections")
+        func present() throws -> TitleReview {
+            try require(editor.setSelectionAnchor(high, caret: low), "148 reverse selection")
+            try require(tab.validateMenuItem(command), "148 eligible")
+            let review = try requireValue(TitleReview(tab), "148 review")
+            review.show()
+            try require(parent.attachedSheet === review.form.window, "148 attached")
+            return review
+        }
+        func dismissed() throws {
+            try require(
+                spinUntil(timeout: 3, "148 dismissed") {
+                    parent.attachedSheet == nil && parent.firstResponder === editor.rotorTextView
+                }, "148 focus restored")
+        }
+        do {
+            let review = try present()
+            defer { review.form.close() }
+            let w = review.form.window
+            let controls = descendants(try requireValue(w.contentView, "148 content"))
+            let buttons = try ["generate", "heading", "cancel", "use"].map { id in
+                try requireValue(controls.first { $0.identifier?.rawValue == "title." + id } as? NSButton, "148 button")
+            }
+            check(
+                buttons.allSatisfy { $0.accessibilityLabel()?.isEmpty == false }
+                    && review.name.accessibilityLabel()?.isEmpty == false, "148 labels")
+            check(buttons[3].keyEquivalent.isEmpty && buttons[2].keyEquivalent == "\u{1b}", "148 no default acceptance")
+            for reverse in [false, true] {
+                for b in (reverse ? Array(buttons.reversed()) : buttons) {
+                    w.sendEvent(try key(48, "\t", reverse ? .shift : [], in: w))
+                    try require(w.firstResponder === b, "148 key order")
+                }
+                w.sendEvent(try key(48, "\t", reverse ? .shift : [], in: w))
+                check(review.name.currentEditor() === w.firstResponder, "148 keyboard cycle")
+            }
+            let input = try requireValue(review.name.currentEditor() as? NSTextView, "148 literal field")
+            check(
+                input.writingToolsBehavior == .none && input.inlinePredictionType == .no
+                    && !input.isAutomaticTextReplacementEnabled, "148 literal review after refocus")
+            review.useHeading()
+            check(review.name.stringValue.utf8.elementsEqual(title.utf8), "148 first selected heading only")
+            try recordReviewAppearances(w, as: "148-heading")
+            review.name.stringValue = "Bad/Name"
+            review.submit()
+            check(!review.form.validation.isHidden && doc.pendingDraftName == nil, "148 invalid remains editable")
+            try recordReviewAppearances(w, as: "148-invalid")
+            for (result, feedback) in [
+                (DraftTitle.Result.unavailable, "unavailable"), (.unsupported, "language"), (.failed, "Couldn’t"),
+                (.title("bad/path"), "Couldn’t"), (.title("Garden"), "Generated")
+            ] {
+                review.generator = { text in text.utf8.elementsEqual(section.utf8) ? result : .failed }
+                review.generate()
+                try require(spinUntil(timeout: 3, "148 reply") { buttons[0].isEnabled }, "148 finished")
+                check(
+                    review.status.stringValue.contains(feedback)
+                        && (feedback == "Generated" || review.name.stringValue == "Bad/Name")
+                        && doc.pendingDraftName == nil, "148 result needs review")
+            }
+            check(review.name.stringValue == "Garden", "148 model receives only selected bytes")
+            let gate = TitleReplyGate()
+            review.generator = { _ in await gate.delayed() }
+            review.generate()
+            try require(spinUntil(timeout: 3, "148 delayed generator") { gate.reply != nil }, "148 generator started")
+            review.submit()
+            check(!buttons[3].isEnabled && doc.pendingDraftName == nil, "148 no approval during generation")
+            review.name.stringValue = "Manual"
+            review.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            gate.finish()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            check(review.name.stringValue == "Manual", "148 edit cancels generation")
+            review.generate()
+            try require(
+                spinUntil(timeout: 3, "148 second delayed generator") { gate.reply != nil }, "148 generator restarted")
+            try require(w.performKeyEquivalent(with: try key(53, "\u{1b}", in: w)), "148 Escape")
+            gate.finish()
+            try dismissed()
+            review.submit()
+            check(
+                doc.pendingDraftName == nil && review.name.stringValue == "Manual", "148 cancellation and late approval"
+            )
+        }
+        do {
+            let review = try present()
+            review.generator = { _ in .title("Stale") }
+            review.generate()
+            _ = editor.setSelectionAnchor(0, caret: 0)
+            try require(spinUntil(timeout: 3, "148 stale") { !review.form.validation.isHidden }, "148 stale feedback")
+            review.submit()
+            check(review.name.stringValue.isEmpty && doc.pendingDraftName == nil, "148 stale result refused")
+            review.form.close()
+            try dismissed()
+        }
+        try require(editor.setSelectionAnchor(low, caret: low + 3), "148 no heading")
+        let blank = try requireValue(TitleReview(tab), "148 no heading review")
+        blank.show()
+        let root = try requireValue(blank.form.window.contentView, "148 content")
+        check(
+            (descendants(root).first { $0.identifier?.rawValue == "title.heading" } as? NSButton)?.isEnabled == false,
+            "148 no heading still permits typing")
+        blank.form.close()
+        try dismissed()
+        let review = try present()
+        review.name.stringValue = "taken"
+        review.submit()
+        check(!review.form.validation.isHidden && doc.pendingDraftName == nil, "148 other draft collision")
+        review.name.stringValue = title
+        review.submit()
+        try dismissed()
+        check(
+            doc.pendingDraftName == title + ".txt" && doc.fileURL == nil && doc.isDocumentEdited,
+            "148 explicit name only")
+        let panel = NSSavePanel()
+        check(
+            doc.prepareSavePanel(panel) && panel.nameFieldStringValue == title + ".txt" && doc.pendingDraftName == nil,
+            "148 one panel hint")
+        let retained = try Data(contentsOf: TextDocument.recovery.fileURL(for: id))
+        check(
+            snapshot == retained && id == doc.recoveryID && editor.utf8Data == Data(source.utf8)
+                && editor.revision == revision && editor.selectionCaret == low && editor.selectionAnchor == high,
+            "148 intact recovery, bytes, revision and selection")
+        doc.pendingDraftName = "Taken.txt"
+        let collision = NSSavePanel()
+        check(doc.prepareSavePanel(collision) && collision.nameFieldStringValue != "Taken.txt", "148 late collision")
+        doc.pendingDraftName = "Garden.txt"
+        doc.noteAppliedLanguage("markdown")
+        check(doc.pendingDraftName == nil, "148 discard hint after language change")
+        _ = editor.executeCommand(EditorCommand.undo.nativeIdentifier)
+        check(editor.text.isEmpty, "148 original insertion remains the next Undo")
+    }
+
     private static func messageDraft(in folder: URL) throws {
         let start = Date()
         let title = "Café 🧭"
@@ -774,6 +968,7 @@ import EditorBridge
     }
 
     static func sharing(in folder: URL) throws {
+        try titleSuggestion()
         try messageDraft(in: folder.appendingPathComponent("email"))
         try dragExcerpt(in: folder.appendingPathComponent("excerpt"))
         try selectionFile(in: folder.appendingPathComponent("selection-file"))

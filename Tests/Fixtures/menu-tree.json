@@ -261,11 +261,20 @@
     "title" : "Rename…"
   },
   {
-    "action" : "moveOpenDocument:",
+    "action" : "suggestTitle:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "1.8.1",
+    "target" : "responder",
+    "title" : "Suggest a Title…"
+  },
+  {
+    "action" : "moveOpenDocument:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.2",
     "target" : "responder",
     "title" : "Move To…"
   },
@@ -274,7 +283,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.2",
+    "position" : "1.8.3",
     "target" : "responder",
     "title" : "Duplicate Document"
   },
@@ -283,7 +292,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.3",
+    "position" : "1.8.4",
     "target" : "explicit",
     "title" : "Open as Copy…"
   },
@@ -292,7 +301,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.4",
+    "position" : "1.8.5",
     "target" : "responder",
     "title" : "Open With…"
   },
@@ -301,7 +310,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.5",
+    "position" : "1.8.6",
     "target" : "responder",
     "title" : "File Information"
   },
@@ -310,7 +319,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.6",
+    "position" : "1.8.7",
     "target" : "responder",
     "title" : "Finder Tags…"
   },
@@ -319,7 +328,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.7",
+    "position" : "1.8.8",
     "target" : "responder",
     "title" : "Reading Statistics…"
   },
@@ -328,7 +337,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.8",
+    "position" : "1.8.9",
     "target" : "responder",
     "title" : "Publish PDF…"
   },
@@ -337,7 +346,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "1.8.9",
+    "position" : "1.8.10",
     "target" : "responder",
     "title" : "Export Standalone HTML…"
   },
