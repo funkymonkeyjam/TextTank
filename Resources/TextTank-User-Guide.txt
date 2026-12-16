@@ -522,3 +522,14 @@ Type into the new untitled tab. Press Command-V to paste, Command-Z to undo and 
 - Turn off Show Capture in Menu Bar to remove the icon. The drafts remain ordinary documents.
 
 The open untitled tabs are your inbox. TextTank keeps no separate notes database. The usual recovery preference, storage limits, save prompts and Quit review apply. An unsaved draft is not a file on disk. Save notes that need a permanent location. Resolve a pending sheet or Quit review before starting another capture.
+
+Reusable rules
+
+1. In Tools → Automations → Manage Automations…, choose Add… and give the automation a name like “Trim spaces”. Choose its input and output, then Use Changes. Select it, choose Edit Rules…, add rules and choose Use These Rules.
+2. Select another automation and choose Edit Rules… → Add Rule…. Choose Reuse rules from an automation. Under Rules from, choose the first automation. The number identifies its row in the manager, even when two names match. Save Rule places the link in the ordered list.
+3. Use Test Rules or Test Cases to check the result with your own sample. Tests use saved defaults and leave documents, the clipboard and destinations alone. Choose Use These Rules, then Save in the manager. Cancel in the manager leaves the saved library unchanged.
+4. Choose Tools → Automations → Run Automation… and run the second automation. Only its input and output apply. The linked rules process the text at that point in the list, including any prompts for parameters. A linked file input never opens a file. A linked Reminders output never sends items. One Undo restores an editor change.
+
+Select a rule source in the manager to see which automations use its rules, even through other links. Press Tab from the list of automations to read affected names, Page Down to see more and Shift-Tab to return. Editing those rules changes future runs of all the listed automations. Renaming keeps links intact. Remove the links in Edit Rules before deleting their source. Advanced JSON shows the affected row numbers before editing.
+
+Load Rules and Export Rules create independent copies of the current rules. To keep links, use Export Snippets and Automations… and check the rows listed in each link’s details. Include those rows again on import. Imported links point to fresh copies. Check all rule parameters for private text before sharing. Local examples, shortcuts and destination choices stay private.

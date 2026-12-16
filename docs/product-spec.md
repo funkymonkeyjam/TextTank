@@ -295,3 +295,7 @@ Use Edit → Selection → Translate Selection… to compare and act on a transl
 ## Menu Bar Capture (079)
 
 Enable TextTank → Capture → Show Capture in Menu Bar to start notes while another app is active. [Workflow and limits](Capture.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Reusable Automation Steps (142)
+
+Reuse a named automation’s rules and review dependent automations before changes. [Workflow and limits](ReusableSteps.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

@@ -47,13 +47,14 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     package struct Step: Codable, Equatable, Sendable {
         package init(
             kind: Kind, find: String? = nil, replacement: String? = nil, askForFind: Bool? = nil,
-            askForReplacement: Bool? = nil
+            askForReplacement: Bool? = nil, sourceAutomation: UUID? = nil
         ) {
             self.kind = kind
             self.find = find
             self.replacement = replacement
             self.askForFind = askForFind
             self.askForReplacement = askForReplacement
+            self.sourceAutomation = sourceAutomation
         }
 
         /// Raw values are the persisted spellings in Automations.json and rule files and never
@@ -69,13 +70,14 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
             case clearMarkdownHeadings = "removeMarkdownHeadings"
             case removeMarkdownFormatting, removeCheckboxMarkers, removeNoteReferences, keepMarkedListRows
             /// Locale-aware order (`LineOrder.localizedAscending`); `sortLines` stays code-point order.
-            case sortLinesLocalized, replaceRegex
+            case sortLinesLocalized, replaceRegex, reuseRules
         }
         package var kind: Kind
         package var find: String?
         package var replacement: String?
         package var askForFind: Bool?
         package var askForReplacement: Bool?
+        package var sourceAutomation: UUID?
     }
     package var version: Int
     package var id: UUID
@@ -139,9 +141,12 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
             .testSample(sample, control: control)
     }
     /// Resolves only explicitly configured prompts. Cancelling any prompt cancels the whole run.
-    package func resolvingParameters(_ ask: (Int, String, String) throws -> String?) throws -> AutomationDefinition? {
+    package func resolvingParameters(linked: Bool = false, _ ask: (Int, String, String) throws -> String?) throws
+        -> AutomationDefinition?
+    {
         try validate()
         var resolved = self
+        var remaining = SizePolicy.standard.automationRule
         for index in steps.indices {
             if steps[index].askForFind == true {
                 guard let value = try ask(index, steps[index].kind.findTitle, steps[index].find ?? "") else {
@@ -155,6 +160,7 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
                 }
                 resolved.steps[index].replacement = value
             }
+            if linked { try resolved.steps[index].charge(to: &remaining) }
         }
         try resolved.validate(requiringValues: true)
         return resolved
@@ -162,7 +168,7 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     package func requireSuppliedText() throws {
         guard (input == .selection || input == .document), output == .editor,
             previewBeforeApply != true,
-            !steps.contains(where: { $0.askForFind == true || $0.askForReplacement == true })
+            !steps.contains(where: { $0.kind == .reuseRules || $0.askForFind == true || $0.askForReplacement == true })
         else {
             throw AutomationError.invalid(
                 "This automation requires app interaction or another input or output. Choose an editor-text automation without prompts or preview."
@@ -185,6 +191,7 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
             result = try Self.apply(step, to: result, regexTimeRemaining: &regexTimeRemaining, control: control)
         }
         try control?.checkpoint(completed: steps.count, total: steps.count)
+        try control?.checkCancellation()
         return result
     }
     /// One run, or one sample test, spends at most this long inside pattern matching, summed over
@@ -218,6 +225,8 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
     ) throws -> String {
         var result = input
         switch step.kind {
+        case .reuseRules:
+            throw AutomationError.invalid("Resolve the linked rules in Manage Automations before running.")
         case .clearLinesEqualTo, .clearLinesContaining, .clearLinesStartingWith:
             // Literal means the same scalars, as in Find: no canonical-equivalence or
             // grapheme-boundary matching.
@@ -378,6 +387,18 @@ package struct AutomationDefinition: Codable, Equatable, Identifiable, Sendable 
         return result
     }
     static package let maximumTransformBytes = SizePolicy.standard.automationText
+
+    /// Editable previews can exceed the transform's budget. Charge the accepted UTF-8 bytes
+    /// across every selection before any destination receives a result.
+    static package func chargeLinkedOutput(_ result: String, remaining: inout Int) throws {
+        let count = result.utf8.count
+        guard count <= remaining else {
+            throw AutomationError.invalid(
+                "Linked results exceed the output limit. Shorten the text. Nothing was changed.")
+        }
+        remaining -= count
+    }
+
     private static func boundedReplacement(
         _ input: String, find: String, replacement: String, control: AutomationRunControl?
     ) throws -> String {
@@ -641,6 +662,7 @@ extension AutomationDefinition.Step.Kind {
         case .removeCheckboxMarkers: return "Remove checkbox markers"
         case .removeNoteReferences: return "Remove numbered note references"
         case .keepMarkedListRows: return "Keep marked list rows (strict)"
+        case .reuseRules: return Strings.text("rules.reuse", "Reuse rules from an automation")
         }
     }
     /// The one list of kinds that take text to match. Validation, the rule dialog and the JSON
@@ -664,6 +686,7 @@ extension AutomationDefinition.Step.Kind {
     package var described: String { "“\(label)” (\(rawValue) in JSON)" }
     /// The JSON fields this kind takes, for the reference.
     package var parameters: String {
+        if self == .reuseRules { return "sourceAutomation (saved automation UUID)" }
         guard acceptsFind else { return "no parameters" }
         let find: String
         switch self {
@@ -677,9 +700,23 @@ extension AutomationDefinition.Step.Kind {
 }
 
 extension AutomationDefinition.Step {
+    fileprivate func charge(to remaining: inout Int) throws {
+        remaining -= (find?.utf8.count ?? 0) + (replacement?.utf8.count ?? 0)
+        guard remaining >= 0 else {
+            throw AutomationError.invalid("Linked rule parameters exceed 1 MiB. Shorten the rules.")
+        }
+    }
+
     /// One rule on its own, as `AutomationDefinition.validate` applies it to every rule. `position`
     /// is the rule's 1-based place in its list, when it has one.
     package func validate(requiringValues: Bool = false, position: Int? = nil) throws {
+        guard (kind == .reuseRules) == (sourceAutomation != nil) else {
+            throw AutomationError.invalid(
+                kind == .reuseRules
+                    ? Strings.text(
+                        "rules.reuse.missing", "Choose an automation under Rules from before saving this rule.")
+                    : "Only a rule that reuses rules can specify a source automation.")
+        }
         if askForFind == true && !kind.acceptsFind {
             throw AutomationError.invalid(
                 "\(kind.described) takes no text to match, so it cannot ask for one when running.")
@@ -1061,7 +1098,9 @@ package struct AutomationLibrary: VersionedLibrary, Equatable, Sendable {
     /// The result depends only on the content, so repeating it is harmless. Only the interactive
     /// manager applies it, at launch; every other automation and the order are kept.
     package func removingRetiredFactoryItems() -> Self? {
-        guard ruleTests[RetiredFactoryAutomation.id.uuidString] == nil else { return nil }
+        guard ruleTests[RetiredFactoryAutomation.id.uuidString] == nil,
+            !workflows.contains(where: { $0.steps.contains { $0.sourceAutomation == RetiredFactoryAutomation.id } })
+        else { return nil }
         var result = self
         result.workflows.removeAll(where: RetiredFactoryAutomation.isUntouched)
         return result.workflows.count == workflows.count ? nil : result
@@ -1147,6 +1186,12 @@ package struct AutomationLibrary: VersionedLibrary, Equatable, Sendable {
                 throw AutomationError.invalid("Two automations use Command-Option-\(key.uppercased()).")
             }
         }
+        if workflows.contains(where: { $0.hasLinks }) {
+            let sources = Dictionary(uniqueKeysWithValues: workflows.map { ($0.id, $0) })
+            for workflow in workflows where workflow.hasLinks {
+                _ = try workflow.expanded(using: sources)
+            }
+        }
         try validateRuleTests()
     }
     package func availableTestBytes(for id: UUID) -> Int {
@@ -1173,6 +1218,86 @@ package struct AutomationLibrary: VersionedLibrary, Equatable, Sendable {
     }
 }
 
+extension AutomationDefinition {
+    package var hasLinks: Bool { steps.contains { $0.kind == .reuseRules } }
+
+    /// Resolve only the rule arrays. Never dispatch a nested input, destination or approved command.
+    /// Use the draft's own identity as the root even when the saved version still differs.
+    package func expanded(in workflows: [Self], control: AutomationRunControl? = nil) throws -> Self {
+        try control?.checkCancellation()
+        guard hasLinks else { return self }
+        guard workflows.count <= 200 else { throw AutomationError.invalid("At most 200 automations are supported.") }
+        var sources: [UUID: Self] = [:]
+        for workflow in workflows {
+            guard sources.updateValue(workflow, forKey: workflow.id) == nil else {
+                throw AutomationError.invalid("Two automations have the same identity. Choose separate copies.")
+            }
+        }
+        return try expanded(using: sources, control: control)
+    }
+
+    fileprivate func expanded(using sources: [UUID: Self], control: AutomationRunControl? = nil) throws -> Self {
+        var output = [Step]()
+        var active: Set<UUID> = [id]
+        var remaining = 100
+        var bytes = SizePolicy.standard.automationRule
+        func visit(_ rules: [Step]) throws {
+            for rule in rules {
+                try control?.checkCancellation()
+                remaining -= 1
+                guard remaining >= 0 else {
+                    throw AutomationError.invalid("Use at most 100 rules including links and repeated rules.")
+                }
+                if rule.kind == .reuseRules {
+                    try rule.validate()
+                    guard let id = rule.sourceAutomation, let source = sources[id] else {
+                        throw AutomationError.invalid(
+                            "A linked automation is missing. Choose another automation or remove the rule.")
+                    }
+                    guard active.insert(id).inserted else {
+                        throw AutomationError.invalid("An automation links back to itself. Remove a link in the loop.")
+                    }
+                    guard active.count <= 9 else {
+                        throw AutomationError.invalid(
+                            "Follow at most eight links in a row. Shorten the chain of rules.")
+                    }
+                    try visit(source.steps)
+                    active.remove(id)
+                } else {
+                    try rule.charge(to: &bytes)
+                    output.append(rule)
+                }
+            }
+        }
+        try visit(steps)
+        var result = self
+        result.steps = output
+        return result
+    }
+}
+
+extension AutomationLibrary {
+    /// Reverse traversal includes indirect callers once, in manager order, even for shared subgraphs.
+    package var ruleCallers: [UUID: Set<UUID>] {
+        var callers: [UUID: Set<UUID>] = [:]
+        for workflow in workflows {
+            for source in workflow.steps.compactMap(\.sourceAutomation) {
+                callers[source, default: []].insert(workflow.id)
+            }
+        }
+        return callers
+    }
+
+    package func affected(by id: UUID, using graph: [UUID: Set<UUID>]? = nil) -> [AutomationDefinition] {
+        let callers = graph ?? ruleCallers
+        var pending = [id], seen: Set<UUID> = [id]
+        while let source = pending.popLast() {
+            for caller in callers[source] ?? [] where seen.insert(caller).inserted { pending.append(caller) }
+        }
+        return workflows.filter { $0.id != id && seen.contains($0.id) }
+    }
+}
+
 /// Shared by the worker and native progress controls; no editor escapes onto the worker queue.
 final package class AutomationRunControl: @unchecked Sendable {
     /// A completed search and the time it charged to the workflow's shared regex budget.
@@ -1181,7 +1306,9 @@ final package class AutomationRunControl: @unchecked Sendable {
         -> (SearchReport, TimeInterval)
     fileprivate let regexSearch: RegexSearch
 
-    package init(regexSearch: RegexSearch? = nil) {
+    private let deadline: TimeInterval?
+    package init(regexSearch: RegexSearch? = nil, deadline: TimeInterval? = nil) {
+        self.deadline = deadline
         self.regexSearch = regexSearch ?? Self.timedRegexSearch
     }
 
@@ -1215,6 +1342,10 @@ final package class AutomationRunControl: @unchecked Sendable {
     }
     package func checkCancellation() throws {
         if cancellation.cancelled { throw AutomationError.invalid("Automation cancelled. Nothing was changed.") }
+        if let deadline, ProcessInfo.processInfo.systemUptime >= deadline {
+            throw AutomationError.invalid(
+                "Linked rules took too long. Use fewer rules or a smaller input. Nothing was changed.")
+        }
     }
     package func checkpoint(completed: Int, total: Int) throws {
         try checkCancellation()
@@ -1274,6 +1405,10 @@ package struct AutomationRuleSet: VersionedLibrary {
     package func validate() throws {
         let probe = AutomationDefinition(id: UUID(), name: name, input: .document, steps: steps, output: .editor)
         guard version == 1 else { throw AutomationError.invalid("Unsupported rule-set version.") }
+        guard !probe.hasLinks else {
+            throw AutomationError.invalid(
+                "Rule files need independent rules. Export linked automations together instead.")
+        }
         try probe.validate()
     }
 }
@@ -1302,7 +1437,11 @@ package enum AutomationRuleImport {
                 throw AutomationError.invalid(
                     "This automation library holds no automations, so it has no rules to load.")
             }
-            return (library.workflows.map { AutomationRuleSet(name: $0.name, steps: $0.steps) }, true)
+            return (
+                try library.workflows.map {
+                    AutomationRuleSet(name: $0.name, steps: try $0.expanded(in: library.workflows).steps)
+                }, true
+            )
         }
         // Only the steps are applied, so a missing or over-long name does not refuse the file; the
         // name is a label in the confirmation and nothing more.

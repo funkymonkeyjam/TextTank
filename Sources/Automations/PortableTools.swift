@@ -12,6 +12,7 @@ package struct PortableTools: Sendable {
         package let proposedName: String
         package let conflict: Bool
         package let issue: String?
+        package var requiredRows: [Int] = []
     }
 
     private struct File: Codable {
@@ -93,21 +94,41 @@ package struct PortableTools: Sendable {
         static func display(_ value: String) -> String {
             value.unicodeScalars.map(escaped).joined()
         }
-        func add(as newName: String, to snippets: inout SnippetLibrary, _ automations: inout AutomationLibrary) {
+        var links: [UUID] {
+            guard case .automation(_, _, _, let rules) = self else { return [] }
+            return rules.compactMap(\.sourceAutomation)
+        }
+
+        func remapping(_ ids: [UUID: UUID]) throws -> Self {
+            guard case .automation(let name, let input, let output, var rules) = self else { return self }
+            for index in rules.indices {
+                guard let source = rules[index].sourceAutomation else { continue }
+                guard let target = ids[source] else {
+                    throw AutomationError.invalid(
+                        "Include every linked automation with the rules that use it. Nothing was saved.")
+                }
+                rules[index].sourceAutomation = target
+            }
+            return .automation(name: name, input: input, output: output, rules: rules)
+        }
+
+        func add(
+            as newName: String, id: UUID, to snippets: inout SnippetLibrary, _ automations: inout AutomationLibrary
+        ) {
             switch self {
             case .snippet(_, let body):
                 snippets.snippets.append(SavedSnippet(name: newName, body: body))
             case .automation(_, let input, let output, let rules):
                 automations.workflows.append(
                     AutomationDefinition(
-                        id: UUID(), name: newName,
+                        id: id, name: newName,
                         input: input, steps: rules, output: output, previewBeforeApply: true))
             }
         }
 
         /// DS-80–84, DS-97. Escape literal quotes, control and direction changes.
         /// The review never interprets a field as a template or evaluates a rule.
-        func contents() throws -> String {
+        func contents(targets: [UUID: String]) throws -> String {
             var result = isSnippet ? "Snippet “\(Self.display(name))”" : "Automation “\(Self.display(name))”"
             func quote(_ value: String) throws -> String {
                 guard value.utf8.count <= itemLimit else { throw tooLarge }
@@ -128,6 +149,12 @@ package struct PortableTools: Sendable {
                 }
                 for (index, rule) in rules.enumerated() {
                     result += "\n\n\(index + 1). \(rule.kind.label)"
+                    if let source = rule.sourceAutomation {
+                        guard let target = targets[source] else {
+                            throw AutomationError.invalid("A linked automation is unavailable. Check the saved rules.")
+                        }
+                        result += "\nInclude " + target + ". Only its rules are reused."
+                    }
                     if let find = rule.find { result += "\n\(rule.kind.findTitle)  \(try quote(find))" }
                     if rule.askForFind == true { result += "\nAsk for text when running" }
                     if let replacement = rule.replacement { result += "\nReplace with  \(try quote(replacement))" }
@@ -145,6 +172,31 @@ package struct PortableTools: Sendable {
         "An item exceeds 256 KiB of review text. Shorten it or skip it. Nothing was saved.")
     private let items: [Item]
     private let local: AutomationLibrary?
+    // A file-scoped token denotes its row, never a source or destination library identity.
+    // Reindex on subset export and allocate fresh identities for every import.
+    private static func token(_ index: Int) -> UUID {
+        return UUID(
+            uuid: (
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(truncatingIfNeeded: index >> 8),
+                UInt8(truncatingIfNeeded: index)
+            ))
+    }
+
+    private func identity(at index: Int) -> UUID {
+        guard let local else { return Self.token(index) }
+        return local.workflows[index - (items.count - local.workflows.count)].id
+    }
+
+    private var targets: [UUID: String] {
+        var names = [UUID: String]()
+        for index in items.indices where !items[index].isSnippet && items[index].safeName {
+            names[identity(at: index)] = "row \(index + 1) “\(Item.display(items[index].name))”"
+        }
+        return names
+    }
+    private static func version(_ items: [Item]) -> Int {
+        items.contains { !$0.links.isEmpty } ? 2 : 1
+    }
 
     package init(snippets: SnippetLibrary, automations: AutomationLibrary) {
         items =
@@ -162,7 +214,7 @@ package struct PortableTools: Sendable {
     private static func bytes(_ items: [Item]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(File(version: 1, items: items))
+        let data = try encoder.encode(File(version: version(items), items: items))
         guard data.count <= maximumBytes else {
             throw AutomationError.invalid("The file exceeds 4 MiB. Export fewer items at a time. Nothing was saved.")
         }
@@ -173,9 +225,9 @@ package struct PortableTools: Sendable {
             throw AutomationError.invalid("The file exceeds 4 MiB. Choose a smaller export. Nothing was imported.")
         }
         let file = try JSONInputFailure.decode(File.self, from: data, context: "Snippets and automations")
-        // Require the exact compact v1 representation. Duplicate keys, foreign
+        // Require the exact compact representation for this version. Duplicate keys, foreign
         // metadata and unknown fields must not silently change the reviewed file.
-        guard file.version == 1, !file.items.isEmpty, file.items.count <= 456,
+        guard file.version == version(file.items), !file.items.isEmpty, file.items.count <= 456,
             try bytes(file.items) == data
         else {
             throw AutomationError.invalid("Choose an unchanged file exported by TextTank. Nothing was imported.")
@@ -186,13 +238,13 @@ package struct PortableTools: Sendable {
     }
     private func validate() throws {
         var snippets = SnippetLibrary(), automations = AutomationLibrary(workflows: [])
-        for item in items {
+        for (index, item) in items.enumerated() {
             try Task.checkCancellation()
             guard item.safeName else {
                 throw AutomationError.invalid(
                     "Use a visible name on one line, up to 1 KiB without control characters. Nothing was saved.")
             }
-            item.add(as: item.name, to: &snippets, &automations)
+            item.add(as: item.name, id: Self.token(index), to: &snippets, &automations)
         }
         try snippets.validate()
         try automations.validate()
@@ -205,9 +257,18 @@ package struct PortableTools: Sendable {
         return included.sorted()
     }
     package func encoded(including included: Set<Int>) throws -> Data {
-        let chosen = try selected(included).map { items[$0] }
-        try Self(chosen).validate()
-        for item in chosen { _ = try item.contents() }
+        let indices = try selected(included)
+        var ids = [UUID: UUID]()
+        for (offset, index) in indices.enumerated() where !items[index].isSnippet {
+            guard ids.updateValue(Self.token(offset), forKey: identity(at: index)) == nil else {
+                throw AutomationError.invalid("Two automations have the same identity. Check the saved rules.")
+            }
+        }
+        let chosen = try indices.map { try items[$0].remapping(ids) }
+        let transfer = Self(chosen)
+        try transfer.validate()
+        let names = transfer.targets
+        for item in chosen { _ = try item.contents(targets: names) }
         return try Self.bytes(chosen)
     }
 
@@ -258,6 +319,9 @@ package struct PortableTools: Sendable {
         }
         var remaining = 16 * 1024 * 1024
         var comparisons = [String: String]()
+        let names = targets, existing = receiver?.targets ?? [:]
+        var positions = [UUID: Int]()
+        for index in items.indices where !items[index].isSnippet { positions[identity(at: index)] = index }
         return try items.map { item in
             try Task.checkCancellation()
             func unavailable(_ message: String) -> Row {
@@ -271,7 +335,7 @@ package struct PortableTools: Sendable {
             }
             let key = item.key(item.name)
             var name = item.name, detail: String
-            do { detail = try item.contents() } catch { return unavailable(error.localizedDescription) }
+            do { detail = try item.contents(targets: names) } catch { return unavailable(error.localizedDescription) }
             if receiver != nil {
                 let historical = try reserved(item, name)
                 let repeated = incoming[key, default: 0] > 1
@@ -289,7 +353,8 @@ package struct PortableTools: Sendable {
                     if comparisons[key] == nil {
                         var text = ""
                         for original in originals {
-                            guard original.name.utf8.count <= 1024, let value = try? original.contents(),
+                            guard original.name.utf8.count <= 1024,
+                                let value = try? original.contents(targets: existing),
                                 text.utf8.count + value.utf8.count + 20 <= Self.itemLimit
                             else {
                                 text = ""
@@ -314,7 +379,7 @@ package struct PortableTools: Sendable {
             }
             return Row(
                 name: item.name, kind: item.kind, detail: detail, proposedName: name, conflict: name != item.name,
-                issue: nil)
+                issue: nil, requiredRows: item.links.compactMap { positions[$0] })
         }
     }
 
@@ -325,9 +390,22 @@ package struct PortableTools: Sendable {
         let indices = try selected(included)
         let rows = try review(against: Self(snippets: snippets, automations: automations))
         var added = snippets, merged = automations
+        var ids = [UUID: UUID]()
+        for index in indices where !items[index].isSnippet {
+            ids[identity(at: index)] = UUID()
+        }
         for index in indices {
             if let issue = rows[index].issue { throw AutomationError.invalid(issue) }
-            items[index].add(as: rows[index].proposedName, to: &added, &merged)
+            let item = try items[index].remapping(ids)
+            let id: UUID
+            if item.isSnippet {
+                id = UUID()
+            } else if let remapped = ids[identity(at: index)] {
+                id = remapped
+            } else {
+                throw AutomationError.invalid("An automation is missing. Choose it again.")
+            }
+            item.add(as: rows[index].proposedName, id: id, to: &added, &merged)
         }
         _ = try added.encoded()
         _ = try merged.localBytes()

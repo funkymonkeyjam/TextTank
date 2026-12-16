@@ -9,6 +9,11 @@ extension AutomationDefinition.Step.Kind {
     /// One line shown in the Configure Rule dialog for the selected kind.
     var guidance: String {
         switch self {
+        case .reuseRules:
+            return Strings.text(
+                "rules.reuse.help",
+                "Only the linked rules process this text. This automation controls input and output. Later changes to those rules apply here too."
+            )
         case .removeListMarkers:
             return
                 "Removes a leading -, * or • and the spaces after it. Leading numbers stay, because “2 eggs” is a quantity."
@@ -54,6 +59,20 @@ extension AutomationDefinition.Step.Kind {
             return
                 "Keeps only rows that start with a bullet or checkbox. Any other non-blank row must be a # heading or a label ending in a colon, or the run stops with nothing changed. A list with no marked rows is left as it is."
         }
+    }
+}
+
+extension AutomationDefinition {
+    /// Manager position disambiguates identical names for this working copy. Links store the identity.
+    func ruleSourceName(in workflows: [AutomationDefinition]) -> String {
+        let position = workflows.firstIndex { $0.id == id } ?? workflows.count
+        let visible = name.unicodeScalars.prefix(160).map { scalar in
+            scalar.escaped(
+                asASCII: scalar.properties.isBidiControl || scalar.properties.generalCategory == .control
+                    || scalar.properties.generalCategory == .lineSeparator
+                    || scalar.properties.generalCategory == .paragraphSeparator)
+        }.joined()
+        return "\(position + 1). " + visible + (name.unicodeScalars.count > 160 ? "…" : "")
     }
 }
 
@@ -301,7 +320,13 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
             label.identifier = identifier
             label.lineBreakMode = .byTruncatingTail
         }
-        label.stringValue = "\(row + 1). \(list.steps[row].summary)"
+        let step = list.steps[row]
+        label.stringValue = "\(row + 1). \(step.summary)"
+        if let source = step.sourceAutomation {
+            let item = savedWorkflows.first { $0.id == source }
+            label.stringValue += " · " + (item?.ruleSourceName(in: savedWorkflows) ?? "Missing automation")
+        }
+        label.toolTip = label.stringValue
         return label
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -366,7 +391,8 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     @objc private func addRule() {
         guard list.canAdd, window.attachedSheet == nil else { return }
         let generation = editGeneration
-        Self.presentStep(.init(kind: .removeBlankLines), parent: window) { [weak self] step in
+        Self.presentStep(.init(kind: .removeBlankLines), parent: window, workflows: savedWorkflows, current: draft.id) {
+            [weak self] step in
             guard let self, !self.finished, self.editGeneration == generation, let step else { return }
             if self.list.add(step) { self.rulesChanged() }
         }
@@ -374,7 +400,8 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     @objc private func editRule() {
         guard let selected = list.selected, window.attachedSheet == nil else { return }
         let generation = editGeneration
-        Self.presentStep(list.steps[selected], parent: window) { [weak self] step in
+        Self.presentStep(list.steps[selected], parent: window, workflows: savedWorkflows, current: draft.id) {
+            [weak self] step in
             guard let self, !self.finished, self.editGeneration == generation, self.list.selected == selected, let step
             else { return }
             if self.list.replaceSelected(with: step) { self.rulesChanged() }
@@ -409,7 +436,15 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     }
     @objc private func loadRules() {
         window.makeFirstResponder(nil)
-        let saved = savedWorkflows.map { AutomationRuleSet(name: $0.name, steps: $0.steps) }
+        let saved: [AutomationRuleSet]
+        do {
+            saved = try savedWorkflows.map {
+                AutomationRuleSet(name: $0.name, steps: try $0.expanded(in: savedWorkflows).steps)
+            }
+        } catch {
+            form.showValidation(error)
+            return
+        }
         // Templates are bundled rule files, read like an imported one.
         let templates = AutomationTemplates.loadAll()
         let picker = TTAlert()
@@ -488,7 +523,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     @objc private func exportRules() {
         window.makeFirstResponder(nil)
         do {
-            let data = try AutomationRuleSet(name: nameField.stringValue, steps: list.steps).encoded()
+            let data = try AutomationRuleSet(name: nameField.stringValue, steps: expandedRules()).encoded()
             let panel = NSSavePanel()
             panel.title = "Export Processing Rules"
             panel.nameFieldStringValue = "Automation-Rules.json"
@@ -741,10 +776,21 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         }
     }
 
+    private func expandedRules() throws -> [AutomationDefinition.Step] {
+        var value = draft
+        value.steps = list.steps
+        return try value.expanded(in: savedWorkflows).steps
+    }
+
     @objc private func runAll() {
         guard showingCases, !composing, !cases.isEmpty, caseControl == nil else { return }
         invalidateTests()
-        let control = AutomationRunControl(), examples = cases, steps = list.steps
+        let steps: [AutomationDefinition.Step]
+        do { steps = try expandedRules() } catch {
+            updateTests(message: error.localizedDescription)
+            return
+        }
+        let control = AutomationRunControl(), examples = cases
         caseControl = control
         updateTests()
         let deliver: @MainActor @Sendable (Result<[String], Error>) -> Void = { [weak self] outcome in
@@ -795,7 +841,13 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         result.string = ""
         let token = preview.begin()
         // The rules alone are tested; the name field plays no part until Use These Rules.
-        let input = sample.string, steps = list.steps
+        let input = sample.string
+        let steps: [AutomationDefinition.Step]
+        do { steps = try expandedRules() } catch {
+            _ = preview.finish(token)
+            status.stringValue = error.localizedDescription
+            return
+        }
         guard input.utf8.count <= SizePolicy.standard.automationStepPreviewSample else {
             _ = preview.finish(token)
             status.stringValue =
@@ -833,6 +885,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         candidate.steps = list.steps
         do {
             try candidate.validate()
+            _ = try expandedRules()
             draft = candidate
             cancelPreview()
             finish(candidate)
@@ -851,9 +904,10 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     }
     static func presentStep(
         _ initial: AutomationDefinition.Step, parent: NSWindow? = nil,
+        workflows: [AutomationDefinition] = [], current: UUID? = nil,
         completion: @escaping (AutomationDefinition.Step?) -> Void
     ) {
-        let fields = RuleFields(initial)
+        let fields = RuleFields(initial, workflows: workflows, current: current)
         fields.present(parent: parent, completion: completion)
     }
 
@@ -869,9 +923,21 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
     private let askFind = NSButton(checkboxWithTitle: "Ask for this text when running", target: nil, action: nil)
     private let askReplacement = NSButton(
         checkboxWithTitle: "Ask for replacement when running", target: nil, action: nil)
-    init(_ initial: AutomationDefinition.Step) {
+    private let source = NSPopUpButton()
+    private let sourceRow = NSStackView()
+    init(_ initial: AutomationDefinition.Step, workflows: [AutomationDefinition], current: UUID?) {
         self.initial = initial
         super.init()
+        source.identifier = .init("rule.source")
+        source.target = self
+        source.action = #selector(changed)
+        source.addItem(withTitle: Strings.text("rules.reuse.choose", "Choose an automation"))
+        for workflow in workflows where workflow.id != current {
+            let item = NSMenuItem(title: workflow.ruleSourceName(in: workflows), action: nil, keyEquivalent: "")
+            item.representedObject = workflow.id
+            source.menu?.addItem(item)
+            if workflow.id == initial.sourceAutomation { source.select(item) }
+        }
     }
     private var selected: AutomationDefinition.Step.Kind {
         AutomationDefinition.Step.Kind.allCases[kind.indexOfSelectedItem]
@@ -883,6 +949,7 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
             kind.menu?.addItem(NSMenuItem(title: value.label, action: nil, keyEquivalent: ""))
         }
         kind.selectItem(at: AutomationDefinition.Step.Kind.allCases.firstIndex(of: initial.kind)!)
+        kind.identifier = .init("rule.kind")
         kind.target = self
         kind.action = #selector(changed)
         ControlPresentation.label("Rule", control: kind)
@@ -907,6 +974,15 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
             control.widthAnchor.constraint(equalToConstant: 420).isActive = true
             stack.addArrangedSubview(NSStackView(views: [title, control]))
         }
+        let caption = NSTextField(labelWithString: Strings.text("rules.reuse.source", "Rules from"))
+        ControlPresentation.label(
+            Strings.text("rules.reuse.sourceLabel", "Automation that supplies the rules"), control: source,
+            caption: caption)
+        caption.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        source.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        sourceRow.addArrangedSubview(caption)
+        sourceRow.addArrangedSubview(source)
+        stack.addArrangedSubview(sourceRow)
         guidance.widthAnchor.constraint(equalToConstant: 530).isActive = true
         stack.addArrangedSubview(askFind)
         stack.addArrangedSubview(askReplacement)
@@ -915,31 +991,46 @@ final class AutomationStepEditor: NSObject, NSTableViewDataSource, NSTableViewDe
         form.add(stack)
         changed()
         form.onClose = { [weak self] in if self?.accepted == false { completion(nil) } }
-        form.button("Save Rule", identifier: "rule.save") {
+        let save = form.button("Save Rule", identifier: "rule.save") {
             guard self.form.commitEditing() else { return }
-            let step = AutomationDefinition.Step.configured(
+            var step = AutomationDefinition.Step.configured(
                 kind: self.selected, find: self.find.stringValue,
                 replacement: self.replacement.stringValue, askForFind: self.askFind.state == .on,
                 askForReplacement: self.askReplacement.state == .on, from: self.initial)
+            if self.selected == .reuseRules {
+                step.sourceAutomation = self.source.selectedItem?.representedObject as? UUID
+            }
             do {
                 try step.validate()
                 self.accepted = true
                 self.form.close()
                 completion(step)
-            } catch { self.form.showValidation(error, field: self.find) }
-        }.keyEquivalent = "\r"
-        form.button("Cancel", identifier: "rule.cancel", cancel: true) { self.form.close() }
+            } catch { self.form.showValidation(error, field: self.selected == .reuseRules ? self.source : self.find) }
+        }
+        save.keyEquivalent = "\r"
+        let cancel = form.button("Cancel", identifier: "rule.cancel", cancel: true) { self.form.close() }
+        form.window.contentMinSize = NSSize(width: 600, height: 420)
+        form.cycleTab(through: [kind, source, find, replacement, askFind, askReplacement, save, cancel])
         form.window.initialFirstResponder = kind
         form.show(parent: parent)
     }
     @objc private func changed() {
+        form.clearValidation()
         let selected = selected
+        sourceRow.isHidden = selected != .reuseRules
+        source.isEnabled = selected == .reuseRules
         find.isEnabled = selected.acceptsFind
         askFind.isEnabled = selected.acceptsFind
         replacement.isEnabled = selected.acceptsReplacement
         askReplacement.isEnabled = selected.acceptsReplacement
         findTitle.stringValue = selected.findTitle
         ControlPresentation.label(selected.findTitle, control: find)
-        guidance.stringValue = selected.guidance
+        guidance.stringValue =
+            selected == .reuseRules && source.numberOfItems <= 1
+            ? Strings.text(
+                "rules.reuse.empty",
+                "Add another automation in Manage Automations first. Then choose it here to reuse its rules.")
+            : selected.guidance
+        kind.setAccessibilityHelp(guidance.stringValue)
     }
 }

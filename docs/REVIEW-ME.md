@@ -326,3 +326,7 @@ Use Edit → Selection → Translate Selection… to compare and act on a transl
 ### Menu Bar Capture (079)
 
 Enable TextTank → Capture → Show Capture in Menu Bar to start notes while another app is active. Follow [the walkthrough](Capture.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Reusable Automation Steps (142)
+
+Reuse a named automation’s rules and review dependent automations before changes. Follow [the walkthrough](ReusableSteps.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

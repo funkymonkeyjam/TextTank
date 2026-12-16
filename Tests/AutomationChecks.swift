@@ -286,6 +286,164 @@ import Darwin
             copies.first?.proposedName == stem + " Copy 201" && copies.last?.proposedName == stem + " Copy 400",
             "128 different names with the same truncated stem share bounded suffix lookup")
     }
+    static func reuseChecks() throws {
+        typealias Workflow = AutomationDefinition
+        typealias Step = Workflow.Step
+        func link(_ id: UUID) -> Step { Step(kind: .reuseRules, sourceAutomation: id) }
+        func workflow(_ steps: [Step]) -> Workflow {
+            Workflow(id: UUID(), name: "Similar", input: .document, steps: steps, output: .editor)
+        }
+        var base = workflow([.init(kind: .trimWhitespace)])
+        base.input = .file
+        base.output = .reminders
+        base.destinationID = "DO NOT EXPORT"
+        var middle = workflow([link(base.id), .init(kind: .removeBlankLines)])
+        middle.input = .clipboard
+        middle.output = .file
+        var root = workflow([link(middle.id), .init(kind: .deduplicateLines)])
+        let group = [base, middle, root]
+        var library = AutomationLibrary(workflows: group)
+        let input = " 雪 \r\n\r\n雪\r\n", expected = "雪\r\n"
+        let cases = [RuleTestCase(input: input, expected: expected)]
+        library.ruleTests[root.id.uuidString] = cases
+        try library.validate()
+        let limit = Workflow.maximumTransformBytes
+        let exact = String(repeating: "雪", count: limit / 3) + String(repeating: "x", count: limit % 3)
+        var capacity = limit
+        try Workflow.chargeLinkedOutput(exact, remaining: &capacity)
+        check(capacity == 0, "142 accepts exact linked UTF-8 output limit")
+        rejects("142 linked selection aggregate refuses one extra byte") {
+            try Workflow.chargeLinkedOutput("x", remaining: &capacity)
+        }
+        capacity = limit
+        rejects("142 single editable preview refuses one extra byte") {
+            try Workflow.chargeLinkedOutput(exact + "x", remaining: &capacity)
+        }
+        check(capacity == limit, "142 rejected preview consumes no capacity")
+        let expanded = try root.expanded(in: group)
+        check(
+            expanded.id == root.id && expanded.input == .document && expanded.output == .editor
+                && expanded.destinationID == nil
+                && expanded.steps.map(\.kind) == [.trimWhitespace, .removeBlankLines, .deduplicateLines],
+            "142 only linked rules expand in order")
+        check(try expanded.transform(input) == expected, "142 nested Unicode and CRLF")
+        check(
+            try RuleTestCase.run(cases, steps: expanded.steps, control: AutomationRunControl()) == [expected],
+            "142 private test cases exercise nested rules without dispatching destinations")
+        check(
+            library.affected(by: base.id).map(\.id) == [middle.id, root.id] && library.affected(by: root.id).isEmpty,
+            "142 direct and indirect callers with duplicate names")
+        library.workflows[0].name = "Renamed"
+        let portable = try AutomationLibrary.decode(library.encoded())
+        check(
+            try root.expanded(in: portable.workflows).transform(input) == expected && portable.ruleTests.isEmpty,
+            "142 library rename and JSON round trip keep links private from test cases")
+        rejects("142 links without a library cannot run") { _ = try root.transform(input) }
+        rejects("142 links cannot gain supplied text authority") { try root.requireSuppliedText() }
+        rejects("142 unresolved reference on deletion") { try AutomationLibrary(workflows: [root]).validate() }
+        rejects("142 unknown rule link in a standalone file") {
+            _ = try AutomationRuleSet(name: "Unsafe", steps: root.steps).encoded()
+        }
+        let flattened = try AutomationRuleImport.ruleSets(from: library.encoded())
+        check(flattened.sets.last?.steps == expanded.steps, "142 Load Rules copies self-contained rules")
+        rejects("142 link without an identity") { try Step(kind: .reuseRules).validate() }
+        rejects("142 link on an unrelated rule") { try Step(kind: .sortLines, sourceAutomation: root.id).validate() }
+        rejects("142 link with a hidden parameter") {
+            try Step(kind: .reuseRules, find: "x", sourceAutomation: root.id).validate()
+        }
+        rejects("142 expired time budget") {
+            _ = try expanded.transform(input, control: AutomationRunControl(deadline: 0))
+        }
+        rejects("142 mixed endings fail without partial output") { _ = try expanded.transform("x\ny\r\n") }
+        let stop = AutomationRunControl()
+        stop.cancel()
+        rejects("142 cancelled during expansion") { _ = try root.expanded(in: group, control: stop) }
+        let control = AutomationRunControl()
+        control.onProgress = { [weak control] count, _ in if count == 1 { control?.cancel() } }
+        rejects("142 cancelled after a nested step") { _ = try expanded.transform(input, control: control) }
+        var asking = base
+        asking.steps = [.init(kind: .clearLinesEqualTo, askForFind: true)]
+        let prompted = try root.expanded(in: [asking, middle, root])
+        check(try prompted.resolvingParameters { _, _, _ in nil } == nil, "142 nested prompt cancellation")
+        rejects("142 runtime prompt budget") {
+            _ = try prompted.resolvingParameters(linked: true) { _, _, _ in String(repeating: "x", count: 1_048_577) }
+        }
+        rejects("142 tests refuse missing parameter defaults") {
+            _ = try RuleTestCase.run(cases, steps: prompted.steps, control: AutomationRunControl())
+        }
+        var sequence = [base]
+        for _ in 1...8 { sequence.append(workflow([link(sequence.last!.id)])) }
+        try AutomationLibrary(workflows: sequence).validate()
+        sequence.append(workflow([link(sequence.last!.id)]))
+        rejects("142 maximum eight links") { try AutomationLibrary(workflows: sequence).validate() }
+        let huge = workflow(Array(repeating: link(base.id), count: 51))
+        rejects("142 repeated expansion limited including links") { _ = try huge.expanded(in: [base]) }
+        var large = base
+        large.steps = [.init(kind: .replaceLiteral, find: "x", replacement: String(repeating: "y", count: 1024 * 1024))]
+        rejects("142 linked parameter memory bound") { _ = try root.expanded(in: [large, middle]) }
+        root.steps = [link(root.id)]
+        rejects("142 direct cycle") { try AutomationLibrary(workflows: [root]).validate() }
+        root.steps = [link(middle.id)]
+        middle.steps = [link(root.id)]
+        rejects("142 indirect cycle") { try AutomationLibrary(workflows: [middle, root]).validate() }
+
+        let snippets = SnippetLibrary()
+        let tools = PortableTools(snippets: snippets, automations: library)
+        rejects("142 portable export cannot omit a dependency") { _ = try tools.encoded(including: [1, 2]) }
+        let data = try tools.encoded(including: [0, 1, 2])
+        let json = String(decoding: data, as: UTF8.self)
+        check(
+            group.allSatisfy { !json.contains($0.id.uuidString) } && !json.contains("DO NOT EXPORT")
+                && !json.contains("ruleTests"),
+            "142 transfer keeps local identifiers and private fields out")
+        let transfer = try PortableTools.decode(data)
+        check(try transfer.encoded(including: [0, 1, 2]) == data, "142 portable link encoding deterministic")
+        let rows = try transfer.review(against: tools)
+        check(rows[2].detail.contains("row 2") && rows[1].detail.contains("Renamed"), "142 review names required rows")
+        check(rows[2].requiredRows == [1] && rows[1].requiredRows == [0], "142 review requires linked rows")
+        let damaged = json.replacingOccurrences(of: "00000000-0000-0000-0000-000000000000", with: UUID().uuidString)
+        rejects("142 portable foreign identity refused") { _ = try PortableTools.decode(Data(damaged.utf8)) }
+        var local = library, empty = snippets
+        rejects("142 subset cannot bind to a local namesake") {
+            try transfer.adding([2], to: &empty, automations: &local)
+        }
+        check(local == library, "142 failed import is atomic")
+        try transfer.adding([0, 1, 2], to: &empty, automations: &local)
+        let copies = Array(local.workflows.dropFirst(3))
+        check(
+            copies.count == 3 && copies[2].steps.first?.sourceAutomation == copies[1].id
+                && copies[1].steps.first?.sourceAutomation == copies[0].id
+                && Set(copies.map(\.id)).isDisjoint(with: group.map(\.id))
+                && Set(copies.map(\.name)).count == 3, "142 portable fresh copies reuse only fresh identities")
+        check(
+            try copies[2].expanded(in: copies).transform(input) == expected,
+            "142 transferred sequence runs independently")
+        var mixed = SnippetLibrary()
+        mixed.snippets = [.init(name: "Skip", body: "x"), .init(name: "Keep", body: "y")]
+        let ordered = AutomationLibrary(workflows: [workflow([]), group[2], group[1], group[0]])
+        let source = PortableTools(snippets: mixed, automations: ordered)
+        let subset = try source.encoded(including: [1, 3, 4, 5])
+        let forward = try PortableTools.decode(subset)
+        let forwardRows = try forward.review(against: nil)
+        check(
+            forwardRows[1].requiredRows == [2] && forwardRows[2].requiredRows == [3],
+            "142 mixed subset reindexes forward links after omitted rows")
+        let wrong = String(decoding: subset, as: UTF8.self).replacingOccurrences(
+            of: "00000000-0000-0000-0000-000000000002", with: "00000000-0000-0000-0000-000000000000")
+        rejects("142 forward link cannot target a snippet") { _ = try PortableTools.decode(Data(wrong.utf8)) }
+        var imported = AutomationLibrary(workflows: []), kept = SnippetLibrary()
+        try forward.adding([0, 1, 2, 3], to: &kept, automations: &imported)
+        check(
+            try kept.snippets.map(\.body) == ["y"]
+                && imported.workflows.first?.expanded(in: imported.workflows).transform(input) == expected,
+            "142 imported mixed subset links to fresh later rows")
+        let start = ProcessInfo.processInfo.systemUptime
+        let full = workflow(Array(repeating: link(base.id), count: 50))
+        for _ in 0..<1000 { _ = try full.expanded(in: [base]) }
+        print(
+            "TIMING_MS 142 expand 1000 sequences of 100 entries", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+    }
+
     static func ruleTestCases() throws {
         let raw = "e\u{301}\r\n\0雪\r👩🏽‍🚀\n"
         let example = RuleTestCase(input: raw, expected: "é\r\n\0雪\r👩🏽‍🚀\n")
@@ -549,6 +707,7 @@ import Darwin
         }
         Checks.run("AutomationChecks") {
             try suppliedTextReader()
+            Checks.section("142 reusable rules") { try reuseChecks() }
             Checks.section("128 portable snippets and automations") {
                 try portableTools()
                 try portableNames()
@@ -1309,7 +1468,7 @@ import Darwin
                     "removeLinesEqualTo", "removeLinesContaining", "removeLinesStartingWith", "trimWhitespace",
                     "removeMatchingLines", "removeMarkdownHeadings", "removeMarkdownFormatting",
                     "removeCheckboxMarkers", "removeNoteReferences", "keepMarkedListRows", "sortLinesLocalized",
-                    "replaceRegex"
+                    "replaceRegex", "reuseRules"
                 ], "F188 every persisted step spelling and its order is unchanged")
             check(
                 AutomationDefinition.Step.Kind.clearLinesEqualTo.rawValue == "removeLinesEqualTo"

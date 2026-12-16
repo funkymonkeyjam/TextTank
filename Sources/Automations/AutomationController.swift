@@ -121,7 +121,13 @@ private struct AutomationCheckboxEdits {
         return m
     }()
 
-    init(editorProvider: @escaping () -> TTEditor?, newDocument: @escaping @MainActor (String) -> Void) {
+    private let linkedOutputLimit: Int
+
+    init(
+        editorProvider: @escaping () -> TTEditor?, newDocument: @escaping @MainActor (String) -> Void,
+        linkedOutputLimit: Int = AutomationDefinition.maximumTransformBytes
+    ) {
+        self.linkedOutputLimit = min(AutomationDefinition.maximumTransformBytes, max(0, linkedOutputLimit))
         self.editorProvider = editorProvider
         self.newDocument = newDocument
         storage = AppStorage.url(.automations)
@@ -204,6 +210,8 @@ private struct AutomationCheckboxEdits {
         guard var workflow = library.workflows.first(where: { $0.id == id }) else {
             throw AutomationError.invalid("This automation no longer exists.")
         }
+        let linked = workflow.hasLinks
+        workflow = try workflow.expanded(in: library.workflows)
         busy = true
         defer { busy = false }
         let editor = editorProvider()
@@ -220,7 +228,7 @@ private struct AutomationCheckboxEdits {
             workflow.input = .clipboard
             workflow.output = .editor
         }
-        try run(workflow, target: target, capturedPaste: capturedPaste)
+        try run(workflow, target: target, capturedPaste: capturedPaste, linked: linked)
     }
     private func invocationMenu(title: String, launcher: Bool = false) -> NSMenu {
         let result = NSMenu(title: title)
@@ -350,12 +358,8 @@ private struct AutomationCheckboxEdits {
         }
         panel.choose = { [weak self] id in
             guard let self, !self.busy, !self.exportInProgress else { throw FormFailure.busy }
-            guard let workflow = self.library.workflows.first(where: { $0.id.uuidString == id }) else {
-                throw FormFailure.changed
-            }
-            self.busy = true
-            defer { self.busy = false }
-            try self.run(workflow, target: AutomationDocumentTarget(self.editorProvider()))
+            guard let savedID = UUID(uuidString: id) else { throw FormFailure.changed }
+            try self.runSavedAutomation(id: savedID)
             return true
         }
         panel.show()
@@ -504,6 +508,14 @@ private struct AutomationCheckboxEdits {
     }
 
     private var manager: LibraryManager?
+
+    /// Editing a name via keyboard or accessibility focus need not select the table row first.
+    @objc private func beginAutomationRename(_ notification: Notification) {
+        guard let manager, let field = notification.object as? NSTextField, field.delegate === manager,
+            let raw = field.identifier?.rawValue, let id = UUID(uuidString: raw), manager.selectedID != id
+        else { return }
+        manager.reveal(id)
+    }
     private var advancedAction: (() -> Void)?
     @MainActor func manage() {
         if let manager {
@@ -521,12 +533,53 @@ private struct AutomationCheckboxEdits {
             }
             manager = panel
             panel.retainController(self)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(beginAutomationRename(_:)),
+                name: NSControl.textDidBeginEditingNotification, object: nil)
             panel.onClose = { [weak self] in
-                self?.advancedAction = nil
-                self?.manager = nil
+                guard let self else { return }
+                NotificationCenter.default.removeObserver(
+                    self, name: NSControl.textDidBeginEditingNotification, object: nil)
+                self.advancedAction = nil
+                self.manager = nil
             }
             panel.rows = { working.workflows.map { .init(id: $0.id, name: $0.name) } }
             panel.canEdit = { [weak self] in self.map { !$0.busy && !$0.exportInProgress } ?? false }
+            // DS-44, DS-70–73. Keep affected workflows visible while selecting a name,
+            // including before inline rename. No extra modal step or new command.
+            let review = makeTextView(height: 76)
+            review.editor.identifier = .init("automation.dependencies")
+            review.editor.isEditable = false
+            review.editor.isSelectable = true
+            review.editor.writingToolsBehavior = .none
+            review.editor.setAccessibilityLabel(
+                Strings.text("rules.affected", "Automations affected by changes to these rules"))
+            review.editor.font = .preferredFont(forTextStyle: .body)
+            panel.form.add(review.scroll)
+            // Preserve normal table navigation and the manager's existing key loop.
+            panel.form.window.localKeyDown = { [weak panel, weak text = review.editor] event in
+                guard event.keyCode == 48, let panel, let text, !text.isHiddenOrHasHiddenAncestor else { return false }
+                let window = panel.form.window
+                let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                if window.firstResponder === panel.table, flags.isEmpty { return window.makeFirstResponder(text) }
+                if window.firstResponder === text, flags == .shift { return window.makeFirstResponder(panel.table) }
+                return false
+            }
+            review.scroll.heightAnchor.constraint(equalToConstant: 76).isActive = true
+            let showAffected: (UUID?) -> Void = { [weak panel] id in
+                let affected = id.map { working.affected(by: $0) } ?? []
+                review.scroll.isHidden = affected.isEmpty
+                panel?.form.window.contentMinSize.height = affected.isEmpty ? 360 : 480
+                let text = affected.isEmpty ? "" : working.dependencyText(affected)
+                guard !review.editor.string.utf8.elementsEqual(text.utf8) else { return }
+                review.editor.string = text
+                review.editor.scrollRangeToVisible(NSRange(location: 0, length: 0))
+                if !affected.isEmpty {
+                    Announce.say(
+                        Strings.text("rules.review", "Review affected automations before editing."), from: review.editor
+                    )
+                }
+            }
             panel.rename = { id, name in
                 if let i = working.workflows.firstIndex(where: { $0.id == id }) { working.workflows[i].name = name }
             }
@@ -643,7 +696,16 @@ private struct AutomationCheckboxEdits {
                 panel.reload(select: copy.id)
             }
             panel.action("Delete…", identifier: "automation.delete", needsSelection: true) { [weak panel] in
-                panel?.confirmDelete { id in
+                guard let panel, let selected = panel.selectedID else { return }
+                guard working.affected(by: selected).isEmpty else {
+                    showAffected(selected)
+                    panel.form.showValidation(
+                        AutomationError.invalid(
+                            "Other automations reuse these rules. Remove the links before deleting this automation."),
+                        field: review.editor)
+                    return
+                }
+                panel.confirmDelete { id in
                     working.workflows.removeAll { $0.id == id }
                     working.ruleTests.removeValue(forKey: id.uuidString)
                     favoriteEdits.remove(id)
@@ -665,7 +727,9 @@ private struct AutomationCheckboxEdits {
             favoriteButton.cell?.setAccessibilityLabel("Favorite selected automation")
             favoriteButton.setAccessibilityHelp(AutomationDefinition.favoriteHelp)
             favoriteButton.toolTip = AutomationDefinition.favoriteHelp
-            panel.onSelection = { id in
+            panel.onSelection = { [weak panel] id in
+                if review.editor.toolTip != nil { panel?.form.clearValidation() }
+                showAffected(id)
                 favoriteButton.state =
                     working.workflows.first(where: { $0.id == id })?.pinToToolbar == true ? .on : .off
             }
@@ -679,7 +743,7 @@ private struct AutomationCheckboxEdits {
                             accessibilityLabel: "Automation library JSON", exportName: "TextTank-Automations.json",
                             identifier: "automation.json", size: NSSize(width: 650, height: 330),
                             reference: .init(
-                                text: AutomationDefinition.ruleKindReference,
+                                text: working.dependencyReference + AutomationDefinition.ruleKindReference,
                                 accessibilityLabel: "Rule kinds reference", height: 96),
                             extraTitle: "Insert Example", extraIdentifier: "automation.json.example",
                             saveTitle: "Use Changes"),
@@ -935,7 +999,10 @@ private struct AutomationCheckboxEdits {
         guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
         do { try runSavedAutomation(id: id, pasteThrough: true) } catch { showError(error) }
     }
-    private func run(_ workflow: AutomationDefinition, target: AutomationDocumentTarget?, capturedPaste: String? = nil)
+    private func run(
+        _ workflow: AutomationDefinition, target: AutomationDocumentTarget?, capturedPaste: String?,
+        linked: Bool
+    )
         throws
     {
         if capturedPaste == nil { onInvocation() }
@@ -953,26 +1020,37 @@ private struct AutomationCheckboxEdits {
         // Freeze all source bytes before parameter prompts, progress and preview.
         let selectionInputs = workflow.input == .selection ? try target?.selectionTexts() : nil
         guard
-            let resolved = try workflow.resolvingParameters({ index, label, initial in
-                let alert = TTAlert()
-                alert.messageText = "\(workflow.name) — Step \(index + 1)"
-                alert.informativeText = label
-                alert.addButton(withTitle: "Continue")
-                alert.addButton(withTitle: "Cancel", role: .cancel)
-                let field = NSTextField(string: initial)
-                field.frame = NSRect(x: 0, y: 0, width: 500, height: 28)
-                alert.accessoryView = field
-                guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-                alert.window.makeFirstResponder(nil)
-                return field.stringValue
-            })
+            let resolved = try workflow.resolvingParameters(
+                linked: linked,
+                { index, label, initial in
+                    let alert = TTAlert()
+                    alert.messageText = "\(workflow.name) — Step \(index + 1)"
+                    alert.informativeText = label
+                    alert.addButton(withTitle: "Continue")
+                    alert.addButton(withTitle: "Cancel", role: .cancel)
+                    let field = NSTextField(string: initial)
+                    field.frame = NSRect(x: 0, y: 0, width: 500, height: 28)
+                    alert.accessoryView = field
+                    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+                    alert.window.makeFirstResponder(nil)
+                    return field.stringValue
+                })
         else { return }
+        // One work budget across selections. Do not charge time spent reading a preview.
+        var remaining: TimeInterval? = linked ? 10 : nil
+        func transform(_ text: String) throws -> String {
+            let started = ProcessInfo.processInfo.systemUptime
+            let result = try transformWithProgress(resolved, input: text, deadline: remaining.map { started + $0 })
+            if let budget = remaining { remaining = budget - (ProcessInfo.processInfo.systemUptime - started) }
+            return result
+        }
+        var capacity = linkedOutputLimit
         if workflow.input == .selection, workflow.output == .editor, let target,
             let selectionInputs, selectionInputs.count > 1
         {
             var outputs: [String] = []
             for (index, text) in selectionInputs.enumerated() {
-                var output = try transformWithProgress(resolved, input: text)
+                var output = try transform(text)
                 if workflow.previewBeforeApply == true {
                     let alert = TTAlert()
                     alert.messageText = "\(workflow.name) — Selection \(index + 1) of \(selectionInputs.count)"
@@ -987,6 +1065,7 @@ private struct AutomationCheckboxEdits {
                     guard alert.runModal() == .alertFirstButtonReturn else { return }
                     output = preview.editor.string
                 }
+                if linked { try AutomationDefinition.chargeLinkedOutput(output, remaining: &capacity) }
                 outputs.append(output)
             }
             try target.apply(outputs, wholeDocument: false, operationName: workflow.name)
@@ -1015,7 +1094,7 @@ private struct AutomationCheckboxEdits {
             }
             input = value
         }
-        var output = try transformWithProgress(resolved, input: input)
+        var output = try transform(input)
         let reviewChanges = workflow.output == .previewChanges
         if reviewChanges {
             guard let target else { throw AutomationError.invalid("Preview as Changes requires an open document.") }
@@ -1058,6 +1137,7 @@ private struct AutomationCheckboxEdits {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             output = preview.editor.string
         }
+        if linked { try AutomationDefinition.chargeLinkedOutput(output, remaining: &capacity) }
         func revalidateSource() throws {
             guard workflow.input == .document || workflow.input == .selection else { return }
             guard let target else {
@@ -1174,8 +1254,10 @@ private struct AutomationCheckboxEdits {
     /// Every run goes to a worker with a run control, whatever the size of its input. The main
     /// thread waits briefly, so an ordinary cleanup still completes in the same event with no
     /// panel and no run-loop turn. A run that takes longer gets the modal panel and its Cancel.
-    private func transformWithProgress(_ workflow: AutomationDefinition, input: String) throws -> String {
-        let control = AutomationRunControl()
+    private func transformWithProgress(_ workflow: AutomationDefinition, input: String, deadline: TimeInterval?) throws
+        -> String
+    {
+        let control = AutomationRunControl(deadline: deadline)
         runControl = control
         defer {
             runControl = nil
@@ -1907,6 +1989,32 @@ private struct AutomationCheckboxEdits {
 }
 
 private extension AutomationLibrary {
+    func dependencyText(_ affected: [AutomationDefinition]) -> String {
+        let details = affected.map { workflow in
+            workflow.ruleSourceName(in: workflows) + " · " + workflow.input.displayName + " → "
+                + workflow.output.displayName
+        }
+        return
+            ([Strings.text("rules.effects", "Rule changes affect these automations. Renaming keeps their links.")]
+            + details).joined(separator: "\n")
+    }
+
+    /// The JSON editor can edit all rows at once. Index by position to avoid repeating long names.
+    var dependencyReference: String {
+        guard workflows.contains(where: { $0.hasLinks }) else { return "" }
+        let references = ruleCallers
+        let lines = workflows.compactMap { workflow -> String? in
+            let callers = affected(by: workflow.id, using: references)
+            guard !callers.isEmpty else { return nil }
+            let rows = callers.map { caller in
+                String((workflows.firstIndex { $0.id == caller.id } ?? workflows.count) + 1)
+            }
+            return workflow.ruleSourceName(in: workflows) + " → " + rows.joined(separator: ", ")
+        }
+        return ([Strings.text("rules.reference", "Rule sources → affected rows before editing")] + lines).joined(
+            separator: "\n") + "\n\n"
+    }
+
     /// Portable JSON intentionally omits local tests. Compare both parts byte-for-byte,
     /// even while a draft is over budget and must remain editable.
     struct ManagerSnapshot: Equatable {
