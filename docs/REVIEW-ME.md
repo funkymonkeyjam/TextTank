@@ -322,3 +322,7 @@ Use Edit → Selection → Map an Address… and review the exact address before
 ### Translate Selection (086)
 
 Use Edit → Selection → Translate Selection… to compare and act on a translation. Follow [the walkthrough](Translation.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.
+
+### Menu Bar Capture (079)
+
+Enable TextTank → Capture → Show Capture in Menu Bar to start notes while another app is active. Follow [the walkthrough](Capture.md) on synthetic files. Check both appearances, minimum width, keyboard access, cancellation, stale sources and unchanged disk bytes.

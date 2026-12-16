@@ -113,6 +113,8 @@ package struct EditorSettings: Codable, Equatable {
     /// Cancel review at quit. A missing member reads as on.
     package var keepUntitledOnQuit: Bool?
     package var keepsUntitledOnQuit: Bool { keepUntitledOnQuit ?? true }
+    /// Missing in earlier settings. Only an explicit true enables the menu bar item.
+    package var showCapture: Bool?
     /// DS-D10. Each save of a file keeps a private earlier version (twenty a file, thirty days,
     /// 200 MB in all). Off keeps nothing new; versions already kept stay until they are cleared
     /// or expire. A missing member reads as on.

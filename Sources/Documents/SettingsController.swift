@@ -204,8 +204,12 @@ extension EditorSettings {
         apply(replacing: previous)
         liveForm?.valuesChanged()
     }
+    var onCaptureChange: (() -> Void)?
     /// The composition root applies this synchronous change to open documents and menus.
-    func apply(replacing previous: EditorSettings? = nil) { onApply(value, previous) }
+    func apply(replacing previous: EditorSettings? = nil) {
+        onApply(value, previous)
+        if previous == nil || previous?.showCapture != value.showCapture { onCaptureChange?() }
+    }
     static func reservedShortcuts(in menu: NSMenu?) -> Set<String> {
         var keys = EditorSettings.protectedShortcuts
         func walk(_ menu: NSMenu) {

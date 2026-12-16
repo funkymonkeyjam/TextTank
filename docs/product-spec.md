@@ -291,3 +291,7 @@ Use Edit → Selection → Map an Address… and review the exact address before
 ## Translate Selection (086)
 
 Use Edit → Selection → Translate Selection… to compare and act on a translation. [Workflow and limits](Translation.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.
+
+## Menu Bar Capture (079)
+
+Enable TextTank → Capture → Show Capture in Menu Bar to start notes while another app is active. [Workflow and limits](Capture.md). DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–92, 95–97, 100–101 and 107.

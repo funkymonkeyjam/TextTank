@@ -27,11 +27,65 @@
     "title" : "Settings…"
   },
   {
-    "action" : "installCommandLine:",
+    "action" : "submenuAction:",
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
     "position" : "0.2",
+    "target" : "explicit",
+    "title" : "Capture"
+  },
+  {
+    "action" : "toggleCapture:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.2.0",
+    "target" : "explicit",
+    "title" : "Show Capture in Menu Bar"
+  },
+  {
+    "action" : "",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.2.1",
+    "target" : "responder",
+    "title" : ""
+  },
+  {
+    "action" : "newCapture:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.2.2",
+    "target" : "explicit",
+    "title" : "New Capture"
+  },
+  {
+    "action" : "finishCapture:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.2.3",
+    "target" : "explicit",
+    "title" : "Finish Capture"
+  },
+  {
+    "action" : "cancelCapture:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.2.4",
+    "target" : "explicit",
+    "title" : "Cancel Empty Capture"
+  },
+  {
+    "action" : "installCommandLine:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "0.3",
     "target" : "explicit",
     "title" : "Install tt Command-Line Tool…"
   },
@@ -40,7 +94,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.3",
+    "position" : "0.4",
     "target" : "responder",
     "title" : ""
   },
@@ -49,7 +103,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.4",
+    "position" : "0.5",
     "target" : "explicit",
     "title" : "Services"
   },
@@ -58,7 +112,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.5",
+    "position" : "0.6",
     "target" : "responder",
     "title" : ""
   },
@@ -67,7 +121,7 @@
     "key" : "h",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.6",
+    "position" : "0.7",
     "target" : "responder",
     "title" : "Hide TextTank"
   },
@@ -76,7 +130,7 @@
     "key" : "h",
     "modifiers" : "1572864",
     "object" : "",
-    "position" : "0.7",
+    "position" : "0.8",
     "target" : "responder",
     "title" : "Hide Others"
   },
@@ -85,7 +139,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.8",
+    "position" : "0.9",
     "target" : "responder",
     "title" : "Show All"
   },
@@ -94,7 +148,7 @@
     "key" : "",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.9",
+    "position" : "0.10",
     "target" : "responder",
     "title" : ""
   },
@@ -103,7 +157,7 @@
     "key" : "q",
     "modifiers" : "1048576",
     "object" : "",
-    "position" : "0.10",
+    "position" : "0.11",
     "target" : "responder",
     "title" : "Quit TextTank"
   },

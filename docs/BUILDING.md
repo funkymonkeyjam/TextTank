@@ -230,3 +230,7 @@ Use Tests/MapAddressChecks.swift via scripts/test-documents.sh after the Debug b
 ## Translate Selection (086)
 
 Use Tests/TranslationChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
+
+## Menu Bar Capture (079)
+
+Use Tests/CaptureChecks.swift via scripts/test-documents.sh after the Debug build. Keep tests isolated with synthetic data. Inspect the native completion summary and the signed release separately.
