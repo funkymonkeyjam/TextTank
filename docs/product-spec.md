@@ -307,3 +307,7 @@ A separate Service captures one supplied quotation. Show optional editable sourc
 ## Review many files (144)
 
 Tools → Automations → Review Many Files… applies only saved, fixed editor-text rules to chosen closed local files. Nothing is included by default. Offer keyboard inclusion, complete before/after content and patch, individual reasons for skips and a second confirmation of selected paths. Explicit replacement and Stop preserve all individual outcomes. Keep each original independently recoverable through Find in Folder → Review Backups → Restore File…. Never redirect editor Undo or Undo Last Folder Replace. DS-D1, DS-D6, DS-D9, DS-20–26, 41–45, 50–53, 60–67, 70–74, 80–85, 90–97 and 100–107.
+
+## Suggest a Title (148)
+
+An untitled plain text or Markdown draft offers an editable suggestion from one selected Source passage. Generation is optional and uses only the on-device Apple model. First Heading works independently. Use Name proposes a file name once, when the user next opens Save. It never saves, renames, modifies text or changes recovery.

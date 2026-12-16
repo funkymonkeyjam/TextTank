@@ -558,3 +558,9 @@ Select a row to read the full path, result, original, proposed text and changes.
 Review accepts up to 32 files. Each input and result must fit in 1 MiB both on disk and as UTF-8. Large changes, unsupported encodings, unsafe line-ending conversions and incomplete previews are skipped. Files must be available locally. Changes in synced folders may be published by your provider.
 
 To recover one file, choose Find → Find in Folder → Review Backups. Select its automation batch and check the path. Choose Restore File to restore the original bytes while keeping current file attributes. Close the file first. A changed replacement is protected. Each replacement keeps a private original under the existing backup retention policy. Delete Batch removes that recovery option. Editor Undo and Undo Last Folder Replace are separate.
+
+Suggest a Title
+
+In an untitled plain text or Markdown draft up to 128 KiB, select one passage in Source (up to 4,096 UTF-8 bytes). Choose File → Document → Suggest a Title…. First Heading uses the first complete Markdown heading in the selection. Generate asks Apple Intelligence on this Mac. You can always type a name instead.
+
+Check the name for mistakes and private details. File names may sync. Leave off the extension shown beside the name. Use Name suggests the name once, when you next open Save. Press Command-S to choose where to save and check for existing files. Cancelling Save clears the suggestion. Your text stays unchanged.

@@ -208,3 +208,11 @@ DocumentPinningChecks.swift and Tests/Fixtures/menu-tree.json retain 457 prior a
 ## Review many files (144)
 
 Tools → Automations → Review Many Files… maps to AutomationController.swift, AutomationCore.swift, FileAutomationReview.swift, FolderReplacement.swift and FolderReplacementBatch.swift. Recovery uses FolderReplacementHistoryPanel.swift and live document exclusions shared with FolderSearchController.swift. SearchReplacementChecks.swift, FolderSearchControllerChecks.swift and AutomationControllerChecks.swift exercise file safety, recovery and keyboard review. DocumentWindowMenuChecks.swift, DocumentPinningChecks.swift, Audit29IntentChecks.swift and Tests/Fixtures/menu-tree.json cover discovery and ownership of the added action alongside 459 existing actions.
+
+## Suggest a Title (148)
+
+| ID | Command | Implementation | Checks |
+| --- | --- | --- | --- |
+| 148 | File → Document → Suggest a Title… | TitleSuggestion.swift, TextDocument.swift | WindowLayoutChecks.swift, DocumentPinningChecks.swift |
+
+Mac addition. DS-20–26, 42, 52, 70–74, 90–97, 107. Review the transient name before the ordinary Save command. Model availability and output vary.

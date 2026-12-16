@@ -1396,7 +1396,7 @@ extension DocumentChecks {
                     "renameOpenDocument:", "moveOpenDocument:", "duplicateAsUntitled:", "shareSelection:",
                     "exportStandaloneHTML:", "dragSelectionFile:", "shareDocumentCopy:", "sharePreviewPDF:",
                     "shareFormattedSelection:",
-                    "reviewSelectionForSharing:", "draftMessage:",
+                    "reviewSelectionForSharing:", "draftMessage:", "suggestTitle:",
                     "dragExcerpt:", "showFileInformation:", "editFinderTags:",
                     "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
                     "lookUpSource:", "speakSelection:", "pauseSelectionSpeech:", "resumeSelectionSpeech:",

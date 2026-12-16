@@ -7,6 +7,17 @@ import UniformTypeIdentifiers
 /// The Objective-C name is fixed, so `NSDocumentClass` in Info.plist does not depend on the
 /// name of the Swift module.
 @objc(TextDocument) final class TextDocument: NSDocument {
+    // One panel only, even if cancelled. Never persist the hint in recovery or tab metadata.
+    var pendingDraftName: String?
+    override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+        guard super.prepareSavePanel(savePanel) else { return false }
+        if let name = pendingDraftName {
+            pendingDraftName = nil
+            if fileURL == nil, diskURL == nil, !titleConflict(name) { savePanel.nameFieldStringValue = name }
+        }
+        return true
+    }
+
     let runtimeID = DocumentID()
     let historyPositions = NSHashTable<HistoryPosition>.weakObjects()
     func historyName(at byte: Int) -> String? {
@@ -31,6 +42,7 @@ import UniformTypeIdentifiers
     lazy var spellingService: SpellingService = NativeSpellingService()
     private(set) var loadEpoch: UInt = 0 {
         didSet {
+            pendingDraftName = nil
             activeSpeech?.stop()
             proofreading.clearPassages()
             liveSpelling?.schedule(self)
@@ -672,7 +684,12 @@ import UniformTypeIdentifiers
         structure.configure(grammar, editor: editor, reset: reset)
         liveSpelling?.schedule(self)
     }
-    private(set) var languageIdentifier = LanguageProfile.plainTextID { didSet { languageResolved = true } }
+    private(set) var languageIdentifier = LanguageProfile.plainTextID {
+        didSet {
+            if oldValue != languageIdentifier { pendingDraftName = nil }
+            languageResolved = true
+        }
+    }
     /// State notification after LanguageController already installed the lexer and view styles.
     /// Never applies a profile again: menu/style callbacks use this path.
     private(set) var deferredLargeFileLanguage: String?
