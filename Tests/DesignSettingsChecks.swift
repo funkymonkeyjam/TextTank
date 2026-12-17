@@ -286,7 +286,7 @@ import NativeSearch
                 "editing",
                 [
                     "settings.width", "settings.tabs", "settings.autoIndent", "settings.autoPair",
-                    "settings.wordSuggestions", "settings.wrap"
+                    "settings.wordSuggestions", "settings.systemTextReplacements", "settings.wrap"
                 ]
             ),
             (
@@ -386,6 +386,16 @@ import NativeSearch
             controller.value.tabWidth == 5 && width.stringValue == "5" && SettingsStore(url: url).value.tabWidth == 5
                 && stepper.minValue == 1 && stepper.maxValue == 32,
             "V6 the tab width stepper saves at once, within 1 to 32")
+
+        let replacements: NSButton = try control("settings.systemTextReplacements", window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        check(replacements.bounds.height >= 28, "087 replacement control meets the standard hit height")
+        check(
+            replacements.state == .off && replacements.isEnabled && replacements.acceptsFirstResponder
+                && replacements.accessibilityLabel() == "Use Mac text replacements in prose"
+                && replacements.accessibilityHelp()?.contains("Space") == true
+                && replacements.toolTip?.contains("snippet") == true,
+            "087 opt-in has keyboard focus, an accessible name and help with trigger and snippet priority")
 
         // The search field.
         try search("wrap", in: window)
@@ -492,6 +502,7 @@ import NativeSearch
         // The rows the other slices' stored keys got through the extension point: each is found
         // by the search, saves when clicked, and is listed by Changed from default while it differs.
         let added: [(id: String, word: String, read: (EditorSettings) -> Bool, standard: Bool)] = [
+            ("settings.systemTextReplacements", "Mac replacements", { $0.systemTextReplacements == true }, false),
             ("settings.paragraphFocus", "paragraph focus", { $0.paragraphFocusEnabled }, false),
             ("settings.lineNumbers", "gutter", { $0.lineNumbersEnabled }, true),
             ("settings.showWhitespace", "whitespace", { $0.showWhitespaceEnabled }, false),

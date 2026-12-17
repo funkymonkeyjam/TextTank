@@ -76,6 +76,8 @@ package struct EditorSettings: Codable, Equatable {
     package var braceHighlight: Bool?
     package var braceHighlightEnabled: Bool { braceHighlight ?? true }
     package var wordSuggestions: Bool?
+    /// Only an explicit true opts into the Mac's personal replacements in Source.
+    package var systemTextReplacements: Bool?
     package var autoPair: Bool?
     package var autoPairEnabled: Bool { autoPair ?? false }
     package var autoIndent: Bool?

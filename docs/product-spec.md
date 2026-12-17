@@ -319,3 +319,7 @@ From focused Source choose File → Document → Scan from iPhone… and use the
 ## Import a Reminders list (069)
 
 Tools → Automations → Import a Reminders List… explains full access before listing accounts or reading one selected list. Read-only lists are eligible. Each occurrence starts omitted, including completed tasks. Review exact escaped Markdown before Create Draft rechecks the snapshot and opens a separate unsaved tab subject to local recovery. Import excludes notes, ignores export history and never writes to Reminders. DS-20–26, DS-42–45, DS-52, DS-70–74, DS-95–97, DS-107.
+
+## Mac text replacements (087)
+
+Settings → Editing → Use Mac text replacements in prose is off by default. Source can expand one directly typed shortcut on Space, leaving saved snippet names available. Preserve selections, multiple carets, composition, completion, active fields, Paste, programmatic changes, code and macro recording. The normal document owns the result, Undo, Redo and recovery. DS-60–62, DS-70–74, DS-95–97, DS-100–101, DS-107.

@@ -563,6 +563,12 @@ private struct AutomationCheckboxEdits {
                 publishingTools = true
                 defer { publishingTools = false }
                 if importing {
+                    let settings = EditorServices.current?.settings
+                    settings?.replacementSnippets.publishing = true
+                    defer {
+                        settings?.replacementSnippets.publishing = false
+                        settings?.refreshReplacementSnippets()
+                    }
                     if let (updated, digest) = try await Task.detached(operation: { try store.add(included) }).value {
                         adoptLibrary(updated, fingerprint: digest)
                     }

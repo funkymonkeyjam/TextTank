@@ -356,3 +356,7 @@ For 077, change the source through a second view while acquiring a scan. Verify 
 ## Import a Reminders list (069)
 
 Use isolated injected data only. Inspect Settings → Files permission wording, then Tools → Automations → Import a Reminders List…. Cancel before Show Lists and verify restored focus. Choose a read-only list and check no item starts included. Use Space to include duplicates separately. Check a completed item, a title containing Markdown and @due, and a skipped multiline title. Confirm the preview matches the separate recoverable draft. Denial, revocation, changed lists and late replies must leave the source, clipboard and export history intact.
+
+## Mac text replacements (087)
+
+In an isolated test account, find text replacements in Settings. Verify the default and keyboard focus in both appearances. Enable the option. In a plain untitled draft type a synthetic shortcut and Space. Check the exact result, Undo, Redo and recovery. Paste the same string, use marked text, select multiple carets and try a code document. All must stay literal. Disable the option and verify ordinary typing. Do not inspect personal shortcuts.

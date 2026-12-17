@@ -224,3 +224,7 @@ Native addition. Sources/TextTankApp/PhoneScan.swift owns the dedicated receipt 
 ## Import a Reminders list (069)
 
 Native addition in Sources/Automations/ReminderImport.swift, AutomationController.swift, Sources/Connectors/RemindersConnector.swift and AppDelegate.swift. Tests/ReminderChecks.swift covers permission and scoped reads. Tests/AutomationControllerChecks.swift covers review, input and cancellation. Tests/DocumentWindowMenuChecks.swift covers discovery. Keep all 462 prior menu actions plus import.
+
+## Mac text replacements (087)
+
+The native Source opt-in maps to TTEditor.mm, SettingsController.swift and EditorSettingsApplication.swift. BridgeChecks.mm exercises input provenance and Undo. LiveSpellingChecks.swift covers context and snippet precedence. DesignSettingsChecks.swift covers discovery and defaults. This adds no menu action.

@@ -1102,3 +1102,7 @@ ScanPage uses Core Graphics to draw a single unencrypted PDF page into memory, r
 ## Import a Reminders list (069)
 
 AutomationController owns a cancellable ReminderImport sheet. Its read-only adapter creates RemindersConnector after consent. EventKit supplies an entire selected-list array before app limits apply. Project only ID, title and completion, reject cross-list data, cap 256 lists and 512 rows, 4 KiB per title and 256 KiB total. A one-shot stream and 30-second fetch deadline handle missing and late callbacks. Access and list identity are checked on both sides of each read. Compare ordered IDs and exact UTF-8 before opening through DocumentFactory. The result is a point-in-time copy. EventKit cannot lock out subsequent edits. No journal, export or background observer.
+
+## Mac text replacements (087)
+
+TTEditor tracks contiguous direct keystrokes by UTF-8 position and revision. On Space, the active tab checks for eligible prose and a loaded set of reserved snippet names. Defer all replacements during snippet refresh. Request only the eligible token using NSSpellChecker replacement checking with nil options and a fresh document tag. Never enumerate the personal dictionary or log requests or responses. Apply only a single whole-token result with unchanged editor identity and revision. Limit input to 128 UTF-8 bytes, output to one line and 4 KiB, document to 64 KiB and current line to 4 KiB. Conservative syntax checks may reject prose even after a literal closes.
