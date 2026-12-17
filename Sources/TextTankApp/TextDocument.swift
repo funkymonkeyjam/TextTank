@@ -31,6 +31,7 @@ import UniformTypeIdentifiers
     weak var languageDocument: LanguageServerDocument?
     weak var activeSpeech: SelectionSpeech?
     var liveSpelling: LiveSpelling?
+    var replacementPrefix: ReplacementPrefix?
     var proofreading = Proofreading() {
         didSet {
             if oldValue.generation != proofreading.generation {
@@ -982,6 +983,7 @@ import UniformTypeIdentifiers
     private func installChangeObserver() {
         editor.onTextEdit = { [weak self] start, removed, inserted in
             guard let self, !self.loading else { return }
+            self.replacementPrefix?.edited(at: start, revision: self.editor.revision)
             self.activeSpeech?.stop()
             for anchor in self.historyPositions.allObjects {
                 anchor.edited(at: start, removed: removed, inserted: inserted)

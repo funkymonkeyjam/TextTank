@@ -30,6 +30,14 @@ import AppKit
             }
             if themeChanged { doc.presentations.forEach { $0.editorThemeChanged() } }
             if previous?.pathBar != value.pathBar { doc.presentations.forEach { $0.updatePathBarVisibility() } }
+            if previous?.systemTextReplacements != value.systemTextReplacements {
+                doc.replacementPrefix = nil
+                for tab in doc.presentations {
+                    for editor in tab.views {
+                        tab.configureSystemReplacements(editor, enabled: value.systemTextReplacements == true)
+                    }
+                }
+            }
             let focusMode = doc.presentations.first?.host.isInFocusMode == true
             let views = doc.presentations.flatMap(\.views)
             for editor in views.isEmpty ? [doc.editor] : views {
@@ -133,5 +141,132 @@ import AppKit
     static func applyShortcuts(_ value: EditorSettings, to menu: NSMenu) {
         ShortcutCatalog.apply(value, to: menu)
         if menu === NSApp.mainMenu { TaskHelp.shared.refresh() }
+    }
+}
+
+/// DS-97, DS-100, DS-107. Snippets have names, not a second abbreviation field.
+/// Keep only reserved names, and never read a file on the typing path.
+@MainActor final class ReplacementSnippetNames {
+    private var names: Set<String>?
+    private var pending: Task<Void, Never>?
+    var publishing = false
+
+    func refresh(from file: URL?) {
+        pending?.cancel()
+        pending = nil
+        names = nil
+        guard let file, !publishing else { return }
+        pending = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let result = await Task.detached(priority: .userInitiated) { () -> Set<String>? in
+                do {
+                    let data = try PrivateFileStore.read(file, maximumBytes: SnippetLibrary.maximumBytes)
+                    let library = try SnippetLibrary.decode(data)
+                    return Set(
+                        library.snippets.map {
+                            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        })
+                } catch  where error.isFileNotFound { return [] } catch { return nil }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.names = result
+            self.pending = nil
+        }
+    }
+
+    func permits(_ token: String) -> Bool {
+        !publishing && names?.contains(token.lowercased()) == false
+    }
+}
+
+/// Source has no up-to-date parse tree while typing. Reject possible multiline literals
+/// conservatively, even when a delimiter might already have closed. Cache only the decision
+/// before the current line. Edits to the line itself always lead to a fresh line check.
+struct ReplacementPrefix {
+    static let limit = 64 * 1024
+    let lineStart: Int
+    let epoch: UInt
+    var revision: UInt
+    let eligible: Bool
+
+    mutating func edited(at byte: Int, revision next: UInt) {
+        if byte >= lineStart, revision &+ 1 == next { revision = next }
+    }
+
+    private static let multiline = ["`", "~~~", "---", "+++", "<", "[", "{", "$", "/*", "\"\"\"", "'''", "\\"].map {
+        Data($0.utf8)
+    }
+    static func permitsPrefix(_ bytes: Data) -> Bool {
+        !bytes.contains(0) && !multiline.contains { bytes.range(of: $0) != nil }
+    }
+
+    static func permitsLine(_ bytes: Data) -> Bool {
+        guard !bytes.isEmpty, !bytes.starts(with: "  ".utf8), !bytes.starts(with: "---".utf8),
+            // Markdown list markers can introduce indented code even on the first line.
+            !bytes.starts(with: "+++".utf8), bytes.range(of: Data("     ".utf8)) == nil
+        else { return false }
+        // Exclude apparent code, markup, links, tables, paths, addresses and quoted examples.
+        return bytes.withUnsafeBytes { buffer in
+            guard let base = buffer.baseAddress else { return false }
+            for byte in "\0\t`~<>[]{}()\\|/=;:$@_^\"'".utf8 where memchr(base, Int32(byte), buffer.count) != nil {
+                return false
+            }
+            return true
+        }
+    }
+}
+
+extension EditorWindowController {
+    func configureSystemReplacements(_ editor: TTEditor, enabled: Bool) {
+        guard enabled else {
+            editor.allowsSystemReplacement = nil
+            return
+        }
+        editor.allowsSystemReplacement = { [weak self, weak editor] token, range in
+            guard let self, let editor, self.isPresented, self.isActiveTab, self.sourceOwnsCommandFocus,
+                self.activeEditor === editor, self.viewMode != .preview,
+                let responder = self.hostWindow?.firstResponder as? NSView, responder.isDescendant(of: editor),
+                let doc = self.document as? TextDocument, doc.isOpen,
+                let settings = EditorServices.current?.settings, settings.value.systemTextReplacements == true,
+                settings.replacementSnippets.permits(token),
+                doc.deferredLargeFileLanguage == nil,
+                doc.languageIdentifier == LanguageProfile.plainTextID || doc.languageIdentifier == "markdown",
+                doc.structureGrammar == nil || doc.structureGrammar == "markdown",
+                editor.byteLength <= ReplacementPrefix.limit
+            else { return false }
+            if let name = doc.fileURL?.lastPathComponent ?? doc.savedStructureChoice.filename,
+                !["txt", "text", "md", "mdown", "markdown", "mkd", "mdwn"].contains(
+                    (name as NSString).pathExtension.lowercased())
+            {
+                return false
+            }
+            return doc.permitsReplacement(in: editor, token: token, range: range)
+        }
+    }
+}
+
+extension TextDocument {
+    func permitsReplacement(in view: TTEditor, token: String, range: NSRange) -> Bool {
+        guard view.byteLength <= ReplacementPrefix.limit, range.location >= 0, range.length > 0,
+            range.location < view.byteLength, range.length <= view.byteLength - range.location,
+            range.length == token.utf8.count
+        else { return false }
+        let line = view.physicalLineRange(at: range.location)
+        guard line.location >= 0, range.location >= line.location, NSMaxRange(range) <= NSMaxRange(line),
+            let sample = view.replacementLine(at: range.location), sample.count == line.length,
+            sample[(range.location - line.location)..<(NSMaxRange(range) - line.location)].elementsEqual(token.utf8),
+            ReplacementPrefix.permitsLine(sample)
+        else { return false }
+        if line.location == 0 { return true }
+        if let cache = replacementPrefix, cache.lineStart == line.location, cache.epoch == loadEpoch,
+            cache.revision == editor.revision
+        {
+            return cache.eligible
+        }
+        guard let bytes = view.checkedUTF8Data, bytes.count == view.byteLength else { return false }
+        let eligible = ReplacementPrefix.permitsPrefix(bytes.prefix(line.location))
+        replacementPrefix = ReplacementPrefix(
+            lineStart: line.location, epoch: loadEpoch, revision: editor.revision, eligible: eligible)
+        return eligible
     }
 }

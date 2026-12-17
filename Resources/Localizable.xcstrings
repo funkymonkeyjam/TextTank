@@ -21027,6 +21027,28 @@
           }
         }
       }
+    },
+    "settings.replacements.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Mac text replacements in prose"
+          }
+        }
+      }
+    },
+    "settings.replacements.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a shortcut and press Space in plain text or Markdown. Saved snippet names take priority. Code, uncertain syntax and documents over 64 KiB are skipped."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

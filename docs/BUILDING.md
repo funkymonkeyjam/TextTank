@@ -254,3 +254,7 @@ After a Debug build, run scripts/test-preview-ui.sh and scripts/test-documents.s
 ## Import a Reminders list (069)
 
 After scripts/build.sh, scripts/test.sh includes ReminderChecks and AutomationControllerChecks. Set TEXTTANK_DS107_EVIDENCE to a fresh directory and run scripts/test-automation-ui.sh to inspect minimum-size import, change and denial states in light, dark and increased contrast. Injection bypasses real permission prompts and account data.
+
+## Mac text replacements (087)
+
+Run the bridge, live spelling and design settings checks against signed Debug modules. Use injected results and a private support directory. Test system substitution only in a disposable account-free guest with a known synthetic shortcut. Compare enabled and disabled typing and check restored bytes after Undo and Redo.

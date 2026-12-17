@@ -67,6 +67,7 @@ extension DocumentChecks {
 
     /// DS-20–22, DS-60–62, DS-73, DS-90, DS-97, DS-100–101, DS-107.
     @MainActor static func liveSpellingChecks() throws {
+        try systemReplacementChecks()
         let unicode = "🌿e\u{301} wrng"
         let first = NSRange(location: 0, length: 2), last = NSRange(location: 5, length: 4)
         check(
@@ -270,5 +271,87 @@ extension DocumentChecks {
         check(
             doc.liveSpelling == nil && service.requests.isEmpty, "disable after reload without checking oversized text")
         check(!service.unexpected, "live checks never request guesses, learn or ignore")
+    }
+}
+
+extension DocumentChecks {
+    /// DS-70–74, DS-97, DS-100, DS-107. Query only the app veto, never the Mac dictionary.
+    @MainActor private static func systemReplacementChecks() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var library = SnippetLibrary()
+        library.snippets = [.init(name: "Reserved", body: "synthetic")]
+        let snippets = AppStorage.url(.snippets, under: folder)
+        try library.encoded().write(to: snippets)
+        let settings = SettingsController(
+            url: AppStorage.url(.settings, under: folder), onApply: EditorSettingsApplication.apply)
+        let prior = EditorServices.current
+        var services = prior ?? EditorServices()
+        services.settingsProvider = { settings }
+        EditorServices.current = services
+        defer { EditorServices.current = prior }
+        let doc = TextDocument()
+        NSDocumentController.shared.addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+        defer { doc.close() }
+        let tab = try requireValue(doc.presentation, "087 Source tab")
+        let window = try requireValue(tab.hostWindow, "087 host window")
+        let editor = tab.activeEditor
+        try require(window.makeFirstResponder(editor), "087 Source responder")
+        check(editor.allowsSystemReplacement == nil, "087 no typing hook by default")
+        var value = settings.value
+        value.systemTextReplacements = true
+        try settings.save(value)
+        try require(
+            spinUntil("087 reserved names ready") { settings.replacementSnippets.permits("sample") },
+            "087 snippet index loads without consulting Mac replacements")
+        let allow = try requireValue(editor.allowsSystemReplacement, "087 applies to the open Source editor")
+        func eligible(_ source: String, _ token: String = "sample") -> Bool {
+            editor.text = source
+            return allow(token, NSRange(location: editor.byteLength - token.utf8.count, length: token.utf8.count))
+        }
+        check(eligible("📕 cafe\u{301} sample") && eligible("文 語", "語"), "087 Unicode prose uses UTF-8 positions")
+        check(!eligible("A reserved", "reserved"), "087 a saved snippet name wins before system lookup")
+        check(!allow("reserved", NSRange(location: Int.max, length: 8)), "087 stale range is harmless")
+        doc.noteAppliedLanguage("swift")
+        check(!eligible("sample"), "087 code language blocks plain-looking text")
+        doc.noteAppliedLanguage("markdown")
+        check(eligible("Title\r\n\r\nA sample"), "087 ordinary Markdown prose")
+        for source in [
+            "```swift\nsample", "~~~\nsample", "    sample", "\tsample", "`x sample", "[label sample",
+            "---\ntitle sample", "<pre>\nsample", "data = sample", "let x = \" sample", "| example | sample",
+            "https://example.test sample", "/*\nsample", "Here $ sample"
+        ] {
+            check(!eligible(source), "087 literal or ambiguous context stays unchanged")
+        }
+        check(
+            eligible("ABC\nsample") && !eligible("```\nsample"), "087 same-length prefix edit invalidates eligibility")
+        check(eligible("- Prose sample"), "087 regular Markdown list prose is eligible")
+        for source in ["-     sample", "1.     sample", "*     sample", "- 2.     sample"] {
+            check(!eligible(source), "087 indented list code vetoes system lookup")
+        }
+        check(!eligible(String(repeating: "a", count: 4096) + " sample"), "087 oversized line skipped")
+        let long = String(repeating: "A paragraph.\n", count: 5000)
+        check(!eligible(long + long + "sample"), "087 oversized source skipped")
+        let start = ContinuousClock.now
+        var accepted = eligible(long + "sample")
+        for _ in 0..<100 {
+            accepted = allow("sample", NSRange(location: editor.byteLength - 6, length: 6)) && accepted
+        }
+        print("TIMING 087 65,006 bytes, 101 Source policy calls \(start.duration(to: .now))")
+        check(accepted, "087 bounded long prose remains eligible")
+        settings.replacementSnippets.publishing = true
+        check(!eligible("sample"), "087 replacement pauses during snippet import")
+        settings.replacementSnippets.publishing = false
+        try Data("invalid".utf8).write(to: snippets)
+        settings.refreshReplacementSnippets()
+        check(!eligible("sample"), "087 pending or invalid snippet index fails closed")
+        value.systemTextReplacements = nil
+        try settings.save(value)
+        check(
+            editor.allowsSystemReplacement == nil && doc.replacementPrefix == nil,
+            "087 switching off retires the typing hook and context")
     }
 }

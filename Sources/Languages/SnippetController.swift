@@ -122,6 +122,8 @@ import TextTankCore
                 guard flock(directory, LOCK_EX | LOCK_NB) == 0 else {
                     throw SnippetIssue("Another copy of TextTank is saving snippets. Try Save again.")
                 }
+                // The replacement policy must also see a publication followed by a sync error.
+                defer { EditorServices.current?.settings?.refreshReplacementSnippets() }
                 try PrivateFileStore.write(
                     bytes, to: self.storage, maximumBytes: SnippetLibrary.maximumBytes,
                     temporaryPrefix: ".snippets-",

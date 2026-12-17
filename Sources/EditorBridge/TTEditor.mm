@@ -179,6 +179,8 @@ struct TTInteractionState { NSUInteger revision; sptr_t selections, anchor, care
 - (void)performReturn:(void (NS_NOESCAPE ^)(void))nativeReturn;
 - (BOOL)extendMacWordSelectionRight:(BOOL)right;
 - (BOOL)canBeginPairing;
+- (BOOL)canTypeReplacement;
+- (nullable NSString *)systemReplacementForShortcut:(NSString *)shortcut;
 - (void)performPair:(NSString *)input closer:(char)closer commit:(void (NS_NOESCAPE ^)(void))commit;
 - (TTInteractionState)interactionState;
 - (void)reportMacroStep:(TTMacroAction *)step;
@@ -307,8 +309,13 @@ static NSInteger TTInvisibleKind(uint32_t c) {
     TTFrameMousePhase _frameDown, _frameUp;
     BOOL _showsFileReferenceCaret;
     BOOL _invisibleRowsShareBudget;
+    // Only coordinates persist between events. Never cache shortcut text or expansions.
+    NSRange _typedBytes;
+    NSUInteger _typedRevision;
+    NSString *_directReplacementKey;
 }
 - (void)completeFrameDown:(NSEvent *)down up:(NSEvent *)up;
+- (void)forgetTypedBytes;
 @property(nonatomic, weak) TTEditor *editor;
 @property(nonatomic) NSRange spokenBytes;
 @property(nonatomic) BOOL showsInvisibleCharacters;
@@ -359,7 +366,16 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     }
     [self setNeedsDisplayInRect:self.visibleRect];
 }
+- (void)forgetTypedBytes {
+    _typedBytes.length = 0;
+    _directReplacementKey = nil;
+}
+- (BOOL)resignFirstResponder {
+    [self forgetTypedBytes];
+    return [super resignFirstResponder];
+}
 - (void)unmarkText {
+    [self forgetTypedBytes];
     [super unmarkText];
     [self invalidateInvisibleCharacters];
 }
@@ -539,6 +555,7 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     TTEditor *editor = self.editor;
     if (!editor) { [self dispatchNativeKey:event]; return; }
     ++_completionInputGeneration;
+    if (editor.onSnippetKey) [self forgetTypedBytes];
     if (editor.onSnippetKey && !self.hasMarkedText && !editor.completionListOpen &&
         !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
         if (event.keyCode == 48 && editor.onSnippetKey((event.modifierFlags & NSEventModifierFlagShift) ? -1 : 1)) return;
@@ -564,6 +581,24 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     const NSEventModifierFlags shortcuts = NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl;
     TTEditor *editor = self.editor;
     const NSEventModifierFlags wordModifiers = shortcuts | NSEventModifierFlagShift;
+    // Match one direct key to one committed insertText in this synchronous call.
+    // Paste, dead keys, IME, accented replacements and programmatic input must not seed a token.
+    if (editor.allowsSystemReplacement) {
+        NSString *chars = event.characters;
+        if (!(event.modifierFlags & shortcuts) && chars.length && chars.length <= 8 &&
+            !self.hasMarkedText && [editor canTypeReplacement] &&
+            !(editor.autoPairEnabled && TTPairCloser(chars)) &&
+            [chars rangeOfComposedCharacterSequenceAtIndex:0].length == chars.length &&
+            [chars rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound &&
+            [chars rangeOfCharacterFromSet:NSCharacterSet.illegalCharacterSet].location == NSNotFound &&
+            !([chars characterAtIndex:0] >= 0xf700 && [chars characterAtIndex:0] <= 0xf8ff)) {
+            _directReplacementKey = chars;
+            @try { [super keyDown:event]; }
+            @finally { if (_directReplacementKey) [self forgetTypedBytes]; }
+            return;
+        }
+        [self forgetTypedBytes];
+    }
     if ((key == '\r' || key == NSEnterCharacter) && (event.modifierFlags & wordModifiers) == NSEventModifierFlagControl &&
         !self.hasMarkedText && !editor.completionListOpen && [self accessibilityPerformShowMenu]) return;
     if ((key == NSRightArrowFunctionKey || key == NSLeftArrowFunctionKey) &&
@@ -588,6 +623,7 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     [editor performNativeMacroInput:^{ [self dispatchNativeText:text replacementRange:replacement]; }];
 }
 - (void)paste:(id)sender {
+    [self forgetTypedBytes];
     TTEditor *editor = self.editor;
     if (editor && !editor.readOnly && !self.hasMarkedText && editor.headingLinkForPaste) {
         NSString *link = editor.headingLinkForPaste();
@@ -598,7 +634,53 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     }
     [super paste:sender];
 }
+static bool TTTokenBoundary(sptr_t byte) {
+    return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
+}
+static constexpr NSUInteger TTShortcutByteLimit = 128;
+- (BOOL)expandTypedBytes:(NSRange)span revision:(NSUInteger)revision {
+    TTEditor *editor = self.editor;
+    auto policy = editor.allowsSystemReplacement;
+    const NSUInteger end = NSMaxRange(span);
+    if (!policy || !span.length || span.length > TTShortcutByteLimit ||
+        (end < (NSUInteger)editor.byteLength && !TTTokenBoundary([self.owner message:SCI_GETCHARAT wParam:end]))) return NO;
+    char bytes[TTShortcutByteLimit+1];
+    Sci_TextRangeFull range = {{(sptr_t)span.location, (sptr_t)end}, bytes};
+    if ([self.owner message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != (sptr_t)span.length) return NO;
+    NSString *shortcut = TTStringFromUTF8(bytes, span.length);
+    if (!policy(shortcut, span)) return NO;
+    NSString *expanded = [editor systemReplacementForShortcut:shortcut];
+    if (!expanded.length || expanded.length > 4096 || [expanded lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096 ||
+        [expanded isEqualToString:shortcut] || [expanded rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound ||
+        [expanded rangeOfString:@"\0"].location != NSNotFound) return NO;
+    if (editor.allowsSystemReplacement != policy || ![editor canTypeReplacement] || self.hasMarkedText ||
+        editor.selectionCaret != (NSInteger)end || editor.revision != revision) return NO;
+    TTByteRange *target = [[TTByteRange alloc] initWithLocation:span.location length:span.length];
+    return [editor replaceRanges:@[target] withTexts:@[[expanded stringByAppendingString:@" "]] expectedRevision:revision];
+}
 - (void)dispatchNativeText:(id)text replacementRange:(NSRange)replacement {
+    NSString *key = _directReplacementKey;
+    NSRange span = _typedBytes;
+    [self forgetTypedBytes];
+    TTEditor *editor = self.editor;
+    if (key && replacement.location == NSNotFound && !replacement.length && !self.hasMarkedText &&
+        [text isKindOfClass:NSString.class] && [key isEqualToString:text] && [editor canTypeReplacement]) {
+        const NSUInteger revision = editor.revision, caret = editor.selectionCaret;
+        if (!span.length || revision != _typedRevision || NSMaxRange(span) != caret) span = NSMakeRange(caret, 0);
+        if ([key isEqualToString:@" "]) {
+            if ([self expandTypedBytes:span revision:revision]) return;
+        } else if ((span.length || !caret || TTTokenBoundary([self.owner message:SCI_GETCHARAT wParam:caret-1])) &&
+                   [key rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location == NSNotFound) {
+            [super insertText:text replacementRange:replacement];
+            span.length += [key lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+            if (span.length <= TTShortcutByteLimit && editor.revision == revision + 1 &&
+                editor.selectionCaret == (NSInteger)NSMaxRange(span) && editor.allowsSystemReplacement) {
+                _typedBytes = span;
+                _typedRevision = editor.revision;
+            }
+            return;
+        }
+    }
     NSString *plain = [text isKindOfClass:NSAttributedString.class] ? [text string] : text;
     if (_directPairKey && replacement.location == NSNotFound && !self.hasMarkedText &&
         [_directPairKey isEqual:plain] && self.editor) {
@@ -742,6 +824,7 @@ static constexpr NSInteger TTAutomaticBidiDirection = 3;
     if (menu) [NSMenu popUpContextMenu:menu withEvent:event forView:self];
 }
 - (void)mouseDown:(NSEvent *)event {
+    [self forgetTypedBytes];
     if (event.modifierFlags & NSEventModifierFlagControl) {
         [self rightMouseDown:event];
     } else {
@@ -2372,9 +2455,16 @@ static constexpr int TTNamedHistoryBase = 0x54540000;
     return NSMakeRange(start, end - start);
 }
 - (NSData *)historyLineSampleAtByte:(NSInteger)position {
+    return [self boundedLineAtByte:position limit:512];
+}
+- (NSData *)replacementLineAtByte:(NSInteger)position {
+    if (position < 0 || position > self.byteLength) return nil;
+    return [self boundedLineAtByte:position limit:4096];
+}
+- (NSData *)boundedLineAtByte:(NSInteger)position limit:(NSUInteger)limit {
     const auto line = [self physicalLineRangeAtByte:position];
-    if (!line.length || line.length > 512) return nil;
-    char bytes[513];
+    char bytes[4097];
+    if (!line.length || line.length > limit || line.length >= sizeof(bytes)) return nil;
     Sci_TextRangeFull range = {{(Sci_Position)line.location, (Sci_Position)NSMaxRange(line)}, bytes};
     if ([_engine message:SCI_GETTEXTRANGEFULL wParam:0 lParam:(sptr_t)&range] != (sptr_t)line.length) return nil;
     return [NSData dataWithBytes:bytes length:line.length];
@@ -4414,6 +4504,28 @@ static sptr_t TTMacWordDestination(ScintillaView *engine, sptr_t caret, bool rig
     [_engine message:SCI_SCROLLCARET];
     [self noteStateChange];
     return YES;
+}
+- (void)setAllowsSystemReplacement:(BOOL (^)(NSString *, NSRange))policy {
+    if (!policy) [(TTContentView *)_engine.content forgetTypedBytes];
+    _allowsSystemReplacement = [policy copy];
+}
+- (BOOL)canTypeReplacement {
+    return !TTWatchMacroMessages && !_macroRecording && !_onSnippetKey && !_onSnippetEdit && !_comparisonPresentation &&
+        !self.readOnly && !self.completionListOpen && self.selectionCount == 1 && self.selectionAnchor == self.selectionCaret &&
+        ![_engine message:SCI_GETOVERTYPE] && [_engine message:SCI_GETSELECTIONMODE] == SC_SEL_STREAM &&
+        ![_engine message:SCI_GETSELECTIONNCARETVIRTUALSPACE wParam:0] && ![_engine message:SCI_GETSELECTIONNANCHORVIRTUALSPACE wParam:0];
+}
+- (NSString *)systemReplacementForShortcut:(NSString *)shortcut {
+    // Nil options use the Mac's substitutions. Never fetch the user's entire shortcut dictionary.
+    NSSpellChecker *checker = NSSpellChecker.sharedSpellChecker;
+    const NSInteger tag = [NSSpellChecker uniqueSpellDocumentTag];
+    NSRange whole = NSMakeRange(0, shortcut.length);
+    NSArray<NSTextCheckingResult *> *matches = [checker checkString:shortcut range:whole types:NSTextCheckingTypeReplacement
+        options:nil inSpellDocumentWithTag:tag orthography:NULL wordCount:NULL];
+    [checker closeSpellDocumentWithTag:tag];
+    NSTextCheckingResult *result = matches.firstObject;
+    return matches.count == 1 && result.resultType == NSTextCheckingTypeReplacement && NSEqualRanges(result.range, whole)
+        ? result.replacementString : nil;
 }
 - (BOOL)canBeginPairing { return _autoPairEnabled && ![_engine message:SCI_AUTOCACTIVE]; }
 // Scintilla inserts at each caret from right to left. Its insert-check and actual insertion

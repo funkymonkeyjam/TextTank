@@ -165,6 +165,8 @@ __attribute__((objc_subclassing_restricted))
 - (NSInteger)historyColumnAtByte:(NSInteger)position NS_SWIFT_NAME(historyColumn(at:));
 - (NSRange)physicalLineRangeAtByte:(NSInteger)position NS_SWIFT_NAME(physicalLineRange(at:));
 - (nullable NSData *)historyLineSampleAtByte:(NSInteger)position NS_SWIFT_NAME(historyLineSample(at:));
+/// Nonempty physical line for checking prose at a typed token, limited to 4096 bytes without EOL.
+- (nullable NSData *)replacementLineAtByte:(NSInteger)position NS_SWIFT_NAME(replacementLine(at:));
 /// Tests physical line content in bytes, excluding CR and LF, without copying the text.
 - (BOOL)hasLineLongerThan:(NSUInteger)limit;
 /// Length of the document in UTF-8 bytes, without copying it.
@@ -464,6 +466,10 @@ __attribute__((objc_subclassing_restricted))
 @property(nonatomic, copy, nullable) BOOL (^allowsFileReferenceDrop)(void);
 @property(nonatomic, copy, nullable) void (^reviewFileReferenceDrop)(NSURL *file, NSInteger byte);
 @property(nonatomic, copy, nullable) void (^onWordTyped)(void);
+/// Nil disables Mac text replacements. Called before any system lookup for a directly
+/// typed token terminated by Space. Check prose and snippet priority without editing.
+/// The range is in UTF-8 bytes in this editor, not AppKit's UTF-16 coordinates.
+@property(nonatomic, copy, nullable) BOOL (^allowsSystemReplacement)(NSString *shortcut, NSRange utf8Range);
 /// Active snippet only: +1 Tab, -1 Backtab, 0 Escape. NO keeps ordinary editor routing.
 @property(nonatomic, copy, nullable) BOOL (^onSnippetKey)(NSInteger direction);
 @property(nonatomic, copy, nullable) void (^onSnippetEdit)(NSInteger start, NSInteger removed, NSInteger inserted, BOOL undoOrRedo);

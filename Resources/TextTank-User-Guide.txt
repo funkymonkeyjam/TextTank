@@ -577,3 +577,9 @@ Choose Tools → Automations → Import a Reminders List… and review the acces
 Nothing is included at first. Use the arrow keys to browse and Space or Include This Reminder to change one row. Check the Markdown source below. Backslashes keep punctuation and @due text literal. Completed items use [x]. Blank, multiline and unsupported titles are skipped. Cancel discards the review.
 
 Create Draft checks the list again and opens just your choices in an unsaved Markdown tab. Recovery may store this text on your Mac. Import never sends updates to Reminders. If the list changed, start again with Show Lists. Limits are 256 lists, 512 reminders in a list, 4 KiB per title and 256 KiB of titles in total.
+
+Use Mac text replacements
+
+In Settings → Editing, turn on Use Mac text replacements in prose. It starts off. Type a complete shortcut in Source and press Space. A matching Mac replacement and the space replace the shortcut in one edit. Undo restores the typed shortcut. The expanded text becomes part of your document and may be stored in recovery. This setting leaves your Mac shortcuts unchanged.
+
+TextTank gives saved snippet names priority. Paste, marked input, completion, active snippet fields, macros and multiple carets skip expansion. Use ordinary plain text or Markdown, up to 64 KiB with lines up to 4 KiB. TextTank skips ambiguous syntax, including some prose after code fences, as well as shortcuts over 128 UTF-8 bytes and multiline or long replacements.

@@ -326,6 +326,7 @@ import AppKit
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         startForegroundInterfaceIfNeeded()
+        if settings.value.systemTextReplacements == true { settings.refreshReplacementSnippets() }
         let front = currentDocument
         front?.externalFile.setApplicationActive(true)
         front?.externalFile.check(prioritized: true)

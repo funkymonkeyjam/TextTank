@@ -1280,6 +1280,110 @@ static void pressPairKey(TTEditor *editor, NSString *characters, unsigned short 
         windowNumber:0 context:nil characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:keyCode];
     [engine.content keyDown:event];
 }
+// Keep native checks independent of the Mac's actual shortcuts. The test subclass
+// returns a synthetic checker response only after the normal typing and policy gates.
+@interface TTReplacementProbe : TTEditor
+@property(nonatomic, copy) NSString *reply;
+@property(nonatomic) NSUInteger lookups;
+@end
+@implementation TTReplacementProbe
+- (NSString *)systemReplacementForShortcut:(NSString *)shortcut {
+    ++_lookups;
+    return [shortcut isEqualToString:@"omw"] ? self.reply : nil;
+}
+@end
+
+static void systemReplacementChecks() {
+    TTReplacementProbe *editor = [[TTReplacementProbe alloc] initWithFrame:NSMakeRect(0,0,500,200)];
+    ScintillaView *engine = (ScintillaView *)editor.subviews.firstObject;
+    auto reset = [&](NSString *prefix) {
+        editor.text = prefix;
+        [editor setSelectionAnchor:editor.byteLength caret:editor.byteLength];
+        [editor resetUndoHistory];
+        editor.lookups = 0;
+    };
+    auto typeToken = [&] {
+        pressPairKey(editor, @"o", 31);
+        pressPairKey(editor, @"m", 46);
+        pressPairKey(editor, @"w", 13);
+    };
+    auto space = [&] { pressPairKey(editor, @" ", 49); };
+    auto typeAll = [&] { typeToken(); space(); };
+    NSString *prefix = @"👩🏽‍💻 Cafe\u0301\r\n雪 ";
+    NSString *reply = @"出発 🚲 e\u0301";
+    editor.reply = reply;
+    typeAll();
+    check(!editor.allowsSystemReplacement && editor.lookups == 0 && [editor.text isEqual:@"omw "],
+          "087 default off leaves direct typing intact");
+    __block NSRange requested = NSMakeRange(NSNotFound,0);
+    __block BOOL permitted = YES;
+    auto policy = ^BOOL(NSString *token, NSRange range) {
+        requested = range;
+        return permitted && [token isEqualToString:@"omw"];
+    };
+    editor.allowsSystemReplacement = policy;
+    reset(prefix); typeToken();
+    check(editor.lookups == 0, "087 no system lookup while the token is being typed");
+    NSData *before = editor.checkedUTF8Data;
+    NSUInteger offset = [prefix lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    space();
+    NSData *after = [[NSString stringWithFormat:@"%@%@ ",prefix,reply] dataUsingEncoding:NSUTF8StringEncoding];
+    check(editor.lookups == 1 && NSEqualRanges(requested,NSMakeRange(offset,3)) &&
+          [editor.checkedUTF8Data isEqual:after] && editor.selectionCaret == (NSInteger)after.length &&
+          editor.selectionAnchor == editor.selectionCaret, "087 exact UTF-8 token, Unicode expansion and single caret");
+    check([editor executeCommand:@"undo"] && [editor.checkedUTF8Data isEqual:before] && editor.lookups == 1,
+          "087 one Undo restores the original shortcut");
+    check([editor executeCommand:@"redo"] && [editor.checkedUTF8Data isEqual:after] && editor.lookups == 1,
+          "087 Redo restores the same bytes without querying again");
+    reset(@""); permitted = NO; typeAll(); permitted = YES;
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 policy veto precedes the system query");
+    reset(@""); typeToken(); editor.allowsSystemReplacement = nil; editor.allowsSystemReplacement = policy; space();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 disabling forgets prior typing");
+    reset(@""); [engine.content insertText:@"omw" replacementRange:NSMakeRange(NSNotFound,0)]; space();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 programmatic token plus typed space remains literal");
+    reset(@""); typeToken(); [engine.content insertText:@" " replacementRange:NSMakeRange(NSNotFound,0)];
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 programmatic space cannot expand a typed token");
+    reset(@""); editor.headingLinkForPaste = ^{ return @"omw"; };
+    [engine.content tryToPerform:@selector(paste:) with:nil]; editor.headingLinkForPaste = nil; space();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 heading Paste remains literal without clipboard access");
+    reset(@""); [engine.content setMarkedText:@"に" selectedRange:NSMakeRange(1,0) replacementRange:NSMakeRange(NSNotFound,0)];
+    check(engine.content.hasMarkedText, "087 Japanese composition is marked before commit");
+    [engine.content insertText:@"日本語 omw" replacementRange:NSMakeRange(NSNotFound,0)]; space();
+    check(!editor.lookups && [editor.text isEqual:@"日本語 omw "], "087 composition commit does not seed a shortcut");
+    reset(@""); editor.onSnippetKey = ^BOOL(NSInteger direction) { return NO; }; typeAll(); editor.onSnippetKey = nil;
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 active snippet fields take priority");
+    reset(@""); [editor startRecording]; typeAll(); [editor stopRecording];
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 recording never queries text replacements");
+    reset(@""); [editor executeMacroStep:[TTMacroAction insertText:@"omw"]]; space();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 macro playback cannot seed expansion");
+    reset(@"old"); [editor setSelectionAnchor:3 caret:0]; typeAll();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 typing over a selection stays native");
+    reset(@"\n"); [editor setSelectionRanges:@[S(0,0),S(1,1)]]; typeAll();
+    check(!editor.lookups && [editor.text isEqual:@"omw \nomw "] && editor.selectionCount == 2,
+          "087 multiple carets remain independent and literal");
+    reset(@""); typeToken(); [editor showCompletions:@[@"omwa",@"omwb"]];
+    check(editor.completionListOpen, "087 native completion is open");
+    space(); [engine message:SCI_AUTOCCANCEL];
+    check(!editor.lookups, "087 completion keystrokes cannot trigger expansion");
+    reset(@""); typeToken(); editor.readOnly = YES; space(); editor.readOnly = NO;
+    check(!editor.lookups && [editor.text isEqual:@"omw"], "087 read-only text remains untouched");
+    reset(@"tail"); [editor setSelectionAnchor:0 caret:0]; typeAll();
+    check(!editor.lookups && [editor.text isEqual:@"omw tail"], "087 no expansion inside a word");
+    reset(@""); typeToken(); [editor replaceSelection:@"w"]; [editor executeCommand:@"undo"]; space();
+    check(!editor.lookups && [editor.text isEqual:@"omw "], "087 intervening edits invalidate typing even at the same caret");
+    for (NSString *bad in @[@"", @"x\ny", @"x\0y", [@"" stringByPaddingToLength:2048 withString:@"雪" startingAtIndex:0]]) {
+        reset(@""); editor.reply = bad; typeAll();
+        check(editor.lookups == 1 && [editor.text isEqual:@"omw "], "087 invalid or oversized expansion falls back to ordinary typing");
+    }
+    NSString *line = [@"" stringByPaddingToLength:4096 withString:@"a" startingAtIndex:0];
+    reset([line stringByAppendingString:@"\r\nx"]);
+    check([editor replacementLineAtByte:0].length == 4096 && ![editor historyLineSampleAtByte:0] &&
+          [editor replacementLineAtByte:4098].length == 1, "087 physical line bound preserves history and CRLF");
+    reset([line stringByAppendingString:@"x"]);
+    check(![editor replacementLineAtByte:0] && ![editor replacementLineAtByte:-1] &&
+          ![editor replacementLineAtByte:4098], "087 oversized or invalid line context fails closed");
+}
+
 static void autoPairChecks() {
     TTEditor *ed = [[TTEditor alloc] initWithFrame:NSMakeRect(0,0,500,180)];
     check(!ed.autoPairEnabled, "Auto-Pair starts off for a newly created editor");
@@ -1408,6 +1512,7 @@ int main(int argc, char **argv) {
         ttchecks::section("Editor pointer tracking lifetime", editorPointerTrackingLifetime);
         ttchecks::section("Native composition and accents", compositionChecks);
         ttchecks::section("direct character pairing", autoPairChecks);
+        ttchecks::section("System text replacements", systemReplacementChecks);
         ttchecks::section("Return indentation", returnIndentChecks);
         ttchecks::section("Current line and indentation guides", currentLineAndGuideChecks);
         ttchecks::section("Paragraph focus in Source", paragraphFocusChecks);

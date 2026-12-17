@@ -285,6 +285,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     }
     /// Per-view wiring shared by the primary view and a clone.
     private func wire(_ editor: TTEditor) {
+        configureSystemReplacements(
+            editor, enabled: EditorServices.current?.settings?.value.systemTextReplacements == true)
         editor.selectionServiceRequest = { [weak self, weak editor] receivesText in
             guard let self, let editor, self.activeEditor === editor else { return nil }
             return SourceServiceRequest(self, receivesText: receivesText)

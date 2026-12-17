@@ -20,6 +20,12 @@ extension EditorSettings {
 
 @MainActor final class SettingsController: NSObject, NSMenuItemValidation {
     private var backing: SettingsStore
+    let replacementSnippets = ReplacementSnippetNames()
+    func refreshReplacementSnippets() {
+        replacementSnippets.refresh(
+            from: value.systemTextReplacements == true
+                ? AppStorage.url(.snippets, under: url.deletingLastPathComponent()) : nil)
+    }
     /// The store, told which commands the menu bar has now before it checks or writes anything.
     /// Reading a value does not need that and goes to `backing`.
     fileprivate var store: SettingsStore {
@@ -207,6 +213,7 @@ extension EditorSettings {
     var onCaptureChange: (() -> Void)?
     /// The composition root applies this synchronous change to open documents and menus.
     func apply(replacing previous: EditorSettings? = nil) {
+        if previous?.systemTextReplacements != value.systemTextReplacements { refreshReplacementSnippets() }
         onApply(value, previous)
         if previous == nil || previous?.showCapture != value.showCapture { onCaptureChange?() }
     }
@@ -857,6 +864,21 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         toggleRow(
             "settings.wordSuggestions", .editing, "Suggest words as I type", keywords: ["completion", "suggestions"],
             \.wordSuggestions, default: false)
+        // DS-70–74, DS-85, DS-97, DS-107. This choice never changes System Settings.
+        let replacements = toggleRow(
+            "settings.systemTextReplacements", .editing,
+            Strings.text("settings.replacements.title", "Use Mac text replacements in prose"),
+            keywords: ["substitutions", "shortcuts", "macOS", "typing", "snippets", "space", "markdown"],
+            \.systemTextReplacements, default: false)
+        if let box = replacements.view.arrangedSubviews.first as? NSButton {
+            box.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+            let help = Strings.text(
+                "settings.replacements.help",
+                "Type a shortcut and press Space in plain text or Markdown. Saved snippet names take priority. Code, uncertain syntax and documents over 64 KiB are skipped."
+            )
+            box.toolTip = help
+            box.setAccessibilityHelp(help)
+        }
         addRow(
             "settings.wrap", .editing, "Wrap lines", keywords: ["word wrap", "soft wrap", "long lines"],
             views: [wrap], differs: { $0.wrap != standard.wrap },
