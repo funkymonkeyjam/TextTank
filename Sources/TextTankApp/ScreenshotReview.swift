@@ -115,15 +115,30 @@ extension EditorWindowController {
 /// One sheet owns one task. Corrections have their own Undo stack and never change the original crops.
 @MainActor final class ScreenshotReview: NSObject, NSTextViewDelegate {
     private weak var owner: EditorWindowController?
-    private let target: PasteInsertion
+    @MainActor private enum Destination {
+        case insertion(PasteInsertion)
+        case draft(ScanSource)
+
+        var isCurrent: Bool {
+            switch self {
+            case .insertion(let target): target.isCurrent
+            case .draft(let source): source.current
+            }
+        }
+        var newline: String {
+            switch self {
+            case .insertion(let target): target.newline
+            case .draft: "\n"
+            }
+        }
+    }
+    private let target: Destination
     private let replacing: Bool
     private var job: Task<Void, Never>?
     private var result: ScreenshotReading?
     private var index = 0
     private let reviewUndo = UndoManager()
-    private let form = FormPanel(
-        title: Strings.text("screenshot.title", "Extract Screenshot Text"), identifier: "screenshot.review",
-        size: NSSize(width: 670, height: 530))
+    private let form: FormPanel
     private let caption = NSTextField(wrappingLabelWithString: "")
     private let location = NSTextField(labelWithString: "")
     private let original = NSTextField(labelWithString: "")
@@ -143,8 +158,21 @@ extension EditorWindowController {
 
     init(_ owner: EditorWindowController, target: PasteInsertion) {
         self.owner = owner
-        self.target = target
+        self.target = .insertion(target)
+        form = FormPanel(
+            title: Strings.text("screenshot.title", "Extract Screenshot Text"), identifier: "screenshot.review",
+            size: NSSize(width: 670, height: 530))
         replacing = owner.activeEditor.selectionStart != owner.activeEditor.selectionEnd
+        super.init()
+    }
+
+    init(_ owner: EditorWindowController, scan: ScanSource) {
+        self.owner = owner
+        target = .draft(scan)
+        replacing = false
+        form = FormPanel(
+            title: Strings.text("scan.review", "Review Scanned Text"), identifier: "scan.review",
+            size: NSSize(width: 670, height: 530))
         super.init()
     }
 
@@ -231,9 +259,14 @@ extension EditorWindowController {
         {
             [weak self] in self?.form.close()
         }
-        let title =
-            replacing
-            ? Strings.text("excerpts.replace", "Replace Selection") : Strings.text("excerpts.insert", "Insert")
+        let title: String
+        switch target {
+        case .draft: title = Strings.text("translation.draft", "New Draft")
+        case .insertion:
+            title =
+                replacing
+                ? Strings.text("excerpts.replace", "Replace Selection") : Strings.text("excerpts.insert", "Insert")
+        }
         let insert = form.button(title, identifier: "screenshot.insert") { [weak self] in self?.commit() }
         insert.isEnabled = false
         self.cancel = cancel
@@ -242,6 +275,9 @@ extension EditorWindowController {
         form.cycleTab(through: [cancel])
         form.onClose = { [weak self, weak parent, weak editor = owner?.activeEditor] in
             self?.job?.cancel()
+            if let self, case .draft = self.target {
+                NotificationCenter.default.removeObserver(self, name: nil, object: self.reviewUndo)
+            }
             guard let owner = self?.owner, let parent, let editor, owner.isPresented, owner.isActiveTab,
                 owner.activeEditor === editor, editor.window === parent, owner.viewMode != .preview,
                 EditorLifetime.isOpen(editor), parent.attachedSheet == nil
@@ -283,9 +319,19 @@ extension EditorWindowController {
                 : Strings.text(
                     "screenshot.review",
                     "Check the text before inserting it. Names, numbers and commands can be misread.")
+            if case .draft = target, !reading.usedFastRecognition {
+                caption.stringValue = Strings.text(
+                    "scan.check", "Check the text before creating a draft. Handwriting and numbers can be misread.")
+            }
             text.string = reading.lines.map(\.text).joined(separator: "\n")
             text.isEditable = true
             text.allowsUndo = true
+            if case .draft = target {
+                for name in [NSNotification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                    NotificationCenter.default.addObserver(
+                        self, selector: #selector(scanHistoryChanged(_:)), name: name, object: self.reviewUndo)
+                }
+            }
             whole.isEnabled = true
             if let cancel, let insert {
                 form.cycleTab(through: [whole, previous, next, crop, original, text, cancel, insert])
@@ -374,10 +420,21 @@ extension EditorWindowController {
 
     func textDidChange(_ notification: Notification) { updateInsert() }
 
+    // A local Undo or Redo can restore the field without refreshing New Draft through textDidChange.
+    @objc private func scanHistoryChanged(_ notification: Notification) {
+        guard form.acceptsActions, form.window.sheetParent != nil else { return }
+        updateInsert()
+    }
+
     private enum CorrectionError: LocalizedError {
-        case tooLong, invalid, stale
+        case tooLong, invalid, stale, invalidDraft, staleScan
         var errorDescription: String? {
             switch self {
+            case .invalidDraft:
+                Strings.text(
+                    "scan.invalidDraft", "Finish entering the text and remove null characters before creating a draft.")
+            case .staleScan:
+                ScanPage.Failure.stale.localizedDescription
             case .tooLong:
                 Strings.text(
                     "screenshot.limit",
@@ -402,13 +459,18 @@ extension EditorWindowController {
         guard result != nil else { return }
         guard target.isCurrent, owner?.screenshotSourceAvailable == true else {
             insert?.isEnabled = false
-            if form.validation.stringValue != CorrectionError.stale.localizedDescription {
-                form.showValidation(CorrectionError.stale)
+            let issue: CorrectionError
+            if case .draft = target { issue = .staleScan } else { issue = .stale }
+            if form.validation.stringValue != issue.localizedDescription {
+                form.showValidation(issue)
             }
             return
         }
         form.clearValidation()
-        insert?.isEnabled = !text.string.isEmpty
+        switch target {
+        case .insertion: insert?.isEnabled = !text.string.isEmpty
+        case .draft: insert?.isEnabled = !text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     private func commit() {
@@ -420,7 +482,11 @@ extension EditorWindowController {
             return
         }
         guard !text.hasMarkedText(), !text.string.isEmpty, !text.string.utf8.contains(0) else {
-            form.showValidation(CorrectionError.invalid)
+            if case .draft = target {
+                form.showValidation(CorrectionError.invalidDraft)
+            } else {
+                form.showValidation(CorrectionError.invalid)
+            }
             return
         }
         let value = output
@@ -431,9 +497,26 @@ extension EditorWindowController {
             form.showValidation(CorrectionError.tooLong)
             return
         }
-        do {
-            try target.apply(value, undo: Strings.text("screenshot.undo", "Insert Screenshot Text"))
+        switch target {
+        case .insertion(let insertion):
+            do {
+                try insertion.apply(value, undo: Strings.text("screenshot.undo", "Insert Screenshot Text"))
+                form.close()
+            } catch { form.showValidation(error) }
+        case .draft(let source):
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                updateInsert()
+                return
+            }
             form.close()
-        } catch { form.showValidation(error) }
+            guard source.current, parent.attachedSheet == nil, NSApp.modalWindow == nil else {
+                owner.showTransientStatus(FormFailure.documentChanged.localizedDescription)
+                return
+            }
+            DocumentFactory.makeUntitled(populate: { doc in
+                doc.editor.text = value
+                doc.editor.setLineEndingMode(LineEnding.lf.nativeMode)
+            })
+        }
     }
 }

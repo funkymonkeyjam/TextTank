@@ -86,6 +86,9 @@ extension AppDelegate {
         document.addItem(
             title: Strings.text("portable.command", "Export Standalone HTML…"),
             action: #selector(EditorWindowController.exportStandaloneHTML(_:)))
+        document.addItem(
+            title: Strings.text("scan.command", "Scan from iPhone…"),
+            action: #selector(EditorWindowController.scanPage(_:)))
         file.addItem(title: "Save Copy…", action: #selector(TextDocument.saveCopy(_:)))
         file.addItem(
             title: "Append Selection to File…", action: #selector(EditorWindowController.appendSelectionToFile(_:)))

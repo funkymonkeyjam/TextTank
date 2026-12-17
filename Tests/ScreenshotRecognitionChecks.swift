@@ -2,6 +2,7 @@
 import AppKit
 import CoreText
 import ImageIO
+import PDFKit
 @testable import TextTankRuntime
 
 @MainActor enum ScreenshotRecognitionChecks {
@@ -10,6 +11,7 @@ import ImageIO
 
     static func run(root: URL) throws {
         try reviewLimits()
+        try scanLimits()
         let folder = root.appendingPathComponent("screenshot-recognition", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("sample.png")
@@ -154,5 +156,72 @@ import ImageIO
         for _ in 0..<frames { CGImageDestinationAddImage(destination, image, metadata as CFDictionary) }
         try require(CGImageDestinationFinalize(destination), "076 encode fixture")
         return data as Data
+    }
+
+    // Synthetic one-page scan. Keep the rotated PDF metadata separate from the raster's orientation.
+    static func scanFixture(pages: Int = 1, rotation: Int = 0, repeatDraw: Bool = false, overlay: Bool = false) throws
+        -> Data
+    {
+        let contextImage = try requireValue(
+            CGContext(
+                data: nil, width: 960, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+            "077 marker context")
+        contextImage.draw(try fixture(), in: CGRect(x: 0, y: 0, width: 960, height: 240))
+        contextImage.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        contextImage.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        let pixels = try requireValue(contextImage.makeImage(), "077 asymmetric raster")
+        let data = NSMutableData()
+        let consumer = try requireValue(CGDataConsumer(data: data), "077 PDF consumer")
+        var rect = CGRect(x: 0, y: 0, width: 480, height: 120)
+        let context = try requireValue(CGContext(consumer: consumer, mediaBox: &rect, nil), "077 PDF context")
+        for _ in 0..<pages {
+            context.beginPDFPage(nil)
+            context.draw(pixels, in: rect)
+            if repeatDraw { context.draw(pixels, in: rect) }
+            if overlay { context.fill(CGRect(x: 10, y: 0, width: 4, height: 6)) }
+            context.endPDFPage()
+        }
+        context.closePDF()
+        if rotation == 0 { return data as Data }
+        let pdf = try requireValue(PDFDocument(data: data as Data), "077 PDF fixture")
+        let page = try requireValue(pdf.page(at: 0), "077 fixture page")
+        page.rotation = rotation
+        return try requireValue(pdf.dataRepresentation(), "077 rotated fixture")
+    }
+
+    private static func scanLimits() throws {
+        let page = try scanFixture()
+        let pixels = try ScanPage.render(page)
+        check(pixels.width == 1440 && pixels.height == 360, "077 single page rendered at bounded size")
+        let rotated = try ScanPage.render(scanFixture(rotation: 90))
+        check(rotated.width == 360 && rotated.height == 1440, "077 rotation swaps page axes")
+        for (angle, corner) in [(0, 3), (90, 0), (180, 1), (270, 2)] {
+            let image = try ScanPage.render(scanFixture(rotation: angle))
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let x = image.width - 10, y = image.height - 10
+            let dark = [(10, 10), (x, 10), (x, y), (10, y)].enumerated().compactMap { index, point -> Int? in
+                guard let color = bitmap.colorAt(x: point.0, y: point.1)?.usingColorSpace(.deviceRGB) else {
+                    return nil
+                }
+                return color.redComponent < 0.2 ? index : nil
+            }
+            check(dark == [corner], "077 marker follows clockwise rotation \(angle) observed \(dark)")
+        }
+        rejects("077 repeated PDF image draw refused", expecting: ScanPage.Failure.invalid) {
+            _ = try ScanPage.render(scanFixture(repeatDraw: true))
+        }
+        rejects("077 unsupported PDF vector overlay refused", expecting: ScanPage.Failure.invalid) {
+            _ = try ScanPage.render(scanFixture(overlay: true))
+        }
+        rejects("077 no silent truncation of a two-page scan", expecting: ScanPage.Failure.invalid) {
+            _ = try ScanPage.render(scanFixture(pages: 2))
+        }
+        rejects("077 malformed data rejected", expecting: ScanPage.Failure.invalid) {
+            _ = try ScanPage.render(Data("%PDF-broken".utf8))
+        }
+        rejects("077 PDF input budget", expecting: ScanPage.Failure.invalid) {
+            _ = try ScanPage.render(page + Data(count: ScreenshotRecognition.maximumBytes))
+        }
     }
 }

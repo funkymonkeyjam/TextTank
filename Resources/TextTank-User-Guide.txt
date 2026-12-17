@@ -564,3 +564,8 @@ Suggest a Title
 In an untitled plain text or Markdown draft up to 128 KiB, select one passage in Source (up to 4,096 UTF-8 bytes). Choose File → Document → Suggest a Title…. First Heading uses the first complete Markdown heading in the selection. Generate asks Apple Intelligence on this Mac. You can always type a name instead.
 
 Check the name for mistakes and private details. File names may sync. Leave off the extension shown beside the name. Use Name suggests the name once, when you next open Save. Press Command-S to choose where to save and check for existing files. Cancelling Save clears the suggestion. Your text stays unchanged.
+
+Scanning one page from an iPhone
+In Source, choose File → Document → Scan from iPhone… and click Choose Device. Choose Scan Documents for your nearby iPhone. Use Wi-Fi and Bluetooth on both devices and sign in to the same Apple Account with two-factor authentication. If no device appears or the transfer stops, cancel and try again.
+Scan one page and tap Save on the phone. TextTank accepts a single PDF page up to 16 MiB. Complex scans and large images may be refused. It reads the page on this Mac and does not save the image. Stop or Cancel discards the review.
+Compare the recognized lines with the image and correct mistakes. Quick recognition can omit spaces. Check names, handwriting and numbers carefully. Choose New Draft to keep just the corrected text, up to 256 lines and 64 KiB of UTF-8. The untitled draft uses normal recovery. Your original document stays open.

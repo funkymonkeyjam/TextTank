@@ -386,6 +386,7 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         Checks.section("Paste with a Preview") { try pasteWithPreview(root: root, listener: listener) }
         Checks.section("Screenshot recognition") { try ScreenshotRecognitionChecks.run(root: root) }
         Checks.section("Photo table review") { try photoTableReview(root: root) }
+        Checks.section("Continuity Camera simulation") { try scanFromPhone(root: root) }
         Checks.section("Screenshot review") { try screenshotReview(root: root) }
         Checks.section("Collect and review excerpts") { try collectExcerpts(root: root) }
         Checks.section("Drop as a Reference") { try dropAsReference(root: root) }
@@ -1214,6 +1215,187 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         check(editor.utf8Data == Data("ABC Code\tQty\tPrice\r\n0007\t\t19,50\r\n".utf8), "078 edited TSV inserted")
         editor.executeCommand(undo)
         check(editor.utf8Data == Data(original.utf8), "078 one Undo restores selection bytes")
+    }
+
+    private static func scanFromPhone(root: URL) throws {
+        let original = "Keep e\u{301}\r\nخط"
+        let (doc, tab) = try open("phone.txt", original, in: root.appendingPathComponent("phone-scan"))
+        let parent = try requireValue(tab.hostWindow, "077 scan parent")
+        let editor = tab.activeEditor
+        let board = NSPasteboard.withUniqueName()
+        let clipboard = NSPasteboard.withUniqueName()
+        let previous = RuntimeEnvironment.dependencies
+        var effects = RuntimeEnvironment.current
+        effects.generalPasteboard = { clipboard }
+        RuntimeEnvironment.dependencies = effects
+        defer {
+            FormPanel.visible.first { $0.window === parent.attachedSheet }?.close()
+            RuntimeEnvironment.dependencies = previous
+            board.releaseGlobally()
+            clipboard.releaseGlobally()
+            doc.close()
+        }
+        clipboard.setString("unchanged", forType: .string)
+        let generation = clipboard.changeCount
+        let recovery = doc.recoveryID
+        let scan = try ScreenshotRecognitionChecks.scanFixture()
+        func control<T: NSView>(_ name: String, _ type: T.Type) throws -> T {
+            let views = MarkdownDocumentLinkChecks.views(parent.attachedSheet?.contentView)
+            return try requireValue(views.first { $0.identifier?.rawValue == name } as? T, name)
+        }
+        func begin() throws -> ScanReceiver {
+            parent.makeFirstResponder(editor.rotorTextView)
+            try require(tab.canScanPage, "077 Source accepts scan")
+            tab.scanPage(nil)
+            return try control("scan.devices", ScanReceiver.self)
+        }
+        func cancel() throws {
+            try control("scan.cancel", NSButton.self).performClick(nil)
+            try require(wait("077 dismiss scan") { parent.attachedSheet == nil }, "077 dismissed")
+        }
+        func request(_ receiver: ScanReceiver) throws -> ScanReceiver.Reply {
+            try require(receiver.prepareDeviceMenu() != nil, "077 prepare device selection")
+            return try requireValue(
+                receiver.validRequestor(forSendType: nil, returnType: .pdf) as? ScanReceiver.Reply, "077 PDF requestor")
+        }
+        board.setData(scan, forType: .pdf)
+        for delivered in [false, true] {
+            try require(editor.setSelectionAnchor(0, caret: 0), "077 settle source selection")
+            let stale = try begin()
+            let reply = delivered ? try request(stale) : nil
+            try require(
+                editor.replaceSelection("Later ") && editor.setSelectionAnchor(5, caret: 1), "077 external edit")
+            let edited = editor.utf8Data
+            let count = NativeFixtureEnvironment.announcements.count
+            if let reply {
+                check(!reply.readSelection(from: board), "077 current reply refused after a source change")
+            } else {
+                stale.performClick(nil)
+            }
+            let cancelButton = try control("scan.cancel", NSButton.self)
+            let form = try requireValue(
+                FormPanel.visible.first { $0.window === parent.attachedSheet }, "077 stale form")
+            let message = ScanPage.Failure.stale.localizedDescription
+            check(
+                !stale.isEnabled && !form.validation.isHidden && form.validation.stringValue == message
+                    && NativeFixtureEnvironment.announcements.dropFirst(count).contains(message),
+                "077 stale acquisition disables device choice and announces the reason")
+            check(form.window.firstResponder === cancelButton, "077 Cancel receives focus on stale acquisition")
+            if delivered {
+                try inspectReview(form.window, name: "scan-stale", identifiers: ["scan.cancel"])
+            }
+            try cancel()
+            check(
+                editor.utf8Data == edited && editor.selectionAnchor == 5 && editor.selectionCaret == 1,
+                "077 stale cancellation preserves subsequent edits and selection")
+            editor.executeCommand(undo)
+            try require(editor.utf8Data == Data(original.utf8), "077 source Undo remains independent")
+        }
+        let revision = editor.revision
+        editor.readOnly = true
+        let interrupted = try begin()
+        check(
+            interrupted.validRequestor(forSendType: nil, returnType: .pdf) as? ScanReceiver.Reply == nil,
+            "077 no PDF responder before device selection")
+        let late = try request(interrupted)
+        check(late.receiver === interrupted, "077 dedicated PDF responder in read-only Source")
+        check(
+            interrupted.validRequestor(forSendType: .string, returnType: .pdf) as? ScanReceiver.Reply == nil,
+            "077 cannot send source text")
+        check(
+            parent.attachedSheet?.firstResponder === interrupted && interrupted.accessibilityLabel() != nil,
+            "077 accessible device chooser focused")
+        let capture = try requireValue(parent.attachedSheet, "077 capture")
+        try inspectReview(capture, name: "scan-capture", identifiers: ["scan.devices", "scan.cancel"])
+        try outputTab(capture)
+        check(capture.firstResponder === (try control("scan.cancel", NSButton.self)), "077 Tab reaches Cancel")
+        try outputTab(capture, backward: true)
+        check(capture.firstResponder === interrupted, "077 Shift-Tab returns to device choice")
+        let escape = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: capture.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false,
+                keyCode: 53), "077 Escape event")
+        check(capture.performKeyEquivalent(with: escape), "077 Escape cancels acquisition")
+        try require(wait("077 cancel") { parent.attachedSheet == nil }, "077 acquisition dismissed")
+        check(parent.firstResponder === editor.rotorTextView, "077 Cancel restores Source focus")
+        check(!late.readSelection(from: board), "077 no late callback after Cancel")
+        let invalid = try request(begin())
+        board.clearContents()
+        board.setString("not a scan", forType: .string)
+        check(!invalid.readSelection(from: board), "077 no clipboard text or path accepted")
+        try inspectReview(
+            try requireValue(parent.attachedSheet, "077 invalid"), name: "scan-invalid",
+            identifiers: ["scan.cancel"])
+        try cancel()
+        let button = try begin()
+        let retired = try request(button)
+        let receiver = try request(button)
+        board.clearContents()
+        board.setData(scan, forType: .pdf)
+        let start = ProcessInfo.processInfo.systemUptime
+        check(!retired.readSelection(from: board), "077 prior chooser cannot deliver to a new request")
+        try require(receiver.readSelection(from: board), "077 simulated service PDF accepted")
+        check(!receiver.readSelection(from: board), "077 accepts only one reply")
+        try require(
+            wait("077 scan review", timeout: 45) {
+                let views = MarkdownDocumentLinkChecks.views(parent.attachedSheet?.contentView)
+                let field = views.first { $0.identifier?.rawValue == "screenshot.text" } as? NSTextView
+                return field?.isEditable == true
+            },
+            "077 Vision scan available for review")
+        print("TIMING_MS 077 PDF to review", (ProcessInfo.processInfo.systemUptime - start) * 1000)
+        let review = try control("screenshot.text", NSTextView.self)
+        check(
+            review.string.uppercased().contains("HELLO") && parent.attachedSheet?.firstResponder === review,
+            "077 Vision reads synthetic scan and focuses corrections")
+        try inspectReview(
+            try requireValue(parent.attachedSheet, "077 review"), name: "scan-review",
+            identifiers: ["screenshot.text", "screenshot.cancel", "screenshot.insert"])
+        let draftAction = try control("screenshot.insert", NSButton.self)
+        let recognized = review.string
+        let whitespace = " \t\n\u{00a0}"
+        review.insertText(whitespace, replacementRange: NSRange(location: 0, length: review.string.utf16.count))
+        check(
+            !draftAction.isEnabled && review.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            "077 whitespace-only correction disables New Draft")
+        review.undoManager?.undo()
+        check(
+            review.string.utf8.elementsEqual(recognized.utf8) && draftAction.isEnabled,
+            "077 local Undo restores the reading and draft action")
+        review.undoManager?.redo()
+        check(
+            review.string.utf8.elementsEqual(whitespace.utf8) && !draftAction.isEnabled,
+            "077 local Redo restores whitespace and disables New Draft")
+        review.undoManager?.undo()
+        check(
+            review.string.utf8.elementsEqual(recognized.utf8) && draftAction.isEnabled
+                && parent.attachedSheet?.firstResponder === review && editor.revision == revision
+                && editor.utf8Data == Data(original.utf8),
+            "077 second Undo restores the reading and New Draft with review focus and unchanged source")
+        let corrected = "Correction 🌿\ne\u{301} שלום"
+        review.insertText(corrected, replacementRange: NSRange(location: 0, length: review.string.utf16.count))
+        check(tab.isActiveTab && editor.utf8Data == Data(original.utf8), "077 no creation before approval")
+        try require(draftAction.title == "New Draft" && draftAction.isEnabled, "077 explicit draft action")
+        draftAction.performClick(nil)
+        let draft = try requireValue(tab.host.active?.document as? TextDocument, "077 active document")
+        try require(draft !== doc, "077 independent draft")
+        defer { draft.close() }
+        check(
+            draft.isEditedUntitled && draft.recoveryID != recovery && draft.editor.utf8Data == Data(corrected.utf8),
+            "077 exact corrected text in untitled document")
+        check(
+            wait("077 automatic recovery", timeout: 10) {
+                guard let passive = try? TextDocument.recovery.load(id: draft.recoveryID) else { return false }
+                return passive.text.utf8.elementsEqual(corrected.utf8)
+            }, "077 automatic recovery before Quit or another edit")
+        try require(draft.holdForQuit(), "077 verify private recovery")
+        defer { draft.releaseQuitHold() }
+        let snapshot = try TextDocument.recovery.load(id: draft.recoveryID)
+        check(snapshot.text.utf8.elementsEqual(corrected.utf8), "077 draft recovery round trip")
+        check(
+            doc.recoveryID == recovery && editor.revision == revision && editor.utf8Data == Data(original.utf8)
+                && editor.readOnly && clipboard.changeCount == generation, "077 preserves source and clipboard")
     }
 
     private static func screenshotReview(root: URL) throws {

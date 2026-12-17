@@ -61,6 +61,14 @@ enum ScreenshotRecognition {
     private static let busy = OSAllocatedUnfairLock(initialState: false)
 
     @concurrent static func read(_ url: URL) async throws -> ScreenshotReading {
+        try await recognize { try decode(load(url)) }
+    }
+
+    @concurrent static func readScan(_ data: Data) async throws -> ScreenshotReading {
+        try await recognize { try ScanPage.render(data) }
+    }
+
+    private static func recognize(_ produce: @Sendable () throws -> CGImage) async throws -> ScreenshotReading {
         try Task.checkCancellation()
         guard
             busy.withLock({ inUse in
@@ -71,7 +79,7 @@ enum ScreenshotRecognition {
         else { throw Failure.busy }
         defer { busy.withLock { $0 = false } }
         do {
-            let image = try autoreleasepool { try decode(load(url)) }
+            let image = try autoreleasepool { try produce() }
             try Task.checkCancellation()
             // Some Macs can perform fast recognition but fail to run the accurate
             // model. Retry only a framework execution error, never an empty or
@@ -94,6 +102,7 @@ enum ScreenshotRecognition {
             throw Failure.recognition
         } catch {
             try Task.checkCancellation()
+            if error is ScanPage.Failure { throw error }
             throw error as? Failure ?? Failure.unavailable
         }
     }
