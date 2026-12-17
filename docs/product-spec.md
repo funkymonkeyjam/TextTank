@@ -311,3 +311,7 @@ Tools → Automations → Review Many Files… applies only saved, fixed editor-
 ## Suggest a Title (148)
 
 An untitled plain text or Markdown draft offers an editable suggestion from one selected Source passage. Generation is optional and uses only the on-device Apple model. First Heading works independently. Use Name proposes a file name once, when the user next opens Save. It never saves, renames, modifies text or changes recovery.
+
+## Scan from iPhone (077)
+
+From focused Source choose File → Document → Scan from iPhone… and use the system Scan Documents command. A scan supplies one PDF page for local, editable review. New Draft alone creates an independent, edited untitled document with normal recovery. Never replace the selection or save the image. Cancel, interruption, unsupported replies and stale targets must leave the workspace and clipboard intact. Device compatibility needs live verification.

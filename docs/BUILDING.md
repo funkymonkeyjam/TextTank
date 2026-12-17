@@ -246,3 +246,7 @@ Run scripts/test-documents.sh for Quotation Service and attachment arrival, canc
 ## Review many files (144)
 
 After scripts/build.sh use scripts/test-search.sh, scripts/test-folder-search.sh, scripts/test-automation-ui.sh and scripts/test-documents.sh, then the complete acceptance and performance checks. Set TEXTTANK_DS107_EVIDENCE to an existing private directory for minimum-size review and recovery captures. Use disposable local files outside the support directory. Never target personal files. Preserve the individual outcome and interruption checks.
+
+## Scan from iPhone (077)
+
+After a Debug build, run scripts/test-preview-ui.sh and scripts/test-documents.sh. ScreenshotRecognitionChecks generates rotated and multipage PDF fixtures. PreviewNativeChecks simulates a service pasteboard, then uses real local Vision and checks explicit draft creation and recovery. An in-process callback cannot establish Continuity Camera availability, system menu placement or actual transfer. Verify those separately with a paired iPhone and a synthetic page.

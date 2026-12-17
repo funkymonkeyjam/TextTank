@@ -351,7 +351,7 @@ struct CommandRecents: Equatable {
                         "speakSelection:", "lookUpSource:", "toggleInvisibleCharacters:", "inspectInvisibleCharacters:",
                         "detectInformation:", "mapAddress:", "translateSelection:", "collectExcerpt:",
                         "reviewExcerpts:", "draftMessage:", "suggestTitle:",
-                        "extractScreenshotText:",
+                        "extractScreenshotText:", "scanPage:",
                         "recognizePhotoTable:"
                     ]
                     .contains(selector),
@@ -542,6 +542,8 @@ struct CommandRecents: Equatable {
             return (
                 Strings.text("photoTable.scope", "Review a local table image before inserting Markdown or TSV"), nil
             )
+        case "scanPage:":
+            return (Strings.text("scan.scope", "Review text from a one-page iPhone scan before creating a draft"), nil)
         case "extractScreenshotText:":
             return (
                 Strings.text(

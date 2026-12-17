@@ -351,6 +351,15 @@
     "title" : "Export Standalone HTML…"
   },
   {
+    "action" : "scanPage:",
+    "key" : "",
+    "modifiers" : "1048576",
+    "object" : "",
+    "position" : "1.8.11",
+    "target" : "responder",
+    "title" : "Scan from iPhone…"
+  },
+  {
     "action" : "saveCopy:",
     "key" : "",
     "modifiers" : "1048576",

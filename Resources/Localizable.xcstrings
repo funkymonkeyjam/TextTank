@@ -20510,6 +20510,138 @@
           }
         }
       }
+    },
+    "scan.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review text from a one-page iPhone scan before creating a draft"
+          }
+        }
+      }
+    },
+    "scan.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan from iPhone…"
+          }
+        }
+      }
+    },
+    "scan.devices": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Device…"
+          }
+        }
+      }
+    },
+    "scan.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan from iPhone"
+          }
+        }
+      }
+    },
+    "scan.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Scan Documents on a nearby iPhone. Scan one page and tap Save. Review the text on this Mac before creating a draft. TextTank won’t save the image."
+          }
+        }
+      }
+    },
+    "scan.requirements": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No device or lost connection? Check Wi-Fi and Bluetooth. Use the same Apple Account on both devices."
+          }
+        }
+      }
+    },
+    "scan.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Scan Documents below"
+          }
+        }
+      }
+    },
+    "scan.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read this scan. Cancel and scan one PDF page up to 16 MiB."
+          }
+        }
+      }
+    },
+    "scan.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Scanned Text"
+          }
+        }
+      }
+    },
+    "scan.check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the text before creating a draft. Handwriting and numbers can be misread."
+          }
+        }
+      }
+    },
+    "scan.invalidDraft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish entering the text and remove null characters before creating a draft."
+          }
+        }
+      }
+    },
+    "scan.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original document changed or closed. Cancel and scan again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
