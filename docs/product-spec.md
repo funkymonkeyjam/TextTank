@@ -315,3 +315,7 @@ An untitled plain text or Markdown draft offers an editable suggestion from one 
 ## Scan from iPhone (077)
 
 From focused Source choose File → Document → Scan from iPhone… and use the system Scan Documents command. A scan supplies one PDF page for local, editable review. New Draft alone creates an independent, edited untitled document with normal recovery. Never replace the selection or save the image. Cancel, interruption, unsupported replies and stale targets must leave the workspace and clipboard intact. Device compatibility needs live verification.
+
+## Import a Reminders list (069)
+
+Tools → Automations → Import a Reminders List… explains full access before listing accounts or reading one selected list. Read-only lists are eligible. Each occurrence starts omitted, including completed tasks. Review exact escaped Markdown before Create Draft rechecks the snapshot and opens a separate unsaved tab subject to local recovery. Import excludes notes, ignores export history and never writes to Reminders. DS-20–26, DS-42–45, DS-52, DS-70–74, DS-95–97, DS-107.

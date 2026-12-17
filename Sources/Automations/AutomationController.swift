@@ -388,6 +388,11 @@ private struct AutomationCheckboxEdits {
             keyEquivalent: "")
         tasks.target = self
         automationMenu.addItem(tasks)
+        let read = NSMenuItem(
+            title: Strings.text("reminders.import.command", "Import a Reminders List…"),
+            action: #selector(importReminders), keyEquivalent: "")
+        read.target = self
+        automationMenu.addItem(read)
         let suggestions = NSMenuItem(
             title: preparingSuggestions
                 ? Strings.text("reminders.suggestions.stop", "Stop Suggesting Tasks")
@@ -430,6 +435,7 @@ private struct AutomationCheckboxEdits {
     }
     @objc private func restoreDefaultsAction() { restoreDefaultAutomations() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(importReminders) { return importParent != nil }
         if menuItem.action == #selector(reviewManyFiles(_:)) {
             return transferParent != nil && fileReview == nil
         }
@@ -491,6 +497,37 @@ private struct AutomationCheckboxEdits {
             })
         fileReview = review
         review.show(from: parent)
+    }
+
+    private(set) var reminderImport: ReminderImport?
+    var openChecklist: (String) -> Void = { ReminderImport.openDraft($0) }
+    private var importParent: NSWindow? {
+        guard let editor = editorProvider(), EditorLifetime.isOpen(editor), !CompareCommandScope.blocksWorkspace,
+            NSApp.modalWindow == nil
+        else { return nil }
+        return transferParent
+    }
+
+    @objc private func importReminders() {
+        guard let parent = importParent, let editor = editorProvider() else { return }
+        let revision = editor.revision
+        let make = makeReminderConnector
+        let folder = AppStorage.url(.reminders, under: storage.deletingLastPathComponent())
+        busy = true
+        let review = ReminderImport(
+            begin: { ReminderListReader(connector: make(folder)) },
+            current: { [weak self, weak parent, weak editor] in
+                guard let self, let parent, let editor else { return false }
+                return parent.isVisible && self.canStartTransfer() && self.editorProvider() === editor
+                    && editor.window === parent && EditorLifetime.isOpen(editor) && editor.revision == revision
+                    && !CompareCommandScope.blocksWorkspace && NSApp.modalWindow == nil
+            },
+            draft: openChecklist)
+        reminderImport = review
+        review.show(from: parent) { [weak self] in
+            self?.reminderImport = nil
+            self?.busy = false
+        }
     }
 
     @objc private func importTools() { transfer(importing: true) }

@@ -250,3 +250,7 @@ After scripts/build.sh use scripts/test-search.sh, scripts/test-folder-search.sh
 ## Scan from iPhone (077)
 
 After a Debug build, run scripts/test-preview-ui.sh and scripts/test-documents.sh. ScreenshotRecognitionChecks generates rotated and multipage PDF fixtures. PreviewNativeChecks simulates a service pasteboard, then uses real local Vision and checks explicit draft creation and recovery. An in-process callback cannot establish Continuity Camera availability, system menu placement or actual transfer. Verify those separately with a paired iPhone and a synthetic page.
+
+## Import a Reminders list (069)
+
+After scripts/build.sh, scripts/test.sh includes ReminderChecks and AutomationControllerChecks. Set TEXTTANK_DS107_EVIDENCE to a fresh directory and run scripts/test-automation-ui.sh to inspect minimum-size import, change and denial states in light, dark and increased contrast. Injection bypasses real permission prompts and account data.

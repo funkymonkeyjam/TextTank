@@ -13070,7 +13070,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To send tasks or automation results to Reminders, TextTank needs full access and a writable list. You can keep a Markdown checklist in TextTank instead."
+            "value": "Importing or sending reminders requires full access. Only sending needs a writable list. You can keep a Markdown checklist in TextTank instead."
           }
         }
       }
@@ -13092,7 +13092,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "TextTank uses Reminders lists for export. It doesn’t read or create Calendar events."
+            "value": "TextTank can read and export reminders. It doesn’t read or create Calendar events."
           }
         }
       }
@@ -13180,7 +13180,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reminders · Access not requested. Start a Reminders export to request access."
+            "value": "Reminders · Access not requested. Start a Reminders export or import to request access."
           }
         }
       }
@@ -20639,6 +20639,391 @@
           "stringUnit": {
             "state": "translated",
             "value": "The original document changed or closed. Cancel and scan again."
+          }
+        }
+      }
+    },
+    "reminders.import.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a Reminders List"
+          }
+        }
+      }
+    },
+    "reminders.import.include": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include This Reminder"
+          }
+        }
+      }
+    },
+    "reminders.import.disclose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank needs full access to show your Reminders lists and accounts. It reads titles and completion from the list you choose, including shared items, and checks again before creating a draft. Import skips notes and makes no changes in Reminders."
+          }
+        }
+      }
+    },
+    "reminders.import.rows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders lists and items"
+          }
+        }
+      }
+    },
+    "reminders.import.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected list or reminder"
+          }
+        }
+      }
+    },
+    "reminders.import.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown Preview"
+          }
+        }
+      }
+    },
+    "reminders.import.recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only included titles go into a separate unsaved draft. TextTank may store it on this Mac for recovery. Markdown punctuation is escaped to keep titles literal."
+          }
+        }
+      }
+    },
+    "reminders.import.show": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Lists"
+          }
+        }
+      }
+    },
+    "reminders.import.read": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read List"
+          }
+        }
+      }
+    },
+    "reminders.import.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Draft"
+          }
+        }
+      }
+    },
+    "reminders.import.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Show Lists to begin. Nothing has been read."
+          }
+        }
+      }
+    },
+    "reminders.import.list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List"
+          }
+        }
+      }
+    },
+    "reminders.import.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        }
+      }
+    },
+    "reminders.import.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Reminders. You can cancel at any time."
+          }
+        }
+      }
+    },
+    "reminders.import.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No lists are available."
+          }
+        }
+      }
+    },
+    "reminders.import.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select one list, then choose Read List."
+          }
+        }
+      }
+    },
+    "reminders.import.duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These lists have the same name and account. Rename one in Reminders before importing."
+          }
+        }
+      }
+    },
+    "reminders.import.item": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder"
+          }
+        }
+      }
+    },
+    "reminders.import.state": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft"
+          }
+        }
+      }
+    },
+    "reminders.import.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This list is empty."
+          }
+        }
+      }
+    },
+    "reminders.import.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Included %@ · Omitted %@ (invalid %@). Press Space in the table to toggle a reminder."
+          }
+        }
+      }
+    },
+    "reminders.import.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blank, multiline or unsupported title"
+          }
+        }
+      }
+    },
+    "reminders.import.skip": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped"
+          }
+        }
+      }
+    },
+    "reminders.import.yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Included"
+          }
+        }
+      }
+    },
+    "reminders.import.no": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitted"
+          }
+        }
+      }
+    },
+    "reminders.import.access": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders access is unavailable. Check System Settings → Privacy & Security → Reminders, then try again."
+          }
+        }
+      }
+    },
+    "reminders.import.changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list changed or is unavailable. Choose a list again."
+          }
+        }
+      }
+    },
+    "reminders.import.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank couldn’t read Reminders. Try again later."
+          }
+        }
+      }
+    },
+    "reminders.import.listsLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TextTank can review up to 256 Reminders lists."
+          }
+        }
+      }
+    },
+    "reminders.import.itemsLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a list with at most 512 items, including completed reminders."
+          }
+        }
+      }
+    },
+    "reminders.import.sizeLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list details or titles are too long to review. Try a smaller list."
+          }
+        }
+      }
+    },
+    "reminders.import.timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders didn’t respond in time. Try again later."
+          }
+        }
+      }
+    },
+    "reminders.import.command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a Reminders List…"
+          }
+        }
+      }
+    },
+    "reminders.import.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed"
+          }
+        }
+      }
+    },
+    "reminders.import.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
           }
         }
       }

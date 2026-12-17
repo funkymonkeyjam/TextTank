@@ -1423,6 +1423,7 @@ extension DocumentChecks {
                     "target": "explicit"
                 ],
                 ["action": "sendMarkdownTasks", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],
+                ["action": "importReminders", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],
                 ["action": "importTools", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],
                 ["action": "reviewManyFiles:", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],
                 ["action": "exportTools", "object": "", "key": "", "modifiers": "1048576", "target": "explicit"],

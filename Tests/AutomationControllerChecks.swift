@@ -3186,6 +3186,7 @@ final class Audit24RecoverySpy: NSObject {
             NativeFixtureEnvironment.install()
             defer { NativeFixtureEnvironment.restore() }
             _ = NSApplication.shared
+            Checks.section("069 reminder import") { try reminderImportChecks() }
             Checks.section("144 file review") { try fileReviewChecks() }
             Checks.section("128 preparation") { try transferProgressChecks() }
             Checks.section("128 transfer commands") { try transferChecks() }
@@ -4498,5 +4499,163 @@ extension AutomationControllerChecks {
         check(
             parent.firstResponder === editor && editor.string == "Untouched",
             "144 Done restores parent focus without editor mutation")
+    }
+}
+
+@MainActor private final class ImportFixture: ReminderStore {
+    var permission: ReminderPermission = .authorized
+    var reads = 0
+    var fetches = 0
+    var hold: ReminderImportReply?
+    var delayed = false
+    var values = [
+        ImportedReminder(id: "a", title: "Café **tea** @due(2026-01-01)", completed: false),
+        ImportedReminder(id: "b", title: "Private", completed: false),
+        ImportedReminder(id: "c", title: "Done 🌱", completed: true),
+        ImportedReminder(id: "d", title: "Extra\n- [ ] task", completed: false)
+    ]
+    func requestAccess() async throws { check(false, "Unexpected permission request") }
+    func destinations() throws -> [ReminderDestination] {
+        reads += 1
+        return [
+            .init(id: "1", title: "Shared", source: "Local", writable: false),
+            .init(id: "2", title: "Other", source: "Local", writable: true)
+        ]
+    }
+    func beginImport(from list: ReminderDestination, completion: @escaping ReminderImportReply) throws
+        -> @MainActor () -> Void
+    {
+        guard list.id == "1" else { throw ReminderImportError.changed }
+        fetches += 1
+        if delayed { hold = completion } else { completion(.success(values)) }
+        return {}
+    }
+    func save(title: String, destinationID: String) throws -> String { throw ReminderImportError.unavailable }
+}
+
+extension AutomationControllerChecks {
+    static func reminderImportChecks() throws {
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 860, height: 700), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.animationBehavior = .none
+        let editor = TTEditor(frame: parent.contentView?.bounds ?? .zero)
+        parent.contentView = editor
+        parent.makeKeyAndOrderFront(nil)
+        editor.replaceSelection("Keep\r\ne\u{301}")
+        let revision = editor.revision
+        let store = ImportFixture()
+        var outputs: [String] = []
+        var starts = 0
+        let controller = AutomationController(editorProvider: { editor }, newDocument: { outputs.append($0) })
+        controller.openChecklist = { outputs.append($0) }
+        controller.makeReminderConnector = {
+            starts += 1
+            return RemindersConnector(storageURL: $0, store: store)
+        }
+        defer {
+            controller.reminderImport?.form.close()
+            parent.close()
+        }
+        let cmd = try requireValue(
+            controller.menu().items.first { $0.action == NSSelectorFromString("importReminders") }, "import menu")
+        let action = try requireValue(cmd.action, "import selector")
+        func open() throws -> NSWindow {
+            parent.makeFirstResponder(editor.rotorTextView)
+            try require(
+                controller.validateMenuItem(cmd) && NSApp.sendAction(action, to: cmd.target, from: cmd),
+                "069 import menu dispatch")
+            let window = try requireValue(controller.reminderImport?.form.window, "sheet")
+            window.animationBehavior = .none
+            window.setContentSize(window.contentMinSize)
+            return window
+        }
+        func control<T: NSView>(_ window: NSWindow, _ key: String) throws -> T {
+            let root = try requireValue(window.contentView, "import content")
+            return try requireValue(
+                descendants(root).first { $0.identifier?.rawValue == "reminderImport." + key } as? T, "import " + key)
+        }
+        func click(_ window: NSWindow, _ key: String) throws {
+            let button: NSButton = try control(window, key)
+            try require(button.isEnabled, "069 enabled " + key)
+            button.performClick(nil)
+        }
+        let first = try open()
+        let show: NSButton = try control(first, "show")
+        check(
+            starts == 0 && store.reads == 0 && first.firstResponder === show && !controller.validateMenuItem(cmd),
+            "069 disclosure before connector and no stacked import")
+        try recordReviewAppearances(first, as: "069-consent")
+        try first.sendEvent(reviewKey("\u{1b}", 53, in: first))
+        guard spinUntil("069 escape before consent", { parent.attachedSheet == nil }) else { return }
+        check(starts == 0 && parent.firstResponder === editor.rotorTextView, "069 cancel restores original focus")
+        func browse() throws -> (NSWindow, NSTableView) {
+            let sheet = try open()
+            let table: NSTableView = try control(sheet, "rows")
+            let read: NSButton = try control(sheet, "read")
+            try click(sheet, "show")
+            try require(spinUntil("069 lists arrived", { table.numberOfRows == 2 }), "069 two lists")
+            check(
+                table.selectedRow == -1 && !read.isEnabled && table.accessibilityLabel() != nil, "069 no automatic list"
+            )
+            table.selectRowIndexes([0], byExtendingSelection: false)
+            try click(sheet, "read")
+            return (sheet, table)
+        }
+        let (sheet, table) = try browse()
+        guard spinUntil("069 read only rows", { table.numberOfRows == 4 }) else { return }
+        let preview: NSTextView = try control(sheet, "preview")
+        let include: NSButton = try control(sheet, "include")
+        let create: NSButton = try control(sheet, "create")
+        let status: NSTextField = try control(sheet, "status")
+        check(
+            preview.string.isEmpty && !create.isEnabled && !preview.isEditable && preview.accessibilityLabel() != nil
+                && status.stringValue.contains("invalid 1"), "069 all omitted and invalid counted")
+        sheet.makeFirstResponder(table)
+        try sheet.sendEvent(reviewKey("\t", 48, in: sheet))
+        let detail: NSTextView = try control(sheet, "detail")
+        check(sheet.firstResponder === detail, "069 Tab to selected title")
+        try sheet.sendEvent(reviewKey("\t", 48, in: sheet, reverse: true))
+        try sheet.sendEvent(reviewKey(" ", 49, in: sheet))
+        let expected = #"- [ ] Café \*\*tea\*\* \@due\(2026\-01\-01\)"#
+        check(
+            include.state == .on && preview.string == expected && DailyTasksDate.parse(preview.string) == .undated,
+            "069 Space toggles literal Markdown and protects date")
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        try click(sheet, "include")
+        check(preview.string == expected + "\n- [x] Done 🌱", "069 completed opt in without private title")
+        try recordReviewAppearances(sheet, as: "069-review")
+        try click(sheet, "include")
+        table.selectRowIndexes([3], byExtendingSelection: false)
+        check(!include.isEnabled && preview.string == expected, "069 cannot inject a new checklist row")
+        try click(sheet, "create")
+        guard spinUntil("069 draft created", { outputs.count == 1 }) else { return }
+        check(
+            outputs == [expected] && store.fetches == 2 && editor.revision == revision,
+            "069 exact draft after recheck and untouched source")
+        let (changed, rows) = try browse()
+        guard spinUntil("069 new read", { rows.numberOfRows == 4 }) else { return }
+        try click(changed, "include")
+        store.values.removeLast()
+        try click(changed, "create")
+        guard spinUntil("069 changed list rejected", { rows.numberOfRows == 0 }) else { return }
+        try recordReviewAppearances(changed, as: "069-changed")
+        try click(changed, "cancel")
+        store.delayed = true
+        let (late, _) = try browse()
+        guard spinUntil("069 delayed", { store.hold != nil }) else { return }
+        try click(late, "cancel")
+        store.hold?(.success(store.values))
+        store.permission = .denied
+        let denied = try open()
+        try click(denied, "show")
+        let error: NSTextField = try control(denied, "status")
+        guard spinUntil("069 denial guidance", { error.stringValue.contains("Privacy") }) else { return }
+        try recordReviewAppearances(denied, as: "069-denied")
+        try click(denied, "cancel")
+        check(
+            outputs == [expected] && editor.revision == revision && controller.reminderImport == nil,
+            "069 denied cancelled stale and late results cannot create drafts")
     }
 }
