@@ -13070,7 +13070,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importing a list or sending tasks requires full access. Only sending needs a writable list. You can keep a checklist in TextTank instead."
+            "value": "Importing or sending reminders requires full access. Only sending needs a writable list. You can keep a Markdown checklist in TextTank instead."
           }
         }
       }

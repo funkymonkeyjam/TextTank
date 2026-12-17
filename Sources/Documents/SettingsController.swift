@@ -1389,7 +1389,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             Self.reminderStatus(owner.reminderAccess()),
             detail: Strings.text(
                 "permissions.reminders.detail",
-                "Importing a list or sending tasks requires full access. Only sending needs a writable list. You can keep a checklist in TextTank instead."
+                "Importing or sending reminders requires full access. Only sending needs a writable list. You can keep a Markdown checklist in TextTank instead."
             ),
             in: sheet)
         status.identifier = .init("settings.permissions.status")

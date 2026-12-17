@@ -88,6 +88,7 @@ import NativeSearch
                 [
                     "pasteAction:", "manageAction", "importTools", "exportTools", "reviewManyFiles:", "paletteAction",
                     "sendMarkdownTasks",
+                    "importReminders",
                     "suggestTasks",
                     "reminderHistory",
                     "restoreDefaultsAction",
