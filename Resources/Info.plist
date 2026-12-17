@@ -122,7 +122,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Export reviewed automation items to the Reminders list you select.</string>
+	<string>Read a list you choose to preview a checklist, or send reviewed tasks to a list you select.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

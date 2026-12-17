@@ -6,11 +6,18 @@ import Foundation
 import EventKit
 import Darwin
 
-struct ReminderDestination: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let source: String
-    let writable: Bool
+package struct ReminderDestination: Identifiable, Equatable, Sendable {
+    package let id: String
+    package let title: String
+    package let source: String
+    package let writable: Bool
+
+    package init(id: String, title: String, source: String, writable: Bool) {
+        self.id = id
+        self.title = title
+        self.source = source
+        self.writable = writable
+    }
 
     fileprivate func sameSelection(as other: Self) -> Bool {
         id.utf8.elementsEqual(other.id.utf8) && title.utf8.elementsEqual(other.title.utf8)
@@ -148,17 +155,83 @@ struct ReminderJournalIssue {
     let message: String
 }
 
+/// DS-52, DS-95–97, DS-107. The review never receives EventKit objects, notes or journal data.
+package struct ImportedReminder: Sendable, Equatable {
+    package let id: String
+    package let title: String
+    package let completed: Bool
+
+    package init(id: String, title: String, completed: Bool) {
+        self.id = id
+        self.title = title
+        self.completed = completed
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.completed == rhs.completed && lhs.id.utf8.elementsEqual(rhs.id.utf8)
+            && lhs.title.utf8.elementsEqual(rhs.title.utf8)
+    }
+
+    fileprivate static let maximumCount = 512
+    fileprivate static let maximumLists = 256
+    fileprivate static let titleBudget = 256 * 1024
+
+    fileprivate func fits(in remaining: Int) -> Bool {
+        id.utf8.count <= 1024 && title.utf8.count <= min(4096, remaining)
+    }
+}
+
+enum ReminderImportError: LocalizedError, Equatable {
+    case access, changed, unavailable, tooManyLists, tooManyItems, tooLarge, timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .access:
+            return Strings.text(
+                "reminders.import.access",
+                "Reminders access is unavailable. Check System Settings → Privacy & Security → Reminders, then try again."
+            )
+        case .changed:
+            return Strings.text("reminders.import.changed", "The list changed or is unavailable. Choose a list again.")
+        case .unavailable:
+            return Strings.text("reminders.import.unavailable", "TextTank couldn’t read Reminders. Try again later.")
+        case .tooManyLists:
+            return Strings.text("reminders.import.listsLimit", "TextTank can review up to 256 Reminders lists.")
+        case .tooManyItems:
+            return Strings.text(
+                "reminders.import.itemsLimit", "Choose a list with at most 512 items, including completed reminders.")
+        case .tooLarge:
+            return Strings.text(
+                "reminders.import.sizeLimit", "The list details or titles are too long to review. Try a smaller list.")
+        case .timeout:
+            return Strings.text("reminders.import.timeout", "Reminders didn’t respond in time. Try again later.")
+        }
+    }
+}
+
+typealias ReminderImportReply = @Sendable (Result<[ImportedReminder], ReminderImportError>) -> Void
+
 /// Injectable boundary; tests never instantiate EventKit. All calls stay on the main actor.
 @MainActor protocol ReminderStore {
     var permission: ReminderPermission { get }
     func requestAccess() async throws
     func destinations() throws -> [ReminderDestination]
+    func readableLists() throws -> [ReminderDestination]
+    func beginImport(from list: ReminderDestination, completion: @escaping ReminderImportReply) throws
+        -> @MainActor () -> Void
     /// Throw knownFailure only when no write occurred. All other failures are uncertain.
     func save(title: String, destinationID: String) throws -> String
     func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String
 }
 
 extension ReminderStore {
+    func readableLists() throws -> [ReminderDestination] { try destinations() }
+    func beginImport(from list: ReminderDestination, completion: @escaping ReminderImportReply) throws
+        -> @MainActor () -> Void
+    {
+        throw ReminderImportError.unavailable
+    }
+
     // Title-only adapters must never silently lose structured fields.
     func save(title: String, destinationID: String, details: ReminderDetails?) throws -> String {
         guard details == nil else {
@@ -198,6 +271,51 @@ extension ReminderStore {
                 source: $0.source.title, writable: $0.allowsContentModifications)
         }
     }
+    private func description(of calendar: EKCalendar) throws -> ReminderDestination {
+        guard let source = calendar.source?.title, calendar.allowedEntityTypes.contains(.reminder)
+        else { throw ReminderImportError.changed }
+        return ReminderDestination(
+            id: calendar.calendarIdentifier, title: calendar.title,
+            source: source, writable: calendar.allowsContentModifications)
+    }
+
+    func readableLists() throws -> [ReminderDestination] {
+        guard permission == .authorized else { throw ReminderImportError.access }
+        let lists = store.calendars(for: .reminder)
+        guard lists.count <= ImportedReminder.maximumLists else { throw ReminderImportError.tooManyLists }
+        return try lists.map { try description(of: $0) }
+    }
+
+    func beginImport(from list: ReminderDestination, completion: @escaping ReminderImportReply) throws
+        -> @MainActor () -> Void
+    {
+        guard permission == .authorized else { throw ReminderImportError.access }
+        guard let calendar = store.calendar(withIdentifier: list.id),
+            try description(of: calendar).sameSelection(as: list)
+        else { throw ReminderImportError.changed }
+        // A nil calendar filter would read *every* list. EventKit supplies a whole result array.
+        // Project only the selected calendar, on the callback queue, before crossing actors.
+        let predicate = store.predicateForReminders(in: [calendar])
+        let token = store.fetchReminders(matching: predicate) { @Sendable reminders in
+            guard let reminders else { return completion(.failure(.unavailable)) }
+            guard reminders.count <= ImportedReminder.maximumCount else { return completion(.failure(.tooManyItems)) }
+            var rows = [ImportedReminder]()
+            var remaining = ImportedReminder.titleBudget
+            for item in reminders {
+                guard let calendarID = item.calendar?.calendarIdentifier,
+                    calendarID.utf8.elementsEqual(list.id.utf8)
+                else { return completion(.failure(.changed)) }
+                let row = ImportedReminder(
+                    id: item.calendarItemIdentifier, title: item.title ?? "", completed: item.isCompleted)
+                guard row.fits(in: remaining) else { return completion(.failure(.tooLarge)) }
+                remaining -= row.title.utf8.count
+                rows.append(row)
+            }
+            completion(.success(rows))
+        }
+        return { [store] in store.cancelFetchRequest(token) }
+    }
+
     func save(title: String, destinationID: String) throws -> String {
         try save(title: title, destinationID: destinationID, details: nil)
     }
@@ -866,6 +984,72 @@ package struct ReminderExportHistory: Sendable {
         guard store.permission == .authorized else { throw ReminderConnectorError.permissionRequired }
         return try store.destinations()
     }
+    /// Call only after disclosing the read and receiving explicit confirmation, even with a prior grant.
+    func importLists() throws -> [ReminderDestination] {
+        try Task.checkCancellation()
+        guard store.permission == .authorized else { throw ReminderImportError.access }
+        let lists: [ReminderDestination]
+        do { lists = try store.readableLists() } catch { throw error as? ReminderImportError ?? .unavailable }
+        guard store.permission == .authorized else { throw ReminderImportError.access }
+        guard lists.count <= ImportedReminder.maximumLists else { throw ReminderImportError.tooManyLists }
+        var ids = Set<String>()
+        for list in lists {
+            guard list.id.utf8.count <= 1024, list.title.utf8.count <= 1024, list.source.utf8.count <= 1024
+            else { throw ReminderImportError.tooLarge }
+            guard !list.id.isEmpty, ids.insert(list.id).inserted else { throw ReminderImportError.changed }
+        }
+        return lists
+    }
+
+    func validateImport(_ list: ReminderDestination) throws {
+        guard try importLists().contains(where: { $0.sameSelection(as: list) }) else {
+            throw ReminderImportError.changed
+        }
+    }
+
+    func importItems(from list: ReminderDestination, timeout: Duration = .seconds(30)) async throws
+        -> [ImportedReminder]
+    {
+        try validateImport(list)
+        try Task.checkCancellation()
+        // EventKit doesn't complete cancelled fetches. A one-shot stream also tolerates a synchronous
+        // reply, a duplicate callback or a reply racing cancellation without double-resuming a task.
+        let (stream, reply) = AsyncStream<Result<[ImportedReminder], ReminderImportError>>.makeStream(
+            bufferingPolicy: .bufferingOldest(1))
+        defer { reply.finish() }
+        let cancel: @MainActor () -> Void
+        do {
+            cancel = try store.beginImport(from: list) { result in
+                reply.yield(result)
+                reply.finish()
+            }
+        } catch { throw error as? ReminderImportError ?? .unavailable }
+        let timer = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            reply.finish()
+        }
+        defer { timer.cancel() }
+        var iterator = stream.makeAsyncIterator()
+        guard let result = await iterator.next() else {
+            cancel()
+            try Task.checkCancellation()
+            throw ReminderImportError.timeout
+        }
+        try Task.checkCancellation()
+        try validateImport(list)
+        let rows = try result.get()
+        guard rows.count <= ImportedReminder.maximumCount else { throw ReminderImportError.tooManyItems }
+        var remaining = ImportedReminder.titleBudget
+        var ids = Set<String>()
+        for row in rows {
+            guard row.fits(in: remaining) else { throw ReminderImportError.tooLarge }
+            guard !row.id.isEmpty, ids.insert(row.id).inserted else { throw ReminderImportError.changed }
+            remaining -= row.title.utf8.count
+        }
+        // A re-fetch can return the same occurrences in a different order.
+        return rows.sorted { $0.id.utf8.lexicographicallyPrecedes($1.id.utf8) }
+    }
+
     package func reviewHistory(rows: [String], details: [ReminderDetails?], destinationID: String) async throws
         -> ReminderExportHistory
     {

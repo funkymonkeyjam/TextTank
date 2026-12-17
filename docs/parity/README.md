@@ -220,3 +220,7 @@ Mac addition. DS-20–26, 42, 52, 70–74, 90–97, 107. Review the transient na
 ## Scan from iPhone (077)
 
 Native addition. Sources/TextTankApp/PhoneScan.swift owns the dedicated receipt and PDF raster. ScreenshotRecognition.swift and ScreenshotReview.swift share 076 recognition and correction. DocumentFactory.swift creates an approved text draft. See Tests/ScreenshotRecognitionChecks.swift, Tests/PreviewNativeChecks.swift, Tests/Fixtures/menu-tree.json and Tests/DocumentPinningChecks.swift. DS-D1–5, DS-D9, DS-20–26, DS-41–45, DS-50–53, DS-60–67, DS-70–74, DS-80–85, DS-90–97 and DS-100–107 apply. No change to reference parity.
+
+## Import a Reminders list (069)
+
+Native addition in Sources/Automations/ReminderImport.swift, AutomationController.swift, Sources/Connectors/RemindersConnector.swift and AppDelegate.swift. Tests/ReminderChecks.swift covers permission and scoped reads. Tests/AutomationControllerChecks.swift covers review, input and cancellation. Tests/DocumentWindowMenuChecks.swift covers discovery. Keep all 462 prior menu actions plus import.

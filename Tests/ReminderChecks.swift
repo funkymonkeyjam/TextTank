@@ -26,6 +26,23 @@ import EventKit
         beforeListing?()
         return lists
     }
+    var reads = [String]()
+    var cancellations = 0
+    var response: Result<[ImportedReminder], ReminderImportError>? = .success([])
+    var lastReply: ReminderImportReply?
+    var duringRead: (() throws -> Void)?
+    func beginImport(from list: ReminderDestination, completion: @escaping ReminderImportReply) throws
+        -> @MainActor () -> Void
+    {
+        reads.append(list.id)
+        lastReply = completion
+        try duringRead?()
+        if let response {
+            completion(response)
+            completion(.failure(.unavailable))
+        }
+        return { self.cancellations += 1 }
+    }
     func save(title: String, destinationID: String) throws -> String {
         try save(title: title, destinationID: destinationID, details: nil)
     }
@@ -77,6 +94,9 @@ import EventKit
             let cancelFake = FakeReminderStore(), cancelID = UUID()
             let cancelConnector = RemindersConnector(
                 storageURL: root.appendingPathComponent("cancelled"), store: cancelFake)
+            await Checks.section("069 one-list read") {
+                try await checkImport(root)
+            }
             await Checks.section("063 previous export review") {
                 try await checkHistory(root)
             }
@@ -1076,6 +1096,112 @@ import EventKit
                 "PASS ReminderChecks: \(Checks.count) assertions; injected stores only, no EventKit access"
             }
         }
+    }
+
+    @MainActor private static func checkImport(_ root: URL) async throws {
+        let folder = root.appendingPathComponent("read-only")
+        let fake = FakeReminderStore(), connector = RemindersConnector(storageURL: folder, store: fake)
+        let original = fake.lists, list = original[2]
+        var enumerations = 0
+        fake.beforeListing = { enumerations += 1 }
+        fake.permission = .denied
+        rejects("069 denial blocks enumeration", expecting: ReminderImportError.access) {
+            _ = try connector.importLists()
+        }
+        fake.permission = .notDetermined
+        await rejects("069 a fetch never prompts implicitly", where: { $0 as? ReminderImportError == .access }) {
+            _ = try await connector.importItems(from: list)
+        }
+        check(
+            fake.reads.isEmpty && enumerations == 0 && fake.permissionRequests == 0, "069 no read before authorization")
+        try await connector.requestAccess()
+        check(
+            try connector.importLists() == original && fake.reads.isEmpty,
+            "069 listing includes read-only and fetches nothing")
+        let first = ImportedReminder(id: "a", title: "📌 cafe\u{301} [x] @due(2030-12-31)", completed: false)
+        let second = ImportedReminder(id: "b", title: first.title, completed: true)
+        fake.response = .success([second, first])
+        let read = try await connector.importItems(from: list)
+        check(
+            read == [first, second] && fake.reads == [list.id],
+            "069 single read-only list, duplicate titles and first reply only")
+        check(
+            read.first?.title.utf8.elementsEqual(first.title.utf8) == true
+                && first
+                    != ImportedReminder(
+                        id: first.id, title: first.title.precomposedStringWithCanonicalMapping, completed: false),
+            "069 composition changes invalidate exact title review")
+        fake.lists.removeLast()
+        await rejects("069 removed list blocks fetch", where: { $0 as? ReminderImportError == .changed }) {
+            _ = try await connector.importItems(from: list)
+        }
+        check(fake.reads == [list.id], "069 removal never falls back to all lists")
+        fake.lists = original
+        fake.duringRead = {
+            fake.lists[2] = ReminderDestination(id: list.id, title: list.title, source: "Other", writable: false)
+        }
+        await rejects("069 moved list discards reply", where: { $0 as? ReminderImportError == .changed }) {
+            _ = try await connector.importItems(from: list)
+        }
+        fake.lists = original
+        fake.duringRead = { fake.permission = .denied }
+        await rejects("069 revocation discards reply", where: { $0 as? ReminderImportError == .access }) {
+            _ = try await connector.importItems(from: list)
+        }
+        fake.permission = .authorized
+        fake.duringRead = { throw ReminderConnectorError.knownFailure("private provider details") }
+        await rejects("069 provider error stays private", where: { $0 as? ReminderImportError == .unavailable }) {
+            _ = try await connector.importItems(from: list)
+        }
+        fake.duringRead = nil
+        fake.lists = Array(repeating: list, count: 257)
+        rejects("069 list bound", expecting: ReminderImportError.tooManyLists) { _ = try connector.importLists() }
+        fake.lists = [list, list]
+        rejects("069 ambiguous list IDs", expecting: ReminderImportError.changed) { _ = try connector.importLists() }
+        fake.lists = original
+        fake.response = .success([first, first])
+        await rejects("069 ambiguous occurrence IDs", where: { $0 as? ReminderImportError == .changed }) {
+            _ = try await connector.importItems(from: list)
+        }
+        fake.response = .success(Array(repeating: first, count: 513))
+        await rejects("069 list item bound", where: { $0 as? ReminderImportError == .tooManyItems }) {
+            _ = try await connector.importItems(from: list)
+        }
+        let title = String(repeating: "📝", count: 1024)
+        fake.response = .success([ImportedReminder(id: "a", title: title + "a", completed: false)])
+        await rejects("069 title bound counts bytes", where: { $0 as? ReminderImportError == .tooLarge }) {
+            _ = try await connector.importItems(from: list)
+        }
+        let full = (0..<64).map { ImportedReminder(id: String($0), title: title, completed: false) }
+        fake.response = .success(full + [first])
+        await rejects("069 aggregate bound", where: { $0 as? ReminderImportError == .tooLarge }) {
+            _ = try await connector.importItems(from: list)
+        }
+        fake.response = nil
+        await rejects("069 unanswered fetch expires", where: { $0 as? ReminderImportError == .timeout }) {
+            _ = try await connector.importItems(from: list, timeout: .milliseconds(5))
+        }
+        let expired = fake.lastReply
+        fake.duringRead = { withUnsafeCurrentTask { $0?.cancel() } }
+        let cancelled = Task { try await connector.importItems(from: list) }
+        await rejects("069 cancellation needs no callback", where: { $0 is CancellationError }) {
+            _ = try await cancelled.value
+        }
+        let abandoned = fake.lastReply
+        check(fake.cancellations == 2, "069 timeout and cancellation stop exactly their own fetch")
+        fake.duringRead = {
+            expired?(.success([first]))
+            abandoned?(.success([second]))
+        }
+        fake.response = .success(full)
+        let start = ContinuousClock.now
+        let final = try await connector.importItems(from: list)
+        print("TIMING 069 injected 256 KiB read \(start.duration(to: .now))")
+        check(final.count == 64, "069 boundary succeeds despite late replies")
+        fake.duringRead = nil
+        check(
+            fake.saves.isEmpty && !FileManager.default.fileExists(atPath: folder.path), "069 no write or export receipt"
+        )
     }
 
     @MainActor private static func checkHistory(_ root: URL) async throws {

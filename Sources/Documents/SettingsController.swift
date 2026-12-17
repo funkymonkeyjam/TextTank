@@ -1389,7 +1389,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             Self.reminderStatus(owner.reminderAccess()),
             detail: Strings.text(
                 "permissions.reminders.detail",
-                "To send tasks or automation results to Reminders, TextTank needs full access and a writable list. You can keep a Markdown checklist in TextTank instead."
+                "Importing a list or sending tasks requires full access. Only sending needs a writable list. You can keep a checklist in TextTank instead."
             ),
             in: sheet)
         status.identifier = .init("settings.permissions.status")
@@ -1397,7 +1397,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             Strings.text("permissions.calendar", "Calendar"),
             detail: Strings.text(
                 "permissions.calendar.detail",
-                "TextTank uses Reminders lists for export. It doesn’t read or create Calendar events."),
+                "TextTank can read and export reminders. It doesn’t read or create Calendar events."),
             in: sheet)
         _ = guidance(
             Strings.text("permissions.files", "Files and folders"),
@@ -1464,7 +1464,7 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
         case .notRequested:
             Strings.text(
                 "permissions.notRequested",
-                "Reminders · Access not requested. Start a Reminders export to request access.")
+                "Reminders · Access not requested. Start a Reminders export or import to request access.")
         case .denied: Strings.text("permissions.denied", "Reminders · Access denied")
         case .restricted: Strings.text("permissions.restricted", "Reminders · Access restricted")
         case .unavailable: Strings.text("permissions.unavailable", "Reminders · Access status unavailable")

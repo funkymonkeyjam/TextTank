@@ -569,3 +569,11 @@ Scanning one page from an iPhone
 In Source, choose File → Document → Scan from iPhone… and click Choose Device. Choose Scan Documents for your nearby iPhone. Use Wi-Fi and Bluetooth on both devices and sign in to the same Apple Account with two-factor authentication. If no device appears or the transfer stops, cancel and try again.
 Scan one page and tap Save on the phone. TextTank accepts a single PDF page up to 16 MiB. Complex scans and large images may be refused. It reads the page on this Mac and does not save the image. Stop or Cancel discards the review.
 Compare the recognized lines with the image and correct mistakes. Quick recognition can omit spaces. Check names, handwriting and numbers carefully. Choose New Draft to keep just the corrected text, up to 256 lines and 64 KiB of UTF-8. The untitled draft uses normal recovery. Your original document stays open.
+
+Import a Reminders list
+
+Choose Tools → Automations → Import a Reminders List… and review the access notice. Show Lists requests full access if necessary. Choose one list, including a read-only list, then Read List. Shared and completed reminders may be visible. Import uses titles and completion only.
+
+Nothing is included at first. Use the arrow keys to browse and Space or Include This Reminder to change one row. Check the Markdown source below. Backslashes keep punctuation and @due text literal. Completed items use [x]. Blank, multiline and unsupported titles are skipped. Cancel discards the review.
+
+Create Draft checks the list again and opens just your choices in an unsaved Markdown tab. Recovery may store this text on your Mac. Import never sends updates to Reminders. If the list changed, start again with Show Lists. Limits are 256 lists, 512 reminders in a list, 4 KiB per title and 256 KiB of titles in total.

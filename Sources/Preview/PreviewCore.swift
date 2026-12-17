@@ -242,7 +242,7 @@ package enum PreviewByte {
         byte == space || byte == tab || byte == lineFeed || byte == carriageReturn || byte == 0x0C
     }
     /// The ASCII punctuation characters, which are the ones a Markdown backslash can escape.
-    static func isPunctuation(_ byte: UInt8) -> Bool {
+    package static func isPunctuation(_ byte: UInt8) -> Bool {
         (byte >= 0x21 && byte <= 0x2F) || (byte >= 0x3A && byte <= 0x40) || (byte >= 0x5B && byte <= 0x60)
             || (byte >= 0x7B && byte <= 0x7E)
     }

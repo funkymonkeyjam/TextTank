@@ -947,6 +947,7 @@ import AppKit
             automaticSession?.cancelReview()
             return .terminateCancel
         }
+        initializedAutomations?.reminderImport?.form.close()
         if initializedAutomations?.fileReview?.cancelForQuit() == false || FolderReplacementHistoryPanel.restoringFile {
             releaseQuitHolds()
             automaticSession?.cancelReview()
