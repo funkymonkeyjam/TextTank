@@ -1597,10 +1597,11 @@ import NativeSearch
         )
         sheet.sendEvent(space)
         spinUntil("Space checks one type") { txt.state == .on && apply.isEnabled }
+        let down = String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!)
         let arrow = try requireValue(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
-                context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false,
+                context: nil, characters: down, charactersIgnoringModifiers: down, isARepeat: false,
                 keyCode: 125), "Down")
         sheet.sendEvent(arrow)
         check(sheet.firstResponder === md, "Down moves between native checkboxes")

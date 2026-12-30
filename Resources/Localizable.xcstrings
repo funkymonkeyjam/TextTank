@@ -21072,17 +21072,6 @@
         }
       }
     },
-    "associations.extension": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extension"
-          }
-        }
-      }
-    },
     "associations.open": {
       "extractionState": "manual",
       "localizations": {
