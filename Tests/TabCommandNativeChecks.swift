@@ -97,6 +97,8 @@ extension TabDiskIO {
         func waitOpen() { spinUntil("T1 reopen finishes") { !commands.isReopening } }
         let a = try saved("target-A"), b = try saved("active-B"), c = try saved("other-C")
         b.showWindows()
+        window.makeKeyAndOrderFront(nil)
+        NativeWindowEvents.wait("zoom fixture is key") { window.isKeyWindow && host.active?.activeEditor === b.editor }
         window.makeFirstResponder(b.editor)
         let bar = try requireValue(NSApp.mainMenu, "native zoom menu")
         let initial = b.editor.zoomLevel, revision = b.editor.revision
@@ -110,8 +112,9 @@ extension TabDiskIO {
                     windowNumber: window.windowNumber,
                     context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
                     keyCode: UInt16(code)), "zoom equivalent")
+            let handled = bar.performKeyEquivalent(with: event)
             check(
-                bar.performKeyEquivalent(with: event) && b.editor.zoomLevel == initial + delta
+                handled && b.editor.zoomLevel == initial + delta
                     && b.editor.revision == revision,
                 "View handles Command-" + key + " on the active source without editing")
         }
