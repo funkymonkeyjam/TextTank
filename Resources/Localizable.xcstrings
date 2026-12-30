@@ -21049,6 +21049,281 @@
           }
         }
       }
+    },
+    "associations.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Associations"
+          }
+        }
+      }
+    },
+    "associations.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose or type a file extension. macOS uses the same default app for all extensions listed together."
+          }
+        }
+      }
+    },
+    "associations.extension": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extension"
+          }
+        }
+      }
+    },
+    "associations.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with"
+          }
+        }
+      }
+    },
+    "associations.appLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default app for this file type"
+          }
+        }
+      }
+    },
+    "associations.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "associations.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Default App"
+          }
+        }
+      }
+    },
+    "associations.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the file type…"
+          }
+        }
+      }
+    },
+    "associations.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter one text file extension, such as txt or .md. Paths and nontext file types aren’t supported."
+          }
+        }
+      }
+    },
+    "associations.scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@  ·  %@"
+          }
+        }
+      }
+    },
+    "associations.custom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom extension"
+          }
+        }
+      }
+    },
+    "associations.current": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current app: %@"
+          }
+        }
+      }
+    },
+    "associations.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No default app found."
+          }
+        }
+      }
+    },
+    "associations.already": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app is already the default. To choose another app, you can also use Get Info in Finder."
+          }
+        }
+      }
+    },
+    "associations.effect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This changes how files of this type open on this Mac. You can change the default again here or in Finder."
+          }
+        }
+      }
+    },
+    "associations.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for macOS…"
+          }
+        }
+      }
+    },
+    "associations.stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The available apps changed. Review the current app and try again."
+          }
+        }
+      }
+    },
+    "associations.success": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is now the default app for this file type."
+          }
+        }
+      }
+    },
+    "associations.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change cancelled. Check the current app above."
+          }
+        }
+      }
+    },
+    "associations.failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS didn’t confirm this change. Check Open With in Finder’s Get Info window."
+          }
+        }
+      }
+    },
+    "associations.caption": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default apps"
+          }
+        }
+      }
+    },
+    "associations.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Associations…"
+          }
+        }
+      }
+    },
+    "zoom.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview zoom %ld%%"
+          }
+        }
+      }
+    },
+    "zoom.source": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text size %@ pt"
+          }
+        }
+      }
+    },
+    "associations.aliases": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File type and affected extensions"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

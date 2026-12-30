@@ -228,3 +228,7 @@ Native addition in Sources/Automations/ReminderImport.swift, AutomationControlle
 ## Mac text replacements (087)
 
 The native Source opt-in maps to TTEditor.mm, SettingsController.swift and EditorSettingsApplication.swift. BridgeChecks.mm exercises input provenance and Undo. LiveSpellingChecks.swift covers context and snippet precedence. DesignSettingsChecks.swift covers discovery and defaults. This adds no menu action.
+
+## Zoom and default apps (29 December 2026)
+
+The Mac equivalents of command.view.zoomin, command.view.zoomout and the keyboard zoom commands use the existing View menu in MainMenu.swift. EditorWindowController+Preview.swift and PreviewPane.swift route these to the active view. TabCommandNativeChecks.swift and PreviewNativeChecks.swift exercise the menu equivalents and pane selection. FileAssociations.swift and DesignSettingsChecks.swift cover system default apps in Settings → Files. This is separate from languages.associations, which selects syntax highlighting. The system may group several extensions or decline a request.

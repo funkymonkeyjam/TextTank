@@ -258,3 +258,7 @@ After scripts/build.sh, scripts/test.sh includes ReminderChecks and AutomationCo
 ## Mac text replacements (087)
 
 Run the bridge, live spelling and design settings checks against signed Debug modules. Use injected results and a private support directory. Test system substitution only in a disposable account-free guest with a known synthetic shortcut. Compare enabled and disabled typing and check restored bytes after Undo and Redo.
+
+## View zoom and file associations
+
+Run scripts/test-documents.sh and scripts/test-preview-ui.sh against the signed Debug build. Set TEXTTANK_DS107_EVIDENCE to an empty directory to capture the association sheet at minimum size. The settings fixture supplies its own default app service. Only use a disposable account for live system changes. Check the View equivalents in the active pane, including Preview and Both.

@@ -15,6 +15,34 @@ extension EditorWindowController {
         return PreviewKind.kind(languageID: document.languageIdentifier, fileExtension: document.fileURL?.pathExtension)
     }
 
+    // DS-20–21, DS-66, DS-72. All View menu equivalents share this target,
+    // including Actual Size. A hidden Source must never receive a Preview zoom.
+    private var zoomsPreview: Bool { viewMode == .preview || (viewMode == .both && previewHasFocus) }
+
+    func canZoom(by step: Int) -> Bool {
+        if zoomsPreview {
+            return previewCoordinator?.pane.hasZoomContent == true
+                && (50...300).contains(previewZoomPercent + step * 10)
+        }
+        return (-10...60).contains(activeEditor.zoomLevel + step)
+    }
+
+    func changeZoom(by step: Int) {
+        guard canZoom(by: step) else { return }
+        if zoomsPreview {
+            previewZoomPercent = step == 0 ? 100 : previewZoomPercent + step * 10
+            previewCoordinator?.pane.zoomPercent = previewZoomPercent
+            showTransientStatus(
+                String(format: Strings.text("zoom.preview", "Preview zoom %ld%%"), previewZoomPercent), seconds: 2)
+        } else {
+            if step == 0 { activeEditor.resetZoomLevel() } else { activeEditor.zoomLevel += step }
+            let size = max(
+                1, (EditorServices.current?.settings?.value.basePointSize ?? 14) + Double(activeEditor.zoomLevel))
+            showTransientStatus(
+                String(format: Strings.text("zoom.source", "Text size %@ pt"), size.formatted()), seconds: 2)
+        }
+    }
+
     /// True while the keyboard focus is inside the preview pane.
     var previewHasFocus: Bool {
         guard let pane = previewCoordinator?.pane, let responder = hostWindow?.firstResponder as? NSView
@@ -216,6 +244,7 @@ extension EditorWindowController {
 
     private func makePreviewCoordinator() -> PreviewCoordinator {
         let pane = PreviewPane(frame: viewContainer.bounds)
+        pane.zoomPercent = previewZoomPercent
         pane.formattedCopyMenuItem = { [weak self] in self?.formattedCopyContextMenuItem() }
         pane.onUnmappedSelection = { [weak self] in
             guard let self, self.isPresented, self.previewCoordinator?.isCurrent == true else { return }
