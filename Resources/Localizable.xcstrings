@@ -21067,18 +21067,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose or type a file extension. macOS uses the same default app for all extensions listed together."
-          }
-        }
-      }
-    },
-    "associations.extension": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Extension"
+            "value": "Check the file types you want to change. Extensions on the same row share a default app. macOS may ask you to confirm each change."
           }
         }
       }
@@ -21100,7 +21089,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Default app for this file type"
+            "value": "Default app for checked file types"
           }
         }
       }
@@ -21127,17 +21116,6 @@
         }
       }
     },
-    "associations.checking": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking the file type…"
-          }
-        }
-      }
-    },
     "associations.invalid": {
       "extractionState": "manual",
       "localizations": {
@@ -21145,17 +21123,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enter one text file extension, such as txt or .md. Paths and nontext file types aren’t supported."
-          }
-        }
-      }
-    },
-    "associations.scope": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@  ·  %@"
           }
         }
       }
@@ -21171,24 +21138,13 @@
         }
       }
     },
-    "associations.current": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current app: %@"
-          }
-        }
-      }
-    },
     "associations.none": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No default app found."
+            "value": "No default app"
           }
         }
       }
@@ -21199,18 +21155,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This app is already the default. To choose another app, you can also use Get Info in Finder."
-          }
-        }
-      }
-    },
-    "associations.effect": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This changes how files of this type open on this Mac. You can change the default again here or in Finder."
+            "value": "The selected app is already the default for all checked file types."
           }
         }
       }
@@ -21232,18 +21177,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The available apps changed. Review the current app and try again."
-          }
-        }
-      }
-    },
-    "associations.success": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ is now the default app for this file type."
+            "value": "The available apps changed. Review this file type again."
           }
         }
       }
@@ -21254,7 +21188,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Change cancelled. Check the current app above."
+            "value": "Change cancelled."
           }
         }
       }
@@ -21314,13 +21248,211 @@
         }
       }
     },
-    "associations.aliases": {
+    "associations.extensions": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "File type and affected extensions"
+            "value": "File extensions"
+          }
+        }
+      }
+    },
+    "associations.currentApp": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current app"
+          }
+        }
+      }
+    },
+    "associations.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other extension, such as .cfg"
+          }
+        }
+      }
+    },
+    "associations.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other file extension"
+          }
+        }
+      }
+    },
+    "associations.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "associations.addLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add and check this extension"
+          }
+        }
+      }
+    },
+    "associations.stopping": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping after the current request…"
+          }
+        }
+      }
+    },
+    "associations.loading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking default apps…"
+          }
+        }
+      }
+    },
+    "associations.checkLabel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include %@. Current app: %@."
+          }
+        }
+      }
+    },
+    "associations.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check one or more file types to get started."
+          }
+        }
+      }
+    },
+    "associations.single": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 file type will open in %@."
+          }
+        }
+      }
+    },
+    "associations.multiple": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%ld file types will open in %@."
+          }
+        }
+      }
+    },
+    "associations.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "associations.skipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped"
+          }
+        }
+      }
+    },
+    "associations.complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated %ld of %ld. You can change the default again here."
+          }
+        }
+      }
+    },
+    "associations.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated %ld of %ld. Review the remaining checked items."
+          }
+        }
+      }
+    },
+    "associations.updated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated"
+          }
+        }
+      }
+    },
+    "associations.group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".%@ and related extensions"
+          }
+        }
+      }
+    },
+    "associations.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous app can’t open every checked file type. Review the new choice before applying."
           }
         }
       }

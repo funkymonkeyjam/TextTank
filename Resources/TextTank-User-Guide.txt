@@ -7,7 +7,9 @@ Zoom in and out
 Choose View → Zoom In (Command-Plus or Command-Equals), Zoom Out (Command-Minus) or Actual Size (Command-0). In Both, click the pane you want to resize first. Actual Size restores your default Source size or 100% in Preview. Zoom leaves the document and its Undo history intact. To change your starting size, choose TextTank → Settings → Appearance.
 
 Choose which files open in TextTank
-Open TextTank → Settings → Files → File Associations…. Choose an extension or type one, such as .md. Review the current app and all extensions that share this file type. Choose TextTank under Open with, click Set Default App and respond to any macOS prompt. Repeat for other file types, then click Done.
+Open TextTank → Settings → Files → File Associations…. Check the file types you want to open in TextTank. Each row lists the extensions that share a default app and shows the current app. To include another extension, type it in Other extension and click Add.
+
+Choose TextTank under Open with and click Set Default App once. macOS may ask you to confirm individual changes. TextTank skips types already using your chosen app. Stop or cancel to leave later requests untouched. Completed changes stay in effect. Review any remaining checked rows before trying again.
 
 To switch back, choose another app in the same sheet. You can also select a file in Finder, choose File → Get Info, select an app under Open with and click Change All. macOS decides which types are available. A custom extension may have no registered app, and an extension with multiple uses may open differently depending on its file type.
 
