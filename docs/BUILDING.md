@@ -262,3 +262,5 @@ Run the bridge, live spelling and design settings checks against signed Debug mo
 ## View zoom and file associations
 
 Run scripts/test-documents.sh and scripts/test-preview-ui.sh against the signed Debug build. Set TEXTTANK_DS107_EVIDENCE to an empty directory to capture the association sheet at minimum size. The settings fixture supplies its own default app service. Only use a disposable account for live system changes. Check the View equivalents in the active pane, including Preview and Both.
+
+For the file association checklist, verify empty and multiple selections, related extensions, an alternate app, a skipped request and partial results. Inspect the associations and partial captures. Keep system writes injected in tests. Verify the standalone Release and installation with build and predecessor paths inaccessible. Keep one installed app and four independent predecessor archives, remove obsolete copies only after verification and recheck the installation. Record the source revision, signature, inventory, DS-107 results and limitations.

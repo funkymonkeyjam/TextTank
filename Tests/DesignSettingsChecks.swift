@@ -26,7 +26,7 @@ import NativeSearch
             "settings.shortcuts.default", "settings.shortcuts.clear", "settings.shortcuts.resetAll",
             "settings.shortcuts.replace", "settings.shortcuts.cancel", "settings.reveal", "settings.clearLocalHistory",
             "settings.storage.close", "settings.permissions.open", "settings.permissions.close",
-            "associations.done", "associations.apply",
+            "associations.done", "associations.apply", "associations.add", "associations.check.txt",
             "settings.privateFolders.cancel", "settings.privateFolders.apply",
             "automation.create",
             "automation.edit",
@@ -1548,19 +1548,19 @@ import NativeSearch
         }
         let tank = root.appendingPathComponent("TextTank.app")
         let other = root.appendingPathComponent("Other Editor.app")
-        let state = OSAllocatedUnfairLock(initialState: other)
-        var requests = 0
+        let state = OSAllocatedUnfairLock(initialState: [UTType: URL]())
+        var requests: [UTType] = []
+        var cancel = false
+        var ignore: UTType?
+        var onChange: (() -> Void)?
         let controller = SettingsController(url: root.appendingPathComponent("association-settings.json"))
         controller.associations = AssociationService(
-            lookup: { _ in
-                AssociationApps(current: state.withLock { $0 }, choices: [tank, other])
-            },
+            lookup: { type in AssociationApps(current: state.withLock { $0[type] ?? other }, choices: [tank, other]) },
             change: { url, type in
-                requests += 1
-                check(type == .plainText, "only reviewed type requested")
-                if requests == 1 { throw CocoaError(.userCancelled) }
-                if requests == 2 { return }
-                state.withLock { $0 = url }
+                requests.append(type)
+                onChange?()
+                if cancel { throw CocoaError(.userCancelled) }
+                if ignore != type { state.withLock { $0[type] = url } }
             })
         controller.showSettings(nil)
         let parent = try requireValue(FormPanel.visible.last, "Settings for associations")
@@ -1573,52 +1573,113 @@ import NativeSearch
         window.makeFirstResponder(opener)
         opener.performClick(nil)
         let sheet = try requireValue(window.attachedSheet, "file association sheet")
-        let entry: NSComboBox = try control("associations.extension", sheet)
+        let entry = try field("associations.extension", sheet)
+        let add = try button("associations.add", sheet)
         let picker: NSPopUpButton = try control("associations.apps", sheet)
-        let scope: NSTextView = try control("associations.scope", sheet)
         let apply = try button("associations.apply", sheet)
+        let done = try button("associations.done", sheet)
         let status = try field("associations.status", sheet)
-        let current = try field("associations.current", sheet)
+        spinUntil("checklist loaded") { add.isEnabled }
+        let txt = try button("associations.check.txt", sheet)
+        let md = try button("associations.check.md", sheet)
+        let csv = try button("associations.check.csv", sheet)
+        let current = try field("associations.current.txt", sheet)
+        let markdown = try requireValue(FileAssociation("md"), "markdown group")
         checkNativeButtons(sheet)
-        spinUntil("default type") { apply.isEnabled }
         check(
-            scope.string.contains(".txt") && scope.string.contains(".text")
-                && current.stringValue.contains("Other Editor")
-                && picker.title == "TextTank" && requests == 0 && apply.keyEquivalent.isEmpty, "review before setting")
+            !apply.isEnabled && requests.isEmpty && current.stringValue == "Other Editor" && txt.title.contains(".text")
+                && picker.title == "TextTank" && apply.keyEquivalent.isEmpty, "review before setting")
+        sheet.makeFirstResponder(txt)
+        let space = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49), "Space"
+        )
+        sheet.sendEvent(space)
+        spinUntil("Space checks one type") { txt.state == .on && apply.isEnabled }
+        let arrow = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}", isARepeat: false,
+                keyCode: 125), "Down")
+        sheet.sendEvent(arrow)
+        check(sheet.firstResponder === md, "Down moves between native checkboxes")
+        sheet.sendEvent(space)
+        check(
+            status.stringValue.contains("2 file types") && requests.isEmpty,
+            "two checked types and no implicit requests")
         try recordReviewAppearances(sheet, as: "associations")
-        entry.selectText(nil)
-        type("bad/path", in: sheet)
-        spinUntil("invalid entry") { status.stringValue.contains("Enter one") }
-        check(!apply.isEnabled && requests == 0, "invalid edit clears the previous type")
-        entry.selectText(nil)
-        type(".TXT", in: sheet)
-        spinUntil("normalized entry") { apply.isEnabled }
-        state.withLock { $0 = tank }
-        apply.performClick(nil)
-        spinUntil("stale app refused") { status.stringValue.contains("changed") }
-        check(!apply.isEnabled && requests == 0, "no implicit or stale application change")
-        state.withLock { $0 = other }
-        entry.selectText(nil)
-        type("txt", in: sheet)
-        spinUntil("refresh default") { apply.isEnabled }
-        for expected in ["cancelled", "didn’t confirm", "now the default"] {
-            apply.performClick(nil)
-            spinUntil("result " + expected) { status.stringValue.contains(expected) }
+        func enter(_ value: String) {
+            entry.stringValue = value
+            add.performClick(nil)
+            spinUntil("added or rejected extension") { add.isEnabled }
         }
-        check(!apply.isEnabled && requests == 3 && current.stringValue.contains("TextTank"), "confirm by reading back")
-        picker.selectItem(at: 1)
-        _ = NSApp.sendAction(picker.action!, to: picker.target, from: picker)
+        enter("bad/path")
+        check(
+            entry.stringValue == "bad/path" && status.stringValue.contains("Enter one") && requests.isEmpty,
+            "invalid extension retained")
+        enter(".TEXT")
+        check(txt.state == .on && status.stringValue.contains("2 file types"), "aliases select the same row once")
+        enter("ttcustom987")
+        let custom = try button("associations.check.ttcustom987", sheet)
+        check(custom.state == .on && status.stringValue.contains("3 file types"), "custom extension joins selection")
+        custom.performClick(nil)
+        csv.performClick(nil)
+        state.withLock { $0[markdown.type] = tank }
+        ignore = .commaSeparatedText
         apply.performClick(nil)
-        spinUntil("switch back") { requests == 4 && current.stringValue.contains("Other Editor") }
+        spinUntil("one confirmed, one unconfirmed, one stale") {
+            add.isEnabled && status.stringValue.contains("1 of 3")
+        }
+        let result = try field("associations.result.csv", sheet)
+        let stale = try field("associations.result.md", sheet)
+        check(
+            requests == [.plainText, .commaSeparatedText] && txt.state == .off && current.stringValue == "TextTank"
+                && csv.state == .on && result.stringValue.contains("didn’t confirm")
+                && stale.stringValue.contains("changed"), "read back and preserve failed or stale rows")
+        try recordReviewAppearances(sheet, as: "partial")
+        ignore = nil
+        md.performClick(nil)
+        custom.performClick(nil)
+        cancel = true
+        apply.performClick(nil)
+        spinUntil("cancelled") { add.isEnabled && result.stringValue.contains("cancelled") }
+        check(requests.count == 3 && csv.state == .on && custom.state == .on, "cancellation skips later requests")
+        cancel = false
         let escape = try requireValue(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
                 charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53), "Escape")
+        onChange = {
+            check(
+                done.title == "Stop" && !apply.isEnabled && !add.isEnabled,
+                "only Stop is available while changing defaults")
+            sheet.sendEvent(escape)
+        }
+        apply.performClick(nil)
+        spinUntil("stopped") { add.isEnabled && csv.state == .off }
+        check(requests.count == 4 && custom.state == .on, "Stop allows current request to settle and skips the rest")
+        onChange = nil
+        picker.selectItem(at: 1)
+        _ = NSApp.sendAction(picker.action!, to: picker.target, from: picker)
+        check(!apply.isEnabled, "current handler cannot be reapplied")
+        txt.performClick(nil)
+        csv.performClick(nil)
+        enter("bad/path")
+        check(
+            picker.title == "Other Editor" && apply.isEnabled,
+            "keep a compatible choice across edits and invalid additions")
+        apply.performClick(nil)
+        spinUntil("change two at once") { add.isEnabled && status.stringValue.contains("2 of 2") }
+        check(
+            Array(requests.suffix(2)) == [.plainText, .commaSeparatedText] && current.stringValue == "Other Editor"
+                && !apply.isEnabled && ![txt, csv, custom].contains { $0.state == .on },
+            "one request per distinct changed type, no duplicates")
         sheet.sendEvent(escape)
         spinUntil("return to associations button") { window.attachedSheet == nil && window.firstResponder === opener }
         check(
-            requests == 4 && !FileManager.default.fileExists(atPath: controller.url.path),
+            requests.count == 6 && !FileManager.default.fileExists(atPath: controller.url.path),
             "no settings or external writes on close")
     }
 

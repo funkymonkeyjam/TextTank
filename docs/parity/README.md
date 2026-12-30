@@ -232,3 +232,7 @@ The native Source opt-in maps to TTEditor.mm, SettingsController.swift and Edito
 ## Zoom and default apps (29 December 2026)
 
 The Mac equivalents of command.view.zoomin, command.view.zoomout and the keyboard zoom commands use the existing View menu in MainMenu.swift. EditorWindowController+Preview.swift and PreviewPane.swift route these to the active view. TabCommandNativeChecks.swift and PreviewNativeChecks.swift exercise the menu equivalents and pane selection. FileAssociations.swift and DesignSettingsChecks.swift cover system default apps in Settings → Files. This is separate from languages.associations, which selects syntax highlighting. The system may group several extensions or decline a request.
+
+## File association checklist (30 December 2026, DS-107)
+
+Settings → Files → File Associations… uses FileAssociations.swift to group extension aliases, review current handlers and request one verified change per selected content type. DesignSettingsChecks.swift exercises keyboard selection, adding and deduplicating extensions, readback, stale data, a partial result, cancellation, Stop, switching back and focus return.
