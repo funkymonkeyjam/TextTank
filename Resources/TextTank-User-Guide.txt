@@ -3,6 +3,14 @@ TextTank User Guide
 Getting started
 The menu bar has nine menus. File opens, saves and re-encodes documents. Edit changes the text. Find searches and moves through it. View changes how it is shown. Compare, Tools, Window and Help hold comparisons, macros and automations, tabs, and these guides.
 
+Zoom in and out
+Choose View → Zoom In (Command-Plus or Command-Equals), Zoom Out (Command-Minus) or Actual Size (Command-0). In Both, click the pane you want to resize first. Actual Size restores your default Source size or 100% in Preview. Zoom leaves the document and its Undo history intact. To change your starting size, choose TextTank → Settings → Appearance.
+
+Choose which files open in TextTank
+Open TextTank → Settings → Files → File Associations…. Choose an extension or type one, such as .md. Review the current app and all extensions that share this file type. Choose TextTank under Open with, click Set Default App and respond to any macOS prompt. Repeat for other file types, then click Done.
+
+To switch back, choose another app in the same sheet. You can also select a file in Finder, choose File → Get Info, select an app under Open with and click Change All. macOS decides which types are available. A custom extension may have no registered app, and an extension with multiple uses may open differently depending on its file type.
+
 Finding a command by task
 Choose Help → Find a Task… and type “recover a file”. Select a result to see how to find an earlier save, review recovery copies at launch or reconnect a missing file. When a task has a command, check its menu location and current shortcut. Reveal in Settings takes you to a supported shortcut assignment. Reading a task leaves your document alone.
 

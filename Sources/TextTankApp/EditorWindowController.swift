@@ -34,6 +34,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
     var standaloneExport: StandaloneExport?
     var headingLinkRequest: UUID?
     var previewCoordinator: PreviewCoordinator?
+    // A tab can tear down and recreate its Preview without changing its reading scale.
+    var previewZoomPercent = 100
     let findField = NSSearchField()
     private(set) var renderedFindSession: RenderedFindSession?
     /// Announced: a count or “No matches” that only changes this label is otherwise silent (DS-36).
@@ -1321,6 +1323,10 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             return
         }
         guard let command = EditorCommand(rawValue: id) else { throw EditorCommandFailure.unsupported }
+        if command == .zoomIn || command == .zoomOut {
+            changeZoom(by: command == .zoomIn ? 1 : -1)
+            return
+        }
         if TTEditor.commandModifiesText(command.nativeIdentifier) { try editor.requireWritable() }
         let recorder = EditorServices.current?.macros
         if let preference = command.viewPreference, let settings = EditorServices.current?.settings {
@@ -2463,6 +2469,8 @@ final class EditorWindowController: NSWindowController, NSToolbarDelegate, NSToo
             }
             guard let command = EditorCommand(rawValue: id) else { return false }
             switch command {
+            case .zoomIn: return canZoom(by: 1)
+            case .zoomOut: return canZoom(by: -1)
             case .bookmarkClearAll, .bookmarkCopyLines, .bookmarkCutLines, .bookmarkDeleteLines:
                 guard activeEditor.hasBookmarks else { return false }
             default: break

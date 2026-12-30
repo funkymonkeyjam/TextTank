@@ -98,6 +98,23 @@ extension TabDiskIO {
         let a = try saved("target-A"), b = try saved("active-B"), c = try saved("other-C")
         b.showWindows()
         window.makeFirstResponder(b.editor)
+        let bar = try requireValue(NSApp.mainMenu, "native zoom menu")
+        let initial = b.editor.zoomLevel, revision = b.editor.revision
+        for (key, code, shift, delta) in [
+            ("=", 24, false, 1), ("+", 24, true, 2), ("-", 27, false, 1), ("0", 29, false, 0)
+        ] {
+            let event = try requireValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero,
+                    modifierFlags: shift ? [.command, .shift] : .command, timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                    keyCode: UInt16(code)), "zoom equivalent")
+            check(
+                bar.performKeyEquivalent(with: event) && b.editor.zoomLevel == initial + delta
+                    && b.editor.revision == revision,
+                "View handles Command-" + key + " on the active source without editing")
+        }
         let before = window.firstResponder, active = host.model.activeTab?.id
         let select = try requireValue(
             descendants(host.tabStrip).compactMap { $0 as? NSButton }.first {

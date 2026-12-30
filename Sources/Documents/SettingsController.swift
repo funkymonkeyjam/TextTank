@@ -20,6 +20,7 @@ extension EditorSettings {
 
 @MainActor final class SettingsController: NSObject, NSMenuItemValidation {
     private var backing: SettingsStore
+    var associations = AssociationService.system
     let replacementSnippets = ReplacementSnippetNames()
     func refreshReplacementSnippets() {
         replacementSnippets.refresh(
@@ -1034,6 +1035,19 @@ private final class LiveSettingsForm: NSObject, NSTextFieldDelegate, NSWindowDel
             "settings.keepLocalHistory", .files, "Keep earlier versions when saving",
             keywords: ["local history", "versions", "backup", "previous"], \.keepLocalHistory,
             default: standard.keepsLocalHistory)
+        actionRow(
+            "settings.associations", .files, Strings.text("associations.caption", "Default apps"),
+            button: Strings.text("associations.action", "File Associations…"),
+            keywords: ["extension", "extensions", "open with", "Finder", "file types", "default editor"],
+            useActionName: true
+        ) { [weak self] button in
+            guard let self, self.form.acceptsActions, !self.maintenancePending, self.form.window.attachedSheet == nil
+            else { return }
+            FileAssociationsSheet(service: self.owner.associations).show(in: self.form.window) {
+                [weak self, weak button] in
+                self?.restoreFocus(to: button)
+            }
+        }
         actionRow(
             "settings.storage", .files, Strings.text("storage.caption", "Local storage"),
             button: Strings.text("storage.action", "View Storage and Retention…"),

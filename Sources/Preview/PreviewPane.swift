@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import WebKit
 import EditorBridge
 import TextTankCore
 
@@ -54,6 +55,17 @@ import TextTankCore
 
     private var syntaxError: JSONSyntaxError?
     private weak var presented: NSView?
+    var hasZoomContent: Bool { presented != nil && explanationLabel.isHidden }
+    var zoomPercent = 100 { didSet { applyZoom() } }
+
+    private func applyZoom() {
+        let scale = CGFloat(zoomPercent) / 100
+        if let scroll = presented as? NSScrollView {
+            if scroll.magnification != scale { scroll.magnification = scale }
+        } else if let web = webPresenter?.webView, web.pageZoom != scale {
+            web.pageZoom = scale
+        }
+    }
     private var accessibilityName = ""
 
     override init(frame: NSRect) {
@@ -189,6 +201,7 @@ import TextTankCore
             syntaxError = error
             setMessage(PreviewOutlinePresenter.summary(error: error, limit: limit))
         }
+        applyZoom()
         goToErrorButton.isHidden = syntaxError == nil
         needsLayout = true
         passFocusToPresenter()
@@ -252,7 +265,10 @@ import TextTankCore
         presenter.onUnmappedSelection = { [weak self] in self?.onUnmappedSelection?() }
         presenter.onContentLost = { [weak self] in self?.onContentLost?() }
         presenter.onRenderedFindAvailabilityChanged = { [weak self] in self?.onRenderedFindAvailabilityChanged?() }
-        presenter.onWebViewCreated = { [weak self] in self?.passFocusToPresenter() }
+        presenter.onWebViewCreated = { [weak self] in
+            self?.applyZoom()
+            self?.passFocusToPresenter()
+        }
         host(presenter.view)
         webPresenter = presenter
         return presenter

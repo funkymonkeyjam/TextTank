@@ -1,6 +1,8 @@
 @testable import TextTankCore
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import UniformTypeIdentifiers
+import os
 @testable import TextTankRuntime
 import EditorBridge
 import NativeSearch
@@ -24,6 +26,7 @@ import NativeSearch
             "settings.shortcuts.default", "settings.shortcuts.clear", "settings.shortcuts.resetAll",
             "settings.shortcuts.replace", "settings.shortcuts.cancel", "settings.reveal", "settings.clearLocalHistory",
             "settings.storage.close", "settings.permissions.open", "settings.permissions.close",
+            "associations.done", "associations.apply",
             "settings.privateFolders.cancel", "settings.privateFolders.apply",
             "automation.create",
             "automation.edit",
@@ -304,7 +307,8 @@ import NativeSearch
                 "files",
                 [
                     "settings.atLaunch", "settings.externalChanges", "settings.keepUntitledOnQuit",
-                    "settings.keepLocalHistory", "settings.storage", "settings.permissions", "settings.privateFolders",
+                    "settings.keepLocalHistory", "settings.associations", "settings.storage", "settings.permissions",
+                    "settings.privateFolders",
                     "settings.clearLocalHistory",
                     "settings.toolSearchPath",
                     "settings.reveal"
@@ -1531,6 +1535,93 @@ import NativeSearch
             "135 closure stops status refresh and creates no storage")
     }
 
+    private static func associationChecks(root: URL) throws {
+        let text = try requireValue(FileAssociation(" .TXT "), "text extension")
+        check(text.type == .plainText && text.extensions.contains("text"), "review every plain text alias")
+        check(
+            FileAssociation("js")?.type.conforms(to: .text) == true
+                && FileAssociation("ttcustom987")?.type.isDynamic == true, "scripts and custom extensions")
+        for invalid in [
+            "", ".", "..txt", "*.md", "../file", "a,b", "png", "app", "pdf", String(repeating: "a", count: 65)
+        ] {
+            check(FileAssociation(invalid) == nil, "reject malformed or nontext association " + invalid)
+        }
+        let tank = root.appendingPathComponent("TextTank.app")
+        let other = root.appendingPathComponent("Other Editor.app")
+        let state = OSAllocatedUnfairLock(initialState: other)
+        var requests = 0
+        let controller = SettingsController(url: root.appendingPathComponent("association-settings.json"))
+        controller.associations = AssociationService(
+            lookup: { _ in
+                AssociationApps(current: state.withLock { $0 }, choices: [tank, other])
+            },
+            change: { url, type in
+                requests += 1
+                check(type == .plainText, "only reviewed type requested")
+                if requests == 1 { throw CocoaError(.userCancelled) }
+                if requests == 2 { return }
+                state.withLock { $0 = url }
+            })
+        controller.showSettings(nil)
+        let parent = try requireValue(FormPanel.visible.last, "Settings for associations")
+        defer { parent.close() }
+        let window = parent.window
+        try choosePane("files", in: window)
+        let opener = try button("settings.associations", window)
+        try search("extensions", in: window)
+        check(shownSettings(window) == ["settings.associations"], "discoverable by file extension")
+        window.makeFirstResponder(opener)
+        opener.performClick(nil)
+        let sheet = try requireValue(window.attachedSheet, "file association sheet")
+        let entry: NSComboBox = try control("associations.extension", sheet)
+        let picker: NSPopUpButton = try control("associations.apps", sheet)
+        let scope: NSTextView = try control("associations.scope", sheet)
+        let apply = try button("associations.apply", sheet)
+        let status = try field("associations.status", sheet)
+        let current = try field("associations.current", sheet)
+        checkNativeButtons(sheet)
+        spinUntil("default type") { apply.isEnabled }
+        check(
+            scope.string.contains(".txt") && scope.string.contains(".text")
+                && current.stringValue.contains("Other Editor")
+                && picker.title == "TextTank" && requests == 0 && apply.keyEquivalent.isEmpty, "review before setting")
+        try recordReviewAppearances(sheet, as: "associations")
+        entry.selectText(nil)
+        type("bad/path", in: sheet)
+        spinUntil("invalid entry") { status.stringValue.contains("Enter one") }
+        check(!apply.isEnabled && requests == 0, "invalid edit clears the previous type")
+        entry.selectText(nil)
+        type(".TXT", in: sheet)
+        spinUntil("normalized entry") { apply.isEnabled }
+        state.withLock { $0 = tank }
+        apply.performClick(nil)
+        spinUntil("stale app refused") { status.stringValue.contains("changed") }
+        check(!apply.isEnabled && requests == 0, "no implicit or stale application change")
+        state.withLock { $0 = other }
+        entry.selectText(nil)
+        type("txt", in: sheet)
+        spinUntil("refresh default") { apply.isEnabled }
+        for expected in ["cancelled", "didn’t confirm", "now the default"] {
+            apply.performClick(nil)
+            spinUntil("result " + expected) { status.stringValue.contains(expected) }
+        }
+        check(!apply.isEnabled && requests == 3 && current.stringValue.contains("TextTank"), "confirm by reading back")
+        picker.selectItem(at: 1)
+        _ = NSApp.sendAction(picker.action!, to: picker.target, from: picker)
+        apply.performClick(nil)
+        spinUntil("switch back") { requests == 4 && current.stringValue.contains("Other Editor") }
+        let escape = try requireValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53), "Escape")
+        sheet.sendEvent(escape)
+        spinUntil("return to associations button") { window.attachedSheet == nil && window.firstResponder === opener }
+        check(
+            requests == 4 && !FileManager.default.fileExists(atPath: controller.url.path),
+            "no settings or external writes on close")
+    }
+
     private static func privateFolderChecks(root: URL) throws {
         let manager = FileManager.default
         let home = root.appendingPathComponent("private-review", isDirectory: true)
@@ -2130,6 +2221,7 @@ extension DesignSettingsChecks {
         try settingsPaneChecks(root: isolated.url)
         try storageChecks(root: isolated.url)
         try permissionChecks(root: isolated.url)
+        try associationChecks(root: isolated.url)
         try privateFolderChecks(root: isolated.url)
         let settings = SettingsController(url: isolated.url.appendingPathComponent("Settings.json"))
         settings.showSettings(nil)

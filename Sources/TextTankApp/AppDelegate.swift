@@ -106,7 +106,8 @@ import AppKit
             return canManageWorkspaces
         case #selector(CompareController.performCompareCommand(_:)):
             return CompareController.key?.validateMenuItem(item) ?? false
-        case #selector(actualSize(_:)): return CompareController.key != nil || currentEditor != nil
+        case #selector(actualSize(_:)):
+            return CompareController.key != nil || currentDocumentController?.canZoom(by: 0) == true
         case #selector(newDocument(_:)), #selector(clearLocalHistory(_:)): return !CompareCommandScope.blocksWorkspace
         case #selector(reviewConflicts(_:)):
             let pending = ConflictQueue.rows().count
@@ -1110,7 +1111,7 @@ import AppKit
         if let comparison = CompareController.key {
             comparison.resetComparisonZoom()
         } else {
-            currentEditor?.resetZoomLevel()
+            currentDocumentController?.changeZoom(by: 0)
         }
     }
     @objc func nextDocumentTab(_ sender: Any?) { cycleDocumentTab(1) }

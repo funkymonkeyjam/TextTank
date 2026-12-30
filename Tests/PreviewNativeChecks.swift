@@ -760,6 +760,12 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         // A file's extension decides too: Save As to another type ends the preview.
         let (table, tableTab) = try open("moves.csv", "a,b\n1,2\n", in: root.appendingPathComponent("eligibility"))
         check(tableTab.setViewMode(.preview) && tableTab.viewMode == .preview, "a .csv document can show Preview")
+        waitCurrent(tableTab, "CSV zoom")
+        let scroll = try requireValue(tableTab.previewCoordinator?.pane.tablePresenter?.scrollView, "CSV zoom view")
+        try tableTab.perform(command: "zoomIn")
+        check(abs(scroll.magnification - 1.1) < 0.001, "zoom scales the table")
+        tableTab.changeZoom(by: 0)
+        check(scroll.magnification == 1, "Actual Size restores the table")
         table.fileURL = root.appendingPathComponent("eligibility/moves.txt")
         check(tableTab.viewMode == .source, "a document renamed to a type with no preview returns to Source")
         document.close()
@@ -2172,6 +2178,21 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
             (window(of: tab)?.firstResponder as? NSView)?.isDescendant(of: pane) == true,
             "Preview moves the keyboard to the preview")
         check(tab.keyboardFocusView === web, "a tab showing Preview takes the keyboard in its preview when activated")
+        let sourceZoom = editor.zoomLevel, sourceRevision = editor.revision
+        let viewMenu = try requireValue(NSApp.mainMenu?.item(withTitle: "View")?.submenu, "View menu")
+        let zoomIn = try requireValue(viewMenu.item(withTitle: "Zoom In"), "Zoom In")
+        tab.command(zoomIn)
+        check(
+            web.pageZoom == 1.1 && editor.zoomLevel == sourceZoom && tab.previewHasFocus,
+            "Preview zoom leaves hidden Source alone")
+        try tab.perform(command: "zoomOut")
+        check(web.pageZoom == 1, "Preview zoom out")
+        for _ in 0..<24 { try tab.perform(command: "zoomIn") }
+        check(!tab.validateMenuItem(zoomIn) && web.pageZoom == 3, "Zoom In disabled at the upper limit")
+        app.actualSize(nil)
+        check(
+            web.pageZoom == 1 && editor.revision == sourceRevision && tab.validateMenuItem(zoomIn),
+            "Actual Size resets the page without editing")
         let beforeCommand = editor.text
         _ = editor.setSelectionAnchor(0, caret: 5)
         try tab.perform(command: "transform.invertCase")
@@ -2205,8 +2226,12 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         tab.setDocumentViewMode(items[2])
         check(
             tab.previewHasFocus && tab.viewMode == .both, "View > Both while in Both moves the keyboard to the preview")
+        try tab.perform(command: "zoomIn")
+        check(tab.previewZoomPercent == 110 && editor.zoomLevel == sourceZoom, "Both zooms the focused Preview")
         tab.setDocumentViewMode(items[2])
         check(!tab.previewHasFocus && tab.activeEditor === editor, "and back to the source")
+        try tab.perform(command: "zoomIn")
+        check(tab.previewZoomPercent == 110 && editor.zoomLevel == sourceZoom + 1, "Both zooms the focused Source")
         document.close()
     }
 
@@ -4321,6 +4346,10 @@ private final class RecordingSchemeTask: NSObject, WKURLSchemeTask {
         waitCurrent(tab, "JSON")
         let pane = try requireValue(tab.previewCoordinator?.pane, "pane")
         let presenter = try requireValue(pane.outlinePresenter, "outline presenter")
+        try tab.perform(command: "zoomOut")
+        check(abs(presenter.scrollView.magnification - 0.9) < 0.001, "Zoom Out scales the JSON outline")
+        tab.changeZoom(by: 0)
+        check(presenter.scrollView.magnification == 1, "Actual Size restores the JSON outline")
         let outline = presenter.outlineView
         func rows() -> [[String]] {
             (0..<outline.numberOfRows).map { row in
